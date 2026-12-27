@@ -5246,7 +5246,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        gone = sorted(declared - readers.keys())",
+        "        gone = sorted(declared - sources.keys())",
         "        gone = []"
       ]
     ],
@@ -5416,7 +5416,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "            for t in declared & readers.keys():",
+        "            for t in declared & sources.keys():",
         "            for t in ():"
       ]
     ],
@@ -5454,7 +5454,7 @@
   {"name": "backlog #980: ANY file directly under a declared directory is taken as a dated page", "file": "scripts/check-plan-code.py", "edits": [["    return d + \"/\" if d + \"/\" in data and DATED_PAGE.fullmatch(base) else None", "    return d + \"/\" if d + \"/\" in data else None"]], "expect": ["⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory, a dated name with trailing garbage (r1 CL-L1: `DATED_PAGE` is a FULL match)"]},
   {"name": "backlog #980: a bare date with no slug is taken as a dated page", "file": "scripts/check-plan-code.py", "edits": [["DATED_PAGE = re.compile(r\"\\d{4}-\\d{2}-\\d{2}-[^/]+\\.html\")", "DATED_PAGE = re.compile(r\"\\d{4}-\\d{2}-\\d{2}.*\\.html\")"]], "expect": ["⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory, a dated name with trailing garbage (r1 CL-L1: `DATED_PAGE` is a FULL match)"]},
   {"name": "backlog #980: a dated page in a SUBDIRECTORY is declared by its grandparent", "file": "scripts/check-plan-code.py", "edits": [["    d, _, base = path.rpartition(\"/\")\n", "    d, _, base = path.partition(\"/explainers/\")[0] + \"/explainers\", \"/\", path.rsplit(\"/\", 1)[-1]\n"]], "expect": ["⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory, a dated name with trailing garbage (r1 CL-L1: `DATED_PAGE` is a FULL match)"]},
-  {"name": "backlog #980: a target NAMING an edited dated page is not selected", "file": "scripts/check-plan-code.py", "edits": [["        pn = set() if key == path else {m", "        pn = set() if True else {m"]], "expect": ["#980: an EDITED dated page that a target names by path selects that target beside the readers"]},
+  {"name": "backlog #980: a target NAMING an edited dated page is not selected", "file": "scripts/check-plan-code.py", "edits": [["        pn = set() if not key.endswith(\"/\") else {m", "        pn = set() if True else {m"]], "expect": ["#980: an EDITED dated page that a target names by path selects that target beside the readers"]},
   {"name": "backlog #980: the directory key's pin counts any mention of the directory, prose included", "file": "scripts/check-plan-code.py", "edits": [["if _quotes_dir(s, path[:-1]) or _quotes_dir(s, top) or _walks_dir(s, top))", "if path[:-1] in s or _quotes_dir(s, top) or _walks_dir(s, top))"]], "expect": ["#980: a DIRECTORY key's holders are the targets QUOTING the directory or `docs` — a bare mention is not one"]},
   {"name": "backlog #980: the directory key's pin is read as a file name, so it never matches and is always stale", "file": "scripts/check-plan-code.py", "edits": [["    if path.endswith(\"/\"):\n        top = path.split(\"/\", 1)[0]\n", "    if False:\n        top = path.split(\"/\", 1)[0]\n"]], "expect": ["#980: a DIRECTORY key's holders are the targets QUOTING the directory or `docs` — a bare mention is not one"]},
   {"name": "backlog #980: a dated page logs the #978 line, naming no directory", "file": "scripts/check-plan-code.py", "edits": [["        elif fresh[path][0]:\n", "        elif False:\n"]], "expect": ["#980: the log names the dated page, its directory key, and the readers' count"]},
@@ -5614,5 +5614,96 @@
       ]
     ],
     "expect": "⛔ #1071 r1: a digest binds the COST TABLE the split reads: another row, default price or fixed cost, or no table, is another digest; the same table in another key order, or from other source runs, is the same one"
+  },
+  {
+    "name": "backlog #1087: a TREE key declares only the files DIRECTLY in it, so a review in a subfolder is the ordinary rules",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "if k.endswith(\"/**\") and path.startswith(k[:-2])), None)",
+        "if k.endswith(\"/**\") and path.rpartition(\"/\")[0] == k[:-3]), None)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, the harness among them, with no key and under two keys"
+    ]
+  },
+  {
+    "name": "backlog #1087: a look-alike folder (`docs/reviewsx/`) is taken as the declared tree, so its readers are skipped",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "path.startswith(k[:-2])), None)",
+        "path.startswith(k[:-3])), None)"
+      ]
+    ],
+    "expect": [
+      "⛔ #1087: a path that is NOT under the declared tree keeps the old selection — a look-alike folder, a file named like the folder, the same folder name elsewhere, the parent"
+    ]
+  },
+  {
+    "name": "backlog #1087: the harness, a declared reader, counts as gone, so every declaration listing it is always stale",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "declared - sources.keys())",
+        "declared - readers.keys())"
+      ]
+    ],
+    "expect": [
+      "⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, the harness among them, with no key and under two keys"
+    ]
+  },
+  {
+    "name": "backlog #1087: a STALE declaration drops the harness from the readers it keeps",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "declared & sources.keys():",
+        "declared & readers.keys():"
+      ]
+    ],
+    "expect": [
+      "⛔ #1087: a STALE tree declaration fails SAFE and LOUD — a new quoter of `docs`, or a declared reader gone: every quoter of `docs` AND the declared readers, the harness included; under a key too"
+    ]
+  },
+  {
+    "name": "backlog #1087: a TREE key's pin is read as a file name, so it holds nothing it should",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    path = path.removesuffix(\"**\")\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1087: a TREE key's holders are the DIRECTORY key's — every quoter of the directory or `docs`"
+    ]
+  },
+  {
+    "name": "backlog #1087: a target that only NAMES a file of a tree is selected, which is most of them for the decision log",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "if not key.endswith(\"/\") else {m",
+        "if key == path else {m"
+      ]
+    ],
+    "expect": [
+      "#1087: an EDITED file that a target only NAMES selects the readers alone — the audit covered every file already in the tree"
+    ]
+  },
+  {
+    "name": "backlog #1087: the real tree declares one review reader FEWER than the audit measured",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "\"scripts/check-merge-ready.py\", \"scripts/check-plan-code.py\"",
+        "\"scripts/check-plan-code.py\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1087 on the real tree: each record file selects EXACTLY the readers the audit measured — one review file selected 77 manifests before"
+    ]
   }
 ]

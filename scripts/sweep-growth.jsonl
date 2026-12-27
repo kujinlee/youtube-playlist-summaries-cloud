@@ -442,3 +442,4 @@
 {"date": "2026-12-26", "subject": "explain-w3-t5", "seconds": 92, "reason": "Explain wave 3 Task 5, review round 1: three mutations for check-explain-waves.py - the links step and the tray step each building the first page again, and a part-built world leaving its HOME"}
 {"date": "2026-12-26", "subject": "explain-w3-t5", "seconds": 31, "reason": "Explain wave 3 Task 5, review round 2: one mutation for check-explain-waves.py - the links of the first page followed only at the last step"}
 {"date": "2026-12-26", "subject": "explain-w3-t5", "seconds": 31, "reason": "Explain wave 3 Task 5, review round 3: one mutation for check-explain-waves.py - the server started for a first page that was not built"}
+{"date": "2026-12-27", "subject": "record-paths-1087", "seconds": 245, "reason": "backlog #1087: seven mutations for check-plan-code.py - the tree keys that declare the record files (7 x 35.0 s)"}
