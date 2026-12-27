@@ -25,4 +25,4 @@ Its one finding is declined for this branch, on three grounds. It is inherited: 
 
 The bet of this round is half lost: it said no finding above Minor, and this one is graded Major; it also said none caused by the fold, and that held.
 
-No code changes after this round, so the loop is closed at 2962893ac. The reviewer reports that some of its first setup and read-only commands ran with the real HOME; it reports no write there.
+No code changes after this round. The loop is not closed: a full-loop change needs two rounds in a row without non-trivial fixes, and round 1's were non-trivial. Round 3 goes to Claude, on the same code. The reviewer reports that some of its first setup and read-only commands ran with the real HOME; it reports no write there.
