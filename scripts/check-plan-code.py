@@ -786,16 +786,17 @@ DATA_PATHS = {
     # was seen on reviews, asks and the three single files; it does not touch plans or specs, so those two lists rest
     # on the two audits and the deletion run. A target doing ANY of the three is a READER, so these lists are wider
     # than #978's and #980's openers. Before: one review file selected 78 manifests, a documents-only diff 93 of 126.
-    #   - this script is a declared reader (it copies the tree it stages) although, as the harness, it is never a NAMER.
+    #   - NOT listed: this script. Its suite copies these files into the tree it stages, so the audit saw it open them,
+    #     but its outcome does not depend on them: 738 of 738 with the 7,505 files' text replaced by one word, and with
+    #     the real text (2026-12-27, macOS, two staged trees).
     #   - a target that only NAMES a file of a tree is not selected, unlike #980's: the audit covered every file in it.
     #   - left out: `docs/memory/` (no merge of the last 120 touched it) and undated pages of `docs/explainers/`.
     # ⚠ The BOUND above holds for these keys too: a target ALREADY in the pin that starts reading does not move it
     # (backlog #979). Unlike #980's dated pages, a new DIRECTORY LEVEL is covered: `/**` is any depth.
     "docs/reviews/**": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-decision-scheme.py",
-                   "scripts/check-merge-ready.py", "scripts/check-plan-code.py", "scripts/check-review-decision.py",
-                   "scripts/check-review-recorded.py", "scripts/codex-review.py", "scripts/gen-features-page.py",
-                   "scripts/strace_reads.py"}),
+                   "scripts/check-merge-ready.py", "scripts/check-review-decision.py", "scripts/check-review-recorded.py",
+                   "scripts/codex-review.py", "scripts/gen-features-page.py", "scripts/strace_reads.py"}),
         DOCS_HOLDERS,
     ),
     "docs/superpowers/plans/**": (
@@ -813,7 +814,7 @@ DATA_PATHS = {
         DOCS_HOLDERS,
     ),
     "docs/asks/**": (
-        frozenset({"scripts/check-canonical-source.py", "scripts/check-plan-code.py", "scripts/regen-pages.py"}),
+        frozenset({"scripts/check-canonical-source.py", "scripts/regen-pages.py"}),
         DOCS_HOLDERS,
     ),
     "docs/marketplace/spend-log.md": (
@@ -821,8 +822,7 @@ DATA_PATHS = {
         NAMED_FILE_HOLDERS,
     ),
     "docs/roadmap-to-launch.md": (
-        frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py",
-                   "scripts/check-plan-code.py"}),
+        frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py"}),
         NAMED_FILE_HOLDERS | {"scripts/backfill-work-lines.py", "scripts/begin-plan.py",
                               "scripts/check-compaction-boundary.py", "scripts/check-docs.py",
                               "scripts/check-gate-falsifiability.py", "scripts/check-plan-progress.py",
@@ -830,8 +830,8 @@ DATA_PATHS = {
                               "scripts/mkt_seed_repo.py"},
     ),
     "docs/goal-threads.md": (
-        frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py", "scripts/check-plan-code.py",
-                   "scripts/gen-goals-page.py", "scripts/goal-tree.py", "scripts/regen-pages.py"}),
+        frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py", "scripts/gen-goals-page.py",
+                   "scripts/goal-tree.py", "scripts/regen-pages.py"}),
         NAMED_FILE_HOLDERS,
     ),
 }
@@ -1193,7 +1193,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         if key is None:
             continue
         declared, pinned = data[key]
-        gone = sorted(declared - sources.keys())   # backlog #1087: the harness may be a declared READER; it is never a NAMER
+        gone = sorted(declared - readers.keys())
         live = _data_literal_holders(key, readers, mods)
         # backlog #980: a page under a DIRECTORY key also selects the targets that NAME it (path or file name) —
         # r1 CL-L2: over `mods`, closed over imports, so a target importing a helper that names the page is selected
@@ -1238,7 +1238,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
                 continue
             # r1 CM1: STALE — the ordinary rules below apply, and the declared readers that are still targets
             # are UNIONED in first: under a key rule 7's SHARED is a SAMPLE, which alone could omit them all.
-            for t in declared & sources.keys():
+            for t in declared & readers.keys():
                 picked.setdefault(t, []).append(path)
         if path in DEPENDENCY_MANIFESTS:
             if sample_key:   # backlog #978: SAMPLED below, like the harness
@@ -10413,20 +10413,21 @@ def _self_test_body() -> int:
          [_string_text(x) for x in ('"""Doc."""\n# c\nX = f"{d}/p.html"  # q\n', "Y = f\"{'a'}b\"\n", "X = '\n")],
          ['"""Doc."""\nf"/p.html"', "'a'\nf\"b\"", "X = '\n"])
     # ── backlog #1087: a TREE key (ending `/**`) declares EVERY file under it, at any depth ────────────────────────
-    # The six quoters of `docs` again; v1 opens the review files, v2 names one of them, and the harness is a
-    # declared reader too (it copies the tree it stages).
+    # The six quoters of `docs` again; v1 and v3 open the review files, v2 names one of them, and the
+    # harness, which quotes nothing here, is never selected.
     _VS = {t: s for t, s in _ES.items() if "check-n" in t}
     _VS.update({"scripts/check-v1.py": "for p in (ROOT / 'docs' / 'reviews').rglob('*'): pass\n",
-                "scripts/check-v2.py": "P = 'docs/reviews/claude/old-r1.md'\n", "scripts/check-plan-code.py": ""})
-    _VR = frozenset({"scripts/check-v1.py", "scripts/check-plan-code.py"})
+                "scripts/check-v2.py": "P = 'docs/reviews/claude/old-r1.md'\n",
+                "scripts/check-v3.py": "X = sorted((ROOT / 'docs/reviews').glob('*/*'))\n", "scripts/check-plan-code.py": ""})
+    _VR = frozenset({"scripts/check-v1.py", "scripts/check-v3.py"})
     _VALL = frozenset(t for t in _VS if t != "scripts/check-plan-code.py")
     _VD = {"docs/reviews/**": (_VR, _VALL)}
 
     def _vsel(changed, key=None, data=_VD, src=_VS):
         return select_manifests("pull_request", changed, "w", src, _H, sample_key=key, data=data)
     _VP = ["docs/reviews/new-r1.md", "docs/reviews/claude/new-r1-claude.md", "docs/reviews/a/b/log.jsonl"]
-    case("⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, the "
-         "harness among them, with no key and under two keys",
+    case("⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, "
+         "with no key and under two keys",
          [_vsel(c, k)[0] for c in ([_VP[0]], [_VP[1]], [_VP[2]], _VP) for k in (None, _SK1, _SK2)], [_VR] * 12)
     _VND = ["docs/reviewsx/new-r1.md", "docs/reviews.md", "docs/a/reviews/new-r1.md", "docs/new-r1.md"]
     case("⛔ #1087: a path that is NOT under the declared tree keeps the old selection — a look-alike folder, a file "
@@ -10437,7 +10438,7 @@ def _self_test_body() -> int:
          _vsel(["docs/reviews/claude/old-r1.md"])[0], _VR)
     _VT = dict(_VS, **{"scripts/check-t.py": "X = ROOT / 'docs'\n"})
     case("⛔ #1087: a STALE tree declaration fails SAFE and LOUD — a new quoter of `docs`, or a declared reader gone: "
-         "every quoter of `docs` AND the declared readers, the harness included; under a key too",
+         "every quoter of `docs` AND the declared readers; under a key too",
          [(s[0], any(l.startswith("stale: the DATA declaration of docs/reviews/** ") for l in s[1])) for s in (
              _vsel([_VP[1]], src=_VT), _vsel([_VP[1]], data={"docs/reviews/**": (_VR | {"scripts/check-gone.py"}, _VALL)}),
              )] + [_VR <= (_vsel([_VP[1]], f"{k:040x}", src=_VT)[0] or set()) for k in range(4)],
@@ -10532,7 +10533,7 @@ def _self_test_body() -> int:
     _rd = {t: s for t, s in _rs.items() if t not in _rh}
     case("⭐ #978 on the real tree: the DATA declaration of docs/backlog.md is current — its literal holders "
          "equal the pin, and every declared reader is a target",
-         [(_data_literal_holders(_p, _rd) == _pin, sorted(_rdr - _rs.keys())) for _p, (_rdr, _pin) in DATA_PATHS.items()],
+         [(_data_literal_holders(_p, _rd) == _pin, sorted(_rdr - _rd.keys())) for _p, (_rdr, _pin) in DATA_PATHS.items()],
          [(True, [])] * len(DATA_PATHS))
     case("⭐ #978 on the real tree: a backlog-only diff selects the 5 declared readers, not the WHOLE manifest",
          _rsel("docs/backlog.md"), DATA_PATHS["docs/backlog.md"][0])
@@ -10550,7 +10551,7 @@ def _self_test_body() -> int:
     # dropping one from `DATA_PATHS` goes red: fewer than the measured readers is the one failure this must not have.
     _R1087 = {
         "docs/reviews/claude/2099-r1-claude.md":
-            "check-canonical-source check-decision-scheme check-merge-ready check-plan-code check-review-decision "
+            "check-canonical-source check-decision-scheme check-merge-ready check-review-decision "
             "check-review-recorded codex-review gen-features-page strace_reads",
         "docs/superpowers/plans/2099-01-01-x.md":
             "check-canonical-source check-explain-waves check-features check-page-types check-shipping-sets "
@@ -10558,11 +10559,11 @@ def _self_test_body() -> int:
         "docs/superpowers/specs/2099-01-01-x.md":
             "check-anon-exposure check-canonical-source check-explain-waves check-features check-page-types "
             "check-review-recorded check-shipping-sets check-storage-independence gen-features-page gen-goals-page",
-        "docs/asks/2099-01-01-x.md": "check-canonical-source check-plan-code regen-pages",
+        "docs/asks/2099-01-01-x.md": "check-canonical-source regen-pages",
         "docs/marketplace/spend-log.md": "check-canonical-source",
-        "docs/roadmap-to-launch.md": "check-canonical-source check-explain-waves check-plan-code",
+        "docs/roadmap-to-launch.md": "check-canonical-source check-explain-waves",
         "docs/goal-threads.md":
-            "check-canonical-source check-features check-plan-code gen-goals-page goal-tree regen-pages"}
+            "check-canonical-source check-features gen-goals-page goal-tree regen-pages"}
     _r1087 = {p: frozenset(f"scripts/{t}.py" for t in v.split()) for p, v in _R1087.items()}
     case("⭐ #1087 on the real tree: each record file selects EXACTLY the readers the audit measured — one review file "
          "selected 77 manifests before",

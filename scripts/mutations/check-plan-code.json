@@ -5246,7 +5246,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        gone = sorted(declared - sources.keys())",
+        "        gone = sorted(declared - readers.keys())",
         "        gone = []"
       ]
     ],
@@ -5416,7 +5416,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "            for t in declared & sources.keys():",
+        "            for t in declared & readers.keys():",
         "            for t in ():"
       ]
     ],
@@ -5625,7 +5625,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, the harness among them, with no key and under two keys"
+      "⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, with no key and under two keys"
     ]
   },
   {
@@ -5639,32 +5639,6 @@
     ],
     "expect": [
       "⛔ #1087: a path that is NOT under the declared tree keeps the old selection — a look-alike folder, a file named like the folder, the same folder name elsewhere, the parent"
-    ]
-  },
-  {
-    "name": "backlog #1087: the harness, a declared reader, counts as gone, so every declaration listing it is always stale",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "declared - sources.keys())",
-        "declared - readers.keys())"
-      ]
-    ],
-    "expect": [
-      "⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, the harness among them, with no key and under two keys"
-    ]
-  },
-  {
-    "name": "backlog #1087: a STALE declaration drops the harness from the readers it keeps",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "declared & sources.keys():",
-        "declared & readers.keys():"
-      ]
-    ],
-    "expect": [
-      "⛔ #1087: a STALE tree declaration fails SAFE and LOUD — a new quoter of `docs`, or a declared reader gone: every quoter of `docs` AND the declared readers, the harness included; under a key too"
     ]
   },
   {
@@ -5698,8 +5672,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "\"scripts/check-merge-ready.py\", \"scripts/check-plan-code.py\"",
-        "\"scripts/check-plan-code.py\""
+        "\"scripts/check-merge-ready.py\", \"scripts/check-review-decision.py\"",
+        "\"scripts/check-review-decision.py\""
       ]
     ],
     "expect": [
