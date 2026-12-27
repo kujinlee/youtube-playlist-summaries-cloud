@@ -224,6 +224,18 @@ def wave_tree(n: int, src: Path, dst: Path, extra=(), drop=(), files=None) -> Pa
     return _copy(src, dst, (rels | set(extra)) - set(drop), files)
 
 
+def _map_files(dst: Path) -> Path:
+    """For the self-test: the map and every path it lists, copied from this repository, with no git repository. A case that
+    builds a wave's tree gives it to `_commit` first: the mutation harness runs this suite in a copy git does not know."""
+    for rel in [MAP] + sorted({f for c in json.loads((REPO / MAP).read_text())["components"] for f in c.get("files", [])}):
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        if rel.endswith("/"):
+            shutil.copytree(REPO / rel, dst / rel, dirs_exist_ok=True)
+        elif (REPO / rel).is_file():
+            shutil.copy2(REPO / rel, dst / rel)
+    return dst
+
+
 def tracked_tree(src: Path, dst: Path, drop=()) -> Path:
     """A git repository holding every tracked file of the source, minus `drop`."""
     return _copy(src, dst, set(_css().tracked(src)) - set(drop), None)
@@ -6859,15 +6871,7 @@ def _self_test_body() -> int:
             """The map and every path it lists, copied with no git repository: the map reads, then `component_files`
             -> `tracked()` raises `CannotRun` (Codex H2 reproduced it in a `git archive` copy)."""
             src = work / "nongit-src"
-            if not src.exists():
-                for rel in [MAP] + sorted({f for c in json.loads((REPO / MAP).read_text())["components"]
-                                           for f in c.get("files", [])}):
-                    (src / rel).parent.mkdir(parents=True, exist_ok=True)
-                    if rel.endswith("/"):
-                        shutil.copytree(REPO / rel, src / rel, dirs_exist_ok=True)
-                    elif (REPO / rel).is_file():
-                        shutil.copy2(REPO / rel, src / rel)
-            return src
+            return src if src.exists() else _map_files(src)
         case("acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no "
              "traceback (S7 r1, Codex H2)",
              lambda: (lambda g: (g.rc, [l.split(":")[0] + (": git ls-files" if "git ls-files" in l else "")
@@ -8023,8 +8027,9 @@ def _self_test_wave3(case):
         from concurrent.futures import ThreadPoolExecutor
         with (tempfile.TemporaryDirectory(prefix="w3-words-") as here, tempfile.TemporaryDirectory(prefix="w3-words-") as there,
               ThreadPoolExecutor(2) as pool):
-            building = (pool.submit(lambda: w3_first(Ctx(REPO, Path(here)), "first")),
-                        pool.submit(lambda: w3_first(Ctx(REPO, Path(there)), "second")))
+            src = _commit(_map_files(Path(here) / "src"))
+            building = (pool.submit(lambda: w3_first(Ctx(src, Path(here)), "first")),
+                        pool.submit(lambda: w3_first(Ctx(src, Path(there)), "second")))
             one, two = (page.result() for page in building)
         more = {**two, "html": two["html"].replace("<footer>", "<footer><p>Our own team meets here.</p>")}
         return [w3_held_rule({"worlds": [one, two], "held": WAVE3_HELD_WORDS}),
