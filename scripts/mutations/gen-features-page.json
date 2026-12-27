@@ -1390,5 +1390,60 @@
    ]
   ],
   "expect": "explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog generator, and in --fragment-only; the path a run names is the one it wrote"
+ },
+ {
+  "name": "explain wave 3 cut M: a page is built outside only_pages, so it links to pages that are not there",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    with page_markup.only_pages([*there, \"features\"] if beside else None):\n",
+    "    if True:\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: the first page in an empty root links to none of the backlog, goals and goal tree pages; each node heading shows the words goals and goal-tree, each open row its text, and no row is called missing"
+ },
+ {
+  "name": "explain wave 3 cut M: a page written elsewhere links only to the pages in the page root",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    there = pages_beside(out.parent) if beside else []\n",
+    "    beside, there = True, pages_beside(default_out().parent)\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: --out and --fragment-only link to all three pages, each right after a build in the same process that linked to none"
+ },
+ {
+  "name": "explain wave 3 cut M: links are limited only when EXPLAINER_SERVE_ROOT is set",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    beside = args.out is None and not args.fragment_only\n",
+    "    beside = args.out is None and not args.fragment_only and bool(os.environ.get(\"EXPLAINER_SERVE_ROOT\"))\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page among them, or is not printed when there is no rest"
+ },
+ {
+  "name": "explain wave 3 cut M: a page whose symlink leaves the page root counts as there",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "page.is_relative_to(root)\n            and",
+    "True\n            and"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page among them, or is not printed when there is no rest"
+ },
+ {
+  "name": "explain wave 3 cut M: a page's symlink to a file that is no page counts as there",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            and page.suffix.lower() == \".html\"]\n",
+    "            ]\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page among them, or is not printed when there is no rest"
  }
 ]

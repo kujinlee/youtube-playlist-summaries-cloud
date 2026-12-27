@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 336 cases
+    python3 scripts/page_markup.py --self-test  # 340 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -70,6 +70,7 @@ the self-test cannot go vacuous without `--mutate .` reporting a survivor.
 from __future__ import annotations
 
 import bisect
+import contextlib
 import datetime
 import functools
 import html as _html
@@ -79,6 +80,7 @@ import re
 import stat
 import string
 import sys
+from collections.abc import Iterable
 from html.parser import HTMLParser
 from typing import NamedTuple
 
@@ -126,6 +128,9 @@ REPO: str | None = None
 # 13 dangling links of round 1 were citations of rows that never existed. Set once by a generator's
 # entry point (`use_rows`), from the rows `gen-backlog-page.parse` reads.
 ROWS: frozenset[int] | None = None
+
+# The pages `key_link` may link to, or None: every page. Only `only_pages` sets it, for the length of a `with` block.
+_PAGES: frozenset[str] | None = None
 
 
 def _em_close(s: str, i: int) -> int:
@@ -245,9 +250,27 @@ def thread_id(key: str) -> str:
     return f"t-{key}"
 
 
+@contextlib.contextmanager
+def only_pages(names: Iterable[str] | None):
+    """Inside its `with` block a link is drawn only to these pages, each named as in its address (`goals` for `/goals`);
+    None is every page. Leaving the block, by an exception too, puts back what held before it: many generators share
+    this module in one process, and one's pages are not another's."""
+    global _PAGES
+    before, _PAGES = _PAGES, None if names is None else frozenset(names)
+    try:
+        yield
+    finally:
+        _PAGES = before
+
+
+def page_absent(name: str) -> bool:
+    """Whether a link to the page `name` would lead nowhere, by the `only_pages` block this runs in."""
+    return _PAGES is not None and name not in _PAGES
+
+
 def key_link(kind: str, key, repo: str | None = None, *, view: str | None = None) -> str | None:
     """THE ONE place an href to a key's home page is built (backlog #470). The href, or None when
-    no honest link exists — the caller then renders the key as plain text.
+    no honest link exists, its page being absent (`only_pages`) included — the caller then renders the key as plain text.
 
     kind: `backlog` (row number) · `PR` (number; needs `repo`) · `node` (slug; needs `view`, one of
     `NODE_VIEWS`) · `thread` (`backlog-N` / `pr-N`) · `page` (an explain page's file name, `/<name>`; never a
@@ -259,15 +282,18 @@ def key_link(kind: str, key, repo: str | None = None, *, view: str | None = None
     key = str(key)
     if kind == "node":
         _view(view)
-        return f"/{view}#{node_id(key)}" if SLUG.fullmatch(key) else None
+        return f"/{view}#{node_id(key)}" if SLUG.fullmatch(key) and not page_absent(view) else None
     if kind == "backlog":
-        return f"/backlog-table#i{key}" if key.isdigit() and not missing_row(kind, key) else None
+        there = key.isdigit() and not missing_row(kind, key) and not page_absent("backlog-table")
+        return f"/backlog-table#i{key}" if there else None
     if kind == "PR":
         return f"https://github.com/{repo}/pull/{key}" if repo and key.isdigit() else None
     if kind == "thread":
-        return f"/goal-tree#{thread_id(key)}" if re.fullmatch(r"(?:backlog|pr)-\d+", key) else None
+        there = re.fullmatch(r"(?:backlog|pr)-\d+", key) and not page_absent("goal-tree")
+        return f"/goal-tree#{thread_id(key)}" if there else None
     if kind == "page":
-        return f"/{key}" if PAGE_NAME.fullmatch(key) and not key.endswith(".fragment.html") else None
+        there = PAGE_NAME.fullmatch(key) and not key.endswith(".fragment.html") and not page_absent(key)
+        return f"/{key}" if there else None
     raise ValueError(f"key_link: unknown key kind {kind!r}")
 
 
@@ -1450,6 +1476,7 @@ def _self_test_body() -> int:
         nonlocal passed
         if got == want:
             passed += 1
+            print(f"  ok     {label}")
         else:
             failures.append(f"  [FAIL] {label}: got {got!r} want {want!r}")
 
@@ -1603,6 +1630,50 @@ def _self_test_body() -> int:
     case("thread_id: the id is the key, prefixed", thread_id("pr-3"), "t-pr-3")
     case("key_link: the thread link and the tree's emitted id agree",
          key_link("thread", "backlog-7").split("#", 1)[1], thread_id("backlog-7"))
+    # A page that is not there gets no link, for the length of the block only.
+    def _in(names, *keys) -> list:
+        with only_pages(names):
+            return [key_link(kind, key, view=view) for kind, key, view in keys]
+    case("explain wave 3 cut M: key_link gives a backlog row its link, and None inside only_pages without the backlog page",
+         [_in(None, ("backlog", 5, None), ("backlog", 12, None)), _in({"features"}, ("backlog", 5, None)),
+          _in(["backlog-table"], ("backlog", 12, None)), key_link("backlog", 7)],
+         [["/backlog-table#i5", "/backlog-table#i12"], [None], ["/backlog-table#i12"], "/backlog-table#i7"])
+    _five = (("node", "dev-speed", "goals"), ("node", "dev-speed", "features"), ("node", "x", "goal-tree"),
+             ("thread", "pr-20", None), ("page", "2026-01-01-topic-a.html", None))
+    case("explain wave 3 cut M: key_link gives a node on each view, a thread and an explain page their links, and None "
+         "inside only_pages for each whose page is not named",
+         [_in(None, *_five), _in({"features"}, *_five), _in({"goal-tree", "2026-01-01-topic-a.html"}, *_five)],
+         [["/goals#goal-dev-speed", "/features#goal-dev-speed", "/goal-tree#goal-x", "/goal-tree#t-pr-20",
+           "/2026-01-01-topic-a.html"], [None, "/features#goal-dev-speed", None, None, None],
+          [None, None, "/goal-tree#goal-x", "/goal-tree#t-pr-20", "/2026-01-01-topic-a.html"]])
+    def _after(leave) -> list:
+        with only_pages({"goals"}):
+            try:
+                with only_pages(set()):
+                    within = page_absent("goals"), page_absent("goal-tree")
+                    leave()
+            except KeyError:
+                pass
+            return [within, (page_absent("goals"), page_absent("goal-tree"))]
+    case("explain wave 3 cut M: leaving an only_pages block, by its end or by an exception, puts back what held before it",
+         [_after(dict), _after(lambda: {}["x"]), page_absent("goal-tree")], [[(True, True), (False, True)]] * 2 + [False])
+    def _inside(there, missing) -> tuple:
+        global ROWS
+        saved, ROWS = ROWS, frozenset([there])
+        try:
+            with only_pages(set()):
+                try:
+                    said = str(key_link("node", "x", view="nope"))
+                except ValueError:
+                    said = "raised"
+                return (said, key_html("PR", 20, "PR 20", "o/r"), key_html("backlog", there, f"row {there}"),
+                        key_html("backlog", missing, f"row {missing}"))
+        finally:
+            ROWS = saved
+    case("explain wave 3 cut M: inside only_pages an unknown view still raises, a PR keeps its GitHub link, and a row whose "
+         "page is absent is plain text, while a row that does not exist keeps its mark",
+         _inside(5, 99), ("raised", '<a href="https://github.com/o/r/pull/20">PR 20</a>', "row 5",
+                          f'<span class="{MISSING_CLASS}" title="no such backlog row">row 99</span>'))
     case("key_link: a non-numeric backlog key is no link", key_link("backlog", "5a"), None)
     case("key_link: a non-numeric PR key is no link", key_link("PR", "x", "o/r"), None)
     case("key_link: a thread key of another kind is no link", key_link("thread", "issue-3"), None)

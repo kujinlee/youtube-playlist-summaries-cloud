@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 356 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 358 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -222,6 +222,18 @@ def wave_tree(n: int, src: Path, dst: Path, extra=(), drop=(), files=None) -> Pa
     except (css.Refused, css.CannotRun) as e:     # backlog #789: BOTH become NotRun here, at the seam
         raise NotRun(f"the map {MAP} is refused or cannot be read: {e}") from e
     return _copy(src, dst, (rels | set(extra)) - set(drop), files)
+
+
+def _map_files(dst: Path) -> Path:
+    """For the self-test: the map and every path it lists, copied from this repository, with no git repository. A case that
+    builds a wave's tree gives it to `_commit` first: the mutation harness runs this suite in a copy git does not know."""
+    for rel in [MAP] + sorted({f for c in json.loads((REPO / MAP).read_text())["components"] for f in c.get("files", [])}):
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        if rel.endswith("/"):
+            shutil.copytree(REPO / rel, dst / rel, dirs_exist_ok=True)
+        elif (REPO / rel).is_file():
+            shutil.copy2(REPO / rel, dst / rel)
+    return dst
 
 
 def tracked_tree(src: Path, dst: Path, drop=()) -> Path:
@@ -2794,7 +2806,31 @@ WAVE3_CUTS = {"J": ("scripts/gen-features-page.py", "scripts/explainer-serve.py"
               "K": ("scripts/gen-features-page.py", "scripts/brief-compose.py", "scripts/gen-backlog-page.py"),
               "M": ("scripts/page_markup.py", "scripts/gen-features-page.py")}
 W3_TRAY_PAIR = ("scripts/brief-compose.py", "scripts/gen-backlog-page.py")
-WAVE3_HELD_WORDS: tuple = ()       # P6 (g): Task 4 writes the page's own words here, for a person to read
+# P6 (g): every piece of its own text a first page may show, as `own_words` reads it: without the project's names and
+# rows, and without numbers, so `python3` reads `python`. A person reads this list. Add a piece only when it is true on
+# the page of a project that has nothing yet; a sentence about this repository is a defect of the page.
+WAVE3_HELD_WORDS = (
+    "A node marked", ". A node says what it is", "built", "Built .", "built,", "claims no area — gaps not counted",
+    "Close", "closed", "declared absences", "docs/features.md", "expected-because:", "Features", "for",
+    "fragment(s)", "gap ( ·)", "gaps", "gaps ( ·)", "generated", "goals goal-tree",
+    "is a row with no severity mark", "is information, not a gap in the page.", "Known gaps", "nodes,",
+    "“Not built”", "open in its subtree", "python scripts/gen-features-page.py", "Refresh", "· Rendered by",
+    "scripts/gen-features-page.py", "Send", "shared · counted under", "Theme", "Total", "Tree:", "Trunk",
+    ("A necessary feature that does not exist has no spec, no row and no code; a page that only rendered what "
+     "exists could never show it. The one-line"),
+    ("A review attaches when its filename stem contains the node slug; a commit attaches when the slug, or two"
+     " of its identifying words, appear in the subject. Neither can claim completeness — they are shown as "
+     "links rather than as a count, so what matched is visible and judgeable."),
+    "Derived from docs/features.md · nothing here is a second copy",
+    ("; everything beneath it — gaps, decisions, specs, reviews, changes — is derived from declarations those "
+     "fragments already carry."),
+    "Feature tree · each line counts the open gaps its node is primary for · select a line to open its card",
+    "is the only barrier to entry, and it is deliberately the only one.",
+    "One folded card per node of the feature tree, indexed below.",
+    "Open backlog rows, by trunk and severity — each row counted once, under its primary node ·",
+    "This page is as old as that. Build it again with",
+    "Two of the six sources are keyword matches, and are lower bounds.",
+)
 WAVE3_ALLOW = (*WAVE2_ALLOW, "cp")   # `cp`: P3 runs the refusal's own copy command unchanged
 FEATURES_GEN = "scripts/gen-features-page.py"
 FEATURES = "docs/features.md"
@@ -3745,8 +3781,9 @@ W3_OK_LINE = re.compile(r"^  ok     (.+)$", re.M)
 
 
 def expect_names(entries) -> list:
-    """Every case name the entries' `expect` fields hold: a string gives one, a list gives each (r4 CL-2)."""
-    return [n for m in entries for n in ([m["expect"]] if isinstance(m["expect"], str) else m["expect"])]
+    """Every case name the entries' `expect` fields hold: a string gives one, a list gives each (r4 CL-2), none gives none."""
+    return [n for m in entries if m.get("expect")
+            for n in ([m["expect"]] if isinstance(m["expect"], str) else m["expect"])]
 
 
 def fetch_w3_mutations(ctx, present=wave3_base_present):
@@ -3891,12 +3928,13 @@ WAVE3_TARGETS: list = [
     Target("w3-mutations-grew", fetch_w3_mutations, w3_mutations_rule),
     Target("w3-keeps-tray-page", fetch_w3_keeps, w3_keeps_rule),
 ]
-# W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). Each later task
-# adds the targets its cut turns MET; until then a MET one outside the list exits 1 (the ratchet).
+# W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
+# holds every target of wave 3; a target added later that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
                   "w3-home-page-unchanged", "w3-template-shipped", "w3-root-settings", "w3-page-under-project-root",
                   "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
-                  "w3-own-words", "w3-keeps-tray-page")
+                  "w3-own-words", "w3-keeps-tray-page", "w3-links-present-only", "w3-held-words",
+                  "w3-mutations-grew")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
@@ -6833,15 +6871,7 @@ def _self_test_body() -> int:
             """The map and every path it lists, copied with no git repository: the map reads, then `component_files`
             -> `tracked()` raises `CannotRun` (Codex H2 reproduced it in a `git archive` copy)."""
             src = work / "nongit-src"
-            if not src.exists():
-                for rel in [MAP] + sorted({f for c in json.loads((REPO / MAP).read_text())["components"]
-                                           for f in c.get("files", [])}):
-                    (src / rel).parent.mkdir(parents=True, exist_ok=True)
-                    if rel.endswith("/"):
-                        shutil.copytree(REPO / rel, src / rel, dirs_exist_ok=True)
-                    elif (REPO / rel).is_file():
-                        shutil.copy2(REPO / rel, src / rel)
-            return src
+            return src if src.exists() else _map_files(src)
         case("acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no "
              "traceback (S7 r1, Codex H2)",
              lambda: (lambda g: (g.rc, [l.split(":")[0] + (": git ls-files" if "git ls-files" in l else "")
@@ -7993,6 +8023,24 @@ def _self_test_wave3(case):
              own_words(world("site", ((1, "Sketch a screen"),), extra="<i>2026-12-25 21:44 · 1a9dbced6 · uncommitted changes</i>"
                              "<i>12 of 34</i>")) - own_words(a)), (READS, {"of"}))
 
+    def built_words():
+        from concurrent.futures import ThreadPoolExecutor
+        with (tempfile.TemporaryDirectory(prefix="w3-words-") as here, tempfile.TemporaryDirectory(prefix="w3-words-") as there,
+              ThreadPoolExecutor(2) as pool):
+            src = _commit(_map_files(Path(here) / "src"))
+            building = (pool.submit(lambda: w3_first(Ctx(src, Path(here)), "first")),
+                        pool.submit(lambda: w3_first(Ctx(src, Path(there)), "second")))
+            one, two = (page.result() for page in building)
+        more = {**two, "html": two["html"].replace("<footer>", "<footer><p>Our own team meets here.</p>")}
+        return [w3_held_rule({"worlds": [one, two], "held": WAVE3_HELD_WORDS}),
+                w3_held_rule({"worlds": [one, more], "held": WAVE3_HELD_WORDS}),
+                w3_held_rule({"worlds": [one, two], "held": (*WAVE3_HELD_WORDS, "A word on neither page")})]
+    case("explain wave 3 P6: the first pages this repository's generator builds in the two worlds show exactly the words of "
+         "WAVE3_HELD_WORDS; one sentence more on a page is named, and so is one held word no page shows", built_words,
+         [(True, f"{len(WAVE3_HELD_WORDS)} pieces of the page's own words, all held"),
+          (False, "1 shown and not held: 'Our own team meets here.'"),
+          (False, "1 held and not shown: 'A word on neither page'")])
+
     # ---- P7
     def tally(change=None):
         return {rel: (0, f"self-test: {n}/{n} passed") for rel, n in {**WAVE3_BASE_COUNTS, **(change or {})}.items()}
@@ -8071,6 +8119,25 @@ def _self_test_wave3(case):
              "replaced": less("counts", "scripts/page_markup.py", (20, 20)), "one of three": less("counts", FEATURES_GEN, (20, 21)),
              "the pair": {**grew, "counts": {**grew["counts"], one_: (20, 21), two_: (20, 19)}},
              "seven": less("counts", W3_INSTRUMENT, (20, 27))}), READS)
+
+
+    def fetched_names(**expects) -> list:
+        with tempfile.TemporaryDirectory(prefix="w3-lists-") as td:
+            lists = Path(td) / "scripts" / "mutations"
+            lists.mkdir(parents=True)
+            for rel in scripts:
+                stem = Path(rel).stem
+                named = expects.get(stem.replace("-", "_"), "a case")
+                (lists / f"{stem}.json").write_text(json.dumps([{"expect": named}, {"expect": None}, {"name": "no expect"}]))
+            (lists / "expected_mutations.py").write_text("EXPECTED_MUTATIONS = {}")
+            ctx = types.SimpleNamespace(src=Path(td), cache={"w3-suites": {}})
+            names = fetch_w3_mutations(ctx, present=lambda src: True)["new"]
+        return [names["scripts/page_markup.py"], names[two_]]
+    case("explain wave 3 P7: w3-mutations-grew reads a mutation that names one case, one that names a list of them, each "
+         "of the list a name of its own, and one that names none; without the base commit it reads none of them",
+         lambda: [fetched_names(gen_backlog_page=["first", "second"]), fetched_names(page_markup=["alone"], gen_backlog_page="one"),
+                  type(_raised_by(lambda: fetch_w3_mutations(Ctx(REPO, REPO), present=lambda src: False))).__name__],
+         [[["a case"], ["first", "second"]], [["alone"], ["one"]], "NotRun"])
 
     # ---- P8
     tray = "<p id=\"qbox\"></p>"
@@ -8202,10 +8269,10 @@ def _self_test_wave3(case):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
-    case("explain wave 3: WAVES holds wave 3, its subset and eighteen targets, each required id one of them; its acceptance is "
+    case("explain wave 3: WAVES holds wave 3, its subset and eighteen targets, every one of them required; its acceptance is "
          "rc 2 CANNOT RUN until Task 5; an unknown --require id is rc 2 naming it, and nothing runs",
          lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}),
-                  set(WAVE3_REQUIRED) - {t.id for t in WAVES[3].targets},
+                  set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets},
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: ")))(said_by("--wave", "3", "--acceptance", "--world", "/nowhere")),
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
