@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 730 cases
+    python3 scripts/check-plan-code.py --self-test          # 739 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -590,6 +590,8 @@ HARNESS_TREE = (
 #      declaration says so, keeps its declared readers, and falls through to rules 4-8 (r1 CM1).
 #      ⟳ backlog #980: a DIRECTORY key (`docs/explainers/`) declares the DATED pages directly in it
 #      (`DATED_PAGE`, `_data_key`): its readers, plus any target NAMING that page; standing pages are not dated
+#      ⟳ backlog #1087: a TREE key (`docs/reviews/**`) declares every file under it at any depth: the record files
+#      (reviews, plans, specs, asks, and three single files), whose readers were measured 2026-12-27
 #   ⟳ backlog #978 (owner 12-16): WITH a `sample_key`, rule 4, rule 7's SHARED and rule 8's unplaceable
 #      are SAMPLED exactly like rule 3 (the sample plus the manifests the diff names directly), not the
 #      WHOLE manifest; a manifest with no target (rule 6) stays the WHOLE manifest. No key -> as below.
@@ -649,7 +651,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # self-test case goes red until the declaration is re-measured.
 # ⚠ BOUND — the pin tracks QUOTED LITERALS, not READERS (r1 XM1 + CL1, FILED, not fixed). It cannot see:
 #   - a target that ALREADY quotes the name (15 of the 20 holders are not readers) STARTING to open it;
-#   - a NEW target that walks `docs/`, or builds the path without a quoted literal (an f-string);
+#   - a NEW target that builds the path without quoting `docs` (an f-string). One that walks `docs/` is seen since
+#     backlog #1087 r1 CL-1: a FILE key holds the quoters of its top-level directory too, as the other two kinds do;
 #   (⟳ backlog #980 r3 R3-CX-H1: a module a target IMPORTS quoting it is no longer unseen — a target holds when any
 #   module of its import closure does, or that closure cannot be resolved (`_reaching`). Pin 19 -> 60; the 41 added
 #   were in the #978 audit of every target, and the 2026-12-17 re-audit on the r3 fold finds the same 5 openers.)
@@ -668,39 +671,55 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # opens of the live backlog.md in its suite (control: check-features, 37).
 # ⟳ 2026-12-25, 65 -> 66: check-plan-gate-marker.py, a new target, joins as a HOLDER here and under `docs/explainers/`
 # (121 -> 122). The same audit saw 0 opens of the live backlog.md and of the live pages in its suite.
+# backlog #1087: the pin of EVERY key, written once: each target whose import closure quotes `docs` (or cannot be
+# resolved). r1 CL-1: a file key held only the quoters of its own name, so a new target walking `docs/` moved no pin.
+DOCS_HOLDERS = frozenset({
+    "scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
+    "scripts/backlog_status.py", "scripts/backlog_vocab.py", "scripts/batch-ci.py", "scripts/begin-plan.py",
+    "scripts/bounded_read.py", "scripts/brief-compose.py", "scripts/build-shipped-corpus.py",
+    "scripts/check-agent-large-read.py", "scripts/check-agent-long-call.py", "scripts/check-anchors.py",
+    "scripts/check-anon-exposure.py", "scripts/check-arch-findings.py", "scripts/check-ask-store.py",
+    "scripts/check-backlog-closure.py", "scripts/check-banner-armed.py", "scripts/check-canonical-source.py",
+    "scripts/check-catalog-coverage.py", "scripts/check-ci-watched.py", "scripts/check-claim-propagation.py",
+    "scripts/check-closing-table.py", "scripts/check-compaction-boundary.py", "scripts/check-decision-scheme.py",
+    "scripts/check-diff-coverage.py", "scripts/check-doc-citations.py", "scripts/check-docs.py",
+    "scripts/check-explain-waves.py", "scripts/check-explainer-delivery.py", "scripts/check-explainer-inventory.py",
+    "scripts/check-features.py", "scripts/check-fixture-git-isolation.py", "scripts/check-fixture-variation.py",
+    "scripts/check-function-revokes.py", "scripts/check-gate-falsifiability.py", "scripts/check-goal-status.py",
+    "scripts/check-group-claims.py", "scripts/check-guard-coverage.py", "scripts/check-handoff-path.py",
+    "scripts/check-hook-commands.py", "scripts/check-idle-stop.py", "scripts/check-inventory.py",
+    "scripts/check-live-schema.py", "scripts/check-main-drivable.py", "scripts/check-memory-index-budget.py",
+    "scripts/check-memory-link.py", "scripts/check-memory-shape.py", "scripts/check-merge-ready.py",
+    "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
+    "scripts/check-plan-file-tags.py", "scripts/check-plan-gate-marker.py", "scripts/check-plan-leak.py",
+    "scripts/check-plan-progress.py", "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
+    "scripts/check-publishability.py", "scripts/check-python-pin.py", "scripts/check-ratchet-contract.py",
+    "scripts/check-rc-contract.py", "scripts/check-reference-namespace.py", "scripts/check-regen-backlog-hook.py",
+    "scripts/check-regen-features-hook.py", "scripts/check-retired-references.py",
+    "scripts/check-review-decision.py", "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",
+    "scripts/check-rm-backup.py", "scripts/check-roadmap-consistency.py", "scripts/check-run-hook.py",
+    "scripts/check-selection-card.py", "scripts/check-selftest-counts.py", "scripts/check-sentinel-meanings.py",
+    "scripts/check-shipping-sets.py", "scripts/check-spend-log.py", "scripts/check-stalled-work.py",
+    "scripts/check-storage-grant-pin.py", "scripts/check-storage-independence.py", "scripts/check-surface-recall.py",
+    "scripts/check-sweep-growth.py", "scripts/check-test-counts.py", "scripts/check-theme-token-coverage.py",
+    "scripts/check-transcript-references.py", "scripts/check-unlinked-keys.py", "scripts/check-usage-pace.py",
+    "scripts/check-vocabulary-collisions.py", "scripts/ci-capacity.py", "scripts/ci-durations.py",
+    "scripts/codex-frontier-model.py", "scripts/codex-review.py", "scripts/compaction-state.py",
+    "scripts/explainer-serve.py", "scripts/fixture_git.py", "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py",
+    "scripts/gen-features-page.py", "scripts/gen-goals-page.py", "scripts/gen-status-ask-page.py",
+    "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py",
+    "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py", "scripts/page_markup.py",
+    "scripts/peer-sites.py", "scripts/pre-ci-gates.py", "scripts/prune-merged-worktrees.py",
+    "scripts/push-command.py", "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py",
+    "scripts/session-state.py", "scripts/start-full-sweep.py", "scripts/strace_reads.py", "scripts/suite_parts.py",
+    "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
+    "scripts/with-db.py"})
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
                    "scripts/check-page-types.py", "scripts/gen-backlog-page.py",
                    "scripts/gen-features-page.py"}),
-        frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
-                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/begin-plan.py", "scripts/bounded_read.py",
-                   "scripts/brief-compose.py", "scripts/check-anchors.py", "scripts/check-backlog-closure.py",
-                   "scripts/check-banner-armed.py", "scripts/check-ci-watched.py", "scripts/check-closing-table.py",
-                   "scripts/check-compaction-boundary.py",
-                   "scripts/check-decision-scheme.py", "scripts/check-doc-citations.py", "scripts/check-docs.py",
-                   "scripts/check-explain-waves.py", "scripts/check-explainer-inventory.py",
-                   "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
-                   "scripts/check-fixture-variation.py", "scripts/check-goal-status.py",
-                   "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
-                   "scripts/check-inventory.py", "scripts/check-main-drivable.py", "scripts/check-merge-ready.py",
-                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-gate-marker.py",
-                   "scripts/check-plan-leak.py",
-                   "scripts/check-plan-progress.py",
-                   "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
-                   "scripts/check-retired-references.py", "scripts/check-review-decision.py",
-                   "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",
-                   "scripts/check-selftest-counts.py", "scripts/check-shipping-sets.py", "scripts/check-spend-log.py",
-                   "scripts/check-stalled-work.py", "scripts/check-theme-token-coverage.py",
-                   "scripts/check-transcript-references.py", "scripts/check-unlinked-keys.py",
-                   "scripts/ci-capacity.py", "scripts/codex-review.py", "scripts/compaction-state.py",
-                   "scripts/explainer-serve.py", "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py",
-                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
-                   "scripts/gen-status-ask-page.py", "scripts/goal-tree.py",
-                   "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
-                   "scripts/page_markup.py", "scripts/pre-ci-gates.py", "scripts/prune-merged-worktrees.py",
-                   "scripts/record-review-verdict.py",
-                   "scripts/regen-pages.py", "scripts/session-state.py"}),
+        DOCS_HOLDERS,
     ),
     # ── backlog #980: a DIRECTORY key (ending `/`) declares the DATED pages directly in it (`DATED_PAGE`) ──────
     # Measured 2026-12-16 on 073c40b33: a diff of one new dated page and its fragment selected 74 of 118, every
@@ -733,57 +752,60 @@ DATA_PATHS = {
     "docs/explainers/": (
         frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
                    "scripts/gen-backlog-page.py", "scripts/goal-tree.py"}),
-        frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
-                   "scripts/backlog_status.py", "scripts/backlog_vocab.py", "scripts/batch-ci.py",
-                   "scripts/begin-plan.py",
-                   "scripts/bounded_read.py", "scripts/brief-compose.py", "scripts/build-shipped-corpus.py",
-                   "scripts/check-agent-large-read.py", "scripts/check-agent-long-call.py",
-                   "scripts/check-anchors.py", "scripts/check-anon-exposure.py", "scripts/check-arch-findings.py",
-                   "scripts/check-ask-store.py", "scripts/check-backlog-closure.py", "scripts/check-banner-armed.py",
-                   "scripts/check-canonical-source.py", "scripts/check-catalog-coverage.py",
-                   "scripts/check-ci-watched.py", "scripts/check-claim-propagation.py",
-                   "scripts/check-closing-table.py", "scripts/check-compaction-boundary.py",
-                   "scripts/check-decision-scheme.py", "scripts/check-diff-coverage.py",
-                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-explain-waves.py",
-                   "scripts/check-explainer-delivery.py", "scripts/check-explainer-inventory.py",
-                   "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
-                   "scripts/check-fixture-variation.py", "scripts/check-function-revokes.py",
-                   "scripts/check-gate-falsifiability.py", "scripts/check-goal-status.py",
-                   "scripts/check-group-claims.py", "scripts/check-guard-coverage.py",
-                   "scripts/check-handoff-path.py", "scripts/check-hook-commands.py", "scripts/check-idle-stop.py",
-                   "scripts/check-inventory.py", "scripts/check-live-schema.py", "scripts/check-main-drivable.py",
-                   "scripts/check-memory-index-budget.py", "scripts/check-memory-link.py",
-                   "scripts/check-memory-shape.py", "scripts/check-merge-ready.py", "scripts/check-page-links.py",
-                   "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
-                   "scripts/check-plan-file-tags.py", "scripts/check-plan-gate-marker.py",
-                   "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
-                   "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
-                   "scripts/check-publishability.py", "scripts/check-python-pin.py",
-                   "scripts/check-ratchet-contract.py", "scripts/check-rc-contract.py",
-                   "scripts/check-reference-namespace.py", "scripts/check-regen-backlog-hook.py",
-                   "scripts/check-regen-features-hook.py",
-                   "scripts/check-retired-references.py", "scripts/check-review-decision.py",
-                   "scripts/check-review-recorded.py", "scripts/check-review-rounds.py", "scripts/check-rm-backup.py",
-                   "scripts/check-roadmap-consistency.py", "scripts/check-run-hook.py",
-                   "scripts/check-selection-card.py", "scripts/check-selftest-counts.py",
-                   "scripts/check-sentinel-meanings.py", "scripts/check-shipping-sets.py",
-                   "scripts/check-spend-log.py", "scripts/check-stalled-work.py",
-                   "scripts/check-storage-grant-pin.py", "scripts/check-storage-independence.py",
-                   "scripts/check-surface-recall.py", "scripts/check-sweep-growth.py", "scripts/check-test-counts.py",
-                   "scripts/check-theme-token-coverage.py", "scripts/check-transcript-references.py",
-                   "scripts/check-unlinked-keys.py", "scripts/check-usage-pace.py",
-                   "scripts/check-vocabulary-collisions.py", "scripts/ci-capacity.py", "scripts/ci-durations.py",
-                   "scripts/codex-frontier-model.py", "scripts/codex-review.py", "scripts/compaction-state.py",
-                   "scripts/explainer-serve.py", "scripts/fixture_git.py", "scripts/gates-for-pr.py",
-                   "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
-                   "scripts/gen-status-ask-page.py", "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
-                   "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py",
-                   "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/pre-ci-gates.py",
-                   "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
-                   "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
-                   "scripts/start-full-sweep.py", "scripts/strace_reads.py", "scripts/suite_parts.py", "scripts/suite_stop.py", "scripts/sweep-costs.py",
-                   "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
-                   "scripts/with-db.py"}),
+        DOCS_HOLDERS,
+    ),
+    # ── backlog #1087: the RECORD files. A TREE key (ending `/**`) declares EVERY file under it, at any depth ─────────
+    # Measured 2026-12-27 on 645a54922, macOS ONLY (not run on Linux): every one of the 126 targets' self-tests in a
+    # staged tree under an audit hook that also reaches children with a scrubbed environment or `-I` (a `.pth` in the
+    # interpreter's own site-packages), recording opens, folder listings AND existence checks. An audit of 2026-12-26
+    # with another hook gave the same lists, and no suite went red with the files it does not read deleted. The control
+    # was seen on reviews, asks and the three single files; it does not touch plans or specs, so those two lists rest
+    # on the two audits and the deletion run. A target doing ANY of the three is a READER, so these lists are wider
+    # than #978's and #980's openers. Before: one review file selected 78 manifests of 126.
+    #   - NOT listed: this script. Its suite copies these files into the tree it stages, so the audit saw it open them,
+    #     but its outcome does not depend on their TEXT: 738 of 738 with the 7,505 files' text replaced by one word, and
+    #     with the real text (2026-12-27, macOS, two staged trees). It does depend on their KIND: a dangling link under
+    #     `docs/reviews/` reds it, and ci.yml runs this self-test on every pull request, so that is not silent.
+    #   - a target that only NAMES a file of a tree is not selected, unlike #980's: the audit covered every file in it.
+    #   - left out: `docs/memory/` (no merge of the last 120 touched it) and undated pages of `docs/explainers/`.
+    # ⚠ The BOUND above holds for these keys too: a target ALREADY in the pin that starts reading does not move it
+    # (backlog #979). Unlike #980's dated pages, a new DIRECTORY LEVEL is covered: `/**` is any depth.
+    "docs/reviews/**": (
+        frozenset({"scripts/check-canonical-source.py", "scripts/check-decision-scheme.py",
+                   "scripts/check-merge-ready.py", "scripts/check-review-decision.py", "scripts/check-review-recorded.py",
+                   "scripts/codex-review.py", "scripts/gen-features-page.py", "scripts/strace_reads.py"}),
+        DOCS_HOLDERS,
+    ),
+    "docs/superpowers/plans/**": (
+        frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py",
+                   "scripts/check-features.py", "scripts/check-page-types.py", "scripts/check-shipping-sets.py",
+                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py"}),
+        DOCS_HOLDERS,
+    ),
+    "docs/superpowers/specs/**": (
+        frozenset({"scripts/check-anon-exposure.py", "scripts/check-canonical-source.py",
+                   "scripts/check-explain-waves.py", "scripts/check-features.py", "scripts/check-page-types.py",
+                   "scripts/check-review-recorded.py", "scripts/check-shipping-sets.py",
+                   "scripts/check-storage-independence.py", "scripts/gen-features-page.py",
+                   "scripts/gen-goals-page.py"}),
+        DOCS_HOLDERS,
+    ),
+    "docs/asks/**": (
+        frozenset({"scripts/check-canonical-source.py", "scripts/regen-pages.py"}),
+        DOCS_HOLDERS,
+    ),
+    "docs/marketplace/spend-log.md": (
+        frozenset({"scripts/check-canonical-source.py"}),
+        DOCS_HOLDERS,
+    ),
+    "docs/roadmap-to-launch.md": (
+        frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py"}),
+        DOCS_HOLDERS,
+    ),
+    "docs/goal-threads.md": (
+        frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py", "scripts/gen-goals-page.py",
+                   "scripts/goal-tree.py", "scripts/regen-pages.py"}),
+        DOCS_HOLDERS,
     ),
 }
 # backlog #980: the file name a DIRECTORY key of `DATA_PATHS` declares — a dated page or its `.fragment.html`.
@@ -820,6 +842,7 @@ def _staged_root(path: str, roots) -> "str | None":
     return max(under, key=len) if under else None
 
 
+@functools.lru_cache(maxsize=None)   # backlog #1087: a diff holds many files of one tree, and each asks for the pin
 def _quotes_dir(src: str, d: str) -> bool:
     """Does `src` quote directory `d` — as a path (`'docs/reviews'`, `"docs/reviews/x"`) or as the
     component a `ROOT / 'docs' / 'reviews'` join would spell?"""
@@ -974,9 +997,13 @@ def _importers(start: set, modules: dict) -> set:
 
 def _data_key(path: str, data: dict) -> "str | None":
     """PURE. The `DATA_PATHS` key declaring `path`: the path itself, or (backlog #980) a DIRECTORY key, ending
-    `/`, when `path` is a `DATED_PAGE` directly in that directory. None when nothing declares it."""
+    `/`, when `path` is a `DATED_PAGE` directly in that directory, or (backlog #1087) a TREE key, ending `/**`, when
+    `path` is anywhere under that directory. None when nothing declares it."""
     if path in data:
         return path
+    tree = next((k for k in data if k.endswith("/**") and path.startswith(k[:-2])), None)
+    if tree:
+        return tree
     d, _, base = path.rpartition("/")
     return d + "/" if d + "/" in data and DATED_PAGE.fullmatch(base) else None
 
@@ -1091,16 +1118,19 @@ def _data_literal_holders(path: str, readers: dict, modules: "dict | None" = Non
     targets) holds, or that closure cannot be resolved (`_reaching`) — a new target whose imported helper globs and
     reads the pages, quoting nothing itself, flips the declaration stale. ⚠ BOUND, kept: a target ALREADY in the
     pin that starts reading (a walker widening its glob, a quoter starting to open, a helper it imports doing either)
-    does not move it — the nightly FULL sweep catches it; the committed re-measure is backlog #979."""
+    does not move it — the nightly FULL sweep catches it; the committed re-measure is backlog #979.
+    backlog #1087: a TREE key's (`docs/reviews/**`) holders are its directory's. r1 CL-1: a FILE key in a directory
+    holds the quoters and walkers of the TOP-LEVEL directory too, so a new walker of `docs/` makes it stale."""
+    path = path.removesuffix("**")
     mods = {**(modules or {}), **readers}
+    top, inside, _ = path.partition("/")
+    held = frozenset(m for m, s in mods.items() if inside and (_quotes_dir(s, top) or _walks_dir(s, top)))
     if path.endswith("/"):
-        top = path.split("/", 1)[0]
-        held = frozenset(m for m, s in mods.items()
-                         if _quotes_dir(s, path[:-1]) or _quotes_dir(s, top) or _walks_dir(s, top))
+        held |= frozenset(m for m, s in mods.items() if _quotes_dir(s, path[:-1]))
     else:
         base = path.rsplit("/", 1)[-1]
         keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
-        held = frozenset(m for m, s in mods.items() if any(k in s for k in keys))
+        held |= frozenset(m for m, s in mods.items() if any(k in s for k in keys))
     return _reaching(held, readers, mods)
 
 
@@ -1144,7 +1174,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         # too. r2 R2-CL-L1: only a QUOTED name (`_names_page`) seeds the closure — a comment naming the page in
         # `page_chrome`, imported by ~45 targets, selected 50 of 118 for one page edit. r3 R3-CX-H1: the closure is
         # the reader pin's own (`_reaching`, fail safe on an unresolved load); r3 R3-CX-M1: string tokens only.
-        pn = set() if key == path else {m for m, s in mods.items() if _names_page(s, path)}
+        pn = set() if not key.endswith("/") else {m for m, s in mods.items() if _names_page(s, path)}
         named = _reaching(pn, readers, mods)
         # r3 R3-CX-H1: STALE because of NEW holders — they are the targets no audit has seen, so they are selected
         # too (the ordinary rules quote-match a target's OWN text, and miss one reading through an imported helper).
@@ -1152,6 +1182,9 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         if fresh[path][0] and key == path:
             notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
                          f"it are selected (backlog #978)")
+        elif fresh[path][0] and key.endswith("/**"):
+            notes.append(f"data: {path} is under {key}, DATA — only the {len(declared)} target(s) measured to read "
+                         f"that tree are selected (backlog #1087)")
         elif fresh[path][0]:
             notes.append(f"data: {path} is a dated page under {key}, DATA — only the {len(fresh[path][1])} "
                          f"target(s) whose self-test opens it, or that name it, are selected (backlog #980)")
@@ -10009,7 +10042,8 @@ def _self_test_body() -> int:
             "scripts/check-plan-code.py": "'scripts/check-c.py': 3, 'docs', 'reviews'"}
 
     def _sel(changed, event="pull_request", why="w", src=_SRC):
-        return select_manifests(event, changed, why, src, _H)[0]
+        # backlog #1087: no declarations — these cases are about the ORDINARY rules, and `docs/reviews/` is declared
+        return select_manifests(event, changed, why, src, _H, data={})[0]
     case("⭐ a changed guard selects itself and the targets that NAME it — not the rest",
          _sel(["scripts/check-a.py"]), frozenset({"scripts/check-a.py", "scripts/check-b.py"}))
     case("a guard nobody else names selects only itself — the harness's pin list is not a reader",
@@ -10054,7 +10088,7 @@ def _self_test_body() -> int:
     _SHARED["scripts/check-8.py"] = ""
     case("...and at exactly half it is still a selection, not the whole",
          len(_sel(["scripts/fixture_lib.py"], src=_SHARED) or ()), 4)
-    _why = select_manifests("pull_request", ["docs/reviews/r1.md", "app/x.ts"], "w", _SRC, _H)[1]
+    _why = select_manifests("pull_request", ["docs/reviews/r1.md", "app/x.ts"], "w", _SRC, _H, data={})[1]
     case("the log names each selected manifest and the changed path that selected it",
          [l for l in _why if l.startswith("  ")],
          ["  scripts/check-b.py <- docs/reviews/r1.md", "  scripts/check-e.py <- docs/reviews/r1.md"])
@@ -10137,7 +10171,7 @@ def _self_test_body() -> int:
     case("⭐ #651: a NON-harness pull request is unchanged by a sample key",
          [_smp(p, _SK1)[0] == select_manifests("pull_request", p, "w", _SMP, _H)[0]
           for p in (["scripts/check-s03.py"], ["app/page.tsx"], [])]
-         + [select_manifests("pull_request", p, "w", _SRC, _H, sample_key=_SK1)[0] == _sel(p)
+         + [select_manifests("pull_request", p, "w", _SRC, _H, sample_key=_SK1, data={})[0] == _sel(p)
             for p in (["scripts/check-a.py"], ["docs/reviews/r1.md"], ["scripts/check-e.py"])],
          [True] * 6)
     # ⟳ backlog #978 (owner 12-16): package.json and an unplaceable path are SAMPLED under a key too now; what
@@ -10154,14 +10188,18 @@ def _self_test_body() -> int:
           "9 of 41" in _slog[0], "nightly" in _slog[0]), (True, True, True, True))
     # ── backlog #978 (owner 12-16, option A): a DATA path selects only the targets whose self-test OPENS it ─────
     # Six targets NAME the file in prose (over half: rule 7 calls it SHARED), r1 OPENS it by a literal, r2 walks
-    # `docs`, q quotes `docs`. The declaration: r1 and r2 read it; r1 is the one literal holder.
-    _DS = {f"scripts/check-n{i}.py": "# the rows of docs/backlog.md, see docs/features.md\n" for i in range(6)}
+    # `docs`, q quotes `docs`. The declaration: r1 and r2 read it; the pin holds r1, r2 and q (backlog #1087 r1 CL-1).
+    # They name scripts/NOTES.md too, which nothing opens: without a declaration only rule 7 stands between it and an empty
+    # selection, while docs/features.md is also held by the quoters of `docs` (PR #810, shard 30).
+    _DS = {f"scripts/check-n{i}.py": "# the rows of docs/backlog.md, see docs/features.md and scripts/NOTES.md\n"
+           for i in range(6)}
     _DS.update({"scripts/check-r1.py": "B = ROOT / 'docs' / 'backlog.md'\n",
                 "scripts/check-r2.py": "for p in (ROOT / 'docs').rglob('*.md'): pass\n",
                 "scripts/check-q.py": "D = ROOT / 'docs'\n", "scripts/check-s.py": "import fixture_lib\n",
                 "scripts/fixture_lib.py": "", "scripts/check-plan-code.py": ""})
     _DR = frozenset({"scripts/check-r1.py", "scripts/check-r2.py"})
-    _DD = {"docs/backlog.md": (_DR, frozenset({"scripts/check-r1.py"}))}
+    _DP = _DR | {"scripts/check-q.py"}
+    _DD = {"docs/backlog.md": (_DR, _DP)}
 
     def _dsel(changed, key=None, data=_DD, src=_DS):
         return select_manifests("pull_request", changed, "w", src, _H, sample_key=key, data=data)
@@ -10172,10 +10210,10 @@ def _self_test_body() -> int:
          [_DR | {"scripts/check-s.py"}, _DR | {"scripts/fixture_lib.py", "scripts/check-s.py"}])
     case("⛔ #978: a SHARED path that is not declared stays the WHOLE manifest — another file, and the same file "
          "undeclared",
-         [_dsel(["docs/features.md"])[0], _dsel(["docs/backlog.md"], data={})[0]], [None, None])
+         [_dsel(["docs/features.md"])[0], _dsel(["scripts/NOTES.md"])[0], _dsel(["docs/backlog.md"], data={})[0]],
+         [None, None, None])
     _stale = [_dsel(["docs/backlog.md"], src=dict(_DS, **{"scripts/check-t.py": "X = 'docs/backlog.md'\n"})),
-              _dsel(["docs/backlog.md"], data={"docs/backlog.md": (_DR | {"scripts/check-gone.py"},
-                                                                    frozenset({"scripts/check-r1.py"}))})]
+              _dsel(["docs/backlog.md"], data={"docs/backlog.md": (_DR | {"scripts/check-gone.py"}, _DP)})]
     case("⛔ #978: a STALE declaration fails SAFE and LOUD — a new literal holder, or a declared reader gone, "
          "and the ordinary rules apply (SHARED: the WHOLE manifest), the log saying it is stale",
          [(s[0], any(l.startswith("stale: the DATA declaration of docs/backlog.md") for l in s[1])) for s in _stale],
@@ -10206,7 +10244,7 @@ def _self_test_body() -> int:
                                               "opens it are selected (backlog #978)"])
     case("#978: a holder is a QUOTED literal of the path or its file name — prose naming it is not one",
          _data_literal_holders("docs/backlog.md", {"a": "'docs/backlog.md'", "b": '"backlog.md"', "c": "docs/backlog.md",
-                                                   "d": "# backlog.md", "e": "'docs/backlog.mdx'"}),
+                                                   "d": "# backlog.md", "e": "'backlog.mdx'"}),
          frozenset({"a", "b"}))
     # ── backlog #980: a DIRECTORY key declares the DATED pages directly in it (`DATED_PAGE`) ───────────────────────
     # Six targets quote `docs` (rule 7's directory-above-the-path quote selects them all, over half: SHARED), e1
@@ -10352,6 +10390,44 @@ def _self_test_body() -> int:
          "comments, and returns untokenizable source whole",
          [_string_text(x) for x in ('"""Doc."""\n# c\nX = f"{d}/p.html"  # q\n', "Y = f\"{'a'}b\"\n", "X = '\n")],
          ['"""Doc."""\nf"/p.html"', "'a'\nf\"b\"", "X = '\n"])
+    # ── backlog #1087: a TREE key (ending `/**`) declares EVERY file under it, at any depth ────────────────────────
+    # The six quoters of `docs` again; v1 and v3 open the review files, v2 names one of them, and the
+    # harness, which quotes nothing here, is never selected.
+    _VS = {t: s for t, s in _ES.items() if "check-n" in t}
+    _VS.update({"scripts/check-v1.py": "for p in (ROOT / 'docs' / 'reviews').rglob('*'): pass\n",
+                "scripts/check-v2.py": "P = 'docs/reviews/claude/old-r1.md'\n",
+                "scripts/check-v3.py": "X = sorted((ROOT / 'docs/reviews').glob('*/*'))\n", "scripts/check-plan-code.py": ""})
+    _VR = frozenset({"scripts/check-v1.py", "scripts/check-v3.py"})
+    _VALL = frozenset(t for t in _VS if t != "scripts/check-plan-code.py")
+    _VD = {"docs/reviews/**": (_VR, _VALL)}
+
+    def _vsel(changed, key=None, data=_VD, src=_VS):
+        return select_manifests("pull_request", changed, "w", src, _H, sample_key=key, data=data)
+    _VP = ["docs/reviews/new-r1.md", "docs/reviews/claude/new-r1-claude.md", "docs/reviews/a/b/log.jsonl"]
+    case("⭐ #1087 identity: a NEW file at ANY depth under a TREE key selects EXACTLY the declared readers, "
+         "with no key and under two keys",
+         [_vsel(c, k)[0] for c in ([_VP[0]], [_VP[1]], [_VP[2]], _VP) for k in (None, _SK1, _SK2)], [_VR] * 12)
+    _VND = ["docs/reviewsx/new-r1.md", "docs/reviews.md", "docs/a/reviews/new-r1.md", "docs/new-r1.md"]
+    case("⛔ #1087: a path that is NOT under the declared tree keeps the old selection — a look-alike folder, a file "
+         "named like the folder, the same folder name elsewhere, the parent",
+         [(_vsel([p])[0] == _vsel([p], data={})[0], _vsel([p])[0] == _VR) for p in _VND], [(True, False)] * 4)
+    case("#1087: an EDITED file that a target only NAMES selects the readers alone — the audit covered every file "
+         "already in the tree",
+         _vsel(["docs/reviews/claude/old-r1.md"])[0], _VR)
+    _VT = dict(_VS, **{"scripts/check-t.py": "X = ROOT / 'docs'\n"})
+    case("⛔ #1087: a STALE tree declaration fails SAFE and LOUD — a new quoter of `docs`, or a declared reader gone: "
+         "every quoter of `docs` AND the declared readers; under a key too",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/reviews/** ") for l in s[1])) for s in (
+             _vsel([_VP[1]], src=_VT), _vsel([_VP[1]], data={"docs/reviews/**": (_VR | {"scripts/check-gone.py"}, _VALL)}),
+             )] + [_VR <= (_vsel([_VP[1]], f"{k:040x}", src=_VT)[0] or set()) for k in range(4)],
+         [(_VALL | {"scripts/check-t.py"} | _VR, True), (_VALL | _VR, True)] + [True] * 4)
+    case("#1087: the log names the file, its tree key and the readers' count",
+         _vsel([_VP[1]])[1][1:2], ["data: docs/reviews/claude/new-r1-claude.md is under docs/reviews/**, DATA — only "
+                                   "the 2 target(s) measured to read that tree are selected (backlog #1087)"])
+    case("#1087: a TREE key's holders are the DIRECTORY key's — every quoter of the directory or `docs`",
+         _data_literal_holders("docs/reviews/**", {"a": "'docs/reviews'", "b": "ROOT / 'reviews' / x", "c": "'docs'",
+                                                   "d": "# docs/reviews", "e": "'docsx'", "f": "'docs/reviews/**x'"}),
+         frozenset({"a", "b", "c", "f"}))
     # ── backlog #978 scope (owner 12-16 15:31): SHARED, DEPENDENCY and UNPLACEABLE are SAMPLED under a key ──────
     _SMS = {t: ("import fixture_lib\n" if i < 30 else s) for i, (t, s) in enumerate(sorted(_SMP.items()))}
     _SMS["scripts/fixture_lib.py"] = ""
@@ -10449,6 +10525,39 @@ def _self_test_body() -> int:
     case("#980 on the real tree: a STANDING page keeps the ordinary rules — more than the readers, goal-tree among them",
          (_r980s is None or len(_r980s) > 5, "scripts/goal-tree.py" in (_r980s or {"scripts/goal-tree.py"})),
          (True, True))
+    # ⭐ backlog #1087 ON THE REAL TREE. The readers are written out here a SECOND time, from the audit's output, so
+    # dropping one from `DATA_PATHS` goes red: fewer than the measured readers is the one failure this must not have.
+    _R1087 = {
+        "docs/reviews/claude/2099-r1-claude.md":
+            "check-canonical-source check-decision-scheme check-merge-ready check-review-decision "
+            "check-review-recorded codex-review gen-features-page strace_reads",
+        "docs/superpowers/plans/2099-01-01-x.md":
+            "check-canonical-source check-explain-waves check-features check-page-types check-shipping-sets "
+            "gen-features-page gen-goals-page",
+        "docs/superpowers/specs/2099-01-01-x.md":
+            "check-anon-exposure check-canonical-source check-explain-waves check-features check-page-types "
+            "check-review-recorded check-shipping-sets check-storage-independence gen-features-page gen-goals-page",
+        "docs/asks/2099-01-01-x.md": "check-canonical-source regen-pages",
+        "docs/marketplace/spend-log.md": "check-canonical-source",
+        "docs/roadmap-to-launch.md": "check-canonical-source check-explain-waves",
+        "docs/goal-threads.md":
+            "check-canonical-source check-features gen-goals-page goal-tree regen-pages"}
+    _r1087 = {p: frozenset(f"scripts/{t}.py" for t in v.split()) for p, v in _R1087.items()}
+    case("⭐ #1087 on the real tree: each record file selects EXACTLY the readers the audit measured — one review file "
+         "selected 78 manifests before",
+         [(p, sorted((_rsel(p) or set()) ^ _r1087[p])) for p in _r1087], [(p, []) for p in _r1087])
+    case("⭐ #1087 on the real tree: a documents-only diff selects the UNION of those readers and the backlog's",
+         select_manifests("pull_request", ["docs/backlog.md", *_r1087], "w", _rs, _rh, modules=_rm)[0],
+         frozenset().union(DATA_PATHS["docs/backlog.md"][0], *_r1087.values()))
+    # r1 CL-1: a new target that WALKS `docs/` and names no file must not be left out of a file key without a word.
+    _rw = dict(_rs, **{"scripts/check-zz.py": "for p in (ROOT / 'docs').rglob('*.md'): p.read_text()\n"})
+    _rf = [k for k in DATA_PATHS if not k.endswith(("/", "/**"))]
+    _rws = [[select_manifests("pull_request", [f], "w", src, _rh, modules=_rm) for src in (_rs, _rw)] for f in _rf]
+    case("⛔ #1087 r1 on the real tree: a NEW target that walks `docs/` makes every single-FILE key stale, and it is "
+         "selected; without it each key is current",
+         (len(_rf), [[(any(l.startswith("stale:") for l in log), sel is None or "scripts/check-zz.py" in sel)
+                      for sel, log in pair] for pair in _rws]),
+         (4, [[(False, False), (True, True)]] * 4))
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
@@ -10935,7 +11044,7 @@ def _self_test_body() -> int:
         # `sampled_root`'s own return — the subdirectories it always keeps made "the directory is non-empty" true with
         # no file kept at all (`per_dir=0` survived). Independently: min(2, files) per real `docs/reviews` directory.
         _want = 0
-        for _d, _ds, _fs in os.walk(_repo / STAGE_SAMPLED):
+        for _d, _ds, _fs in os.walk(_repo / STAGE_SAMPLED, followlinks=True):   # as `sampled_root` does (#1087 r1 CX-1)
             _ds[:] = [x for x in _ds if x != "__pycache__"]
             _want += min(2, len([x for x in _fs if x != "__pycache__"]))
         _kept = sorted(q for q in (_dest / STAGE_SAMPLED).rglob("*") if q.is_file() and not q.is_symlink())
