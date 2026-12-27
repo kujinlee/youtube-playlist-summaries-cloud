@@ -5678,5 +5678,23 @@
     "expect": [
       "⭐ #1087 on the real tree: each record file selects EXACTLY the readers the audit measured — one review file selected 78 manifests before"
     ]
+  },
+  {
+    "name": "backlog #1065: --anchors no longer scans the TARGETS for a home path",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["bad += home_escape_problems(muts, _read)", "bad += home_escape_problems(muts, lambda _t: None)"]],
+    "expect": "⭐ #1065: --anchors refuses a TARGET that holds a hardcoded home path, naming that target and no other"
+  },
+  {
+    "name": "backlog #1065: --anchors no longer scans the REPLACEMENT texts for a home path",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    bad += home_escape_problems(muts,", "    bad += home_escape_problems([{**m, \"edits\": []} for m in muts],"]],
+    "expect": "⭐ #1065: --anchors refuses a mutation whose REPLACEMENT text holds one, naming that mutation and no other"
+  },
+  {
+    "name": "backlog #1065: --mutate's load step drops the shared home-path scan",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    drift += home_escape_problems(muts, _read)\n", ""]],
+    "expect": "a target reaching the home by a route $HOME does not govern is refused"
   }
 ]

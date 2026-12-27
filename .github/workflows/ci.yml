@@ -1158,7 +1158,8 @@ jobs:
         run: python3 scripts/check-plan-code.py --self-test
       # backlog #790 (W-1): every mutation anchor in every manifest resolves exactly once, on EVERY push —
       # the sweep sees an unbound anchor only for the manifests it selects, and master pushes sweep none.
-      # About a second; no suite runs. FAILS IF an anchor matches 0 or 2+ times, or no manifest is read.
+      # Seconds; no suite runs. FAILS IF an anchor matches 0 or 2+ times, a target or a replacement text hardcodes
+      # a home path (backlog #1065), or no manifest is read.
       - name: check-plan-code anchors (every manifest)
         run: python3 scripts/check-plan-code.py --anchors
       # backlog #438: the local battery runner. CI runs every gate as its own step, so the runner
