@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2028 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-27T14:42:36Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "7f4e985366450abf9fe3fc6b218fb5c2a3ba8a4e",
+  "intrusions": [],
+  "loosening_answers": {
+    "81e6f1c1c230": "not a loosening",
+    "8615f10d0645": "not a loosening",
+    "aa4a6b87d120": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-record-paths-1087-r4-codex.txt",
+  "reason": "2028 chars",
+  "refused": false,
+  "review": "record-paths-1087-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-27T14:36:12Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/record-paths-1087"
+}
