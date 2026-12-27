@@ -13,7 +13,9 @@
 recommended answer: Q1 A, Q2 A, Q5b A; the ask is `docs/asks/2026-12-24-explain-wave-3-checkers-spec.md`). Phase 2:
 dual adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c) before any task is
 dispatched. Gate G0 was re-run on `789b5359f` on 2026-12-27, and the spec's facts and this plan's numbers were
-corrected from it. Two review rounds have run and their findings are corrected here; not converged. Nothing is built. **Of
+corrected from it. Three review rounds have run and the third round's findings are corrected here; not converged.
+The paragraph on tasks built side by side went wrong in two rounds running, so it was restructured after a design
+review (`docs/reviews/architecture-review-2026-12-27-wave-3-checkers-parallel-merge.md`). Nothing is built. **Of
 the four points that would change the spec, three are settled; point 2, the base commit, is open** (*Points that would
 change the spec*).
 
@@ -24,9 +26,9 @@ names the cases it did not run.
 
 **Architecture:** two cuts in existing scripts, no new script. Cut L is one rule in `main` of
 `scripts/check-features.py`: with neither goal-tree file present, the two checks that read them are skipped and the
-summary line says so; a new flag, `--goal-tree`, refuses when either file is missing, and CI runs it here. Cut N
-makes each suite build its own fixtures, print every case that ran, and report a case whose point is one of this
-repository's real files as NOT RUN through `scripts/fixture_git.py`, the mechanism wave 2 built. The instrument
+run says so, in its summary line or after its faults; a new flag, `--goal-tree`, refuses when either file is missing,
+and CI runs it here. Cut N makes each suite build its own fixtures, print every case that ran, and report a case
+whose point is one of this repository's real files as NOT RUN through `scripts/fixture_git.py`, the mechanism wave 2 built. The instrument
 (`scripts/check-explain-waves.py`) gets the targets for C1 to C4, red first.
 
 **Tech stack:** Python 3 standard library; `scripts/fixture_git.py` (`isolated`, `not_run`, `report_not_run`,
@@ -64,8 +66,8 @@ shipping sets, references, spend log (section *Wave 3*), ports and pages. What d
   configurable (Q1 A: a plain run of `check-anchors.py` in a new project is not claimed to work); any other reader
   of the goal-tree files.
 - **Here, no command but the suites prints or exits differently,** except one thing the owner approved (Q2 A): with
-  both goal-tree files gone, plain `python3 scripts/check-features.py` exits 0 and says `no goal tree`. Pin W3-3 is what
-  still refuses. The three suites (`--self-test`) do print differently: a line `  ok     <name>` for each passed case,
+  both goal-tree files gone, plain `python3 scripts/check-features.py` exits 0 and says `no goal tree`, and a run that
+  finds faults there says it too, after them, still exit 1. Pin W3-3 is what still refuses. The three suites (`--self-test`) do print differently: a line `  ok     <name>` for each passed case,
   which cut N asks for, and the line for a case not run.
 - **One NOT RUN mechanism.** A suite reports a case as not run only through `fixture_git.not_run`, and its exit
   code comes from `fixture_git.suite_rc`. No suite gets a second mechanism. Inside this repository
@@ -105,7 +107,7 @@ shipping sets, references, spend log (section *Wave 3*), ports and pages. What d
 | the price behind those seconds | the script's row of `scripts/sweep-costs.json`, read, not edited: 5.055 s (`check-features.py`), 0.092 s (`check-anchors.py`), 12.0 s (`gen-features-page.py`), 30.0 s (`check-explain-waves.py`) |
 | a mutation whose anchor line a task moved or re-indented | the entry is re-bound, then `python3 scripts/check-plan-code.py --anchors .`, and the entry is shown to die as *Mutations run locally only where they are short* says |
 | a new mutation TARGET, a script that has no list today | a new list file, a new row in `sweep-costs.json` (timed by hand until CI has a cost), and the script's name in the pinned script list of `scripts/check-plan-code.py` (the list that names `scripts/check-anchors.py`, `scripts/check-explain-waves.py`, `scripts/check-features.py` and `scripts/gen-features-page.py`). **This plan adds no new script, so no task does this.** A task that finds it needs one stops and reports. |
-| cut L or cut N adds its first entry to a script | the cut joins `WAVE3_CUTS` with that script. From then on `w3-mutations-grew`, which is required, asks for a new entry whose `expect` the script's suite prints as `  ok     <name>`: the printed line comes first. Task 1 builds the reading of the two checkers |
+| cut L or cut N adds its first entry to a script | the task's **Register** step puts the script in `WAVE3_CUTS`. From then on `w3-mutations-grew`, which is required, asks for a new entry whose `expect` the script's suite prints as `  ok     <name>`: the printed line comes first. Task 1 builds the reading of the two checkers |
 
 ### Wiring pins
 
@@ -139,7 +141,9 @@ The page plan's footer holds unchanged. Review ids: `explain-w3-checkers-task<N>
 ## Review Focus
 
 1. **Cut L must not hide a missing file where a goal tree is kept.** "No goal tree" is said only when neither file
-   is there. One file there and the other gone is refused as today, and so is anything unreadable at either path.
+   is there, and then by every run that checked the tree: one that passes and one that finds faults. A refusal says
+   only its own line. One file there and the other gone is refused as today, and so is anything unreadable at either
+   path.
 2. **A refusal still wins over a fault.** Measured: with a tree fault and a refusal in one world, only the refusal
    is printed, exit 2. Cut L keeps that order. Row 7 depends on it.
 3. **NOT RUN is not a place to put a hard case.** A case is on a NOT-RUN list only when its point is a real file of
@@ -164,16 +168,32 @@ The page plan's footer holds unchanged. Review ids: `explain-w3-checkers-task<N>
 
 **What can be built at the same time.** After Task 1: Tasks 2, 3 and 5 share no script with each other
 (`check-features.py`, `check-anchors.py`, `gen-features-page.py`). Task 4 edits the script Task 2 edits, so it
-follows Task 2. Every one of Tasks 1 to 6 edits `scripts/check-explain-waves.py` and the append-only files
-(`expected_mutations.py`, `sweep-growth.jsonl`, the spend log), so each merges `master` in before its pull request
-opens. Tasks 3, 4 and 5 each write only their own suite's entry of `W3_SUITE_LISTS`. Four places do overlap: W3-2's
-one line in `ci.yml` with `WAVE3_REQUIRED`, the literal set of targets not yet required (Task 1), cut N's scripts in
-`WAVE3_CUTS`, and the instrument's docstring count. The second to merge starts from `master`'s value of each, then:
-adds its own two ids to `WAVE3_REQUIRED` and W3-2's line, and its script to the cut; **takes the same two ids out of**
-`W3_NOT_YET_REQUIRED`; and writes the docstring count its own suite then prints. The set and the cut's scripts are
-written one to a line. Example: Task 3 merges first and moves the two `check-anchors.py` ids; Task 5 then merges
-`master` in, keeps those two required, and moves the two `gen-features-page.py` ids. Neither pair is in
-`W3_NOT_YET_REQUIRED` afterwards, and Task 1's case, which holds that set equal to the ids not required, stays green.
+follows Task 2. The pairs that can be built side by side are 2 + 3, 2 + 5, 3 + 5, 4 + 3 and 4 + 5, in either order of
+merging; three at once follow the same rule. Every one of Tasks 1 to 6 edits `scripts/check-explain-waves.py` and the
+shared files below, so each merges `master` in before its pull request opens.
+
+**This paragraph names no id, no count and no cut.** Each of Tasks 2 to 5 has one step headed **Register**. That step
+is the one place that says what the task moves, and it is written to be done on whatever `master` holds
+(`docs/reviews/architecture-review-2026-12-27-wave-3-checkers-parallel-merge.md`). A task that merges after another:
+
+1. merges `master` in;
+2. in each place of the table, takes `master`'s value whole and drops its own side of the conflict;
+3. does its own **Register** step again, on that value;
+4. runs the instrument's suite and the checks of *Before every push*, and reads `T` from a CI run of the merged tree.
+
+| Shared place | What is red when the merge got it wrong |
+|---|---|
+| `WAVE3_REQUIRED`, and W3-2's line in `ci.yml` | the case of pin W3-2, which compares the whole command; Task 1's case that counts the targets |
+| `W3_NOT_YET_REQUIRED` | Task 1's case: the set must equal the ids not required |
+| `WAVE3_CUTS` | a script with no new entry: `w3-mutations-grew`. ⚠ A script DROPPED from a cut is red nowhere until Task 6, whose case A8 holds each cut's scripts |
+| the instrument's docstring count | `scripts/check-selftest-counts.py`. The number is the one the merged suite prints, which is neither branch's |
+| the exact counts in `scripts/mutations/expected_mutations.py` | `scripts/check-plan-code.py`, and the pin half of `w3-mutations-grew`. The number is the merged list's length |
+| the instrument's list in `scripts/check-fixture-variation.py` | that script |
+| W3-2's `timeout-minutes` | nothing. It is set from `T` of the merged tree's run, by the rule under *Wiring pins* |
+| `scripts/sweep-growth.jsonl`, the spend log | append-only: both branches' lines are kept. `scripts/check-sweep-growth.py` reads the first |
+
+A task's own entry of `W3_SUITE_LISTS` and its own cases and mutation entries are not shared. Where git reports a
+conflict there, both sides are kept; a suite with no entry is red.
 
 **Against the page plan.** As the spec is written (its §2, *Staging*, and C4 (a)), every task here merges after the
 page build's last merge, page Task 6's. That task writes documents only, so on file grounds a task here could be built
@@ -223,6 +243,8 @@ does, because cut L's own entries need them; the sum does not move.
 **Mutation floor and growth.** At the least: one entry per done item in the instrument's list (4 × 30 s), one for
 cut L in `check-features.py` (5.1 s), one for cut N in each of the three scripts (5.1 s + 0.1 s + 12.0 s): 142 s.
 Task 1 is expected to write about 14 instrument entries, one per lettered observation its rules hold, about 420 s.
+Task 2 names five entries for cut L in `check-features.py`, about 25 s (5 × 5.055 s), two of them for the faulting
+run's sentence.
 Each task writes the seconds its own count gives.
 
 ---
@@ -320,8 +342,8 @@ of `WAVE3_BASE_COUNTS` and the instrument, so a cut that names a checker would c
 **The case that counts the targets.** Today it is "explain wave 3: WAVES holds wave 3, its subset and eighteen targets,
 every one of them required; …", and it goes red as soon as a target joins. It becomes: twenty-seven targets, and the
 ids not required are exactly `W3_NOT_YET_REQUIRED`, a literal set of the nine new ids. Its name says so; an entry whose
-`expect` holds the old name moves with it (none does today). Task 2 takes three ids out of the set and Tasks 3, 4 and 5
-two each, in the same pull request that requires them, so it is empty after the last of them; Task 6 removes it and the
+`expect` holds the old name moves with it (none does today). Each of Tasks 2 to 5 takes out of the set the ids its own
+**Register** step requires, in the same pull request, so it is empty after the last of them; Task 6 removes it and the
 case says again that every target is required.
 
 **The situations.** `W3_SITUATIONS` holds the spec's 44 rows by number, each as: which goal-tree files exist, one
@@ -406,16 +428,27 @@ target required today, is not met after this task.
   `answer_key_problems`, `summary_line` (exist).
 - Produces: the suite prints `  ok     <name>` for each case that ran (today it prints no line for a passed case); in
   `main`, the rule "no goal tree is kept" (neither path exists); the flag `--goal-tree`; the summary line's added
-  words; pin W3-3; the three targets required.
+  words, and the same words after a faulting run's faults; pin W3-3; the targets its **Register** step names,
+  required.
 
 **The rule, as probed.** In `main`: a goal tree is kept when a file is at either of `GOAL_THREADS` and `ANSWERS`,
 by `os.path.lexists`, so a dangling link counts as a file there and is refused as today. When none is kept, the two
 calls that read those files for names (`thread_name_problems(read_threads_text(GOAL_THREADS), nodes)` and
-`answer_key_problems(ANSWERS.read_text(…), nodes)`) are not made, and the summary line ends `; no goal tree is kept
-here (neither docs/goal-threads.md nor docs/goal-tree-answers.json exists), so its names were not checked`. The call
+`answer_key_problems(ANSWERS.read_text(…), nodes)`) are not made, and the run says so. The sentence is `no goal tree
+is kept here (neither docs/goal-threads.md nor docs/goal-tree-answers.json exists), so its names were not checked`, and
+one function builds it for both paths. A run with no fault ends its summary line with `; ` and the sentence. A run
+with faults prints `FAILED — …` and every fault as today, then one last line on the error stream, `note — ` and the
+sentence; its exit code is 1, unchanged (round 3's CX-2: today's `main` returns before the summary line, so such a
+run would say nothing of the skipped checks). With a file at either path the sentence is never printed. A run that
+ends in a refusal prints the refusal only (case L5). The call
 `done_problems(nodes, lambda: read_threads(GOAL_THREADS))` is unchanged: a well-formed `done:` line still reads the
 threads file, which is row 7's refusal. `--goal-tree` is read first: if either file is missing it prints one
 `CANNOT RUN` line naming each missing file and exits 2; otherwise the run goes on as a plain run.
+
+**The situations target does not ask for the faulting run's sentence.** The spec's column A names the words rows 2
+to 6, 27, 29, 31 and 33 must hold, and `no goal tree` is not among them; the sentence breaks no row, since column A
+forbids those words only in rows 10 and 19, and row 46 here, where both files are kept. The spec leaves a function's
+other messages to the suite (C2), so L9 and L10 hold it, here and in the world.
 
 **The printed names come first.** `w3-mutations-grew` is required, and once cut L is registered it wants each new
 entry's case printed as passed. So this task makes `check` print that line, though it is part of cut N.
@@ -427,28 +460,38 @@ entry's case printed as passed. So this task makes `check` print that line, thou
 | L2 | the same tree, both files sound | exit 0; the line holds no `no goal tree` (the adjacent negative of L1) |
 | L3 | threads only; answers only | each exit 2, naming the missing file (as today) |
 | L4 | neither file, a well-formed `done:` line | exit 2, naming `goal-threads.md` |
-| L5 | neither file, an area claimed twice AND a well-formed `done:` line | exit 2, the refusal only; the fault is not printed |
+| L5 | neither file, an area claimed twice AND a well-formed `done:` line | exit 2, the refusal only; the fault is not printed, and `no goal tree` is not said |
 | L6 | a dangling link at the threads path, no answers file | exit 2; `no goal tree` is not said |
 | L7 | `--goal-tree` over four trees: both files; threads gone; answers gone; both gone | 0; then 2 naming that file; 2 naming that file; 2 naming both, in one line |
 | L8 | plain run, both gone, here's fixture copy | exit 0 with `no goal tree` (the row C4 (c) says the old step cannot catch) |
+| L9 | neither file, an area claimed twice, no `done:` line | exit 1; the `FAILED — ` line and the fault naming the area, as today; then one line that is `note — ` and L1's sentence, compared whole |
+| L10 | L9's tree, both files sound | exit 1; the same `FAILED — ` line and fault; no line holds `no goal tree` (the adjacent negative of L9) |
 
 - [ ] **Step 1.** Write N-F1, see it fail, and print the passed line. The `[FAIL]` line is not touched: the mutation
   harness reads it.
-- [ ] **Step 2.** Write L1 to L8 through the suite's `main` driver over fixture trees; L1, L7 and L8 fail today; L2 to
-  L6 hold today and are kept as the bounds of the cut. Implement in `main`.
+- [ ] **Step 2.** Write L1 to L10 through the suite's `main` driver over fixture trees; L1, L7, L8 and L9 fail today
+  (L9 exits 2 today); L2 to L6 and L10 hold today and are kept as the bounds of the cut. Implement in `main`, with the
+  sentence built in one function that both paths call.
 - [ ] **Step 3.** Re-bind the one entry of `check-features.json` whose anchor line the cut moves: "G2: main does not
   read the threads file's names". It deletes a line that is now indented under an `if`, so its replacement must leave
   valid Python. Then `python3 scripts/check-plan-code.py --anchors .`, and the entry shown to die by hand.
 - [ ] **Step 4.** New entries: the rule read as "either file missing" (L3 goes red); the flag ignored (L7); the
-  skip dropped (L1). Each shown to die by hand. Then cut L joins `WAVE3_CUTS` with `check-features.py`.
-- [ ] **Step 5.** Add the step W3-3 to `ci.yml` and its `pin_red` case; grow W3-2's list and `WAVE3_REQUIRED` by
-  `w3-no-goal-tree`, `w3-checker-situations`, `w3-goal-tree-step`, and take the three out of `W3_NOT_YET_REQUIRED`;
-  the counts and lists of both files; read `T`; set the cap.
+  skip dropped (L1); the faulting run does not say it (L9); the faulting run says it whatever is kept (L10). Each
+  shown to die by hand.
+- [ ] **Step 5. Register** (done again on `master`'s values if another task merged first; *What can be built at the
+  same time*). Add the step W3-3 to `ci.yml` and its `pin_red` case. Then:
+  - `WAVE3_CUTS`: cut L holds `scripts/check-features.py`. No other task writes cut L.
+  - `WAVE3_REQUIRED` and W3-2's line: add `w3-no-goal-tree`, `w3-checker-situations`, `w3-goal-tree-step` after what
+    is there, in the same order in both; take the same three out of `W3_NOT_YET_REQUIRED`.
+  - Counts: each of the two suites' docstring count is the number that suite prints; each list's exact count in
+    `expected_mutations.py` is that list's length; the fixture-variation lists; the growth line.
+  - Read `T` from this pull request's CI run; set the cap.
 - [ ] **Step 6.** Commit: `Explain wave 3 checkers Task 2: check-features runs with no goal tree; CI refuses a
   missing goal-tree file here`.
 
-**FAILS IF** a world with one goal-tree file exits 0; or any of the 46 situations misses its row; or this
-repository's plain run changes while both files are there; or W3-3 exits 0 with a file removed; or
+**FAILS IF** a world with one goal-tree file exits 0; or any of the 46 situations misses its row; or a run with
+neither file finds a fault and does not say `no goal tree`; or this repository's plain run changes while both files
+are there; or W3-3 exits 0 with a file removed; or
 `w3-mutations-grew` is not met once cut L is registered.
 
 ### Task 3: Cut N — `check-anchors.py` answers for itself
@@ -463,7 +506,7 @@ repository's plain run changes while both files are there; or W3-3 exits 0 with 
 - Consumes: `w3-anchors-suite-world`, `w3-anchors-suite-here`, `W3_SUITE_LISTS` (Task 1); `fixture_git.not_run`,
   `report_not_run`, `suite_rc`, `is_source_repository` (exist).
 - Produces: the suite prints `  ok     <name>` for each case that ran; its exit code is `suite_rc`'s; the entry
-  `W3_SUITE_LISTS["scripts/check-anchors.py"]`; the two targets required.
+  `W3_SUITE_LISTS["scripts/check-anchors.py"]`; the targets its **Register** step names, required.
 
 Measured: 1 of 38 cases reads a real file, "G3 reads the shipped data file at docs/backlog-page.json, and it holds
 roots and depends" (`_shipped`, `DATA`). It is the NOT-RUN list: its point is this repository's own data file.
@@ -478,15 +521,23 @@ One in 38 is under the cap of one in ten (3).
 
 - [ ] **Step 1.** Write N-A1 and N-A2; see them fail (today a passed case prints `  ✓ <name>`).
 - [ ] **Step 2.** Change the reporter's passed line; flag the one real-file case; take the exit code from
-  `suite_rc`. The `[FAIL]` line is not touched: the mutation harness reads it. This comes before Step 4 registers the
+  `suite_rc`. The `[FAIL]` line is not touched: the mutation harness reads it. This comes before Step 5 registers the
   cut: today the suite prints no `  ok     ` line, and `w3-mutations-grew` would go red.
 - [ ] **Step 3.** Write the suite's entry in `W3_SUITE_LISTS` from the names the suite prints here, by hand, and
   check it against the world run. Run the suite in a scratch world with a scratch `HOME`.
 - [ ] **Step 4.** One new mutation at the least (the real-file case run in the world as a plain case; N-A2 goes red);
   `python3 scripts/check-plan-code.py --anchors .` and `python3 scripts/check-plan-code.py --mutate . --only
-  scripts/check-anchors.py`; cut N joins `WAVE3_CUTS` with this script, or gains it; pins and counts; grow W3-2 and
-  `WAVE3_REQUIRED` by the two targets and take them out of `W3_NOT_YET_REQUIRED`; `T` and the cap.
-- [ ] **Step 5.** Commit: `Explain wave 3 checkers Task 3: the check-anchors suite names what it ran and what it
+  scripts/check-anchors.py`.
+- [ ] **Step 5. Register** (done again on `master`'s values if another task merged first; *What can be built at the
+  same time*).
+  - `WAVE3_CUTS`: cut N holds `scripts/check-anchors.py`. If `master` has no cut N, add it with this script alone; if
+    it has one, add this script to it and keep the others.
+  - `WAVE3_REQUIRED` and W3-2's line: add `w3-anchors-suite-world`, `w3-anchors-suite-here` after what is there, in
+    the same order in both; take the same two out of `W3_NOT_YET_REQUIRED`.
+  - Counts: each of the two suites' docstring count is the number that suite prints; each list's exact count in
+    `expected_mutations.py` is that list's length; the fixture-variation lists; the growth line.
+  - Read `T` from this pull request's CI run; set the cap.
+- [ ] **Step 6.** Commit: `Explain wave 3 checkers Task 3: the check-anchors suite names what it ran and what it
   did not`.
 
 **FAILS IF** the suite exits 0 in a world while a case did not run; or a name on the NOT-RUN list runs in a world;
@@ -501,10 +552,10 @@ or the suite here runs fewer than 38 cases.
 - Test: `python3 scripts/check-features.py --self-test`, here and in a scratch world
 
 **Interfaces:**
-- Consumes: `w3-features-suite-world`, `w3-features-suite-here`, `W3_SUITE_LISTS` (Task 1); the cases L1 to L8
+- Consumes: `w3-features-suite-world`, `w3-features-suite-here`, `W3_SUITE_LISTS` (Task 1); the cases L1 to L10
   and the rule of Task 2, and its printed line for a passed case; the `fixture_git` names of Task 3.
-- Produces: the exit code is `suite_rc`'s; the entry `W3_SUITE_LISTS["scripts/check-features.py"]`; the two targets
-  required.
+- Produces: the exit code is `suite_rc`'s; the entry `W3_SUITE_LISTS["scripts/check-features.py"]`; the targets
+  its **Register** step names, required.
 
 Measured, in the world today: the suite ends early with `StopIteration` at its first read of the real backlog
 (`tags().BACKLOG`) and prints no case. Of 113 `check(` sites (132 cases), 15 reach a real file. The cap is 13 of
@@ -532,12 +583,20 @@ case; the probe was static and by name.
   body runs in a world. Take the exit code from `suite_rc`.
 - [ ] **Step 3.** Convert the cases of the table's second and third rows, one at a time, each keeping its name; run
   the suite here after each. Flag the first row's cases.
-- [ ] **Step 4.** Write the suite's entry in `W3_SUITE_LISTS`; run the suite in a scratch world.
+- [ ] **Step 4.** Write the suite's entry in `W3_SUITE_LISTS`, with L1, L9 and L10 among the names that must run; run
+  the suite in a scratch world.
 - [ ] **Step 5.** `python3 scripts/check-plan-code.py --anchors .`. Every entry whose case was converted still dies by
   the case it names: each shown by hand, and the whole list by CI's shards on the draft pull request. New entries: at
   least one, naming N-F2 or N-F3 (the converted `main` case reading the real path again).
-- [ ] **Step 6.** Pins and counts; cut N gains this script in `WAVE3_CUTS`; grow W3-2 and `WAVE3_REQUIRED` by the two
-  targets and take them out of `W3_NOT_YET_REQUIRED`; `T` and the cap.
+- [ ] **Step 6. Register** (done again on `master`'s values if another task merged first; *What can be built at the
+  same time*).
+  - `WAVE3_CUTS`: cut N holds `scripts/check-features.py`. If `master` has no cut N, add it with this script alone; if
+    it has one, add this script to it and keep the others. Cut L keeps the script too (Task 2).
+  - `WAVE3_REQUIRED` and W3-2's line: add `w3-features-suite-world`, `w3-features-suite-here` after what is there, in
+    the same order in both; take the same two out of `W3_NOT_YET_REQUIRED`.
+  - Counts: each of the two suites' docstring count is the number that suite prints; each list's exact count in
+    `expected_mutations.py` is that list's length; the fixture-variation lists; the growth line.
+  - Read `T` from this pull request's CI run; set the cap.
 - [ ] **Step 7.** Commit: `Explain wave 3 checkers Task 4: the check-features suite builds its own trees and names
   what it did not run`.
 
@@ -556,7 +615,8 @@ or a mutation entry that died before this task survives after it; or the suite h
 **Interfaces:**
 - Consumes: `w3-page-suite-world`, `w3-page-suite-here`, `W3_SUITE_LISTS` (Task 1); the script as page Tasks 2, 3
   and 4 leave it; the `fixture_git` names of Task 3.
-- Produces: the entry `W3_SUITE_LISTS["scripts/gen-features-page.py"]`; the two targets required.
+- Produces: the entry `W3_SUITE_LISTS["scripts/gen-features-page.py"]`; the targets its **Register** step names,
+  required.
 
 The suite already prints `  ok     <name>`. Measured on `789b5359f`, in the world: exit 1, three failures of cases
 over the real tree, then an early end (`KeyError: '0010'`, an ADR this repository has and the world has not). With
@@ -591,9 +651,17 @@ matching the raw cell and matching by `match_rows` place it differently. The rea
   suite in a scratch world with a scratch `HOME`.
 - [ ] **Step 4.** `python3 scripts/check-plan-code.py --anchors .`; the entry of the split case and those of the three
   converted cases shown to die by hand, the whole list by CI's shards on the draft pull request; new entries, at least
-  one naming N-P1 or N-P2; pins and counts; cut N gains this script in `WAVE3_CUTS`; grow W3-2 and `WAVE3_REQUIRED` by
-  the two targets and take them out of `W3_NOT_YET_REQUIRED`; `T` and the cap.
-- [ ] **Step 5.** Commit: `Explain wave 3 checkers Task 5: the features-page suite runs in a new project and names
+  one naming N-P1 or N-P2.
+- [ ] **Step 5. Register** (done again on `master`'s values if another task merged first; *What can be built at the
+  same time*).
+  - `WAVE3_CUTS`: cut N holds `scripts/gen-features-page.py`. If `master` has no cut N, add it with this script alone;
+    if it has one, add this script to it and keep the others. Cuts J, K and M keep the script too.
+  - `WAVE3_REQUIRED` and W3-2's line: add `w3-page-suite-world`, `w3-page-suite-here` after what is there, in the same
+    order in both; take the same two out of `W3_NOT_YET_REQUIRED`.
+  - Counts: each of the two suites' docstring count is the number that suite prints; each list's exact count in
+    `expected_mutations.py` is that list's length; the fixture-variation lists; the growth line.
+  - Read `T` from this pull request's CI run; set the cap.
+- [ ] **Step 6.** Commit: `Explain wave 3 checkers Task 5: the features-page suite runs in a new project and names
   what it did not run`.
 
 **FAILS IF** the suite writes or removes a file in a world; or this repository's features page changes; or a page
@@ -610,7 +678,8 @@ target that was met before this task is not met after it.
   (Task 1); the nine targets, each required by Tasks 2 to 5.
 - Produces: `accept_wave3` with four more steps after the page's own, in the same world: the checker with no goal
   tree (C1 (a)); the three suites, each exit 0 or 4 with its NOT RUN names (C3 (a) to (c)). A case that
-  `WAVE3_REQUIRED` holds all nine targets beside the page's (C4 (e)).
+  `WAVE3_REQUIRED` holds all nine targets beside the page's (C4 (e)), and that `WAVE3_CUTS` holds cut L's script and
+  cut N's three: a merge that dropped one is red nowhere else.
 
 The four steps add no check the targets do not make; they make them in the one world a new reader would have, in
 the order they would (the page plan's sentence for its own steps). Each step passes `accept_wave3`'s own `world`, `tree`
@@ -621,7 +690,7 @@ which would build a second world: a broken acceptance world would then pass.
 |---|---|---|
 | A6 | the page's stand-ins, and stand-ins that meet the four new steps | accepted; each of the four named in the output after the page's |
 | A7 | one stand-in per new step that fails it | not accepted; the output names that step and no later one |
-| A8 | `WAVE3_REQUIRED` with any one of the nine targets taken out | the case fails and names it |
+| A8 | `WAVE3_REQUIRED` with any one of the nine targets taken out; then `WAVE3_CUTS` with cut L's one script or any one of cut N's three taken out, the four written out in the case | the case fails and names it, each time |
 | A9 | the page's stand-ins, with a runner that records its world and tree, and `wave3_world` made to raise | all four new steps ran over the acceptance run's own world, first tree and runner; no second world was built |
 
 - [ ] **Step 1.** Write A6 to A9; see them fail. The stand-in runner `_standin_w3_gen` answers every call as a page
@@ -636,7 +705,7 @@ which would build a second world: a broken acceptance world would then pass.
   empty folder`.
 
 **FAILS IF** the command accepts with any one new step's stand-in failing; or a target of C1 to C4 is not on W3-2's
-list when this task merges.
+list when this task merges; or a script of cut L or cut N is not in `WAVE3_CUTS` then.
 
 ### Task 7: The second acceptance run and its record
 
@@ -670,9 +739,9 @@ or it quotes no passing sweep run for C3 (f).
 
 | Done item | Task that makes it true | Shown by |
 |---|---|---|
-| C1 (a) exit 0, one `feature map: ` line, the tree's count, `no goal tree` | 2 | `w3-no-goal-tree`; case L1; S1, S2 |
+| C1 (a) exit 0, one `feature map: ` line, the tree's count, `no goal tree` | 2 | `w3-no-goal-tree`; case L1; S1, S2. Not a done item, and held by L9 and L10: a faulting run with neither file says it too |
 | C1 (b) one more node, the count one higher | 2 | `w3-no-goal-tree`; S1, S2, S11 |
-| C2 rows 1 to 44 | 2 | `w3-checker-situations`, one result per row; S3, S4; rows 7, 8, 9 and the fault-and-refusal order also as L3, L4, L5, which hold before and after |
+| C2 rows 1 to 44 | 2 | `w3-checker-situations`, one result per row; S3, S4; rows 7, 8, 9 and the fault-and-refusal order also as L3, L4, L5, which hold before and after; row 2's world also as L9 |
 | C3 (a) printed NOT RUN names are the list | 3, 4, 5 | the three `…-suite-world` targets; S7, S8 |
 | C3 (b) ran plus NOT RUN is the written number; all that ran passed; must-run names ran | 3, 4, 5 | the same targets; S7, S8 |
 | C3 (c) exit 4 or 0 by the list; no traceback | 3, 4, 5 | the same targets; S8; `fixture_git.suite_rc` |
@@ -786,6 +855,9 @@ and 2026-12-27 at `789b5359f` (gate G0), where the world has 19 files and its tr
   measured again: the scripts have not changed, but the data files they read may have.
 
 **Not run:**
+- The faulting run's sentence (cases L9 and L10). Round 3's Codex half ran a prototype of cut L with neither file and
+  an area claimed twice: exit 1, the fault, and no word of the skipped checks. That `main` returns before its summary
+  line was read in the script; no prototype of the new line was run.
 - Any mutation (`--mutate`), so "re-bind one entry" is read from the anchors, not from a kill.
 - `check-explain-waves.py --run` or `--acceptance`, and any fetch of the new targets: none is written.
 - A prototype of cut N: no suite was made to exit 4 in the world. The NOT-RUN lists are this plan's reading of the
