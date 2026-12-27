@@ -10189,7 +10189,10 @@ def _self_test_body() -> int:
     # ── backlog #978 (owner 12-16, option A): a DATA path selects only the targets whose self-test OPENS it ─────
     # Six targets NAME the file in prose (over half: rule 7 calls it SHARED), r1 OPENS it by a literal, r2 walks
     # `docs`, q quotes `docs`. The declaration: r1 and r2 read it; the pin holds r1, r2 and q (backlog #1087 r1 CL-1).
-    _DS = {f"scripts/check-n{i}.py": "# the rows of docs/backlog.md, see docs/features.md\n" for i in range(6)}
+    # They name scripts/NOTES.md too, which nothing opens: without a declaration only rule 7 stands between it and an empty
+    # selection, while docs/features.md is also held by the quoters of `docs` (PR #810, shard 30).
+    _DS = {f"scripts/check-n{i}.py": "# the rows of docs/backlog.md, see docs/features.md and scripts/NOTES.md\n"
+           for i in range(6)}
     _DS.update({"scripts/check-r1.py": "B = ROOT / 'docs' / 'backlog.md'\n",
                 "scripts/check-r2.py": "for p in (ROOT / 'docs').rglob('*.md'): pass\n",
                 "scripts/check-q.py": "D = ROOT / 'docs'\n", "scripts/check-s.py": "import fixture_lib\n",
@@ -10207,7 +10210,8 @@ def _self_test_body() -> int:
          [_DR | {"scripts/check-s.py"}, _DR | {"scripts/fixture_lib.py", "scripts/check-s.py"}])
     case("⛔ #978: a SHARED path that is not declared stays the WHOLE manifest — another file, and the same file "
          "undeclared",
-         [_dsel(["docs/features.md"])[0], _dsel(["docs/backlog.md"], data={})[0]], [None, None])
+         [_dsel(["docs/features.md"])[0], _dsel(["scripts/NOTES.md"])[0], _dsel(["docs/backlog.md"], data={})[0]],
+         [None, None, None])
     _stale = [_dsel(["docs/backlog.md"], src=dict(_DS, **{"scripts/check-t.py": "X = 'docs/backlog.md'\n"})),
               _dsel(["docs/backlog.md"], data={"docs/backlog.md": (_DR | {"scripts/check-gone.py"}, _DP)})]
     case("⛔ #978: a STALE declaration fails SAFE and LOUD — a new literal holder, or a declared reader gone, "
