@@ -22,7 +22,7 @@ and pasted by a script, never typed.
   there says who read them and when.
 - **The coordinating session, a model and not a person, opened the page this run built and found one fault** the
   steps do not judge: the template's own heading "How a node is written" is drawn as a trunk, with a row of zeros in the
-  first table and an empty section (backlog #1091). It is the project's text and not the page's, so it is not in the
+  first table and an empty section (backlog #1091, fixed after this run). It is the project's text and not the page's, so it is not in the
   held words.
 - It ran on macOS. The wave's other targets are CI's, and are not part of this command.
 - The two calibration rows are in `docs/marketplace/spend-log.md`, not here.

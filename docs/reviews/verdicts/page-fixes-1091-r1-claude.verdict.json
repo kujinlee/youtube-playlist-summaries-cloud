@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/page-fixes-1091-r1-claude.md": "100644 f89ee30a3c40ed660cbff31c5c0b27b1650fd633",
+    "docs/reviews/codex/page-fixes-1091-r1-codex.md": "100644 a17d6cd2f8d2ee08d59161a90d8560dbf01edc94",
+    "docs/reviews/verdicts/page-fixes-1091-r1-codex.verdict.json": "100644 987506f0d7103b2042cdc44d3acac425c0d9acb5"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "54b931cd8e8d9056da69da04d49a131563496caa",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 4727 chars, names 54b931cd8e8d",
+  "refused": false,
+  "review": "page-fixes-1091-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/page-fixes-1091",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
