@@ -430,8 +430,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    for target in sorted(counts):",
-        "    for target in sorted(counts)[:1]:"
+        "    for target in sorted({m[\"file\"] for m in muts}):",
+        "    for target in sorted({m[\"file\"] for m in muts})[:1]:"
       ]
     ],
     "expect": "the home-escape scan reaches EVERY target, not just the first"
