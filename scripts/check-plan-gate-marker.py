@@ -2,12 +2,12 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 109 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 118 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
 unless this script answers FINISHED. THE HARMFUL ERROR is a dispatch let through while a plan is unreviewed, so whatever
-cannot be read refuses.
+cannot be read refuses. That hook does the same with a call that it cannot read (backlog #1049).
 
 THE RECORD. The coordinator round that converges a plan says so in its header, at column 0, about one exact text:
 
@@ -296,7 +296,20 @@ _HOOK_CLAUSES = [
     (_BLOCK, "worktree was removed", "", False),
     (_BLOCK, "${FOUND:-nothing: the check printed no answer}", "", False),
     (_BLOCK, "    exit 2\n", "    exit 0\n", False),
+    (_BLOCK, "    d = None\n", "    d = {}\n", False),
+    (_BLOCK, "if isinstance(d, dict) else None", "if isinstance(d, dict) else {}", False),
+    (_BLOCK, "if not isinstance(ti, dict):", "if ti is None:", False),
+    (_BLOCK, 'd.get("tool_input", {})', 'd.get("tool_input")', False),
+    (_BLOCK, '|| VERDICT=""', '|| VERDICT="ALLOW"', False),
+    (_BLOCK, ' || VERDICT=""', "", False),
+    (_BLOCK, "\n  *)\n", "\n  *) exit 0 ;;\n  NEVER)\n", False),
+    (_BLOCK, "BLOCK:skill|BLOCK:agent)", "BLOCK:*)", False),
+    (_BLOCK, "  exit 2\n}", "  exit 0\n}", False),
+    (_BLOCK, " 2>/dev/null) ||", ") ||", False),
 ]
+# What the blocking hook says when it cannot tell what it was asked.
+UNREADABLE = "the input of this call is not the JSON object that the hook reads"
+NO_ANSWER = "python3, which reads the call for the hook, is missing, failed or gave an unknown answer"
 _REL, _OTHER = PLANS + "2026-01-02-demo.md", PLANS + "2026-01-03-other.md"
 _PLAN = "# Demo plan\n\nReviewed in `docs/reviews/coordinator/demo-plan-r1-coordinator.md`.\n"
 _EDITED = _PLAN + "\n## Task 9, unreviewed\n"
@@ -363,8 +376,13 @@ class _World:
 
     def hook(self, name: str, tool: str, **tool_input) -> "tuple[int, str]":
         import json
-        p = subprocess.run(["bash", str(self.root / ".claude" / "hooks" / name)], capture_output=True, text=True,
-                           input=json.dumps({"tool_name": tool, "tool_input": tool_input}))
+        return self.send(name, json.dumps({"tool_name": tool, "tool_input": tool_input}))
+
+    def send(self, name: str, text: str, path: "str | None" = None) -> "tuple[int, str]":
+        """The real hook given `text` as its whole input, with `path` as its PATH when one is given."""
+        import shutil
+        p = subprocess.run([shutil.which("bash"), str(self.root / ".claude" / "hooks" / name)], capture_output=True,
+                           text=True, input=text, env={**os.environ, **({"PATH": path} if path else {})})
         return p.returncode, p.stderr
 
     def arm(self, *rels: str) -> str:
@@ -738,6 +756,68 @@ def _self_test_body() -> int:
                                "NOT FINISHED", NONE) for s in ("executing-plans", "subagent-driven-development")], [True] * 2)
         check("another tool goes through for an unfinished plan",
               lambda: (w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill="tdd")[0])[1], 0)
+
+        # the hook that blocks, when it cannot tell what it was asked
+        SECRET = "zq-words-of-the-call"
+        not_json = ("", SECRET, '{"tool_name": "Skill", "tool_input": {"skill": "' + SECRET)
+        not_objects = ("null", f'["{SECRET}"]', f'"review {SECRET}"')
+        odd_input = ("null", "[]", f'"review {SECRET}"', f'["review {SECRET}"]')
+        calls = tuple(f'{{"tool_name": "{t}", "tool_input": {i}}}' for t in ("Agent", "Skill") for i in odd_input)
+
+        def blind(text: str, path: "str | None" = None, armed: str = _OTHER) -> "tuple[int, list[str]]":
+            """The exit code for `text` while `armed` waits, and the lines that were said."""
+            w.arm(armed)
+            rc, said = w.send(_BLOCK, text, path)
+            return rc, said.strip().split("\n")
+
+        def cannot_tell(result: "tuple[int, list[str]]", reason: str) -> object:
+            """True for a refusal in two lines, the first with `reason`, the second with what to do, that holds no word
+            of the call and does not send the reader to the marker; else the result."""
+            rc, lines = result
+            text = "\n".join(lines)
+            return True if (rc == 2 and len(lines) == 2 and reason in lines[0] and "send the call again" in lines[1]
+                            and SECRET not in text and "plan-gate-pending" not in text and "delete" not in text.lower()) else result
+        check("input that is not JSON is refused, with the reason and what to do",
+              lambda: [cannot_tell(blind(t), UNREADABLE) for t in not_json], [True] * 3)
+        check("input that is JSON and not an object is refused the same way",
+              lambda: [cannot_tell(blind(t), UNREADABLE) for t in not_objects], [True] * 3)
+        check("a tool_input that is not an object is refused the same way, whatever words it holds",
+              lambda: [cannot_tell(blind(t), UNREADABLE) for t in calls], [True] * 8)
+        check("a call without a tool_input is judged as one that says nothing",
+              lambda: (refused((w.arm(_OTHER), w.send(_BLOCK, '{"tool_name": "Agent"}'))[1], "NOT FINISHED", NONE),
+                       blind('{"tool_name": "Skill"}')[0]), (True, 0))
+
+        def with_python(body: "str | None", text: str, armed: str = _OTHER) -> "tuple[int, list[str]]":
+            """`blind` with a PATH that holds the tools the hook needs, and `body` as its python3, or none."""
+            tools = tmp / "tools"
+            tools.mkdir()
+            try:
+                for tool in ("cat", "dirname", "git"):
+                    (tools / tool).symlink_to(shutil.which(tool))
+                if body is not None:
+                    (tools / "python3").write_text(f"#!{shutil.which('bash')}\n{body}\n")
+                    (tools / "python3").chmod(0o755)
+                return blind(text, str(tools), armed)
+            finally:
+                shutil.rmtree(tools)
+        reviewer = '{"tool_name": "Agent", "tool_input": {"prompt": "Review the plan"}}'
+        real = f'exec "{sys.executable}" "$@"'
+        check("the stand-in tools are enough for the hook when its python3 works",
+              lambda: with_python(real, reviewer)[0], 0)
+        check("a python3 that is missing is refused, with the reason and what to do",
+              lambda: cannot_tell(with_python(None, reviewer), NO_ANSWER))
+        check("a python3 that fails is refused, whatever it printed first",
+              lambda: [cannot_tell(with_python(b, reviewer), NO_ANSWER) 
+                       for b in ("exit 1", "echo ALLOW; exit 3", f"echo {SECRET} >&2; exit 1")], [True] * 3)
+        check("an answer of python3 that the hook does not know is refused, and is not repeated",
+              lambda: [cannot_tell(with_python(b, reviewer, _REL), NO_ANSWER)
+                       for b in (":", f"echo {SECRET}", "echo ALLOW; echo ALLOW", "echo BLOCK:other")], [True] * 4)
+
+        def unarmed(text: str) -> "tuple[int, str]":
+            w.marker.unlink(missing_ok=True)
+            return w.send(_BLOCK, text)
+        check("without a marker, input that cannot be read goes through and nothing is said",
+              lambda: [unarmed(t) for t in (*not_json, *not_objects, *calls)], [(0, "")] * 14)
         check("without a marker a dispatch goes through", lambda: (w.dispatch()[0], w.marker.exists()), (0, False))
 
         def instead(body: "str | None") -> "tuple[int, str]":

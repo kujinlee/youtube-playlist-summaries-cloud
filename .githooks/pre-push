@@ -7,7 +7,7 @@
 # so a crash of the checker blocks too. Escape: ALLOW_PLAN_LEAK=1 in the push's environment.
 here=$(cd "$(dirname "$0")/.." && pwd)
 # backlog #790: FIRST, every mutation anchor in the checkout being pushed must resolve exactly once
-# and no home path be hardcoded (`check-plan-code.py --anchors`, seconds, no suite run). Any non-zero blocks the push, a CANNOT RUN
+# no home path be hardcoded, and every manifest hold as many mutations as its pin says (backlog #1041; `check-plan-code.py --anchors`, seconds, no suite run). Any non-zero blocks the push, a CANNOT RUN
 # included (a tree with no `scripts/mutations/` is rc 2, so it REFUSES — r1 X-H2: it used to step aside).
 #
 # ⚠ IT READS THE WORKING TREE of that checkout, not the pushed commits (r1 CL-L4). Both directions:

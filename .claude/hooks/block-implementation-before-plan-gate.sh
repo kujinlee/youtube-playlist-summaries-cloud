@@ -21,6 +21,10 @@
 # WHAT IT DELIBERATELY ALLOWS: review agents. The gate is cleared BY dispatching reviewers, so a
 # blanket block would deadlock. The discriminator is the word "review" in the tool input.
 #
+# WHAT IT CANNOT TELL, IT BLOCKS (backlog #1049), while the marker is there: an input that is not a JSON object, a
+# tool_input that is not an object, and a python3 that is missing, fails or gives an answer this hook does not know.
+# It says which of the two it was, and never repeats the input. A call without a tool_input is read as an empty one.
+#
 #   ⚠ LIMIT, STATED RATHER THAN HIDDEN: that discriminator is a keyword, not a proof. An
 #   implementation agent whose prompt happens to say "review" gets through. It is a backstop for
 #   the honest mistake this was built for — forgetting the gate — not a defence against a
@@ -32,16 +36,24 @@ SENTINEL="$REPO_ROOT/.claude/plan-gate-pending"
 
 [[ -f "$SENTINEL" ]] || exit 0
 
+# cannot_tell <why> <what to do>
+cannot_tell() {
+  printf '⛔ BLOCKED: a plan is still waiting for its review, and %s.\nWhat to do: %s, then send the call again.\n' "$1" "$2" >&2
+  exit 2
+}
+
 VERDICT=$(echo "$INPUT" | python3 -c '
 import json, sys
 EXEC_SKILLS = ("subagent-driven-development", "executing-plans")
 try:
     d = json.load(sys.stdin)
 except Exception:
-    print("ALLOW"); sys.exit()
+    d = None
+ti = d.get("tool_input", {}) if isinstance(d, dict) else None
+if not isinstance(ti, dict):
+    print("UNREADABLE"); sys.exit()
 
 tool = d.get("tool_name", "")
-ti = d.get("tool_input", {}) or {}
 blob = json.dumps(ti).lower()
 
 # An execution skill is always an implementation dispatch, whatever its arguments say.
@@ -54,10 +66,11 @@ if tool == "Agent":
     sys.exit()
 
 print("ALLOW")
-' 2>/dev/null) || VERDICT="ALLOW"
+' 2>/dev/null) || VERDICT=""
 
 case "$VERDICT" in
-  BLOCK:*)
+  ALLOW) exit 0 ;;
+  BLOCK:skill|BLOCK:agent)
     FOUND=$(python3 "$REPO_ROOT/scripts/check-plan-gate-marker.py" --marker "$SENTINEL" --root "$REPO_ROOT" 2>&1)
     RC=$?
     if [[ $RC -eq 0 && "${FOUND##*$'\n'}" == "FINISHED: "* ]]; then
@@ -103,5 +116,10 @@ Review agents are NOT blocked — dispatch them now.
 EOF
     exit 2
     ;;
+  UNREADABLE)
+    cannot_tell "the input of this call is not the JSON object that the hook reads" \
+      "give the call a tool_input that is an object" ;;
+  *)
+    cannot_tell "python3, which reads the call for the hook, is missing, failed or gave an unknown answer" \
+      "make python3 on the PATH run again (python3 --version shows whether it does)" ;;
 esac
-exit 0
