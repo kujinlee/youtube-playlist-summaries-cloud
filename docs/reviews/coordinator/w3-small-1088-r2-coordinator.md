@@ -17,6 +17,8 @@ findings:
     summary: "The reason is compared by how it begins, so a second diagnosis added after it is accepted."
 ```
 
+REVIEW GAP: claude — alternation
+
 Codex read `4f3086368`: CONVERGED, one Minor. The fold of round 1 holds: the three `expect` lines are the whole case names,
 and all six entries of backlog #1088 were proven credited by exact name before the commit.
 
