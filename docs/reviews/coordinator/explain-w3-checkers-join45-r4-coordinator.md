@@ -24,6 +24,8 @@ findings:
     summary: "The note names shards 7 to 10 and not shard 11, which also ran out of time."
 ```
 
+REVIEW GAP: codex — alternation
+
 Claude alone read `fc265cafb..3da6dcbf8`: `fc4935557` (a case name lost to a printed value) and `3da6dcbf8` (the price of
 check-explain-waves.py, 61 s in place of 30): CONVERGED, two Minor.
 
