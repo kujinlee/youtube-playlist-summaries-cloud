@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 372 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 403 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import concurrent.futures
 import contextlib
 import errno
 import functools
@@ -18,6 +19,7 @@ import http.client
 import importlib.util
 import inspect
 import io
+import itertools
 import json
 import os
 import re
@@ -2820,6 +2822,11 @@ WAVE3_BASE = "1a9dbced68710e1f5111a725f169dc4f65423d36"
 WAVE3_BASE_COUNTS = {"scripts/gen-features-page.py": 80, "scripts/page_markup.py": 336, "scripts/regen-pages.py": 170,
                      "scripts/brief-compose.py": 352, "scripts/explainer-serve.py": 573,
                      "scripts/gen-backlog-page.py": 351}
+# The commit the two feature-tree checkers and the generator are compared with by C3 and C4: master before their change.
+WAVE3_CHECKERS_BASE = "14e28cef8cae2a88ff287fc23b14344f5e44dd55"
+# Each suite's (cases, mutations) at WAVE3_CHECKERS_BASE, measured 2026-12-27 in a copy of that commit.
+WAVE3_CHECKERS_BASE_COUNTS = {"scripts/check-features.py": (132, 81), "scripts/check-anchors.py": (38, 17),
+                              "scripts/gen-features-page.py": (127, 129)}
 # The subset, WRITTEN OUT and never derived from the map: `w3-closure` compares the map with this list.
 WAVE3_COMPONENTS = ("skill-explain-topic", "contract-explainer-delivery", "explainer-serve", "ask-answerer",
                     "brief-compose", "page-chrome", "page-markup", "fixture-git", "gen-backlog-page", "check-docs",
@@ -2854,7 +2861,8 @@ WAVE3_HELD_WORDS = (
     "This page is as old as that. Build it again with",
     "Two of the six sources are keyword matches, and are lower bounds.",
 )
-WAVE3_ALLOW = (*WAVE2_ALLOW, "cp")   # `cp`: P3 runs the refusal's own copy command unchanged
+# `mkdir` and `cp`: the refusal's own command is `mkdir -p … && cp …` when there is no docs folder, and it is run unchanged.
+WAVE3_ALLOW = (*WAVE2_ALLOW, "cp", "mkdir")
 FEATURES_GEN = "scripts/gen-features-page.py"
 FEATURES = "docs/features.md"
 FEATURES_TEMPLATE = "scripts/features-template.md"      # Task 3's shipped template
@@ -3683,24 +3691,41 @@ def fetch_w3_held(ctx):
 
 
 # --- P7: here, nothing else moved
-def wave3_base_present(src: Path) -> bool:
-    r = subprocess.run(["git", "cat-file", "-e", f"{WAVE3_BASE}^{{commit}}"], cwd=src, capture_output=True,
+def wave3_base_present(src: Path, commit: str) -> bool:
+    r = subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=src, capture_output=True,
                        env=_fixture_git().env())
     return r.returncode == 0
 
 
-def need_base(ctx, present=wave3_base_present):
-    if not present(ctx.src):
-        raise NotRun(f"commit {WAVE3_BASE[:9]} is not in this tree's history (a shallow clone?): P7 compares with it")
+def need_base(ctx, commit, present=wave3_base_present):
+    if not present(ctx.src, commit):
+        raise NotRun(f"commit {commit[:9]} is not in this tree's history (a shallow clone?): wave 3 is compared with it")
 
 
-def wave3_suites(ctx) -> dict:
+def wave3_suites(ctx, run=run_child) -> dict:
     """`{script: (rc, output)}` of the six suites of the cuts table over this repository's files, run ONCE a run and
     read by `w3-suites-fresh` and `w3-mutations-grew` both; a run that could not finish is NOT RUN for both."""
     if "w3-suites" not in ctx.cache:
         ctx.cache["w3-suites"] = attempt(lambda: {
-            rel: run_child(here_tree(ctx), [rel, "--self-test"], timeout=240, speaks=True) for rel in WAVE3_BASE_COUNTS})
+            rel: run(here_tree(ctx), [rel, "--self-test"], timeout=240, speaks=True) for rel in WAVE3_BASE_COUNTS})
     return need(ctx.cache["w3-suites"])
+
+
+def w3_suite_run(ctx, script, run=run_child) -> tuple:
+    """(rc, output) of one suite over this repository's files, run ONCE a run whichever target asks first: one of the six
+    is `wave3_suites`' own result, any other is run and kept here. A suite with no output is NOT RUN, naming it."""
+    key = f"w3-suite {script}"
+    if script in WAVE3_BASE_COUNTS:
+        got = wave3_suites(ctx, run).get(script, (None, ""))
+    else:
+        if key not in ctx.cache:
+            ctx.cache[key] = attempt(lambda: run(here_tree(ctx), [script, "--self-test"], timeout=240, speaks=True))
+        got = ctx.cache[key]
+        if isinstance(got, Failed):
+            need(Failed(f"{script}: {got.why}", got.word))
+    if not got[1].strip():
+        raise NotRun(f"{script}: its suite left no output to read")
+    return got
 
 
 def _passed(out: str) -> int | None:
@@ -3786,7 +3811,7 @@ def history_tree(ctx) -> Path:
 
 
 def fetch_w3_home(ctx, present=wave3_base_present):
-    need_base(ctx, present)
+    need_base(ctx, WAVE3_BASE, present)
     tree, pages = history_tree(ctx), {}
     for side in ("after", "before"):
         if side == "before":      # the ONE difference between the two runs: the base commit's scripts
@@ -3808,22 +3833,23 @@ def fetch_w3_home(ctx, present=wave3_base_present):
     return pages
 
 
-def _cut_groups(cut: str) -> list:
+def _cut_groups(scripts) -> list:
     """The scripts a cut edits, each alone but the tray pair together (P7 (d))."""
-    pair = [r for r in WAVE3_CUTS[cut] if r in W3_TRAY_PAIR]
-    return [(r,) for r in WAVE3_CUTS[cut] if r not in pair] + ([tuple(pair)] if pair else [])
+    pair = [r for r in scripts if r in W3_TRAY_PAIR]
+    return [(r,) for r in scripts if r not in pair] + ([tuple(pair)] if pair else [])
 
 
-def w3_mutations_rule(obs):
+def w3_mutations_rule(obs, cuts=None):
     """`w3-mutations-grew` (P7 (d)): for each cut, each script it edits has a mutation the base commit's list lacks,
     naming a case that begins with the cut's prefix, that the shared run printed as passed and that the base's script
-    did not hold; the instrument's own list holds one for each of P1 to P8; each list (the tray pair's two together)
-    is longer than the base's by at least the cuts that edit the script, the instrument's by eight, so an entry
-    replaced is none added; the pin file agrees with every list."""
-    said, more = [], collections.Counter({(W3_INSTRUMENT,): 8})
-    for cut in WAVE3_CUTS:
+    did not hold; the instrument's own list holds one for each of P1 to P8 and C1 to C4; each list (the tray pair's two
+    together) is longer than the base's by at least the cuts that edit the script, the instrument's by twelve, so an
+    entry replaced is none added; the pin file agrees with every list. `cuts` is `WAVE3_CUTS` when none is given."""
+    items = (*(f"P{n}" for n in range(1, 9)), *(f"C{n}" for n in range(1, 5)))
+    said, more = [], collections.Counter({(W3_INSTRUMENT,): len(items)})
+    for cut, scripts in (WAVE3_CUTS if cuts is None else cuts).items():
         prefix = f"explain wave 3 cut {cut}:"
-        for group in _cut_groups(cut):
+        for group in _cut_groups(scripts):
             named = " + ".join(Path(r).name for r in group)
             more[group] += 1
             if any(prefix in obs["base"][r] for r in group):
@@ -3834,7 +3860,7 @@ def w3_mutations_rule(obs):
                 said.append(f"cut {cut}, {named}: no new mutation")
             elif unseen:
                 said.append(f"cut {cut}, {named}: not printed as passed: {_few(unseen, 1)}")
-    lacks = [f"P{n}" for n in range(1, 9) if not any(e.startswith(f"explain wave 3 P{n}:") for e in obs["new"][W3_INSTRUMENT])]
+    lacks = [k for k in items if not any(e.startswith(f"explain wave 3 {k}:") for e in obs["new"][W3_INSTRUMENT])]
     said += [f"the instrument's list has no new mutation for {', '.join(lacks)}"] if lacks else []
     for group, n in more.items():
         was, now = (sum(obs["counts"][r][i] for r in group) for i in (0, 1))
@@ -3854,23 +3880,31 @@ def expect_names(entries) -> list:
             for n in ([m["expect"]] if isinstance(m["expect"], str) else m["expect"])]
 
 
-def fetch_w3_mutations(ctx, present=wave3_base_present):
-    need_base(ctx, present)
+def _w3_manifest(script: str) -> str:
+    return f"scripts/mutations/{Path(script).stem}.json"
 
-    def at_base(rel):
-        r = subprocess.run(["git", "show", f"{WAVE3_BASE}:{rel}"], cwd=ctx.src, capture_output=True, text=True,
+
+def fetch_w3_mutations(ctx, present=wave3_base_present, cuts=None, bases=(WAVE3_BASE, WAVE3_CHECKERS_BASE), run=run_child):
+    """What `w3_mutations_rule` reads, of the six suites, the instrument, and each other script a cut names. The two
+    checkers are compared with the second of `bases`, every other script with the first."""
+    for commit in bases:
+        need_base(ctx, commit, present)
+
+    def at_base(script, rel):
+        commit = bases[1] if script in W3_CHECKERS else bases[0]
+        r = subprocess.run(["git", "show", f"{commit}:{rel}"], cwd=ctx.src, capture_output=True, text=True,
                            env=_fixture_git().env())
         return r.stdout if r.returncode == 0 else ""
-    manifest = lambda rel: f"scripts/mutations/{Path(rel).stem}.json"  # noqa: E731
-    suites = wave3_suites(ctx)
     obs: dict = {"new": {}, "base": {}, "ok": {}, "counts": {}}
-    for rel in (*WAVE3_BASE_COUNTS, W3_INSTRUMENT):
-        old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(manifest(rel)) or "[]")]
-        now = json.loads((ctx.src / manifest(rel)).read_text(encoding="utf-8"))
+    edited = itertools.chain.from_iterable((WAVE3_CUTS if cuts is None else cuts).values())
+    for rel in dict.fromkeys((*WAVE3_BASE_COUNTS, W3_INSTRUMENT, *edited)):
+        old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(rel, _w3_manifest(rel)) or "[]")]
+        now = json.loads((ctx.src / _w3_manifest(rel)).read_text(encoding="utf-8"))
         obs["new"][rel] = expect_names(m for m in now if json.dumps(m, sort_keys=True) not in old)
         obs["counts"][rel] = (len(old), len(now))
-        obs["base"][rel] = at_base(rel)
-        obs["ok"][rel] = set(W3_OK_LINE.findall(suites.get(rel, (0, ""))[1]))
+        obs["base"][rel] = at_base(rel, rel)
+        # The instrument's own suite is the one never run here: this is a run of the instrument.
+        obs["ok"][rel] = set(W3_OK_LINE.findall("" if rel == W3_INSTRUMENT else w3_suite_run(ctx, rel, run)[1]))
     space: dict = {}
     exec((ctx.src / "scripts/mutations/expected_mutations.py").read_text(encoding="utf-8"), space)
     obs["pins"] = {Path(k).stem: n for k, n in space["EXPECTED_MUTATIONS"].items()}
@@ -3973,6 +4007,371 @@ def fetch_w3_keeps(ctx):
     return obs
 
 
+# --- C1 to C4: the two feature-tree checkers, and three suites, in a new project and here
+W3_THREADS, W3_ANSWERS = "docs/goal-threads.md", "docs/goal-tree-answers.json"      # the two goal-tree files
+W3_3 = "python3 scripts/check-features.py --goal-tree"
+W3_ONE_NODE_MORE = ("\n### reading-list\nstate: absent\nexpected-because: a reader who likes one page asks what to read next\n"
+                    "for: Keeps the pages a reader wants to come back to.\n")
+
+
+def _no_goal_files(tree):
+    there = [rel for rel in (W3_THREADS, W3_ANSWERS) if (tree / rel).exists()]
+    if there:
+        raise NotRun(f"the wave-3 tree carries {' and '.join(there)}: a new project keeps neither")
+
+
+# A traceback's first line, however far set in; one of an exception group has `+` or `|` before it. A suite's
+# `  ok     <name>` line whose name holds the word does not open with it.
+W3_TRACE = re.compile(r"^[\s|+]*(?:Exception Group )?Traceback\b", re.M)
+
+
+def _crash(out: str) -> list:
+    return ["a traceback"] if W3_TRACE.search(out) else []
+
+
+def checker_seen(world, tree, run=w3_child) -> dict:
+    """One plain run of the feature-tree checker in a tree with no goal-tree file: its exit code, its output, and the
+    text of the feature tree it read."""
+    _no_goal_files(tree)
+    rc, out = run(world, tree, [W3_CHECKERS[0]])
+    return {"rc": rc, "out": out, "tree": _read(tree / FEATURES)}
+
+
+def w3_no_goal_tree_rule(runs, wanted=2):
+    """`w3-no-goal-tree` (C1 (a), (b)): each run exits 0 and prints one summary line, which counts the nodes this
+    instrument counts in the tree and says `no goal tree`, and no traceback; each later run's tree has one node more. A
+    list of another length than `wanted` is NOT MET."""
+    said, before = [] if len(runs) == wanted else [f"{len(runs)} runs, not {wanted}"], None
+    for i, r in enumerate(runs, 1):
+        nodes = len(tree_nodes(r["tree"]))
+        lines = [ln for ln in r["out"].splitlines() if ln.startswith("feature map: ")]
+        count = re.match(r"feature map: (\d+) nodes\b", lines[0]) if len(lines) == 1 else None
+        if r["rc"] != 0:
+            said.append(f"run {i}: {_w3_said(r['rc'], r['out'])}")
+        elif len(lines) != 1:
+            said.append(f"run {i}: {len(lines)} lines begin `feature map: `, not 1")
+        else:
+            if count is None or int(count[1]) != nodes:
+                said.append(f"run {i}: it counts {count[1] if count else 'no'} nodes, the tree has {nodes}")
+            if "no goal tree" not in lines[0]:
+                said.append(f"run {i}: it does not say `no goal tree`")
+            said += [f"run {i}: {x}" for x in _crash(r["out"])]
+        if before is not None and nodes != before + 1:
+            said.append(f"run {i}: its tree has {nodes} nodes, not one more than {before}")
+        before = nodes
+    return not said, "; ".join(said) or f"{len(runs)} runs, the last over {before} nodes, each saying `no goal tree`"
+
+
+def fetch_w3_no_goal_tree(ctx):
+    world, tree = wave3_world(ctx, "nogoal")
+    first = checker_seen(world, tree)
+    with (tree / FEATURES).open("a", encoding="utf-8") as f:
+        f.write(W3_ONE_NODE_MORE)
+    return [first, checker_seen(world, tree)]
+
+
+class W3Situation(typing.NamedTuple):
+    """One row of C2's table: the files laid over the world's tree (text, bytes, or None for a folder in that place), one
+    edit (a file, a pattern read line by line, what replaces it; a pattern of None takes the file away), the exit code
+    wanted, the words the checker's answer (`W3_ANSWER`) must hold, and those no line of the output may."""
+    files: dict
+    edit: tuple
+    rc: int
+    holds: tuple
+    lacks: tuple = ()
+
+
+_THREADS_OK = "## GOAL welcome-screen\n- fix · backlog #1 · the welcome screen\n"
+_ANSWERS_OK = '{"answers": []}'
+_BOTH = {W3_THREADS: _THREADS_OK, W3_ANSWERS: _ANSWERS_OK}
+_EMPTY = {W3_THREADS: "", W3_ANSWERS: _ANSWERS_OK}
+_TWICE = (FEATURES, r"^areas: \(docs\)$", "areas: (docs), (onboarding)")
+_UNCLAIMED = (BACKLOG, r"^(\| 4 \|.*)\(site/print\)", r"\1(billing)")
+_BAD_STATE = (FEATURES, r"^state: built$", "state: weird")
+_NO_FOR = (FEATURES, r"^for: Tells a new reader.*\n", "")
+_BAD_DONE = (FEATURES, r"\Z", "done: the welcome screen ships\n")
+_DONE = (FEATURES, r"\Z", 'done: 2026-12-24 10:00 "yes"\n')
+_UNREADABLE = (BACKLOG, r"^\| 4 \|", "| 4a |")
+_NO_PARENT = (BACKLOG, r"^(\| 2 \|.*)part of: backlog #1\b", r"\1part of: backlog #99")
+_SAME_NAME = (FEATURES, r"^### setup-notes$", "### welcome-screen")
+_ADR = (FEATURES, r"\Z", "adrs: 0001\n")
+_OTHER_ADR = {"docs/adr/0002-other.md": "# Another decision\n"}
+_NO_TREE = {FEATURES: "# Feature map\n"}
+_NO_AREAS = (BACKLOG, r"^\| \d.*$", lambda row: re.sub(r"\((onboarding|docs|site.[a-z]+)\)", "", row[0]))
+_NO_KIND = (BACKLOG, r"^(\| 4 \|.*) ⟦kind: story⟧", r"\1")
+_SUMMARY, _NO_GOALS = "feature map: ", "no goal tree"
+# C2's table, each row by its number in the plan. `_BOTH`: both goal-tree files, sound; `_EMPTY`: an empty threads file.
+W3_SITUATIONS = {
+    1: W3Situation({}, (), 0, (_SUMMARY, _NO_GOALS)),
+    2: W3Situation({}, _TWICE, 1, ("onboarding",)),
+    3: W3Situation({}, _UNCLAIMED, 1, ("billing",)),
+    4: W3Situation({}, _BAD_STATE, 1, ("state 'weird'",)),
+    5: W3Situation({}, _NO_FOR, 1, ("no `for:` line",)),
+    6: W3Situation({}, _BAD_DONE, 1, ("malformed `done:` line",)),
+    7: W3Situation({}, _DONE, 2, ("goal-threads.md",)),
+    8: W3Situation({W3_THREADS: _THREADS_OK}, (), 2, ("goal-tree-answers.json",)),
+    9: W3Situation({W3_ANSWERS: _ANSWERS_OK}, (), 2, ("goal-threads.md",)),
+    10: W3Situation(_BOTH, (), 0, (_SUMMARY,), (_NO_GOALS,)),
+    11: W3Situation({**_BOTH, W3_THREADS: _THREADS_OK + "## GOAL omega-node\n"}, (), 1, ("omega-node",)),
+    12: W3Situation({**_BOTH, W3_ANSWERS: '{"answers": [{"key": "goal:omega-node", "asked": "12-24 09:00", "q": "q", "a": "a"}]}'},
+                    (), 1, ("omega-node",)),
+    13: W3Situation({**_BOTH, W3_ANSWERS: "{"}, (), 2, ("is not JSON",)),
+    14: W3Situation({**_BOTH, W3_ANSWERS: '{"answers": {}}'}, (), 2, ("holds no `answers` list",)),
+    15: W3Situation({**_BOTH, W3_ANSWERS: b"\xff"}, (), 2, ("goal-tree-answers.json UnicodeDecodeError",)),
+    16: W3Situation({**_BOTH, W3_ANSWERS: None}, (), 2, ("goal-tree-answers.json IsADirectoryError",)),
+    17: W3Situation({**_BOTH, W3_THREADS: b"\xff"}, (), 2, ("goal-threads.md cannot be read (UnicodeDecodeError)",)),
+    18: W3Situation({**_BOTH, W3_THREADS: None}, (), 2, ("goal-threads.md cannot be read (IsADirectoryError)",)),
+    19: W3Situation(_EMPTY, (), 0, (_SUMMARY,), (_NO_GOALS,)),
+    20: W3Situation(_EMPTY, _DONE, 2, ("holds no `## GOAL` heading",)),
+    21: W3Situation(_BOTH, _TWICE, 1, ("onboarding",)),
+    22: W3Situation(_BOTH, _UNCLAIMED, 1, ("billing",)),
+    23: W3Situation(_BOTH, _BAD_STATE, 1, ("state 'weird'",)),
+    24: W3Situation(_BOTH, _NO_FOR, 1, ("no `for:` line",)),
+    25: W3Situation(_BOTH, _BAD_DONE, 1, ("malformed `done:` line",)),
+    26: W3Situation(_BOTH, _DONE, 1, ("records no such request",)),
+    27: W3Situation({}, _UNREADABLE, 1, ("cannot read as a row",)),
+    28: W3Situation(_BOTH, _UNREADABLE, 1, ("cannot read as a row",)),
+    29: W3Situation({}, _NO_PARENT, 1, ("`part of: backlog #99` names a row that does not exist",)),
+    30: W3Situation(_BOTH, _NO_PARENT, 1, ("`part of: backlog #99` names a row that does not exist",)),
+    31: W3Situation({}, _SAME_NAME, 1, ("is a duplicate of the node",)),
+    32: W3Situation(_BOTH, _SAME_NAME, 1, ("is a duplicate of the node",)),
+    33: W3Situation(_OTHER_ADR, _ADR, 1, ("holds no `0001-*.md`",)),
+    34: W3Situation({**_BOTH, **_OTHER_ADR}, _ADR, 1, ("holds no `0001-*.md`",)),
+    35: W3Situation({}, (FEATURES, None, None), 2, ("features.md is missing",)),
+    36: W3Situation(_BOTH, (FEATURES, None, None), 2, ("features.md is missing",)),
+    37: W3Situation({}, (BACKLOG, None, None), 2, ("backlog.md is missing",)),
+    38: W3Situation(_BOTH, (BACKLOG, None, None), 2, ("backlog.md is missing",)),
+    39: W3Situation(_NO_TREE, (), 2, ("declares no nodes",)),
+    40: W3Situation({**_BOTH, **_NO_TREE}, (), 2, ("declares no nodes",)),
+    41: W3Situation({}, _NO_AREAS, 2, ("no `(area)` tags parsed",)),
+    42: W3Situation(_BOTH, _NO_AREAS, 2, ("no `(area)` tags parsed",)),
+    43: W3Situation({}, _ADR, 2, ("so no ADR number can be checked",)),
+    44: W3Situation(_BOTH, _ADR, 2, ("so no ADR number can be checked",)),
+    45: W3Situation({}, _NO_KIND, 0, (_SUMMARY, _NO_GOALS, "declares no kind")),
+    46: W3Situation(_BOTH, _NO_KIND, 0, (_SUMMARY, "declares no kind"), (_NO_GOALS,)),
+}
+
+
+# How each line of the checker's answer opens, by the exit code: its summary and its warnings; its faults; its refusal.
+W3_ANSWER = {0: ("feature map: ", "⚠ "), 1: ("✗ ",), 2: ("CANNOT RUN — ",)}
+
+
+def situation_tree(base: Path, dst: Path, situation) -> Path:
+    """`dst`: a copy of the tree `base` with one situation laid over it. An edit that changes nothing is NOT RUN: the
+    checker would be judged on another situation than the row's."""
+    shutil.copytree(base, dst, symlinks=True)
+    for rel, body in situation.files.items():
+        at = dst / rel
+        at.parent.mkdir(parents=True, exist_ok=True)
+        if body is None:
+            at.mkdir()
+        else:
+            at.write_bytes(body if isinstance(body, bytes) else body.encode())
+    if situation.edit:
+        rel, pattern, new = situation.edit
+        old = (dst / rel).read_text(encoding="utf-8")
+        if pattern is None:
+            (dst / rel).unlink()
+            return dst
+        text = re.sub(pattern, new, old, flags=re.M)
+        if text == old:
+            raise NotRun(f"the edit of {rel} changes nothing: no text there fits `{pattern}`")
+        (dst / rel).write_text(text, encoding="utf-8")
+    return dst
+
+
+def w3_situations_rule(obs):
+    """`w3-checker-situations` (C2): each row of `W3_SITUATIONS` ended with its exit code, its words in the checker's own
+    answer (a word that a note or a crash prints is not one), none of those it must not say, and no traceback. The message
+    names every row that did not."""
+    said = []
+    for n, want in W3_SITUATIONS.items():
+        if n not in obs:
+            said.append(f"row {n}: not run")
+            continue
+        rc, out = obs[n]
+        answer = "\n".join(ln.lstrip() for ln in out.splitlines() if ln.lstrip().startswith(W3_ANSWER[want.rc]))
+        wrong = _crash(out) + [f"does not say `{w}`" for w in want.holds if w not in answer]
+        wrong += [f"says `{w}`" for w in want.lacks if w in out]
+        if rc != want.rc:
+            wrong.insert(0, f"exit {rc}, not {want.rc}")
+        if wrong:
+            said.append(f"row {n}: {', '.join(wrong)}")
+    return not said, "; ".join(said) or f"{len(W3_SITUATIONS)} situations, each as its row wants"
+
+
+def fetch_w3_situations(ctx):
+    """Each situation in its own copy of ONE staged world's tree, several at a time: the checker only reads."""
+    world, tree = wave3_world(ctx, "situations")
+    _no_goal_files(tree)
+
+    def one(n):
+        got = attempt(lambda: w3_child(world, situation_tree(tree, tree.parent / f"row-{n}", W3_SITUATIONS[n]),
+                                       [W3_CHECKERS[0]]))
+        return need(Failed(f"row {n}: {got.why}", got.word) if isinstance(got, Failed) else got)
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        return dict(zip(W3_SITUATIONS, pool.map(one, W3_SITUATIONS)))
+
+
+# What `w3_suite_world_rule` and `w3_suite_here_rule` hold a suite to, written BY HAND by the change that makes it print
+# its cases: `written` the number of its cases, `not_run` the names that need this repository and are NOT RUN in a new
+# project, `must_run` every other name. Never filled from a suite's output, which would then agree with itself. A suite
+# with no entry is NOT MET.
+W3_SUITE_LISTS: dict = {}
+
+
+def suite_seen(world, tree, suite, run=w3_child) -> dict:
+    """One run of a suite in the world: its exit code, its output, and every file of the tree and of the world (its HOME
+    and its temporary folder with it) before and after, less what Python caches and the audit log, which the world itself
+    writes when its first Python starts."""
+    log = f"world/{(world.hookdir / _mkt_isolate().AUDIT_LOG).relative_to(world.root)}"
+
+    def files():
+        return [at for name, d in (("tree", tree), ("world", world.root)) for rel in _files_under(d)
+                if "__pycache__" not in Path(rel).parts and (at := f"{name}/{rel}") != log]
+    before = files()
+    rc, out = run(world, tree, [suite, "--self-test"])
+    return {"rc": rc, "out": out, "before": before, "after": files()}
+
+
+def _not_run_told(out: str, listed) -> list:
+    """(case, reason) of each `NOT RUN: <case> — <why>` line. The case is the longest of `listed` that the line opens with,
+    since a case's own name may hold ` — `; else the text up to the first."""
+    told = []
+    for ln in out.splitlines():
+        if ln.lstrip().startswith("NOT RUN: "):
+            rest = ln.lstrip()[len("NOT RUN: "):]
+            name = max((n for n in listed if rest.startswith(f"{n} — ")), key=len, default=rest.split(" — ")[0])
+            told.append((name, rest[len(name) + 3:].strip()))
+    return told
+
+
+def _twice(names) -> list:
+    return sorted(n for n, k in collections.Counter(names).items() if k > 1)
+
+
+def _suite_read(out: str, own: dict, counted: bool) -> tuple:
+    """(the cases a suite ran, those it says are NOT RUN, what is wrong with its output whatever its lists hold). Its last
+    line is a total that reads n/n and nothing else (a case's name may end like one), and n is the number of distinct
+    cases that RAN: one NOT RUN is left out of it and counted on a line of its own, `<k> cases NOT RUN`. When `counted`,
+    there is exactly one such line and k is the number of cases named NOT RUN; else there is none. Each of those has a
+    reason. No case failed, no traceback, no name printed or listed twice. Lines are known by how they open, never by a
+    word in them: a case's name may hold any."""
+    ran, told = W3_OK_LINE.findall(out), _not_run_told(out, own["not_run"])
+    lines, skipped = [ln.strip() for ln in out.splitlines()], [name for name, _ in told]
+    alone = PASS_LINE_RE.fullmatch(_tail(out))
+    said = [] if alone and _passed(out) == len(set(ran)) else [f"its last line is `{_tail(out)}`, for {len(set(ran))} cases that ran"]
+    counts = [ln for ln in lines if NR_COUNT.match(ln)]
+    if counts != ([f"{len(told)} cases NOT RUN"] if counted else []):
+        said.append(f"{', '.join(f'`{c}`' for c in counts) or 'no `<k> cases NOT RUN` line'}, for {len(told)} named")
+    for what, names in (("NOT RUN with no reason", {name for name, why in told if not why}),
+                        ("printed more than once", _twice(ran + skipped)),
+                        ("listed more than once", _twice([*own["not_run"], *own["must_run"]]))):
+        said += [f"{what}: {_few(sorted(names))}"] if names else []
+    said += [f"a failure line: {ln[:80]}" for ln in lines if ln.startswith(("[FAIL]", "✗"))][:1]
+    return ran, skipped, said + _crash(out)
+
+
+def w3_suite_world_rule(suite, obs, lists=None):
+    """`w3-<suite>-suite-world` (C3 (a), (b), (c), (e)): in a new project the suite exits 4 when its NOT-RUN list holds a
+    name and 0 when it holds none; the cases it says are NOT RUN are that list; those and the cases it ran are as many as
+    are written; each must-run name ran; its output reads as `_suite_read` wants, with a count of those NOT RUN on exit 4
+    and none on exit 0; no file more or less than before."""
+    own = (W3_SUITE_LISTS if lists is None else lists).get(suite)
+    if own is None:
+        return False, f"no list is written for {suite}; in the world it ended {_w3_said(obs['rc'], obs['out'])}"
+    want = 4 if own["not_run"] else 0
+    ran, skipped, wrong = _suite_read(obs["out"], own, counted=bool(own["not_run"]))
+    said = [] if obs["rc"] == want else [f"exit {obs['rc']}, not {want}"]
+    for what, names in (("NOT RUN and not on its list", set(skipped) - set(own["not_run"])),
+                        ("on its NOT-RUN list and not printed", set(own["not_run"]) - set(skipped)),
+                        ("must run and did not", set(own["must_run"]) - set(ran)),
+                        ("a file more", set(obs["after"]) - set(obs["before"])),
+                        ("a file gone", set(obs["before"]) - set(obs["after"]))):
+        said += [f"{what}: {_few(sorted(names))}"] if names else []
+    if len(ran) + len(skipped) != own["written"]:
+        said.append(f"{len(ran)} ran and {len(skipped)} NOT RUN, {own['written']} written")
+    said += wrong
+    return not said, f"{Path(suite).name}: " + ("; ".join(said) or f"{len(ran)} ran, {len(skipped)} NOT RUN, as written")
+
+
+def fetch_w3_suite_world(suite, ctx):
+    return suite_seen(*wave3_world(ctx, "suite"), suite)
+
+
+def w3_suite_here_rule(suite, obs, lists=None):
+    """`w3-<suite>-suite-here` (C3 (d), (f), C4 (a)): here the suite exits 0 and its output reads as `_suite_read` wants, no
+    case NOT RUN; each case it prints is on exactly one of its two lists, and each listed name is printed, as many as are
+    written; at most one in ten is NOT RUN in a new project; it has no
+    fewer cases (distinct names) and mutations than at the base commit; every case a mutation names is printed."""
+    own = (W3_SUITE_LISTS if lists is None else lists).get(suite)
+    if own is None:
+        return False, f"no list is written for {suite}; here it ended {_w3_said(obs['rc'], obs['out'])}"
+    (printed, skipped, wrong), away, must = _suite_read(obs["out"], own, counted=False), set(own["not_run"]), set(own["must_run"])
+    said = [] if obs["rc"] == 0 else [_w3_said(obs["rc"], obs["out"])]
+    for what, names in (("printed and on neither list", set(printed) - away - must),
+                        ("on a list and not printed", (away | must) - set(printed)), ("NOT RUN here", set(skipped)),
+                        ("a mutation names a case not printed", set(expect_names(obs["entries"])) - set(printed))):
+        said += [f"{what}: {_few(sorted(names))}"] if names else []
+    if len(printed) != own["written"]:
+        said.append(f"{len(printed)} cases printed, {own['written']} written")
+    if 10 * len(own["not_run"]) > own["written"]:
+        said.append(f"{len(own['not_run'])} of {own['written']} NOT RUN, over one in ten")
+    for what, now, was in zip(("cases", "mutations"), (len(set(printed)), len(obs["entries"])), WAVE3_CHECKERS_BASE_COUNTS[suite]):
+        said += [f"{now} {what}, {was} at the base commit"] if now < was else []
+    said += wrong
+    return not said, f"{Path(suite).name}: " + ("; ".join(said) or f"{len(printed)} cases, {len(away)} of them NOT RUN in a "
+                                                "new project, each on one list")
+
+
+def fetch_w3_suite_here(suite, ctx, run=run_child):
+    rc, out = w3_suite_run(ctx, suite, run)
+    return {"rc": rc, "out": out, "entries": json.loads((ctx.src / _w3_manifest(suite)).read_text(encoding="utf-8"))}
+
+
+W3_GOAL_STATES = ((), (W3_THREADS,), (W3_ANSWERS,), (W3_THREADS, W3_ANSWERS))      # the files gone in each
+
+
+def w3_goal_tree_step_rule(obs):
+    """`w3-goal-tree-step` (C4 (c)): a step of ci.yml runs `W3_3`, excused by no `if` or `continue-on-error`, and here that
+    command exits 0 with both goal-tree files, and without one or both exits 2 with one `CANNOT RUN` line that names each
+    file that is gone; no traceback."""
+    red = pin_red(obs["workflow"], W3_3)
+    said = [red] if red else []
+    said += [f"its step holds `{key}`, so its failure need not count" for key in step_excused(obs["workflow"], W3_3)]
+    for gone in W3_GOAL_STATES:
+        name = f"without {' and '.join(gone)}" if gone else "with both files"
+        rc, out = obs["runs"].get(gone, (None, ""))
+        if rc is None:
+            said.append(f"{name}: not run")
+        elif rc != (2 if gone else 0):
+            said.append(f"{name}: {_w3_said(rc, out)}")
+        else:
+            unnamed = [[rel for rel in gone if rel not in ln] for ln in out.splitlines() if ln.startswith("CANNOT RUN")]
+            said += [f"{name}: its refusal does not name {rel}" for rel in min(unnamed, key=len, default=gone)]
+            said += [f"{name}: {x}" for x in _crash(out)]
+    return not said, "; ".join(said) or "a step runs it; it exits 0 with both files, and names each one that is gone"
+
+
+def fetch_w3_goal_tree_step(ctx, run=run_child):
+    """The step's command in a copy of `docs` and `scripts` of its own: the files are taken away and put back there, never
+    in the copy the other targets share."""
+    drop = [rel for rel in _css().tracked(ctx.src) if not rel.startswith(("docs/", "scripts/"))]
+    tree = tracked_tree(ctx.src, Path(tempfile.mkdtemp(prefix="step", dir=ctx.scratch)).resolve() / "t", drop)
+    ci = ctx.src / ".github/workflows/ci.yml"
+    lost = [str(p) for p in (tree / W3_THREADS, tree / W3_ANSWERS, ci) if not p.is_file()]
+    if lost:
+        raise NotRun(f"{' and '.join(lost)} is not here: the goal-tree step cannot be judged")
+    kept, runs = {rel: (tree / rel).read_bytes() for rel in (W3_THREADS, W3_ANSWERS)}, {}
+    for gone in W3_GOAL_STATES:
+        for rel, body in kept.items():
+            (tree / rel).write_bytes(body)
+        for rel in gone:
+            (tree / rel).unlink()
+        runs[gone] = run(tree, W3_3.split()[1:], timeout=240)
+    return {"workflow": ci.read_text(encoding="utf-8"), "runs": runs}
+
+
 WAVE3_TARGETS: list = [
     Target("w3-closure", fetch_w3_closure, w3_closure_rule),
     Target("w3-closure-generator", functools.partial(closure_target, "gen-features-page", "--expect", _expect(
@@ -3995,9 +4394,21 @@ WAVE3_TARGETS: list = [
     Target("w3-home-page-unchanged", fetch_w3_home, w3_home_rule),
     Target("w3-mutations-grew", fetch_w3_mutations, w3_mutations_rule),
     Target("w3-keeps-tray-page", fetch_w3_keeps, w3_keeps_rule),
+    Target("w3-no-goal-tree", fetch_w3_no_goal_tree, w3_no_goal_tree_rule),
+    Target("w3-checker-situations", fetch_w3_situations, w3_situations_rule),
+    Target("w3-goal-tree-step", fetch_w3_goal_tree_step, w3_goal_tree_step_rule),
+    *(Target(f"w3-{name}-suite-{where}", functools.partial(fetch, suite), functools.partial(rule, suite))
+      for where, fetch, rule in (("world", fetch_w3_suite_world, w3_suite_world_rule),
+                                 ("here", fetch_w3_suite_here, w3_suite_here_rule))
+      for name, suite in (("anchors", "scripts/check-anchors.py"), ("features", "scripts/check-features.py"),
+                          ("page", FEATURES_GEN))),
 ]
+# The targets of wave 3 that no change has met yet, WRITTEN OUT. The change that meets one moves it to the list below.
+W3_NOT_YET_REQUIRED = {"w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step", "w3-anchors-suite-world",
+                       "w3-features-suite-world", "w3-page-suite-world", "w3-anchors-suite-here",
+                       "w3-features-suite-here", "w3-page-suite-here"}
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
-# holds every target of wave 3; a target added later that reads MET outside the list exits 1 (the ratchet).
+# holds every target of wave 3 but `W3_NOT_YET_REQUIRED`; one that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
                   "w3-home-page-unchanged", "w3-template-shipped", "w3-root-settings", "w3-page-under-project-root",
                   "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
@@ -8257,12 +8668,16 @@ def _self_test_wave3(case):
     case("explain wave 3 P7: a tree whose history lacks the base commit is NOT RUN naming it, for the page and for the "
          "mutations both, never a comparison",
          lambda: [(lambda e: (type(e).__name__, WAVE3_BASE[:9] in str(e)))(_raised_by(
-             lambda f=f: f(types.SimpleNamespace(src=REPO, cache={}), present=lambda src: False)))
+             lambda f=f: f(types.SimpleNamespace(src=REPO, cache={}), present=lambda src, commit: False)))
              for f in (fetch_w3_home, fetch_w3_mutations)], [("NotRun", True)] * 2)
     scripts = (*WAVE3_BASE_COUNTS, W3_INSTRUMENT)
-    grew: dict = {"new": {r: [f"explain wave 3 cut {c}: a case of {r}" for c, edits in WAVE3_CUTS.items() if r in edits]
-                          for r in scripts}, "base": {r: "" for r in scripts}, "pins": {"x": 3}, "lists": {"x": 3}}
-    grew["new"][W3_INSTRUMENT] = [f"explain wave 3 P{n}: a rule" for n in range(1, 9)]
+    cuts = {**WAVE3_CUTS, "L": (W3_CHECKERS[0],), "N": W3_CHECKERS}      # two cuts that name the checkers too
+    read = (*scripts, *W3_CHECKERS)
+    grew_rule = functools.partial(w3_mutations_rule, cuts=cuts)
+    grew: dict = {"new": {r: [f"explain wave 3 cut {c}: a case of {r}" for c, edits in cuts.items() if r in edits]
+                          for r in read}, "base": {r: "" for r in read}, "pins": {"x": 3}, "lists": {"x": 3}}
+    grew["new"][W3_INSTRUMENT] = [*(f"explain wave 3 P{n}: a rule" for n in range(1, 9)),
+                                  *(f"explain wave 3 C{n}: a rule" for n in range(1, 5))]
     grew["ok"] = {r: set(v) for r, v in grew["new"].items()}
     grew["counts"] = {r: (20, 20 + len(v)) for r, v in grew["new"].items()}
 
@@ -8272,22 +8687,23 @@ def _self_test_wave3(case):
     case("explain wave 3 P7: w3-mutations-grew is MET with a new mutation a script a cut, its case printed as passed, and with "
          "cut K's in one of the two tray scripts, and NOT MET when a script gained none, a case was not printed, the "
          "base already held it, the instrument lacks one of P1 to P8, or a pin disagrees",
-         lambda: (w3_mutations_rule(grew)[0], w3_mutations_rule(tray_moved)[0], _stay_met(w3_mutations_rule, grew, {
-             **{f"{r} gained none": less("new", r, []) for r in scripts if r not in W3_TRAY_PAIR},
+         lambda: (grew_rule(grew)[0], grew_rule(tray_moved)[0], _stay_met(grew_rule, grew, {
+             **{f"{r} gained none": less("new", r, []) for r in read if r not in W3_TRAY_PAIR},
              "neither tray script": {**grew, "new": {**grew["new"], one_: [], two_: []}},
              "not printed": less("ok", SERVER, set()), "in the base": less("base", SERVER, "x explain wave 3 cut J: y"),
-             "P5 missing": less("new", W3_INSTRUMENT, [e for e in grew["new"][W3_INSTRUMENT] if " P5:" not in e]),
+             **{f"{k} missing": less("new", W3_INSTRUMENT, [e for e in grew["new"][W3_INSTRUMENT] if f" {k}:" not in e])
+                for k in ("P5", "C1", "C2", "C3", "C4")},
              "pin": {**grew, "pins": {"x": 2}}, "no pin": {**grew, "pins": {}}})), (True, True, READS))
     case("explain wave 3 P7: w3-mutations-grew counts entries: NOT MET when a list is cut to three entries with its pin to match, "
          "when an entry is replaced and none added, when a script two cuts edit gained one, when the two tray scripts "
-         "together gained none, or when the instrument gained seven",
-         lambda: _stay_met(w3_mutations_rule, grew, {
+         "together gained none, or when the instrument gained eleven",
+         lambda: _stay_met(grew_rule, grew, {
              "cut to three": {**less("counts", SERVER, (327, 3)), "pins": {"x": 3, "explainer-serve": 3},
                               "lists": {"x": 3, "explainer-serve": 3}},
              "replaced": less("counts", "scripts/page_markup.py", (20, 20)), "one of three": less("counts", FEATURES_GEN, (20, 21)),
              "the pair": {**grew, "counts": {**grew["counts"], one_: (20, 21), two_: (20, 19)}},
-             "seven": less("counts", W3_INSTRUMENT, (20, 27))}), READS)
-
+             "a checker two cuts edit": less("counts", W3_CHECKERS[0], (20, 21)),
+             "eleven": less("counts", W3_INSTRUMENT, (20, 31))}), READS)
 
     def fetched_names(**expects) -> list:
         with tempfile.TemporaryDirectory(prefix="w3-lists-") as td:
@@ -8298,13 +8714,13 @@ def _self_test_wave3(case):
                 named = expects.get(stem.replace("-", "_"), "a case")
                 (lists / f"{stem}.json").write_text(json.dumps([{"expect": named}, {"expect": None}, {"name": "no expect"}]))
             (lists / "expected_mutations.py").write_text("EXPECTED_MUTATIONS = {}")
-            ctx = types.SimpleNamespace(src=Path(td), cache={"w3-suites": {}})
-            names = fetch_w3_mutations(ctx, present=lambda src: True)["new"]
+            ctx = types.SimpleNamespace(src=Path(td), cache={"w3-suites": {rel: (0, "ran") for rel in WAVE3_BASE_COUNTS}})
+            names = fetch_w3_mutations(ctx, present=lambda src, commit: True)["new"]
         return [names["scripts/page_markup.py"], names[two_]]
     case("explain wave 3 P7: w3-mutations-grew reads a mutation that names one case, one that names a list of them, each "
          "of the list a name of its own, and one that names none; without the base commit it reads none of them",
          lambda: [fetched_names(gen_backlog_page=["first", "second"]), fetched_names(page_markup=["alone"], gen_backlog_page="one"),
-                  type(_raised_by(lambda: fetch_w3_mutations(Ctx(REPO, REPO), present=lambda src: False))).__name__],
+                  type(_raised_by(lambda: fetch_w3_mutations(Ctx(REPO, REPO), present=lambda src, commit: False))).__name__],
          [[["a case"], ["first", "second"]], [["alone"], ["one"]], "NotRun"])
 
     # ---- P8
@@ -8431,6 +8847,9 @@ def _self_test_wave3(case):
              ("own, docs a symlink", "tree/docs/explainers", "tree", ["docs_real"]),
              ("elsewhere, a symlink", "lnk", "tree", ["lnk", "real"])])
 
+    # ---- C1 to C4: the two checkers and the three suites
+    _w3_checker_cases(case)
+
     # ---- the acceptance run
     _w3_accept_cases(case)
 
@@ -8440,13 +8859,13 @@ def _self_test_wave3(case):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
-    case("explain wave 3: WAVES holds wave 3, its subset and eighteen targets, every one of them required; an unknown "
-         "--require id is rc 2 naming it, and nothing runs",
-         lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}),
-                  set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets},
+    case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and the ones not required are exactly the "
+         "nine of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
+         lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}), len(W3_NOT_YET_REQUIRED),
+                  set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets} ^ W3_NOT_YET_REQUIRED,
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 18, 18, set(), (2, True, True)))
+         ("explain-wave-3", 27, 27, 9, set(), (2, True, True)))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
@@ -8471,6 +8890,511 @@ def _self_test_wave3(case):
                    step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
                   for cmd in (W3_1, W3_2)],
          [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 2)
+
+
+def _w3_checker_cases(case):
+    """Explain wave 3's checkers plan, Task 1 (S1-S16): the rules of C1 to C4 over stand-in observations, then the
+    fetches whose subject is a repository, over a small one built here."""
+    checker, anchors = W3_CHECKERS
+
+    def named(rule, good, broken: dict):
+        """(the verdict on `good`, the names in `broken` the rule calls MET or refuses without saying the words given):
+        (True, []) is a rule that reads each one and says which."""
+        wrong = []
+        for name, (obs, words) in broken.items():
+            met, text = rule(obs)
+            if met or words not in text:
+                wrong.append((name, met, text[:120]))
+        return rule(good)[0], wrong
+    CLEAN = (True, [])
+
+    # ---- C1
+    four = _read(REPO / FEATURES_TEMPLATE)
+    five = four + W3_ONE_NODE_MORE
+    case("explain wave 3 C1: the instrument counts a feature tree's nodes itself: 4 in the shipped template, its trunk "
+         "with them, and 5 with one node more", lambda: (len(tree_nodes(four)), len(tree_nodes(five))), (4, 5))
+
+    def ran(n, text, rc=0, line="feature map: {} nodes (3 built); no goal tree is kept here\n"):
+        return {"rc": rc, "out": line.format(n), "tree": text}
+    good = [ran(4, four), ran(5, five)]
+    case("explain wave 3 C1: w3-no-goal-tree is MET when both runs exit 0 with one summary line that counts the tree's nodes "
+         "and says `no goal tree`, and NOT MET, naming it, on exit 2, no summary line, two of them, 14 nodes for 4, the "
+         "words absent, a second count that did not grow, or one run for two",
+         lambda: named(w3_no_goal_tree_rule, good, {
+             "exit 2": ([ran(4, four, rc=2), good[1]], "run 1: rc 2"),
+             "no line": ([ran(4, four, line="{} nodes; no goal tree\n"), good[1]], "run 1: 0 lines begin"),
+             "two lines": ([{**good[0], "out": good[0]["out"] * 2}, good[1]], "run 1: 2 lines begin"),
+             "14 for 4": ([ran(14, four), good[1]], "run 1: it counts 14 nodes, the tree has 4"),
+             "words absent": ([ran(4, four, line="feature map: {} nodes\n"), good[1]], "run 1: it does not say"),
+             "second count 4": ([good[0], ran(4, five)], "run 2: it counts 4 nodes, the tree has 5"),
+             "the tree did not grow": ([good[0], good[0]], "run 2: its tree has 4 nodes, not one more"),
+             "one run": (good[:1], "1 runs, not 2")}), CLEAN)
+    case("explain wave 3 C1: w3-no-goal-tree judges as many runs as it is told are wanted: one run is MET when one is wanted, "
+         "and two are not; two are MET when two are wanted",
+         lambda: (w3_no_goal_tree_rule(good[:1], wanted=1)[0], w3_no_goal_tree_rule(good, wanted=1)[0],
+                  w3_no_goal_tree_rule(good, wanted=2)[0]), (True, False, True))
+
+    crash = "Traceback (most recent call last):"
+    case("explain wave 3 C1: w3-no-goal-tree is NOT MET, naming the run, when a run that exits 0 with its summary line prints "
+         "a traceback too, at the line's start or set in",
+         lambda: named(w3_no_goal_tree_rule, good, {
+             "at the start": ([ran(4, four, line="feature map: {} nodes; no goal tree\n" + crash + "\n"), good[1]], "run 1: a traceback"),
+             "set in": ([good[0], ran(5, five, line="    " + crash + "\nfeature map: {} nodes; no goal tree\n")], "run 2: a traceback")}),
+         CLEAN)
+
+    def seen(files):
+        """What `checker_seen` answers in a tree holding `files`, or the NotRun it raises, and what it ran, where."""
+        asked = []
+
+        def run(world, tree, argv):
+            asked.append((world, argv))
+            return 0, "said"
+        with tempfile.TemporaryDirectory(prefix="w3-seen-") as td:
+            for rel, text in files.items():
+                (Path(td) / rel).parent.mkdir(parents=True, exist_ok=True)
+                (Path(td) / rel).write_text(text)
+            got = attempt(lambda: checker_seen("the world", Path(td), run), "the checker: ")
+        return (got.why if isinstance(got, Failed) else got), asked
+
+    def refused_run():
+        """The exit code and text of a checker that refuses, in a tree with no text."""
+        with tempfile.TemporaryDirectory(prefix="w3-seen-") as td:
+            (Path(td) / "t" / "docs").mkdir(parents=True)
+            (Path(td) / "t" / FEATURES).write_text("")
+            return checker_seen("another", Path(td) / "t", lambda w, t, argv: (2, f"{w}: refused"))
+    case("explain wave 3 C1: the checker is seen in a tree with no goal-tree file, with its exit code, its output and the tree's "
+         "own text; a tree that holds either file is NOT RUN, naming it",
+         lambda: (seen({FEATURES: "# A tree"}), W3_THREADS in seen({FEATURES: "x", W3_THREADS: ""})[0],
+                  W3_ANSWERS in seen({FEATURES: "x", W3_ANSWERS: ""})[0], seen({FEATURES: "x", W3_ANSWERS: ""})[1],
+                  refused_run()),
+         (({"rc": 0, "out": "said", "tree": "# A tree"}, [("the world", [checker])]), True, True, [],
+          {"rc": 2, "out": "another: refused", "tree": ""}))
+
+    # ---- C2
+    def answer(s):
+        """What the checker prints for a situation, in its own forms: its summary line, one fault line, or its refusal."""
+        words = " · ".join(w for w in s.holds if w != _SUMMARY)
+        return {0: "feature map: 4 nodes; {}\n", 1: "FAILED — 1 feature-map problem(s):\n  ✗ features.md:3: {} here\n",
+                2: "CANNOT RUN — docs/{}. Treat this as NOT RUN.\n"}[s.rc].format(words)
+    wanted = {n: (s.rc, answer(s)) for n, s in W3_SITUATIONS.items()}
+    codes = {rc: [n for n, s in W3_SITUATIONS.items() if s.rc == rc] for rc in (0, 1, 2)}
+    case("explain wave 3 C2: w3-checker-situations is MET when each of the 46 situations ended as its row wants, and the rows "
+         "want what the spec's table says: which exit code, and which must not say `no goal tree`",
+         lambda: (w3_situations_rule(wanted)[0], sorted(W3_SITUATIONS) == list(range(1, 47)), codes[0], codes[2],
+                  [n for n, s in W3_SITUATIONS.items() if s.lacks]),
+         (True, True, [1, 10, 19, 45, 46],
+          [7, 8, 9, 13, 14, 15, 16, 17, 18, 20, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44], [10, 19, 46]))
+
+    def broken_rows():
+        """Every one-row break the rule does not answer by naming that row and no other."""
+        wrong = []
+        for n, s in W3_SITUATIONS.items():
+            rc, out = wanted[n]
+            tries = [(rc + 1, out), *((rc, out.replace(word, "")) for word in s.holds), *((rc, out + word) for word in s.lacks)]
+            for i, one in enumerate(tries):
+                met, text = w3_situations_rule({**wanted, n: one})
+                if met or re.findall(r"\brow (\d+):", text) != [str(n)]:
+                    wrong.append((n, i))
+            if w3_situations_rule({k: v for k, v in wanted.items() if k != n})[0]:
+                wrong.append((n, "not run"))
+        return wrong
+    case("explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when any one row's exit code is one "
+         "off, lacks a word it must hold, holds a word it must not, or was not run", broken_rows, [])
+
+    def elsewhere(line):
+        """The rows wanting exit 1 or 2 that the rule does not answer by naming them alone when their words stand only on
+        `line`, below an answer that says something else."""
+        wrong = []
+        for n, s in W3_SITUATIONS.items():
+            other = {1: "FAILED — 1 feature-map problem(s):\n  ✗ another\n", 2: "CANNOT RUN — another\n"}.get(s.rc)
+            if other:
+                met, text = w3_situations_rule({**wanted, n: (s.rc, other + line.format(" · ".join(s.holds)))})
+                if met or re.findall(r"\brow (\d+):", text) != [str(n)]:
+                    wrong.append(n)
+        return wrong
+    case("explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row "
+         "stands only on a line that is not the checker's answer: a note, a crash's last line, the refusal of a row that wants a "
+         "fault, or a line of its own beside a sound summary",
+         lambda: (elsewhere("note — {}\n"), elsewhere("KeyError: '{}'\n"),
+                  w3_situations_rule({**wanted, 3: (1, "CANNOT RUN — billing\n")})[0],
+                  w3_situations_rule({**wanted, 38: (2, "  ✗ docs/backlog.md is missing\n")})[0],
+                  w3_situations_rule({**wanted, 1: (0, f"feature map: 4 nodes\n{_NO_GOALS}\n")})),
+         ([], [], False, False, (False, f"row 1: does not say `{_NO_GOALS}`")))
+    case("explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when a row that ended as wanted "
+         "prints a traceback too, at the line's start or set in",
+         lambda: [re.findall(r"\brow (\d+): a traceback", w3_situations_rule(
+             {**wanted, n: (W3_SITUATIONS[n].rc, wanted[n][1] + at + crash + "\n")})[1]) for n, at in ((1, ""), (3, "  "), (38, "    "))],
+         [["1"], ["3"], ["38"]])
+
+    def put(situation):
+        """The files of a small tree once `situation` is laid over a copy of it, or the NotRun that stops it."""
+        with tempfile.TemporaryDirectory(prefix="w3-situation-") as td:
+            base = Path(td) / "base"
+            (base / "docs").mkdir(parents=True)
+            (base / FEATURES).write_text("state: built\n")
+            (base / BACKLOG).write_text("| 4 | x |\n")
+            got = attempt(lambda: situation_tree(base, Path(td) / "t", situation))
+            if isinstance(got, Failed):
+                return got.why
+
+            def held(tree):
+                return {str(p.relative_to(tree)): p.read_bytes() if p.is_file() else None
+                        for p in tree.rglob("*") if p.name != "docs"}
+            now = held(got)
+            situation_tree(got, Path(td) / "again", W3Situation({"docs/extra.md": "more"}, (), 0, ()))
+            return now if held(got) == now else "the tree it copied was changed"
+    plain = {FEATURES: b"state: built\n", BACKLOG: b"| 4 | x |\n"}
+    case("explain wave 3 C2: a situation is laid over its own copy: a file, a folder in a file's place, bytes that are not "
+         "text, one edit, a file taken away; the tree it is copied from stays as it was; an edit that changes nothing is NOT RUN",
+         lambda: (put(W3Situation({}, (), 0, ())),
+                  put(W3Situation({W3_THREADS: "a", W3_ANSWERS: None}, (BACKLOG, r"^\| 4 ", "| 4a "), 0, ())),
+                  put(W3Situation({W3_THREADS: b"\xff"}, (FEATURES, None, None), 0, ())),
+                  "changes nothing" in put(W3Situation({}, (FEATURES, "state: gone", "x"), 0, ()))),
+         (plain, {**plain, BACKLOG: b"| 4a | x |\n", W3_THREADS: b"a", W3_ANSWERS: None},
+          {BACKLOG: b"| 4 | x |\n", W3_THREADS: b"\xff"}, True))
+
+    # ---- C3: a suite in the world
+    kept = ("one", "two", "three — with a dash")
+    lists = {anchors: {"written": 4, "not_run": ("reads — the real tree",), "must_run": kept}}
+    empty = {anchors: {"written": 3, "not_run": (), "must_run": kept}}
+    nested = ("reads", "reads — the real tree")      # one is the other's start, up to ` — `
+
+    def told(names, missing=(), extra="", why="no such file here", count=None, total=None):
+        """A suite's output: its cases that ran, those NOT RUN, `extra`, the count line and the total; `count` and `total`
+        stand in for the last two."""
+        n = len(set(names))
+        return ("".join(f"  ok     {n}\n" for n in names) + "".join(f"NOT RUN: {n} — {why}\n" for n in missing) + extra
+                + ((f"{len(missing)} cases NOT RUN\n" if missing else "") if count is None else count)
+                + (f"{n}/{n} passed\n" if total is None else total))
+
+    def in_world(rc=4, names=kept, missing=("reads — the real tree",), extra="", after=("a",), own=lists, **said):
+        return {"lists": own, "obs": {"rc": rc, "out": told(names, missing, extra, **said), "before": ["a"], "after": list(after)}}
+    world_rule = lambda o: w3_suite_world_rule(anchors, o["obs"], o["lists"])  # noqa: E731
+    case("explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and "
+         "on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, "
+         "a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an "
+         "empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; "
+         "of two listed names that both open a line, the longer is the case",
+         lambda: (w3_suite_world_rule(checker, in_world()["obs"], {**lists, checker: empty[anchors]})[0], world_rule(in_world(rc=0, missing=(), own=empty))[0], named(world_rule, in_world(), {
+             "off the list": (in_world(missing=("reads — the real tree", "another")), "NOT RUN and not on its list: another"),
+             "not printed": (in_world(missing=("another",)), "on its NOT-RUN list and not printed: reads — the real tree"),
+             "one fewer": (in_world(own={anchors: {**lists[anchors], "written": 5}}), "3 ran and 1 NOT RUN, 5 written"),
+             "a [FAIL]": (in_world(extra="  [FAIL] x: got 1 want 2\n"), "a failure line: [FAIL] x"),
+             "must run": (in_world(names=("one", "two", "other")), "must run and did not: three — with a dash"),
+             "exit 0": (in_world(rc=0), "exit 0, not 4"),
+             "exit 4": (in_world(missing=(), own=empty), "exit 4, not 0"),
+             "traceback": (in_world(extra=crash + "\n"), "a traceback"),
+             "a file more": (in_world(after=("a", "home/page.html")), "a file more: home/page.html"),
+             "a file gone": (in_world(after=()), "a file gone: a"),
+             "no list": (in_world(own={}), "no list is written for scripts/check-anchors.py")}),
+             world_rule(in_world(missing=nested, own={anchors: {"written": 5, "not_run": nested, "must_run": kept}}))),
+         (False, True, CLEAN, (True, "check-anchors.py: 3 ran, 2 NOT RUN, as written")))
+
+    like = ("one", "two", "case 3/3 passed")
+    case("explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is "
+         "the number of distinct cases that ran, those NOT RUN left out",
+         lambda: named(world_rule, in_world(), {
+             "a failure counted": (in_world(total="3/4 passed\n"), "its last line is `3/4 passed`, for 3 cases that ran"),
+             "NOT RUN counted in": (in_world(total="4/4 self-test cases passed\n"), "its last line is `4/4 self-test cases passed`"),
+             "one fewer": (in_world(total="2/2 passed\n"), "its last line is `2/2 passed`"),
+             "no total": (in_world(total=""), "its last line is `1 cases NOT RUN`, for 3"),
+             "on exit 0": (in_world(rc=0, missing=(), own=empty, total="3/4 passed\n"), "its last line is `3/4 passed`"),
+             "no total, a case named like one": (in_world(rc=0, names=like, missing=(), own={
+                 anchors: {**empty[anchors], "must_run": like}}, total=""), "its last line is `  ok     case 3/3 passed`, for 3")}), CLEAN)
+    case("explain wave 3 C3: a suite in the world that exits 4 is NOT MET, naming it, unless exactly one `<k> cases NOT RUN` line "
+         "says how many it named and each has a reason; one that exits 0 prints neither kind of line",
+         lambda: named(world_rule, in_world(), {
+             "no count": (in_world(count=""), "no `<k> cases NOT RUN` line, for 1 named"),
+             "a wrong count": (in_world(count="2 cases NOT RUN\n"), "`2 cases NOT RUN`, for 1 named"),
+             "two counts": (in_world(count="1 cases NOT RUN\n1 cases NOT RUN\n"), "`1 cases NOT RUN`, `1 cases NOT RUN`, for 1 named"),
+             "no reason": (in_world(why=""), "NOT RUN with no reason: reads — the real tree"),
+             "a count on exit 0": (in_world(rc=0, missing=(), own=empty, count="0 cases NOT RUN\n"), "`0 cases NOT RUN`, for 0 named"),
+             "a count set in": (in_world(rc=0, missing=(), own=empty, count="  1 cases NOT RUN\n"), "`1 cases NOT RUN`, for 0 named"),
+             "a name on exit 0": (in_world(rc=0, own=empty, count=""), "NOT RUN and not on its list: reads")}), CLEAN)
+    case("explain wave 3 C3: a suite in the world is NOT MET, naming it, on a failure line in either form its sisters print and on a "
+         "traceback, at the line's start or set in; a case whose name holds those words is no failure",
+         lambda: (named(world_rule, in_world(), {
+             "a cross": (in_world(extra="  ✗ y: got 1 want 2\n"), "a failure line: ✗ y"),
+             "a cross on exit 0": (in_world(rc=0, missing=(), own=empty, extra="✗ z\n"), "a failure line: ✗ z"),
+             "a traceback set in": (in_world(extra="    " + crash + "\n"), "a traceback"),
+             "one of a group": (in_world(extra="  + Exception Group " + crash + "\n"), "a traceback")}),
+             world_rule(in_world(rc=0, missing=(), names=("a [FAIL] line", "✗ and Traceback (most recent"), own={
+                 anchors: {"written": 2, "not_run": (), "must_run": ("a [FAIL] line", "✗ and Traceback (most recent")}}))[0]),
+         (CLEAN, True))
+    twice = {anchors: {**lists[anchors], "must_run": (*kept, "two")}}
+    case("explain wave 3 C3: a suite in the world is NOT MET, naming the case, when it prints one twice, as run and as NOT RUN "
+         "too, or when its lists hold one twice",
+         lambda: named(world_rule, in_world(), {
+             "ran twice": (in_world(names=(*kept, "one")), "printed more than once: one"),
+             "NOT RUN twice": (in_world(missing=("reads — the real tree",) * 2), "printed more than once: reads — the real tree"),
+             "both kinds": (in_world(names=(*kept, "reads — the real tree")), "printed more than once: reads — the real tree"),
+             "listed twice": (in_world(own=twice), "listed more than once: two")}), CLEAN)
+
+    def suite_files(name):
+        """`suite_seen` of a suite that leaves the file `name` in a folder of its world."""
+        with tempfile.TemporaryDirectory(prefix="w3-suite-") as td:
+            world, tree = types.SimpleNamespace(root=Path(td) / "world", hookdir=Path(td) / "world" / "hook"), Path(td) / "tree"
+            (world.root / "left").mkdir(parents=True)
+            tree.mkdir()
+            (tree / "kept").write_text("x")
+
+            def run(w, t, argv):
+                (world.root / "left" / name).parent.mkdir(exist_ok=True)
+                (world.root / "left" / name).write_text("x")
+                return 0, " ".join(argv)
+            got = suite_seen(world, tree, anchors, run)
+        return got["rc"], got["out"], got["before"], got["after"]
+
+    def left_in_tree():
+        """`suite_seen` of another suite, one that fails and takes away a file of its own tree."""
+        with tempfile.TemporaryDirectory(prefix="w3-suite-") as td:
+            (Path(td) / "w").mkdir()
+            (Path(td) / "t").mkdir()
+            (Path(td) / "t" / "gone").write_text("x")
+            got = suite_seen(types.SimpleNamespace(root=Path(td) / "w", hookdir=Path(td) / "w" / "h"), Path(td) / "t", checker,
+                             lambda w, t, argv: ((t / "gone").unlink(), (1, argv[0]))[1])
+        return got["rc"], got["out"], got["before"], got["after"]
+    case("explain wave 3 C3: a suite is seen with the files of its world and its tree before and after it; what Python caches is "
+         "set aside, a page left in the world is not, nor a file taken from the tree",
+         lambda: (suite_files("__pycache__/x.pyc"), suite_files("page.html"), left_in_tree()),
+         ((0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept"]),
+          (0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept", "world/left/page.html"]),
+          (1, checker, ["tree/gone"], [])))
+
+    def copied_to_a_new_folder():
+        """(exit code, output, whether the file is there) of the command a refusal prints for a project with no docs folder,
+        run through the `sh` of a wave-3 world."""
+        with tempfile.TemporaryDirectory(prefix="w3-mkdir-") as td:
+            world, tree = wave3_world(Ctx(_commit(_map_files(Path(td) / "src")), Path(td)), "mkdir")
+            docs = tree.parent / "new" / "docs"
+            line = f"{shlex.join(['mkdir', '-p', str(docs)])} && {shlex.join(['cp', str(tree / BACKLOG), f'{docs}/'])}"
+            rc, out = _child(world.bindir / "sh", ["-c", line], tree, world.env, 60, " in the wave-3 world")
+            return rc, out, _read(docs / Path(BACKLOG).name) == _read(tree / BACKLOG) != ""
+    case("explain wave 3 C3: in a wave-3 world `mkdir -p <new>/docs && cp <file> <new>/docs/` makes the folder and puts the file "
+         "there, as the refusal's own command must when a project has no docs folder", copied_to_a_new_folder, (0, "", True))
+
+    def in_a_real_world(stray):
+        """The world rule's verdict on a stand-in suite of three cases, one NOT RUN, run in a wave-3 world built for it. It
+        leaves an empty file in each place `stray` names under the world's folder."""
+        with tempfile.TemporaryDirectory(prefix="w3-real-") as td:
+            world, tree = wave3_world(Ctx(_commit(_map_files(Path(td) / "src")), Path(td)), "standin")
+            left = [str(world.root / rel) for rel in stray]
+            (tree / anchors).write_text("import pathlib\nfor p in %r:\n    pathlib.Path(p).write_text('')\nprint(%r)\nraise SystemExit(4)\n"
+                                        % (left, told(kept, lists[anchors]["not_run"]).rstrip()))
+            return w3_suite_world_rule(anchors, suite_seen(world, tree, anchors), lists)
+    case("explain wave 3 C3: a suite that does as its list says is MET in a real wave-3 world, whose own audit log is set aside; a "
+         "file it leaves beside that log is named, and so is one of the log's name in another folder",
+         lambda: (in_a_real_world(()), in_a_real_world(("hook/left.txt",)), in_a_real_world(("tmp/audit.jsonl",))),
+         ((True, "check-anchors.py: 3 ran, 1 NOT RUN, as written"), (False, "check-anchors.py: a file more: world/hook/left.txt"),
+          (False, "check-anchors.py: a file more: world/tmp/audit.jsonl")))
+
+    # ---- C3 (d), (f) and C4 (a): the same suite here
+    many = [f"case {i}" for i in range(1, 39)]
+    entries = [{"name": f"m{i}", "expect": f"case {i}" if i % 2 else [f"case {i}", "case 1"]} for i in range(1, 18)]
+
+    def here(names=many, off=3, own=None, rc=0, entries=entries, extra=(), extra_line="", **said):
+        """A run of `names`, the last `off` of them on the NOT-RUN list, the rest and `extra` on the must-run one."""
+        own = own if own is not None else {anchors: {"written": len(names), "not_run": tuple(names[len(names) - off:]),
+                                                     "must_run": (*names[:len(names) - off], *extra)}}
+        return {"lists": own, "obs": {"rc": rc, "out": told(names, (), extra_line, **said), "entries": entries}}
+    here_rule = lambda o: w3_suite_here_rule(anchors, o["obs"], o["lists"])  # noqa: E731
+    case("explain wave 3 C3: a suite here is MET on exit 0 when its two lists hold each printed name once, at most one in ten "
+         "NOT RUN in a world, with the base's cases and mutations and every `expect` printed, and NOT MET, naming it, on a "
+         "name on neither list, a listed name not printed, a name on both, 4 of 38, or no list; the base's numbers are each "
+         "suite's own",
+         lambda: (w3_suite_here_rule(checker, here()["obs"], {checker: here()["lists"][anchors]})[1], named(here_rule, here(), {
+             "on neither": ({**here([*many, "new one"]), "lists": here()["lists"]}, "printed and on neither list: new one"),
+             "not printed": (here(extra=("old one",)), "on a list and not printed: old one"),
+             "on both": (here(extra=("case 38",)), "listed more than once: case 38"),
+             "4 of 38": (here(off=4), "4 of 38 NOT RUN, over one in ten"),
+             "no list": (here(own={}), "no list is written for scripts/check-anchors.py"),
+             "a NOT RUN here": (here(rc=4), "rc 4")})),
+         ("check-features.py: 38 cases, 132 at the base commit; 17 mutations, 81 at the base commit", CLEAN))
+    case("explain wave 3 C4: a suite here is NOT MET, naming it, with one case fewer than the base commit's, one mutation fewer, or "
+         "a mutation whose `expect` no case prints, one name of a list included",
+         lambda: named(here_rule, here(), {
+             "a case fewer": (here(many[:-1]), "37 cases, 38 at the base commit"),
+             "an entry fewer": (here(entries=entries[:-1]), "16 mutations, 17 at the base commit"),
+             "a name no case prints": (here(entries=[*entries, {"expect": "gone"}]), "a mutation names a case not printed: gone"),
+             "one of a list": (here(entries=[*entries, {"expect": ["case 1", "lost"]}]), "not printed: lost")}), CLEAN)
+
+    one_off = {anchors: {**here()["lists"][anchors], "written": 39}}
+    case("explain wave 3 C3: a suite here is NOT MET, naming it, when it prints another number of cases than is written, all "
+         "else in order",
+         lambda: (here_rule(here(own=one_off)), here_rule(here(own={anchors: {**one_off[anchors], "written": 38}}))[0]),
+         ((False, "check-anchors.py: 38 cases printed, 39 written"), True))
+    case("explain wave 3 C3: a suite here is NOT MET, naming it, on a total that is not n/n for the cases it ran, a NOT RUN line "
+         "or count, a failure line in either form, or a traceback set in",
+         lambda: named(here_rule, here(), {
+             "37 of 38": (here(total="37/38 passed\n"), "its last line is `37/38 passed`, for 38 cases that ran"),
+             "another total": (here(total="39/39 passed\n"), "its last line is `39/39 passed`"),
+             "no total, a case named like one": (here([*many[:-1], "case 38/38 passed"], total=""),
+                                                 "its last line is `  ok     case 38/38 passed`, for 38"),
+             "no total, a note that ends like one": (here(total="note: 38/38 passed\n"), "its last line is `note: 38/38 passed`"),
+             "NOT RUN": (here(extra_line="NOT RUN: case 9 — gone\n"), "NOT RUN here: case 9"),
+             "a count": (here(count="1 cases NOT RUN\n"), "`1 cases NOT RUN`, for 0 named"),
+             "[FAIL]": (here(extra_line="  [FAIL] case 4: got 1 want 2\n"), "a failure line: [FAIL] case 4"),
+             "a cross": (here(extra_line="  ✗ case 5\n"), "a failure line: ✗ case 5"),
+             "a traceback": (here(extra_line="  " + crash + "\n"), "a traceback")}), CLEAN)
+    padded = [*many[:36], "case 1", "case 2"]
+    case("explain wave 3 C3: a suite here that prints a case twice, or whose lists hold one twice, is NOT MET, naming the case, and "
+         "a repeated name does not count toward the base's number",
+         lambda: named(here_rule, here(), {
+             "printed": (here([*many, "case 7"], own=here()["lists"]), "printed more than once: case 7"),
+             "listed": (here(extra=("case 3",)), "listed more than once: case 3"),
+             "counted": (here(padded, off=0), "36 cases, 38 at the base commit")}), CLEAN)
+
+    # ---- C4 (c): the goal-tree step
+    ci = f"    steps:\n      - name: x\n        run: {W3_3}\n"
+    states = {(): (0, "feature map: 4 nodes"), (W3_THREADS,): (2, f"CANNOT RUN — {W3_THREADS}"),
+              (W3_ANSWERS,): (2, f"CANNOT RUN — {W3_ANSWERS}"),
+              (W3_THREADS, W3_ANSWERS): (2, f"CANNOT RUN — {W3_THREADS}, {W3_ANSWERS}")}
+    stepped = lambda workflow=ci, **kw: {"workflow": workflow, "runs": {**states, **kw.get("runs", {})}}  # noqa: E731
+    case("explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each "
+         "file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with "
+         "both there, on a state not run, or with no such step",
+         lambda: named(w3_goal_tree_step_rule, stepped(), {
+             "threads gone, exit 0": (stepped(runs={(W3_THREADS,): (0, W3_THREADS)}), f"without {W3_THREADS}: rc 0"),
+             "answers gone, exit 0": (stepped(runs={(W3_ANSWERS,): (0, W3_ANSWERS)}), f"without {W3_ANSWERS}: rc 0"),
+             "one named": (stepped(runs={(W3_THREADS, W3_ANSWERS): (2, f"CANNOT RUN — {W3_THREADS}")}), f"does not name {W3_ANSWERS}"),
+             "the other named": (stepped(runs={(W3_THREADS, W3_ANSWERS): (2, f"CANNOT RUN — {W3_ANSWERS}")}), f"does not name {W3_THREADS}"),
+             "fails with both": (stepped(runs={(): (1, "FAILED — 1 problem")}), "with both files: rc 1"),
+             "not run": ({"workflow": ci, "runs": {k: v for k, v in states.items() if len(k) < 2}},
+                         f"without {W3_THREADS} and {W3_ANSWERS}: not run"),
+             "no step": (stepped(workflow=ci.replace(" --goal-tree", "")), "no step runs `python3 scripts/check-features.py --goal-tree`")}),
+         CLEAN)
+
+    case("explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the key, when the step that runs W3-3 is excused by `if` or by "
+         "`continue-on-error`, and MET when another step is",
+         lambda: named(w3_goal_tree_step_rule, stepped(ci + "      - if: always()\n        run: x\n"), {
+             "if": (stepped(ci + "        if: false\n"), "its step holds `if`"),
+             "continue-on-error": (stepped(ci + "        continue-on-error: true\n"), "its step holds `continue-on-error`")}), CLEAN)
+    case("explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the state, when the command without a file exits another code than "
+         "2, crashes, or names a missing file on no refusal line of its own or on two; and when it crashes with both files there",
+         lambda: named(w3_goal_tree_step_rule, stepped(), {
+             "exit 1": (stepped(runs={(W3_THREADS,): (1, f"CANNOT RUN — {W3_THREADS}")}), f"without {W3_THREADS}: rc 1"),
+             "a crash": (stepped(runs={(W3_ANSWERS,): (1, f"{crash}\nFileNotFoundError: {W3_ANSWERS}")}), f"without {W3_ANSWERS}: rc 1"),
+             "a crash, exit 2": (stepped(runs={(W3_ANSWERS,): (2, f"  {crash}\nCANNOT RUN — {W3_ANSWERS}")}), f"without {W3_ANSWERS}: a traceback"),
+             "a crash with both": (stepped(runs={(): (0, f"feature map: 4 nodes\n  {crash}")}), "with both files: a traceback"),
+             "no refusal": (stepped(runs={(W3_THREADS,): (2, f"note — {W3_THREADS}")}), f"does not name {W3_THREADS}"),
+             "two lines": (stepped(runs={(W3_THREADS, W3_ANSWERS): (2, f"CANNOT RUN — {W3_THREADS}\nCANNOT RUN — {W3_ANSWERS}")}),
+                           f"does not name {W3_ANSWERS}")}), CLEAN)
+
+    # ---- the repository the fetches read
+    fg = _fixture_git()
+    with tempfile.TemporaryDirectory(prefix="w3-checkers-") as td:
+        top = Path(td).resolve()
+        repo, lists_at = top / "src", top / "src" / "scripts" / "mutations"
+        read = (*WAVE3_BASE_COUNTS, W3_INSTRUMENT, *W3_CHECKERS)
+        cuts = {"L": (checker,), "N": W3_CHECKERS}
+        grown = {W3_INSTRUMENT: [f"explain wave 3 {k}: a rule" for k in
+                                 ("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "C1", "C2", "C3", "C4")],
+                 checker: ["explain wave 3 cut L: x", "explain wave 3 cut N: y"], anchors: ["explain wave 3 cut N: z"]}
+
+        def write(more: dict):
+            """Each script's list: one old entry, then those `more` gives it; the pin file agrees."""
+            for rel in read:
+                (lists_at / f"{Path(rel).stem}.json").write_text(
+                    json.dumps([{"expect": e} for e in ("an old case", *more.get(rel, ()))]))
+            pins = {rel: 1 + len(more.get(rel, ())) for rel in read}
+            (lists_at / "expected_mutations.py").write_text(f"EXPECTED_MUTATIONS = {pins!r}")
+
+        def committed() -> str:
+            _commit(repo)
+            return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, env=fg.env(), capture_output=True, text=True,
+                                  check=True).stdout.strip()
+        lists_at.mkdir(parents=True)
+        for rel, text in {**{rel: "x = 1\n" for rel in read}, W3_THREADS: "threads\n", W3_ANSWERS: "answers\n",
+                          ".github/workflows/ci.yml": ci}.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text)
+        write({})
+        first = committed()
+        between = {anchors: ["explain wave 3 cut N: merged before this build"]}
+        write(between)
+        second = committed()
+        write({**grown, anchors: between[anchors] + grown[anchors]})
+        committed()
+        runs: list = []
+
+        def run(tree, argv, **kw):
+            """The stand-in runner: each suite prints the names its list holds; `silent` ones do not finish."""
+            runs.append(argv[0])
+            return 0, told(["an old case", *between.get(argv[0], ()), *grown.get(argv[0], ())])
+
+        def silent(tree, argv, **kw):
+            if argv[0] == anchors:
+                raise NotRun("it did not finish")
+            return run(tree, argv, **kw)
+
+        def blank(tree, argv, **kw):
+            return (0, " \n") if argv[0] == checker else run(tree, argv, **kw)
+
+        def scratch() -> Ctx:
+            return Ctx(repo, Path(tempfile.mkdtemp(prefix="ctx", dir=top)))
+
+        def fetched(runner=run, bases=(first, second)):
+            return fetch_w3_mutations(scratch(), cuts=cuts, bases=bases, run=runner)
+        whole = attempt(fetched, "the small repository: ")
+        case("explain wave 3 C3: w3-mutations-grew reads both checkers when a cut names them: their lists, counts and passed "
+             "names, and it is MET over them; with one checker's suite not finished, or one that left no output, it is NOT RUN, "
+             "naming that checker; a checker with no mutation for its cut is NOT MET, naming both",
+             lambda: ([(need(whole)["counts"][r], sorted(whole["ok"][r])) for r in W3_CHECKERS],
+                      w3_mutations_rule(whole, cuts),
+                      "cut N, check-anchors.py: no new mutation" in w3_mutations_rule(
+                          {**whole, "new": {**whole["new"], anchors: []}}, {"N": (anchors,)})[1], [(type(e).__name__, anchors in str(e), checker in str(e)) for e in (
+                          _raised_by(lambda: fetched(silent)), _raised_by(lambda: fetched(blank)))]),
+             ([((1, 3), ["an old case", "explain wave 3 cut L: x", "explain wave 3 cut N: y"]),
+               ((2, 3), ["an old case", "explain wave 3 cut N: merged before this build", "explain wave 3 cut N: z"])],
+              (True, "each cut added a mutation to each script it edits; every pin agrees"), True,
+              [("NotRun", True, False), ("NotRun", False, True)]))
+        case("explain wave 3 C3: a checker's mutation newer than wave 3's base and older than the checkers' is not counted as new; "
+             "read from the first base it is",
+             lambda: (need(whole)["new"][anchors], need(attempt(lambda: fetched(bases=(first, first))))["new"][anchors]),
+             (grown[anchors], between[anchors] + grown[anchors]))
+        absent = ("0" * 40, "1" * 40)
+        case("explain wave 3 C3: w3-mutations-grew asks for both base commits: with either one absent from the history it is NOT RUN "
+             "naming that one, and with both it goes on",
+             lambda: [absent[0][:9] in str(_raised_by(lambda: fetched(bases=(absent[0], second)))),
+                      absent[1][:9] in str(_raised_by(lambda: fetched(bases=(first, absent[1])))),
+                      isinstance(whole, dict)], [True, True, True])
+
+        def shared():
+            runs.clear()
+            ctx = scratch()
+            fetch_w3_mutations(ctx, cuts=cuts, bases=(first, second), run=run)
+            got = [fetch_w3_suite_here("scripts/check-anchors.py", ctx, run),
+                   fetch_w3_suite_here("scripts/check-features.py", ctx, run),
+                   fetch_w3_suite_here("scripts/gen-features-page.py", ctx, run)]
+            return (sorted(runs), [(o["rc"], len(o["entries"])) for o in got],
+                    checker in str(_raised_by(lambda: fetch_w3_suite_here(checker, scratch(), blank))))
+        case("explain wave 3 C3: w3-mutations-grew and the three suite-here targets of one run share each suite's one run; a suite "
+             "here that left no output is NOT RUN, naming it",
+             shared, (sorted((*WAVE3_BASE_COUNTS, *W3_CHECKERS)), [(0, 3), (0, 3), (0, 1)], True))
+
+        def goal_step():
+            ctx, other, seen = scratch(), scratch(), []
+            here_copy = here_tree(ctx)
+            assert here_tree(other) != here_copy, "two runs share one copy"
+
+            def record(tree, argv, **kw):
+                seen.append((argv, tree == here_copy, sorted(p.name for p in tree.iterdir() if p.is_dir() and p.name != ".git"),
+                             [_read(tree / rel) for rel in (W3_THREADS, W3_ANSWERS)]))
+                return 0, "x"
+            obs = fetch_w3_goal_tree_step(ctx, record)
+            (repo / W3_ANSWERS).rename(top / "answers")
+            try:
+                lost = str(_raised_by(lambda: fetch_w3_goal_tree_step(scratch(), run)))
+            finally:
+                (top / "answers").rename(repo / W3_ANSWERS)
+            return seen, list(obs["runs"]), obs["workflow"] == ci, W3_ANSWERS in lost, [_read(here_copy / r) for r in (W3_THREADS, W3_ANSWERS)]
+        argv = ["scripts/check-features.py", "--goal-tree"]
+        case("explain wave 3 C4: the goal-tree step runs in its own copy of docs and scripts, in four states: both files, each one "
+             "gone, both gone; the copy the other targets share keeps both files; a repository without one of them is NOT RUN, "
+             "naming it", goal_step,
+             ([(argv, False, ["docs", "scripts"], files) for files in
+               (["threads\n", "answers\n"], ["", "answers\n"], ["threads\n", ""], ["", ""])],
+              [(), (W3_THREADS,), (W3_ANSWERS,), (W3_THREADS, W3_ANSWERS)], True, True, ["threads\n", "answers\n"]))
 
 
 def _standin_w3_gen(extra="", refusal="", first=lambda html: html):

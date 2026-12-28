@@ -3053,7 +3053,7 @@
         "        if False:\n"
       ]
     ],
-    "expect": "explain wave 3 P7: w3-mutations-grew counts entries: NOT MET when a list is cut to three entries with its pin to match, when an entry is replaced and none added, when a script two cuts edit gained one, when the two tray scripts together gained none, or when the instrument gained seven"
+    "expect": "explain wave 3 P7: w3-mutations-grew counts entries: NOT MET when a list is cut to three entries with its pin to match, when an entry is replaced and none added, when a script two cuts edit gained one, when the two tray scripts together gained none, or when the instrument gained eleven"
   },
   {
     "name": "explain wave 3 r1 CL-2: only the last copy of a row has its link read",
@@ -3278,5 +3278,591 @@
       ]
     ],
     "expect": "server-suite-wave1-only: a passing case's own `  ok     <name>` line may hold the refused words and stay MET; the same words on any other line, `ok` in it or not, are NOT MET"
+  },
+  {
+    "name": "explain wave 3 checkers C1 (a): the summary line's node count is not compared with the tree's",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if count is None or int(count[1]) != nodes:",
+        "if count is None:"
+      ]
+    ],
+    "expect": "explain wave 3 C1: w3-no-goal-tree is MET when both runs exit 0 with one summary line that counts the tree's nodes and says `no goal tree`, and NOT MET, naming it, on exit 2, no summary line, two of them, 14 nodes for 4, the words absent, a second count that did not grow, or one run for two"
+  },
+  {
+    "name": "explain wave 3 checkers C1 (b): the second tree need not have one node more",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if before is not None and nodes != before + 1:",
+        "if before is not None and nodes < before:"
+      ]
+    ],
+    "expect": "explain wave 3 C1: w3-no-goal-tree is MET when both runs exit 0 with one summary line that counts the tree's nodes and says `no goal tree`, and NOT MET, naming it, on exit 2, no summary line, two of them, 14 nodes for 4, the words absent, a second count that did not grow, or one run for two"
+  },
+  {
+    "name": "explain wave 3 checkers C2: a situation's exit code is not judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if rc != want.rc:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when any one row's exit code is one off, lacks a word it must hold, holds a word it must not, or was not run"
+  },
+  {
+    "name": "explain wave 3 checkers C2: the words a situation must not say are not judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[f\"says `{w}`\" for w in want.lacks if w in out]",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when any one row's exit code is one off, lacks a word it must hold, holds a word it must not, or was not run"
+  },
+  {
+    "name": "explain wave 3 checkers C2: an edit that changes nothing is laid over all the same",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if text == old:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 C2: a situation is laid over its own copy: a file, a folder in a file's place, bytes that are not text, one edit, a file taken away; the tree it is copied from stays as it was; an edit that changes nothing is NOT RUN"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (a): a NOT RUN case off its list is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(\"NOT RUN and not on its list\", set(skipped) - set(own[\"not_run\"]))",
+        "(\"NOT RUN and not on its list\", ())"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (a): a case's name is cut at its own dash",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "max((n for n in listed if rest.startswith(f\"{n} — \")), key=len, default=rest.split(\" — \")[0])",
+        "rest.split(\" — \")[0]"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (b): the cases that ran and those NOT RUN need not add up to the written number",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if len(ran) + len(skipped) != own[\"written\"]:",
+        "if False:"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (c): a suite's exit code in the world is not judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said = [] if obs[\"rc\"] == want else [f\"exit {obs['rc']}, not {want}\"]",
+        "said: list = []"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): a printed case on neither list is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "set(printed) - away - must",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite here is MET on exit 0 when its two lists hold each printed name once, at most one in ten NOT RUN in a world, with the base's cases and mutations and every `expect` printed, and NOT MET, naming it, on a name on neither list, a listed name not printed, a name on both, 4 of 38, or no list; the base's numbers are each suite's own"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): any share of a suite may be NOT RUN in a new project",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if 10 * len(own[\"not_run\"]) > own[\"written\"]:",
+        "if False:"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite here is MET on exit 0 when its two lists hold each printed name once, at most one in ten NOT RUN in a world, with the base's cases and mutations and every `expect` printed, and NOT MET, naming it, on a name on neither list, a listed name not printed, a name on both, 4 of 38, or no list; the base's numbers are each suite's own"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (e): a file a suite leaves behind is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "set(obs[\"after\"]) - set(obs[\"before\"])",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (f): a mutation may name a case nobody prints",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "set(expect_names(obs[\"entries\"])) - set(printed)",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C4: a suite here is NOT MET, naming it, with one case fewer than the base commit's, one mutation fewer, or a mutation whose `expect` no case prints, one name of a list included"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (a): a suite may hold fewer cases and mutations than at the base commit",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if now < was else []\n    said += wrong\n",
+        "if False else []\n    said += wrong\n"
+      ]
+    ],
+    "expect": "explain wave 3 C4: a suite here is NOT MET, naming it, with one case fewer than the base commit's, one mutation fewer, or a mutation whose `expect` no case prints, one name of a list included"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): the step may pass with a goal-tree file gone",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        elif rc != (2 if gone else 0):",
+        "        elif rc != 0 and not gone:"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): the step need not name each file that is gone",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for rel in gone if rel not in ln]",
+        "for rel in gone if False]"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
+  },
+  {
+    "name": "explain wave 3 checkers S12: a suite that left no output is read as one with no passed case",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if not got[1].strip():\n        raise NotRun(f\"{script}: its suite",
+        "    if False:\n        raise NotRun(f\"{script}: its suite"
+      ]
+    ],
+    "expect": "explain wave 3 C3: w3-mutations-grew reads both checkers when a cut names them: their lists, counts and passed names, and it is MET over them; with one checker's suite not finished, or one that left no output, it is NOT RUN, naming that checker; a checker with no mutation for its cut is NOT MET, naming both"
+  },
+  {
+    "name": "explain wave 3 checkers S13: the two checkers are compared with wave 3's first base",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "commit = bases[1] if script in W3_CHECKERS else bases[0]",
+        "commit = bases[0]"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a checker's mutation newer than wave 3's base and older than the checkers' is not counted as new; read from the first base it is"
+  },
+  {
+    "name": "explain wave 3 checkers C1 (a): a run that refused is read like one that passed",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if r[\"rc\"] != 0:\n            said.append(f\"run {i}: {_w3",
+        "        if False:\n            said.append(f\"run {i}: {_w3"
+      ]
+    ],
+    "expect": "explain wave 3 C1: w3-no-goal-tree is MET when both runs exit 0 with one summary line that counts the tree's nodes and says `no goal tree`, and NOT MET, naming it, on exit 2, no summary line, two of them, 14 nodes for 4, the words absent, a second count that did not grow, or one run for two"
+  },
+  {
+    "name": "explain wave 3 checkers C1 (a): the summary line need not say `no goal tree`",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if \"no goal tree\" not in lines[0]:",
+        "if False:"
+      ]
+    ],
+    "expect": "explain wave 3 C1: w3-no-goal-tree is MET when both runs exit 0 with one summary line that counts the tree's nodes and says `no goal tree`, and NOT MET, naming it, on exit 2, no summary line, two of them, 14 nodes for 4, the words absent, a second count that did not grow, or one run for two"
+  },
+  {
+    "name": "explain wave 3 checkers C1 (a): a run that prints a traceback too is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for x in _crash(r[\"out\"])]",
+        "for x in ()]"
+      ]
+    ],
+    "expect": "explain wave 3 C1: w3-no-goal-tree is NOT MET, naming the run, when a run that exits 0 with its summary line prints a traceback too, at the line's start or set in"
+  },
+  {
+    "name": "explain wave 3 checkers C2: the words a situation must say are not judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for w in want.holds if w not in answer]",
+        "for w in want.holds if False]"
+      ]
+    ],
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when any one row's exit code is one off, lacks a word it must hold, holds a word it must not, or was not run"
+  },
+  {
+    "name": "explain wave 3 checkers C2: a word counts on any line, not only in the checker's answer",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " if ln.lstrip().startswith(W3_ANSWER[want.rc]))",
+        ")"
+      ]
+    ],
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row stands only on a line that is not the checker's answer: a note, a crash's last line, the refusal of a row that wants a fault, or a line of its own beside a sound summary"
+  },
+  {
+    "name": "explain wave 3 checkers C2: a situation that prints a traceback too is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "wrong = _crash(out) + [",
+        "wrong = ["
+      ]
+    ],
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when a row that ended as wanted prints a traceback too, at the line's start or set in"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (a): a case on the NOT-RUN list that is not printed is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "set(own[\"not_run\"]) - set(skipped)",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (b): a must-run case that did not run is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "set(own[\"must_run\"]) - set(ran)",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (c): a suite's total need not be the number of cases that ran",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "and _passed(out) == len(set(ran)) else",
+        "and _passed(out) else"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is the number of distinct cases that ran, those NOT RUN left out"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (c): the line that counts the NOT RUN cases is not judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if counts != ([f\"{len(told)} cases NOT RUN\"] if counted else []):",
+        "if False:"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world that exits 4 is NOT MET, naming it, unless exactly one `<k> cases NOT RUN` line says how many it named and each has a reason; one that exits 0 prints neither kind of line"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (c): a case may be NOT RUN with no reason",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "{name for name, why in told if not why}",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world that exits 4 is NOT MET, naming it, unless exactly one `<k> cases NOT RUN` line says how many it named and each has a reason; one that exits 0 prints neither kind of line"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (b): a `[FAIL]` line is not a failure",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if ln.startswith((\"[FAIL]\", ",
+        "if ln.startswith(("
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (b): a `✗` line is not a failure",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"✗\"))][:1]",
+        "))][:1]"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is NOT MET, naming it, on a failure line in either form its sisters print and on a traceback, at the line's start or set in; a case whose name holds those words is no failure"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (b): a suite's traceback is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return ran, skipped, said + _crash(out)",
+        "return ran, skipped, said"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (b): a traceback that is set in is not seen",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "r\"^[\\s|+]*(?:Exception",
+        "r\"^(?:Exception"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is NOT MET, naming it, on a failure line in either form its sisters print and on a traceback, at the line's start or set in; a case whose name holds those words is no failure"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): a case printed twice is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_twice(ran + skipped)",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is NOT MET, naming the case, when it prints one twice, as run and as NOT RUN too, or when its lists hold one twice"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): a case listed twice is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_twice([*own[\"not_run\"], *own[\"must_run\"]])",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is NOT MET, naming the case, when it prints one twice, as run and as NOT RUN too, or when its lists hold one twice"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (e): a file a suite takes away is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "set(obs[\"before\"]) - set(obs[\"after\"])",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (e): the world's own audit log counts as a file the suite left",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "{rel}\") != log]",
+        "{rel}\")]"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite that does as its list says is MET in a real wave-3 world, whose own audit log is set aside; a file it leaves beside that log is named, and so is one of the log's name in another folder"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (e): every file beside the audit log is set aside with it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "not in Path(rel).parts and (at",
+        "not in Path(rel).parts and not rel.startswith(\"hook/\") and (at"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite that does as its list says is MET in a real wave-3 world, whose own audit log is set aside; a file it leaves beside that log is named, and so is one of the log's name in another folder"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): a listed case that is not printed here is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(away | must) - set(printed)",
+        "()"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite here is MET on exit 0 when its two lists hold each printed name once, at most one in ten NOT RUN in a world, with the base's cases and mutations and every `expect` printed, and NOT MET, naming it, on a name on neither list, a listed name not printed, a name on both, 4 of 38, or no list; the base's numbers are each suite's own"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): a case NOT RUN here is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(\"NOT RUN here\", set(skipped))",
+        "(\"NOT RUN here\", ())"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite here is NOT MET, naming it, on a total that is not n/n for the cases it ran, a NOT RUN line or count, a failure line in either form, or a traceback set in"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): a suite here may print another number of cases than is written",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if len(printed) != own[\"written\"]:",
+        "if False:"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite here is NOT MET, naming it, when it prints another number of cases than is written, all else in order"
+  },
+  {
+    "name": "explain wave 3 checkers C3 (d): what is wrong with a suite's output here is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said += wrong\n    return not said, f\"{Path(suite).name}: \" + (\"; \".join(said) or f\"{len(printed)}",
+        "    return not said, f\"{Path(suite).name}: \" + (\"; \".join(said) or f\"{len(printed)}"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite here is NOT MET, naming it, on a total that is not n/n for the cases it ran, a NOT RUN line or count, a failure line in either form, or a traceback set in"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (a): a case printed twice counts twice toward the base's number",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(len(set(printed)), len(obs[\"entries\"]))",
+        "(len(printed), len(obs[\"entries\"]))"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite here that prints a case twice, or whose lists hold one twice, is NOT MET, naming the case, and a repeated name does not count toward the base's number"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): no step of ci.yml need run the command",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "red = pin_red(obs[\"workflow\"], W3_3)\n",
+        "red = None\n"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): the step may be excused by `if` or `continue-on-error`",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for key in step_excused(obs[\"workflow\"], W3_3)]",
+        "for key in ()]"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the key, when the step that runs W3-3 is excused by `if` or by `continue-on-error`, and MET when another step is"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): any failing code is a refusal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "2 if gone else 0",
+        "rc if gone and rc else 0"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the state, when the command without a file exits another code than 2, crashes, or names a missing file on no refusal line of its own or on two; and when it crashes with both files there"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): a missing file may be named on a line that refuses nothing",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for ln in out.splitlines() if ln.startswith(\"CANNOT RUN\")]",
+        "for ln in out.splitlines()]"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the state, when the command without a file exits another code than 2, crashes, or names a missing file on no refusal line of its own or on two; and when it crashes with both files there"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): the missing files may be named on a refusal line each",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "min(unnamed, key=len, default=gone)",
+        "[x for x in gone if all(x in u for u in unnamed)]"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the state, when the command without a file exits another code than 2, crashes, or names a missing file on no refusal line of its own or on two; and when it crashes with both files there"
+  },
+  {
+    "name": "explain wave 3 checkers C4 (c): the step's traceback is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [f\"{name}: {x}\" for x in _crash(out)]",
+        "pass"
+      ]
+    ],
+    "expect": "explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the state, when the command without a file exits another code than 2, crashes, or names a missing file on no refusal line of its own or on two; and when it crashes with both files there"
+  },
+  {
+    "name": "explain wave 3 checkers r2 CX2-1: a last line that only ends like a total is read as one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "PASS_LINE_RE.fullmatch(_tail(out))",
+        "PASS_LINE_RE.search(_tail(out))"
+      ]
+    ],
+    "expect": [
+      "explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is the number of distinct cases that ran, those NOT RUN left out",
+      "explain wave 3 C3: a suite here is NOT MET, naming it, on a total that is not n/n for the cases it ran, a NOT RUN line or count, a failure line in either form, or a traceback set in"
+    ]
+  },
+  {
+    "name": "explain wave 3 checkers r3 CL3-1: the wave-3 world has no `mkdir`",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "WAVE3_ALLOW = (*WAVE2_ALLOW, \"cp\", \"mkdir\")",
+        "WAVE3_ALLOW = (*WAVE2_ALLOW, \"cp\")"
+      ]
+    ],
+    "expect": "explain wave 3 C3: in a wave-3 world `mkdir -p <new>/docs && cp <file> <new>/docs/` makes the folder and puts the file there, as the refusal's own command must when a project has no docs folder"
+  },
+  {
+    "name": "explain wave 3 checkers r3 CL3-2: the words of a row that wants exit 0 count on any line",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W3_ANSWER = {0: (\"feature map: \", \"⚠ \")",
+        "W3_ANSWER = {0: (\"\",)"
+      ]
+    ],
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row stands only on a line that is not the checker's answer: a note, a crash's last line, the refusal of a row that wants a fault, or a line of its own beside a sound summary"
+  },
+  {
+    "name": "explain wave 3 checkers r3 CL3-2: a NOT RUN line is the shortest listed name that opens it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "name = max((n for n in listed",
+        "name = min((n for n in listed"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   }
 ]

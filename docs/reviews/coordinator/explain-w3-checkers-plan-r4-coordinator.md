@@ -4,7 +4,7 @@
 round: 4
 fixes_nontrivial: false
 subject: explain-w3-checkers-plan
-converged_plan: docs/superpowers/plans/2026-12-26-explain-plugin-wave-3-checkers.md ec73f683e9f0249db21bbc2d7171a7ee250a63f6
+converged_plan: docs/superpowers/plans/2026-12-26-explain-plugin-wave-3-checkers.md 7c9a5ba045c23c696d8b8bb48078a13bb42705cd
 halves:
   codex: alternation
   claude: ran
@@ -51,4 +51,9 @@ of cut L met all 46 situations, and every mutation planned for cut L turned a ca
 says which check would notice a mistake; none leaves a shared value wrong when the steps are followed. The design review's bet held.
 
 **Before Task 1 is dispatched:** page Task 6 merges, the base commit is named, and Gate G0's facts are run once more.
+
+**Done on 2026-12-27, after this round.** The plan's id above is of the text with gate G0's results written in; the
+text this round converged on is `ec73f683e9f0249db21bbc2d7171a7ee250a63f6`. What changed: the case counts that PR #812 moved by one
+(126 to 127, and the numbers derived from them), the base commit named as `14e28cef8`, point 2 marked settled, and G0's
+steps ticked. No task, step, target or price changed, and no reviewer has read these edits.
 Not run by any round: Task 1's targets and cut N as prototypes.
