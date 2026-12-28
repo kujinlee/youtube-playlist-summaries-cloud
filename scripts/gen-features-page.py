@@ -2297,13 +2297,14 @@ def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
         return len(nodes) > 30, [n.slug for n in nodes if not _band_agrees(frag[n.slug], placed[n.slug])]
 
     # A node that claims and inherits no area, and has no row placed under it by an `epic:`, carries the sentence instead
-    # of a count (the rule is written out here, not asked of `claims_no_area`), and no other gap text, in the index line
-    # and in the heading. Each counted row's severity is the one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open rows
+    # of a count (the rule is written out here, not asked of `claims_no_area`), and no other gap text a reader sees, whatever tag
+    # it stands in, in the index line and in the heading. Each counted row's severity is the one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open rows
     # its heading and index line count, and the headings add up to the backlog's own open rows, so rows lost alike from
     # the band and the count are seen: no other case gives the card renderer real row text.
     def counts(nodes, rows, frag, placed, lines) -> tuple:
         parents, page = by_slug(nodes), render(nodes, frag, built_at="2001-01-01T00:00")
-        said = lambda html: re.findall(r'<span class="gaps[^"]*">([^<]*)</span>', html)
+        said = lambda html: re.findall(r"\d+ gaps?\b(?: \([^)]*\))?|claims no area — gaps not counted",
+                                       re.sub(r"<[^>]*>", "", html))
         head = lambda n: _found(re.search(rf'id="{frag_id(n.slug)}"[^>]*>\s*<summary.*?</summary>', page, re.S), 0)
         bad = [n.slug for n in nodes
                if not said(lines[n.slug]) == said(head(n))
