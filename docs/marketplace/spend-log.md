@@ -471,3 +471,8 @@ Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`, `a2fd8c88-9b51-48
 | Task 4 behaviours review, Codex | 4 | review | `explain-w3-checkers-task4-behaviours-r1-codex` | 2026-12-27 21:03 | 2026-12-27 21:07 | task 4 |
 | Task 1 r3 fold | 1 | fold | `afold-w3c-t1-r3-872ccd238349ea6f` | 2026-12-27 21:03 | 2026-12-27 21:30 | task 1 |
 | Task 1 r4 review, Codex | 1 | review | `explain-w3-checkers-task1-r4-codex` | 2026-12-27 21:31 | 2026-12-27 21:36 | task 1 |
+| Task 2 build | 2 | build | `abuild-w3c-t2-d8584d49924508df` | 2026-12-27 21:32 | 2026-12-27 22:36 | task 2 |
+| Task 2 r1 review, Claude | 2 | review | `arev-w3c-t2-r1-a35b290857dfcfe4` | 2026-12-27 22:37 | 2026-12-27 22:54 | task 2 |
+| Task 2 r1 review, Codex | 2 | review | `explain-w3-checkers-task2-r1-codex` | 2026-12-27 22:38 | 2026-12-27 22:39 | task 2 |
+| Task 2 r1 fold | 2 | fold | `afold-w3c-t2-r1-51c0b31bb0722b73` | 2026-12-27 22:57 | 2026-12-27 23:16 | task 2 |
+| Task 2 r2 review, Codex | 2 | review | `explain-w3-checkers-task2-r2-codex` | 2026-12-27 23:16 | 2026-12-27 23:21 | task 2 |
