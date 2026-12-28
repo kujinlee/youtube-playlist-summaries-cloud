@@ -50,7 +50,7 @@ REVIEW GAP: claude — alternation
 Codex alone read the round 1 fold at `eb799c156`: not converged, two Major findings and three Minor.
 
 **CX2-1, fixed by stating the bound.** The limit is on purpose: a mistyped `#1-#99999999` must not build a hundred
-million rows. In master's own subjects I counted sixteen ranges written with `#` at the front; the widest is `#1021 to #1037`,
+million rows. In master's own subjects I counted fifteen ranges written with `#` at the front; the widest is `#1021 to #1037`,
 seventeen rows, so 50 is well above what is written here. The docstring promised every row between and must not. It now
 says that a wider or a backwards range is read as its two ends, and that a merge named only by a row inside one is then
 called unnamed. It also says that a range whose second number has no `#` (`#92-94`, PR #221) gives its first row.

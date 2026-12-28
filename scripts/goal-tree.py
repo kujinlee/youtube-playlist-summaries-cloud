@@ -688,14 +688,16 @@ def _subject_names_row(subject: str, n: int) -> bool:
 
 _ROWS_MORE_RE = re.compile(r"(?:(?P<to>\s*(?:[-–]|\bto\b)\s*)|\s*(?:,\s*(?:and\b|&)?|/|&|\band\b)\s*|\s+)"
                            r"(?:backlog\s+)?#(?P<n>\d+)\b", re.I)
-ROWS_RANGE_MAX = 50   # `#996-#1002` is each row between; a longer range is read as its two ends
+ROWS_RANGE_MAX = 50   # a longer range is read as its two ends, so a mistyped one cannot name a million rows
 
 
 def _subject_rows(subject: str) -> list:
     """PURE (backlog #1096). Every backlog row merge `subject` names, sorted: each `backlog #N` and the list after it,
     split by a comma, a space, a slash, `and` or `&`, with a range (`#996-#1002`, an en dash, `to`) as each row between.
-    A `PR #N`, an `issue #N` and the final `(#N)` are never rows. ⚠ BOUND: a number behind a bracketed remark
-    (`Backlog #784 (…) and #785`), or one no `backlog #` leads to, is not read."""
+    A `PR #N`, an `issue #N` and the final `(#N)` are never rows. ⚠ BOUNDS: a range wider than ROWS_RANGE_MAX, or a
+    backwards one, is read as its two ends, so a merge named only by a row inside it is called unnamed (the widest in
+    master's subjects is 17 rows); one whose second number has no `#` (`#92-94`) gives its first row only. A number
+    behind a bracketed remark (`Backlog #784 (…) and #785`), or one no `backlog #` leads to, is not read."""
     text, rows = subject or "", set()
     for lead in re.finditer(r"\bbacklog\s+#(\d+)\b", text, re.I):
         last, end = int(lead[1]), lead.end()
@@ -4508,7 +4510,8 @@ PLAN_MAX_MINUTES = 24 * 60   # backlog #1096: a plan older than this is stale, w
 
 def plan_minutes(ag: dict, now) -> "int | None":
     """PURE. How many whole minutes before `now` the plan was set, as time that passed: both are local stamps, and a day
-    the clocks change on is 23 h or 25 h. None when it was set later, or either is no time."""
+    the clocks change on is 23 h or 25 h. None when it was set later, or either is no time. ⚠ BOUND: no stamp in the log
+    holds its zone, so a reader in another zone than the writer's gets an age wrong by the difference."""
     try:
         mins = (int(_instant(now).timestamp() - _instant(ag["at"]).timestamp()) // 60 if _STAMP.fullmatch(ag["at"])
                 else -1)

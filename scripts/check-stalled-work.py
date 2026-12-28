@@ -843,7 +843,8 @@ def agenda_stale(snap: dict, gt, now) -> dict:
 
 
 def agenda_item(f: dict) -> Item:
-    """PURE. A stale-agenda FACT -> a STALE-AGENDA Item: the late merges, the plan's age, or both, EVERY field shaped."""
+    """PURE. A stale-agenda FACT -> a STALE-AGENDA Item: the late merges, the plan's age, or both, EVERY field shaped.
+    ⚠ BOUND: the 300 characters are each FIELD's limit, not the line's, and a longer subject is cut with no mark."""
     said = {k: shape(f[k], f"agenda {k}", 300, free=True, keep=AGENDA_KEEP_RE) for k in ("subject", "age") if f.get(k)}
     late = "subject" in said and f"{said['subject']} merged after the plan was set"
     old = "age" in said and f"{'it' if late else 'the plan'} was set {said['age']} ago, more than 24 h"
@@ -2387,7 +2388,7 @@ def _self_test_body() -> int:
     check("render (the CLI's lines) is NEVER capped: all 13 items and the summary",
           lambda: len(render(MANY, {}, [])[1]), 14)
     # ── backlog #647 (owner 11-17 09:49 "someone has to trigger the work"): the STALE AGENDA line, computed by
-    # goal-tree.py's OWN agenda_context over the snapshot the page renders, so the page and the note cannot disagree
+    # goal-tree.py's OWN plan_stale over the snapshot the page renders, so the page and the note cannot disagree
     GT = _goal_tree()
     AG_STEPS = [{"n": 1, "when": "today", "text": "backlog #11 · a", "detail": "d", "state": "open",
                  "refs": [["backlog", 11]]}]
@@ -2412,6 +2413,10 @@ def _self_test_body() -> int:
     check("⭐ #647: a thread merged after the plan was set that NO step names is the stale subject, read off "
           "goal-tree's own stale facts", lambda: agenda_stale(AG_SNAP, GT, AG_NOW).get("subject"), "backlog #40 (merged 11-04 10:00)")
     check("⭐ #647: the SAME merge, named by a step, is not stale — no subject", lambda: agenda_stale(AG_NAMED, GT, AG_NOW).get("subject"), None)
+    AG_DONE = dict(AG_SNAP, agenda=dict(AG_SNAP["agenda"], steps=[
+        {"n": 1, "when": "today", "text": "backlog #40 · b", "detail": "d", "state": "merged", "refs": [["backlog", 40]]}]))
+    check("⛔ #1096 r2: a plan whose every step is done gives the note no fact, neither a late merge nor an age past 24 h",
+          lambda: [agenda_stale(AG_DONE, GT, n) for n in (AG_NOW, "2026-11-06 10:05")], [{}, {}])
     check("#1096: a plan is stale by its age at the minute given, and by nothing a minute short of 24 h",
           lambda: [agenda_stale(AG_NAMED, GT, n) for n in (AG_NOW, "2026-11-06 10:05")], [{}, {"age": "49 h 05 m"}])
     check("#647: no agenda recorded (None) and a snapshot that predates agendas (no key) are no subject",

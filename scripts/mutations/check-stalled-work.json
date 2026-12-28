@@ -1756,7 +1756,7 @@
     ]
   },
   {
-    "name": "backlog #647: agenda_stale never finds goal-tree's STALE line",
+    "name": "backlog #647: agenda_stale drops the late merges from the stale facts",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
@@ -3713,7 +3713,7 @@
     ]
   },
   {
-    "name": "backlog #1096: the plan's age is not read off the STALE line",
+    "name": "backlog #1096: the plan's age is dropped from the stale facts",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
@@ -3762,6 +3762,19 @@
     ],
     "expect": [
       "⭐ #1096, END TO END: over one logged snapshot, a plan 23 h old at the run's clock prints nothing, and 25 h old prints its age"
+    ]
+  },
+  {
+    "name": "backlog #1096 r2: a finished plan's 'every step is done' is taken for a late merge",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "out = {\"subject\": gt.late_text(got[\"late\"])",
+        "out = {\"subject\": gt.late_text(got[\"late\"] + [\"every step is done\"] * gt.plan_done(ag))"
+      ]
+    ],
+    "expect": [
+      "⛔ #1096 r2: a plan whose every step is done gives the note no fact, neither a late merge nor an age past 24 h"
     ]
   },
   {
