@@ -9948,12 +9948,20 @@ def _w3_accept_cases(case):
 
     with tempfile.TemporaryDirectory(prefix="w3-accept-") as tmp, contextlib.ExitStack() as held:
         d = Path(tmp).resolve()
-        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")))
+        handed, handing = set(), threading.Lock()
+
+        def unshared():
+            """A free port that no other run here was handed: each is let go again until its server binds it."""
+            with handing:
+                port = next(p for p in iter(free_port, None) if p not in handed)
+                handed.add(port)
+                return port
+        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")), find_port=unshared)
         busy_port = held.enter_context(_standin_serve(d)).port
         full = d / "full"
         full.mkdir()
         (full / "x").write_text("x")
-        asked, free = [], free_port()
+        asked, free = [], unshared()
 
         def finder():
             asked.append((busy_port, LIVE_PORT, free)[len(asked)])
@@ -9961,8 +9969,9 @@ def _w3_accept_cases(case):
         urls, judged, ports, calls = [], [], [free], []
 
         def own():
-            ports.append(free_port())
-            return ports[-1]
+            port = unshared()
+            ports.append(port)
+            return port
         runs = {
             "good": lambda: accept(d / "good", iso=StandinIso(), find_port=finder, gen=_standin_w3_gen(),
                                          drive=_standin_drive(calls=urls, slug="features")),
