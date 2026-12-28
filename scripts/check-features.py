@@ -843,13 +843,17 @@ def _first_item(lines: list[str]) -> int:
     """Where in `lines`, those of a backlog, the first row of its `## Items` table is, as the backlog page's parser reads
     it. LookupError, in words that name the file and the table, when that parser finds no such row."""
     page = tags()
+    def _items(upto: list[str]) -> list[int]:
+        return [r["num"] for r in page.parse(upto) if r["section"] == "Items"]
     try:
-        nums, why = [r["num"] for r in page.parse(lines) if r["section"] == "Items"], "no row is read under that heading"
+        nums, why = _items(lines), "no row is read under that heading"
     except page.ShapeError as e:
         nums, why = [], str(e)
     if not nums:
         raise LookupError(f"docs/backlog.md has no `## Items` table that a row can be put in: {why}")
-    return next(i for i, l in enumerate(lines) if (m := page.ROW.match(l)) and int(m.group(1)) == nums[0])
+    # Another table may hold the same number, so the parser says whether it has read an Items row by that line.
+    return next(i for i, l in enumerate(lines) if (m := page.ROW.match(l)) and int(m.group(1)) == nums[0]
+                and _items(lines[:i + 1]))
 
 
 def _real_cases(docs: pathlib.Path) -> list:
@@ -1691,7 +1695,7 @@ expected-because: standard for a hosted multi-tenant service.
     check("explain wave 3 cut N: a case about `main` passes when no path of this script leads to a file, since it reads "
           "only what it built",
           _with_no_paths(_g2_runs), [(0, False), (1, False)])
-    # No project numbers its ADRs this high, so a run that reads the ADRs of the project it is in finds neither.
+    # The last two runs differ only in whether the folder built holds ADR 9102, so no other folder can answer for both.
     check("explain wave 3 cut N: a case about `main` finds the ADRs of the folder it built, and no others",
           [(_rc, ["names ADR 9102" in l for l in _err[1:]]) for _rc, _out, _err in
            (_drive_world(_BOAT + f"adrs: {a}\n", _one_row, None, None, adrs=("9101", *b))
@@ -1711,8 +1715,10 @@ expected-because: standard for a hosted multi-tenant service.
           "spacing or place in the file, and with no such row the case names the file and the table",
           [_place(t) for t in (f"## Items\n{_head}|  381 | x | f | S | (a) | open |\n| 2 | y | f | S | (a) | open |\n",
                                f"{_found}\n## Items\n{_head}|4| x | f | S | (a) | open |\n",
+                               f"{_found}\n## Items\n{_head}| 3 | y | f | S | (a) | open |\n",
                                "# Backlog\n", _found, f"## Items\n{_head}", f"## Items\n{_head}| 5 | x |\n")],
-          ["|  381 | x | f | S | (a) | open |", "|4| x | f | S | (a) | open |", *[("LookupError", True)] * 4])
+          ["|  381 | x | f | S | (a) | open |", "|4| x | f | S | (a) | open |", "| 3 | y | f | S | (a) | open |",
+           *[("LookupError", True)] * 4])
     def _ended(cases, skipped):
         """What a suite of these cases and these NOT RUN names prints, and its exit code, none of it this suite's. Each line
         is cut at `: got `, as in `_reported`."""

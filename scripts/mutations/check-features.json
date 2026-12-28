@@ -1225,8 +1225,8 @@
     "file": "scripts/check-features.py",
     "edits": [
       [
-        "if (m := page.ROW.match(l)) and int(m.group(1)) == nums[0])",
-        "if l.startswith(f\"| {nums[0]} |\"))"
+        "if (m := page.ROW.match(l)) and int(m.group(1)) == nums[0]\n",
+        "if l.startswith(f\"| {nums[0]} |\")\n"
       ]
     ],
     "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
@@ -1236,8 +1236,19 @@
     "file": "scripts/check-features.py",
     "edits": [
       [
-        " if r[\"section\"] == \"Items\"], \"no row",
-        " if True], \"no row"
+        " if r[\"section\"] == \"Items\"]\n    try:",
+        " if True]\n    try:"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: the first row of the backlog with the number of the first Items row is taken",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "\n                and _items(lines[:i + 1]))\n",
+        ")\n"
       ]
     ],
     "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
