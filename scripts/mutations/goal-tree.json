@@ -2856,8 +2856,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"done\": bool(ag[\"steps\"]) and all(",
-        "\"done\": False and all("
+        "return bool(ag[\"steps\"]) and all(st[\"state\"]",
+        "return False and all(st[\"state\"]"
       ]
     ],
     "expect": [
@@ -2934,8 +2934,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "_STAMP.fullmatch(ag[\"at\"]) and at >= ag[\"at\"]:",
-        "_STAMP.fullmatch(ag[\"at\"]):"
+        "return mins if mins >= 0 else None",
+        "return mins"
       ]
     ],
     "expect": [
@@ -2986,8 +2986,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "_dt.datetime.strptime(ag[\"at\"], MINUTE_FMT)).total_seconds()",
-        "_dt.datetime.strptime(ag[\"at\"], MINUTE_FMT)).seconds"
+        "_instant(ag[\"at\"])).total_seconds()",
+        "_instant(ag[\"at\"])).seconds"
       ]
     ],
     "expect": [
@@ -2999,8 +2999,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        except ValueError:\n            mins = None\n",
-        "        except OverflowError:\n            mins = None\n"
+        "    except ValueError:   # the pattern admits 2026-02-30",
+        "    except ValueError as e:\n        if _STAMP.match(str(now)):\n            raise e   # the pattern admits 2026-02-30"
       ]
     ],
     "expect": [
@@ -3104,8 +3104,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    age = f\" ({d['mins'] // 60}",
-        "    age = \"\" if 1 else f\" ({d['mins'] // 60}"
+        "    age = f\" ({_h_m(d['mins'])}",
+        "    age = \"\" if 1 else f\" ({_h_m(d['mins'])}"
       ]
     ],
     "expect": [
@@ -6088,8 +6088,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "f\"{'it' if len(d['late']) == 1 else 'them'}; the coordinator",
-        "f\"{'it'}; the coordinator"
+        "{'it' if len(d['late']) == 1 else 'them'}",
+        "{'it'}"
       ]
     ],
     "expect": [
@@ -14396,6 +14396,318 @@
     ],
     "expect": [
       "backlog #1032 r2: --agenda abbreviated, or given twice, is still --agenda alone"
+    ]
+  },
+  {
+    "name": "backlog #1096: a merge in the plan's own minute overtakes it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        elif when > at:",
+        "        elif when >= at:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a merge after the plan that no step names is STALE though no goal thread lists it; one before the plan is not; a plan set later is stale for fewer"
+    ]
+  },
+  {
+    "name": "backlog #1096: a pull request with two commits is listed twice",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        seen.add(pr)\n        when =",
+        "        when ="
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a merge after the plan that no step names is STALE though no goal thread lists it; one before the plan is not; a plan set later is stale for fewer"
+    ]
+  },
+  {
+    "name": "backlog #1096: a merge a step names is late all the same",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for keys, m in merged if not keys & named]",
+        "for keys, m in merged]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a step names a merge by its PR number, or by a backlog row its subject names, in the tail list or in prose"
+    ]
+  },
+  {
+    "name": "backlog #1096: a merge is named only by its PR number",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{(\"PR\", m[0]), *((\"backlog\", n) for n in m[2])}",
+        "{(\"PR\", m[0])}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a step names a merge by its PR number, or by a backlog row its subject names, in the tail list or in prose"
+    ]
+  },
+  {
+    "name": "backlog #1096: a row named in a subject's prose is not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(subject or \"\").lower()) if kind == \"backlog\"})",
+        "(subject or \"\").lower()) if kind == \"none\"})"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a step names a merge by its PR number, or by a backlog row its subject names, in the tail list or in prose"
+    ]
+  },
+  {
+    "name": "backlog #1096: only the first row of a subject's list is read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return sorted({int(m) for g in _ROW_TAIL_RE.findall(subject or \"\")",
+        "return sorted({int(m) for g in []"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a step names a merge by its PR number, or by a backlog row its subject names, in the tail list or in prose"
+    ]
+  },
+  {
+    "name": "backlog #1096: a merge and its goal thread are both listed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\n                    and not covered.intersection(_refset(t.get(\"refs\") or []))):",
+        "):"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a merge its goal thread names too is on the line ONCE, by its PR; a late thread no merge covers keeps its own label"
+    ]
+  },
+  {
+    "name": "backlog #1096: a long list is cut with no count",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if (n := len(d[\"late\"]) - LATE_SHOWN) > 0",
+        "if (n := len(d[\"late\"]) - LATE_SHOWN) > 99"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: a long list is cut with a count — eight merges are all named, eleven are eight and `3 more`"
+    ]
+  },
+  {
+    "name": "backlog #1096: a failed git log reads as every merge read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "why = (src[\"errors\"].get(\"merged\") or src[\"errors\"].get(\"gh\")\n",
+        "why = (src[\"errors\"].get(\"gh\")\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1096: merges NOT READ are said with the reason, never read as none — git down, gh down, a log that starts after the plan, a merge with no time, a snapshot older than the list; and nothing is said when all were read"
+    ]
+  },
+  {
+    "name": "backlog #1096: a failed gh reads as every merge read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "or src[\"errors\"].get(\"gh\")\n           or (f\"no merge",
+        "or (f\"no merge"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1096: merges NOT READ are said with the reason, never read as none — git down, gh down, a log that starts after the plan, a merge with no time, a snapshot older than the list; and nothing is said when all were read"
+    ]
+  },
+  {
+    "name": "backlog #1096: a merge with no time is dropped in silence",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if undated else None)",
+        "if False else None)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1096: merges NOT READ are said with the reason, never read as none — git down, gh down, a log that starts after the plan, a merge with no time, a snapshot older than the list; and nothing is said when all were read"
+    ]
+  },
+  {
+    "name": "backlog #1096: a log that starts after the plan reads as whole",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if oldest > at else None)",
+        "if False else None)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1096: merges NOT READ are said with the reason, never read as none — git down, gh down, a log that starts after the plan, a merge with no time, a snapshot older than the list; and nothing is said when all were read"
+    ]
+  },
+  {
+    "name": "backlog #1096: a snapshot older than the merge list reads as no merge",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"this snapshot is older than the merge list\" if",
+        "None if"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1096: merges NOT READ are said with the reason, never read as none — git down, gh down, a log that starts after the plan, a merge with no time, a snapshot older than the list; and nothing is said when all were read"
+    ]
+  },
+  {
+    "name": "backlog #1096: a plan with no usable stamp is told its merges were not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "older than the merge list\" if _STAMP.fullmatch(ag[\"at\"]) else None)",
+        "older than the merge list\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: a plan whose stamp is no minute is compared with no merge: neither STALE nor NOT READ, with the list or without"
+    ]
+  },
+  {
+    "name": "backlog #1096: merges are compared with a stamp that is no minute",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if not _is_minute(at):\n        return {\"rows\": []}\n    rows, undated",
+        "    rows, undated"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: a plan whose stamp is no minute is compared with no merge: neither STALE nor NOT READ, with the list or without"
+    ]
+  },
+  {
+    "name": "backlog #1096: a snapshot's merge list is not checked",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\"merges\" not in ag or _merges_ok(ag[\"merges\"]))",
+        "True"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1096: a snapshot's merge list of the wrong shape makes the agenda malformed; the derived one is read"
+    ]
+  },
+  {
+    "name": "backlog #1096: a plan 24 h old exactly is stale",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "mins > PLAN_MAX_MINUTES",
+        "mins >= PLAN_MAX_MINUTES"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a plan is stale past 24 h at the READER's clock, whatever merged: not at 24 h exactly, at one minute more and at two days; its age is on the line"
+    ]
+  },
+  {
+    "name": "backlog #1096: the age is judged at the snapshot's time, not the reader's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "old = plan_overage(ag, now or snap.get(\"at\"))",
+        "old = plan_overage(ag, snap.get(\"at\"))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: a plan is stale past 24 h at the READER's clock, whatever merged: not at 24 h exactly, at one minute more and at two days; its age is on the line"
+    ]
+  },
+  {
+    "name": "backlog #1096: with no clock given the age is not judged",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(ag, now or snap.get(\"at\"))\n    loose = d[\"undeclared\"]",
+        "(ag, now)\n    loose = d[\"undeclared\"]"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: with no clock given the snapshot's own time judges the age"
+    ]
+  },
+  {
+    "name": "backlog #1096: a finished plan is stale by its age",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not plan_done(ag)\n",
+        "\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: a finished plan, and one past its declared end, keep the words they had: no age"
+    ]
+  },
+  {
+    "name": "backlog #1096: a plan past its declared end is stale by its age",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "and agenda_expiry(ag, now)[0] != \"expired\") else None",
+        "and True) else None"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: a finished plan, and one past its declared end, keep the words they had: no age"
+    ]
+  },
+  {
+    "name": "backlog #1096: the page drops the NOT READ line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if kind_ in (\"stale\", \"merges\"):",
+        "if kind_ in (\"stale\",):"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1096: --print and the page say the same STALE and NOT READ lines, at the clock each is given"
+    ]
+  },
+  {
+    "name": "backlog #1096: the timeline is silent on a merge that overtook the plan",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for m in ca[\"merges\"][\"rows\"] if m[0] not in known]",
+        "for m in []]"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: the timeline names a merge that overtook the plan, and never calls it only wording; the first snapshot with the list says nothing of it"
+    ]
+  },
+  {
+    "name": "backlog #1096: the timeline reads the first merge list as all new",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if \"merges\" in pa and \"merges\" in ca:",
+        "        pa = {\"merges\": {\"rows\": []}} | pa\n        if \"merges\" in ca:"
+      ]
+    ],
+    "expect": [
+      "backlog #1096: the timeline names a merge that overtook the plan, and never calls it only wording; the first snapshot with the list says nothing of it"
     ]
   }
 ]
