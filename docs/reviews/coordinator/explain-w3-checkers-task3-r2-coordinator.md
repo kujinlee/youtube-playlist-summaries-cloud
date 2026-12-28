@@ -34,4 +34,4 @@ Codex alone read head `837b09786` and converged with two Minors. It compared bot
 
 **Loosening answers f147366b062d, d1afff47f247 and 644986bc2d5a, declined.** A plain run that passes where a project keeps neither goal-tree file is Task 2's change, which came in with the merge; spec C1 asks for it, and Task 2's own rounds ruled on it.
 
-**Thrashing or prose floor?** Prose floor: both findings are about the words of a refusal. Nothing is folded and the loop is closed.
+**Thrashing or prose floor?** Prose floor: both findings are about the words of a refusal. Nothing is folded. `check-review-decision.py` still asks for a third round, because the fixes of round 1 were not trivial; Claude alone runs it, first on what this round left unchecked.
