@@ -2489,7 +2489,7 @@ retraction is kept beside the reasoning it replaces.
         Agent minutes were 0.81 (cuts) and 0.68 (component work) of the price, a lower bound
         (`docs/marketplace/spend-log.md`).
   - [ ] **Wave 3, the feature-tree checkers** (their own plan, `2026-12-26-explain-plugin-wave-3-checkers`, seven
-        tasks) — planned and reviewed, not started; built after the page.
+        tasks) — being built since 2026-12-27: Task 1 (the targets) is done, Task 2 is next.
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
 - [ ] **NOT CONVERGED. One review round is DEFERRED, by the owner's decision of 2026-10-17** —
