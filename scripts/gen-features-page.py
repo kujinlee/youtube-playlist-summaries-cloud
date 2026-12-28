@@ -2297,14 +2297,15 @@ def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
         return len(nodes) > 30, [n.slug for n in nodes if not _band_agrees(frag[n.slug], placed[n.slug])]
 
     # A node that claims and inherits no area carries the sentence instead of a count, and each counted row's severity is
-    # the one its own Known-gaps line shows (`#N <glyph> …`).
+    # the one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open
+    # rows its heading and index line count: no other case gives the card renderer real row text.
     def counts(nodes, rows, frag, placed, lines) -> tuple:
         parents = by_slug(nodes)
         bad = [n.slug for n in nodes
                if (gap_label(open_gaps(frag[n.slug]), order) if n.areas or inherits_area(n, parents)
                    else "claims no area — gaps not counted") not in lines[n.slug]]
         sevless = [e["label"] for n in nodes for e in open_gaps(frag[n.slug]) if e["label"].split()[1] != e.get("sev")]
-        return len(nodes) > 30, bad, sevless[:3]
+        return len(nodes) > 30, bad + gap_disagreements(render(nodes, frag), order), sevless[:3]
 
     # `counts` derives WHICH nodes carry the sentence through `inherits_area`, the predicate under test. `no_area` reads
     # the rendered index and compares it with a literal. ⚠ A tree edit that gives one of these an area, or adds another,

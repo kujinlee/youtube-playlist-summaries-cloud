@@ -1480,7 +1480,7 @@
   "expect": "explain wave 3 cut N: a case about this repository's own tree is NOT RUN, named whole, in a project with a tree of its own, and a failure in this repository when the tree is gone"
  },
  {
-  "name": "explain wave 3 cut N: the ADR case builds no ADR folder of its own",
+  "name": "explain wave 3 cut N: the ADR case writes its ADR files outside the ADR folder it built",
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
