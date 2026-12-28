@@ -2,9 +2,13 @@
 """Validate docs/features.md — the feature tree the /features page renders.
 
     python3 scripts/check-features.py             # validate the living tree
-    python3 scripts/check-features.py --self-test # 132 cases against synthetic trees
+    python3 scripts/check-features.py --goal-tree # the same, and refuse if a goal-tree file is missing
+    python3 scripts/check-features.py --self-test # 143 cases against synthetic trees
+
+A project may keep no goal tree. With neither `docs/goal-threads.md` nor `docs/goal-tree-answers.json` there, their
+names are not checked and the run says so. With one of the two, the missing one is refused.
 """
-import re, sys, pathlib
+import os, re, sys, pathlib
 from dataclasses import dataclass, field
 
 # ⚠ `now` was in this list and was REMOVED: review r1 measured it rejecting 1 in 13 of this repo's
@@ -642,7 +646,24 @@ ANSWERS = REPO / "docs" / "goal-tree-answers.json"
 ADR_DIR = REPO / "docs" / "adr"
 
 
+def goal_tree_kept() -> bool:
+    """Whether anything is at either goal-tree path. A dangling link counts, so it is refused, never passed over."""
+    return any(os.path.lexists(p) for p in (GOAL_THREADS, ANSWERS))
+
+
+def no_goal_tree_words() -> str:
+    """What a run says when `goal_tree_kept` is false: which check it did not make, and why."""
+    return ("no goal tree is kept here (neither docs/goal-threads.md nor docs/goal-tree-answers.json exists), so its "
+            "names were not checked")
+
+
 def main() -> int:
+    if "--goal-tree" in sys.argv:
+        missing = [str(p) for p in (GOAL_THREADS, ANSWERS) if not p.exists()]
+        if missing:
+            print(f"CANNOT RUN — `--goal-tree` needs both goal-tree files; missing: {', '.join(missing)}. "
+                  f"Treat this as NOT RUN.", file=sys.stderr)
+            return 2
     for path in (FEATURES, BACKLOG):
         if not path.exists():
             print(f"CANNOT RUN — {path} is missing. Treat this as NOT RUN.", file=sys.stderr)
@@ -668,19 +689,22 @@ def main() -> int:
         return 2
     problems += adr_problems(nodes, known_adrs)
     problems += check_cross(nodes, None if not areas else areas)
+    kept = goal_tree_kept()
     try:
         # The threads file is read by G9 only when a node carries `done:` — the guard is `done_problems'` —
-        # and by G2 (goal node tree Task 13) on EVERY run, after G9 and through the same refusal: ONE
-        # handler, so neither reader's CANNOT RUN can stand in for the other's.
+        # and by G2 (goal node tree Task 13) on every run where a goal tree is kept, after G9 and through the
+        # same refusal: ONE handler, so neither reader's CANNOT RUN can stand in for the other's.
         problems += done_problems(nodes, lambda: read_threads(GOAL_THREADS))
-        problems += thread_name_problems(read_threads_text(GOAL_THREADS), nodes)
+        if kept:
+            problems += thread_name_problems(read_threads_text(GOAL_THREADS), nodes)
     except ThreadsUnreadable as e:
         print(f"CANNOT RUN — {GOAL_THREADS} {e}, "
               f"so G2 and G9 cannot be checked. Treat this as NOT RUN.", file=sys.stderr)
         return 2
-    # G2: the answers file is read on every run too — not JSON of its shape is CANNOT RUN, never a pass.
+    # G2: the answers file is read on every such run too — not JSON of its shape is CANNOT RUN, never a pass.
     try:
-        problems += answer_key_problems(ANSWERS.read_text(encoding="utf-8"), nodes)
+        if kept:
+            problems += answer_key_problems(ANSWERS.read_text(encoding="utf-8"), nodes)
     except (OSError, UnicodeDecodeError, AnswersUnreadable) as e:
         print(f"CANNOT RUN — {ANSWERS} {e if isinstance(e, AnswersUnreadable) else type(e).__name__}, so G2 "
               f"cannot check its `goal:` keys. Treat this as NOT RUN.", file=sys.stderr)
@@ -689,9 +713,11 @@ def main() -> int:
         print(f"FAILED — {len(problems)} feature-map problem(s):", file=sys.stderr)
         for p in problems:
             print(f"  ✗ {p}", file=sys.stderr)
+        if not kept:
+            print(f"note — {no_goal_tree_words()}", file=sys.stderr)
         return 1
     print(f"feature map: {summary_line(nodes)}; "
-          f"{len(areas)} backlog areas all claimed exactly once")
+          f"{len(areas)} backlog areas all claimed exactly once{'' if kept else '; ' + no_goal_tree_words()}")
     return 0
 
 
@@ -721,6 +747,17 @@ def read_threads(path: pathlib.Path) -> dict[str, list[tuple[str, str]]]:
     return table
 
 
+def _report_case(name, got, want, tally: list) -> None:
+    """One case of the suite: whether it passed goes into `tally`, and its line is printed.
+    ⛔ `[FAIL] ` opens a failed case's line: `check-plan-code.py` reads which case a mutation killed from it, and
+    accepts no other opening."""
+    tally.append(got == want)
+    if got == want:
+        print(f"  ok     {name}")
+    else:
+        print(f"  [FAIL] {name}: got {got!r} want {want!r}")
+
+
 def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
@@ -729,16 +766,9 @@ def _self_test() -> int:
 
 
 def _self_test_body() -> int:
-    cases, failures = 0, 0
+    tally: list[bool] = []
     def check(name, got, want):
-        nonlocal cases, failures
-        cases += 1
-        if got != want:
-            failures += 1
-            # ⭐ THE CANONICAL FORM. `check-plan-code.py`'s attribution parser accepts ONLY lines
-            # starting with `[FAIL] `, the convention across this repo's suites. Review r1 measured
-            # that an emoji form makes every mutation kill the suite UNATTRIBUTABLY.
-            print(f"  [FAIL] {name}: got {got!r} want {want!r}")
+        _report_case(name, got, want, tally)
 
     TREE = """# Feature map
 ## PRODUCT
@@ -1451,8 +1481,122 @@ expected-because: standard for a hosted multi-tenant service.
             adr_problems(_nodes(_ADR.format(a="0004", b="0003")), {"0003", "0005"})]],
           [[(True, False, True)], [(True, True)]])
 
-    print(f"\n{cases - failures}/{cases} self-test cases passed")
-    return 1 if failures else 0
+    # ── explain wave 3 ──────────────────────────────────────────────────────────────────────────
+    def _reported(*cases):
+        """The lines `_report_case` prints for these cases, and the tally it keeps, neither of them the suite's own."""
+        _own: list[bool] = []
+        with contextlib.redirect_stdout(io.StringIO()) as _said:
+            for _case in cases:
+                _report_case(*_case, _own)
+        return _said.getvalue().splitlines(), _own
+    check("explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one its `[FAIL]` line",
+          _reported(("two boats", 2, 2), ("three boats", 2, 3)),
+          (["  ok     two boats", "  [FAIL] three boats: got 2 want 3"], [True, False]))
+
+    # Cut L: a project may keep no goal tree. Every world here is built whole, so no case reads this repository's
+    # files (L8 reads copies of two of them).
+    _LINK = "a link to nothing"
+    _THREADS, _ANSWERS = "## GOAL row-the-boats\n- fix · PR #1 · x\n", '{"answers": []}'
+    def _drive_world(features: str, backlog: str, threads: str | None, answers: str | None, *flags: str,
+                     live: tuple[str, ...] = ()):
+        """`main` in a folder of its own, given `flags`. `threads` and `answers` are the two goal-tree files' text;
+        None leaves the file out and `_LINK` puts a dangling link there. The paths named in `live` stay this
+        repository's own. Returns (exit code, the lines on stdout, the lines on stderr without the folder's path)."""
+        _g = globals()      # bound HERE: check-main-drivable reads a rebind in the function that calls main
+        _names = {"FEATURES": "features.md", "BACKLOG": "backlog.md", "DOCS_DIR": "", "ADR_DIR": "adr",
+                  "GOAL_THREADS": "goal-threads.md", "ANSWERS": "goal-tree-answers.json"}
+        _keep, _argv = {k: _g[k] for k in _names}, sys.argv
+        with tempfile.TemporaryDirectory() as _td:
+            _d = pathlib.Path(_td) / "docs"
+            for _sub in ("adr", "superpowers/specs", "superpowers/plans"):
+                (_d / _sub).mkdir(parents=True)
+            for _file, _text in (("features.md", features), ("backlog.md", backlog),
+                                 ("goal-threads.md", threads), ("goal-tree-answers.json", answers)):
+                if _text == _LINK:
+                    (_d / _file).symlink_to(_d / "nowhere")
+                elif _text is not None:
+                    (_d / _file).write_text(_text, encoding="utf-8")
+            _g.update({k: _d / v for k, v in _names.items() if k not in live})
+            sys.argv = ["check-features.py", *flags]
+            _out, _err = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stderr(_err), contextlib.redirect_stdout(_out):
+                    _rc = main()
+            except Exception as e:
+                _rc = type(e).__name__
+            finally:
+                _g.update(_keep)
+                sys.argv = _argv
+            return _rc, _out.getvalue().splitlines(), _err.getvalue().replace(f"{_td}/", "").splitlines()
+    def _named(lines):
+        """Which of the two goal-tree files these lines name."""
+        return [f for f in ("docs/goal-threads.md", "docs/goal-tree-answers.json") if f in "\n".join(lines)]
+    def _refused(run):
+        """(exit code, stdout, how many lines on stderr, whether the first is a refusal, the goal-tree files named,
+        whether `no goal tree` is said)."""
+        _rc, _out, _err = run
+        return (_rc, _out, len(_err), _err[:1] != [] and _err[0].startswith("CANNOT RUN — "), _named(_err),
+                "no goal tree" in "\n".join(_out + _err))
+    _BOAT = "## T\n### row-the-boats\nstate: built\nfor: Rows boats.\nareas: (boats)\n"
+    _PORT = "### find-a-port\nstate: built\nfor: Finds a port.\nareas: (ports)\n"
+    _ROW = "| {n} | x ⟦kind: story⟧ | f | S | ({area}) | open |"
+    _one = (_BOAT, _bl(_ROW.format(n=1, area="boats")))
+    _two = (_BOAT + _PORT, _bl(_ROW.format(n=1, area="boats"), _ROW.format(n=2, area="ports")))
+    _twice_boats = (_BOAT + _PORT.replace("(ports)", "(boats)"), _one[1])
+    _twice_ports = (_BOAT + _PORT + _PORT.replace("find-a-port", "leave-a-port"), _two[1])
+    _DONE = 'state: built\ndone: 2026-11-01 09:00 "row the boats"\n'
+    _SAID = ("no goal tree is kept here (neither docs/goal-threads.md nor docs/goal-tree-answers.json exists), so its "
+             "names were not checked")
+    _SUM1 = "feature map: 1 nodes (1 built, 0 absent, 0 stateless); 1 backlog areas all claimed exactly once"
+    _SUM2 = "feature map: 2 nodes (2 built, 0 absent, 0 stateless); 2 backlog areas all claimed exactly once"
+    check("explain wave 3 cut L: L1 with neither goal-tree file a sound tree passes, and its one line says no goal "
+          "tree is kept",
+          [_drive_world(*_one, None, None), _drive_world(*_two, None, None)],
+          [(0, [f"{_SUM1}; {_SAID}"], []), (0, [f"{_SUM2}; {_SAID}"], [])])
+    check("explain wave 3 cut L: L2 with both goal-tree files sound the line does not say it",
+          [_drive_world(*_one, _THREADS, _ANSWERS), _drive_world(*_two, _THREADS, _ANSWERS)],
+          [(0, [_SUM1], []), (0, [_SUM2], [])])
+    check("explain wave 3 cut L: L3 with one goal-tree file the run is refused, and the missing one is named",
+          [_refused(_drive_world(*_one, _THREADS, None)), _refused(_drive_world(*_one, None, _ANSWERS))],
+          [(2, [], 1, True, ["docs/goal-tree-answers.json"], False), (2, [], 1, True, ["docs/goal-threads.md"], False)])
+    check("explain wave 3 cut L: L4 with neither file a `done:` line is refused, since its request cannot be looked up",
+          _refused(_drive_world(_one[0].replace("state: built\n", _DONE), _one[1], None, None)),
+          (2, [], 1, True, ["docs/goal-threads.md"], False))
+    check("explain wave 3 cut L: L5 a refusal is printed alone, without the fault found before it",
+          _refused(_drive_world(_twice_boats[0].replace("state: built\n", _DONE, 1), _twice_boats[1], None, None)),
+          (2, [], 1, True, ["docs/goal-threads.md"], False))
+    check("explain wave 3 cut L: L6 a dangling link at either path counts as a file, and is refused",
+          [_refused(_drive_world(*_one, _LINK, None)), _refused(_drive_world(*_one, None, _LINK))],
+          [(2, [], 1, True, ["docs/goal-threads.md"], False)] * 2)
+    check("explain wave 3 cut L: L7 `--goal-tree` wants both files, and one line names each missing one",
+          [_drive_world(*_one, _THREADS, _ANSWERS, "--goal-tree"),
+           *(_refused(_drive_world(*_one, t, a, "--goal-tree"))
+             for t, a in ((None, _ANSWERS), (_THREADS, None), (None, None))),
+           _refused(_drive_world("no node", _one[1], None, None, "--goal-tree"))],
+          [(0, [_SUM1], []), (2, [], 1, True, ["docs/goal-threads.md"], False),
+           (2, [], 1, True, ["docs/goal-tree-answers.json"], False),
+           *[(2, [], 1, True, ["docs/goal-threads.md", "docs/goal-tree-answers.json"], False)] * 2])
+    # A copied `done:` line would be L4's refusal; the nodes that lean on a document alone have none in the copy, so
+    # the copy is read beside this repository's own `docs/`.
+    _here = re.sub(r"(?m)^done:.*\n", "", FEATURES.read_text(encoding="utf-8"))
+    _rc8, _out8, _ = _drive_world(_here, BACKLOG.read_text(encoding="utf-8"), None, None,
+                                   live=("DOCS_DIR", "ADR_DIR"))
+    check("explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so",
+          (_rc8, len(_out8), [l.startswith("feature map: ") and l.endswith(f"; {_SAID}") for l in _out8]),
+          (0, 1, [True]))
+    _faults = [["FAILED — 1 feature-map problem(s):", f"  ✗ area `{area}` is claimed 2 times, by: {nodes} — two "
+                "spellings of one tag are one tag; keep a single entry"]
+               for area, nodes in (("boats", "row-the-boats, find-a-port"), ("ports", "find-a-port, leave-a-port"))]
+    check("explain wave 3 cut L: L9 with neither file a run that finds a fault prints it, then notes that no goal "
+          "tree is kept",
+          [_drive_world(*_twice_boats, None, None), _drive_world(*_twice_ports, None, None)],
+          [(1, [], [*f, f"note — {_SAID}"]) for f in _faults])
+    check("explain wave 3 cut L: L10 with both files the same run prints the same fault and no note",
+          [_drive_world(*_twice_boats, _THREADS, _ANSWERS), _drive_world(*_twice_ports, _THREADS, _ANSWERS)],
+          [(1, [], f) for f in _faults])
+
+    print(f"\n{sum(tally)}/{len(tally)} self-test cases passed")
+    return 0 if all(tally) else 1
 
 
 if __name__ == "__main__":

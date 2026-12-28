@@ -768,8 +768,8 @@
     "file": "scripts/check-features.py",
     "edits": [
       [
-        "        problems += thread_name_problems(read_threads_text(GOAL_THREADS), nodes)\n",
-        "        pass\n"
+        "            problems += thread_name_problems(read_threads_text(GOAL_THREADS), nodes)\n",
+        "            pass\n"
       ]
     ],
     "expect": [
@@ -944,5 +944,148 @@
       ]
     ],
     "expect": "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN, a tree with a grammar problem FAILS and prints it — never an empty vocabulary"
+  },
+  {
+    "name": "explain wave 3 cut N: the suite prints no line for a passed case",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        print(f\"  ok     {name}\")\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one its `[FAIL]` line"
+  },
+  {
+    "name": "explain wave 3 cut L: a goal tree is kept only when both files are there, so one missing file is passed over",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    return any(os.path",
+        "    return all(os.path"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L3 with one goal-tree file the run is refused, and the missing one is named"
+  },
+  {
+    "name": "explain wave 3 cut L: a dangling link does not count as a file",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "os.path.lexists(p) for",
+        "os.path.exists(p) for"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L6 a dangling link at either path counts as a file, and is refused"
+  },
+  {
+    "name": "explain wave 3 cut L: `--goal-tree` is ignored",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if \"--goal-tree\" in sys.argv:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L7 `--goal-tree` wants both files, and one line names each missing one"
+  },
+  {
+    "name": "explain wave 3 cut L: `--goal-tree` names only the first missing file",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "{', '.join(missing)}",
+        "{missing[0]}"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L7 `--goal-tree` wants both files, and one line names each missing one"
+  },
+  {
+    "name": "explain wave 3 cut L: the threads file is read for names where no goal tree is kept",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        if kept:\n            problems += thread_name_problems(",
+        "        if True:\n            problems += thread_name_problems("
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L1 with neither goal-tree file a sound tree passes, and its one line says no goal tree is kept"
+  },
+  {
+    "name": "explain wave 3 cut L: the answers file is read for names where no goal tree is kept",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        if kept:\n            problems += answer_key_problems(",
+        "        if True:\n            problems += answer_key_problems("
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L1 with neither goal-tree file a sound tree passes, and its one line says no goal tree is kept"
+  },
+  {
+    "name": "explain wave 3 cut L: a `done:` line is not looked up where no goal tree is kept",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        problems += done_problems(nodes,",
+        "        problems += [] if not kept else done_problems(nodes,"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L4 with neither file a `done:` line is refused, since its request cannot be looked up"
+  },
+  {
+    "name": "explain wave 3 cut L: a refusal over the threads file prints the faults found before it",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    except ThreadsUnreadable as e:\n        print(",
+        "    except ThreadsUnreadable as e:\n        for p in problems:\n            print(f\"  ✗ {p}\", file=sys.stderr)\n        print("
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L5 a refusal is printed alone, without the fault found before it"
+  },
+  {
+    "name": "explain wave 3 cut L: a passing run does not say that no goal tree is kept",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "{'' if kept else '; ' + no_goal_tree_words()}",
+        ""
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L1 with neither goal-tree file a sound tree passes, and its one line says no goal tree is kept"
+  },
+  {
+    "name": "explain wave 3 cut L: a passing run says that no goal tree is kept whatever is there",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "'' if kept else '; '",
+        "'; '"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L2 with both goal-tree files sound the line does not say it"
+  },
+  {
+    "name": "explain wave 3 cut L: a run that finds a fault does not say that no goal tree is kept",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            print(f\"note — {no_goal_tree_words()}\", file=sys.stderr)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L9 with neither file a run that finds a fault prints it, then notes that no goal tree is kept"
+  },
+  {
+    "name": "explain wave 3 cut L: a run that finds a fault says that no goal tree is kept whatever is there",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        if not kept:\n            print(f\"note",
+        "        if True:\n            print(f\"note"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L10 with both files the same run prints the same fault and no note"
   }
 ]
