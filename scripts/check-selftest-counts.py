@@ -1857,7 +1857,7 @@ def _self_test_body() -> int:
         if ready.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(ready.read_text()), signal.SIGKILL)     # never leave the probe's helper behind
-        check("⭐ backlog #917: with real signals, a suite that dies on SIGTERM and one that had already exited both "
+        check("⭐ backlog #917: with real signals, a suite that was still running and one that had already exited both "
               "\"did not finish\"", real_runs,
               [(("cannot", f"{n}: --self-test did not finish. NOT CHECKED." + nothing), True) for n in ("dies.py", "escapes.py")])
         cut = "import sys, time\nsys.stdout.buffer.write(b'ok \\xe2\\x9c')\nsys.stdout.flush()\n"

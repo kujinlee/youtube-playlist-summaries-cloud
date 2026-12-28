@@ -4634,18 +4634,6 @@ def _task2_cases(case) -> None:
                     time.sleep(0.02)
                 began.append(time.monotonic())
                 return super().communicate(input, timeout)
-        subprocess.Popen = Started
-        try:
-            got = attempt(lambda: deadline_run(1)(["sh", "-c", f"sleep 300 & echo $! > {pidfile}; wait"]))
-        finally:
-            subprocess.Popen = real
-        took = time.monotonic() - began[0] if began else None
-        case("T2 row 4: a real child past a 1-second deadline is CannotRun",
-             raised_cannot(got, "deadline"), True)
-        case("T2 row 4: the deadline returned within a few seconds, not the child's 300",
-             took is not None and took < 5, True)
-        text = pidfile.read_text().strip() if pidfile.exists() else ""
-        pid = int(text) if text else None
 
         def alive(p):
             try:
@@ -4655,12 +4643,25 @@ def _task2_cases(case) -> None:
             except PermissionError:
                 return True
             return True
-        end = time.monotonic() + 60                             # far less than the 300 s it would sleep
-        while pid is not None and alive(pid) and time.monotonic() < end:
-            time.sleep(0.05)                                    # a killed grandchild is reaped by init
-        left = pid is not None and alive(pid)
-        if left:
-            os.kill(pid, signal.SIGKILL)                        # never leave the case's own grandchild behind
+        subprocess.Popen = Started
+        try:
+            got = attempt(lambda: deadline_run(1)(["sh", "-c", f"sleep 300 & echo $! > {pidfile}; wait"]))
+        finally:
+            # Before any case reports, and whatever the call raised: a failing case may end the run.
+            subprocess.Popen = real
+            took = time.monotonic() - began[0] if began else None
+            text = pidfile.read_text().strip() if pidfile.exists() else ""
+            pid = int(text) if text else None
+            end = time.monotonic() + 60                         # far less than the 300 s it would sleep
+            while pid is not None and alive(pid) and time.monotonic() < end:
+                time.sleep(0.05)                                # a killed grandchild is reaped by init
+            left = pid is not None and alive(pid)
+            if left:
+                os.kill(pid, signal.SIGKILL)                    # never leave the case's own grandchild behind
+        case("T2 row 4: a real child past a 1-second deadline is CannotRun",
+             raised_cannot(got, "deadline"), True)
+        case("T2 row 4: the deadline returned within a few seconds, not the child's 300",
+             took is not None and took < 5, True)
         case("T2 row 4: the sleeping grandchild is dead afterwards", pid is not None and not left, True)
         case("T2 row 4: a real child within the deadline answers (rc, stdout, stderr)",
              attempt(lambda: deadline_run(5)(["sh", "-c", "echo out; echo err >&2; exit 3"])), (3, "out\n", "err\n"))
