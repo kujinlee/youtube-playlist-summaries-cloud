@@ -4851,8 +4851,8 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     order. Each step is a target's own rule over what the step read: with a backlog and no feature tree, the refusal,
     its copy command and the first page; that page's words, beside a second project's; its tray; its Refresh; and its
     links, then those of the pages built as the other pages come and go. Then the feature-tree checker, with no goal
-    tree, and the three suites, each run in that same world and tree; a suite that writes over a file an earlier step
-    left is not seen here, only by its target, whose world is fresh. No step builds the first page again, so what is
+    tree, and the three suites, each run in that same world and tree. A suite is held to the names of the files it
+    leaves, not to their contents: one that writes over a file that was there is not seen. No step builds the first page again, so what is
     judged is what a new reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can
     add a file they would find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
 
