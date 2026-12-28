@@ -9153,7 +9153,7 @@ def _w3_checker_cases(case):
         """The world rule's verdict on a stand-in suite of three cases, one NOT RUN, run in a wave-3 world built for it. It
         leaves an empty file in each place `stray` names under the world's folder."""
         with tempfile.TemporaryDirectory(prefix="w3-real-") as td:
-            world, tree = wave3_world(Ctx(REPO, Path(td)), "standin")
+            world, tree = wave3_world(Ctx(_commit(_map_files(Path(td) / "src")), Path(td)), "standin")
             left = [str(world.root / rel) for rel in stray]
             (tree / anchors).write_text("import pathlib\nfor p in %r:\n    pathlib.Path(p).write_text('')\nprint(%r)\nraise SystemExit(4)\n"
                                         % (left, told(kept, lists[anchors]["not_run"]).rstrip()))
