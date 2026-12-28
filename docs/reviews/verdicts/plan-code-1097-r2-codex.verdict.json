@@ -1,0 +1,41 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5113 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-28T07:46:52Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "99a389ad1537d2ad7fe586ce108c79217163210b",
+  "intrusions": [],
+  "loosening_answers": {
+    "0a8820552a3f": "not a loosening",
+    "1336fd5b965a": "not a loosening",
+    "2306f267b8e8": "not a loosening",
+    "2e894e5fadb3": "not a loosening",
+    "4227665da5cb": "not a loosening",
+    "442126c34938": "not a loosening",
+    "49d521cac611": "not a loosening",
+    "628fe93ae36e": "not a loosening",
+    "7d9f6a6618e2": "not a loosening",
+    "817270d89cb2": "not a loosening",
+    "8a88a2b02fc2": "not a loosening",
+    "90f340196a59": "not a loosening",
+    "998b4a5ad234": "not a loosening",
+    "9bcd9460471c": "not a loosening",
+    "ebbc3ab643ca": "not a loosening",
+    "eccaf3e011d4": "not a loosening",
+    "edda9e51b13e": "not a loosening",
+    "fc474937fe6e": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-plan-code-1097-r2-codex.txt",
+  "reason": "5113 chars",
+  "refused": false,
+  "review": "plan-code-1097-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-28T07:44:17Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-code-1097"
+}
