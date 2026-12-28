@@ -2835,7 +2835,8 @@ WAVE3_COMPONENTS = ("skill-explain-topic", "contract-explainer-delivery", "expla
 WAVE3_CUTS = {"J": ("scripts/gen-features-page.py", "scripts/explainer-serve.py", "scripts/regen-pages.py"),
               "K": ("scripts/gen-features-page.py", "scripts/brief-compose.py", "scripts/gen-backlog-page.py"),
               "L": ("scripts/check-features.py",),
-              "M": ("scripts/page_markup.py", "scripts/gen-features-page.py")}
+              "M": ("scripts/page_markup.py", "scripts/gen-features-page.py"),
+              "N": ("scripts/check-anchors.py",)}
 W3_TRAY_PAIR = ("scripts/brief-compose.py", "scripts/gen-backlog-page.py")
 # P6 (g): every piece of its own text a first page may show, as `own_words` reads it: without the project's names and
 # rows, and without numbers, so `python3` reads `python`. A person reads this list. Add a piece only when it is true on
@@ -4218,7 +4219,56 @@ def fetch_w3_situations(ctx):
 # its cases: `written` the number of its cases, `not_run` the names that need this repository and are NOT RUN in a new
 # project, `must_run` every other name. Never filled from a suite's output, which would then agree with itself. A suite
 # with no entry is NOT MET.
-W3_SUITE_LISTS: dict = {}
+W3_SUITE_LISTS: dict = {
+    "scripts/check-anchors.py": {
+        "written": 40,
+        "not_run": ("G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends",),
+        "must_run": (
+            "explain wave 3 cut N: a passed case prints `  ok     <name>`, a failed one the line it always did, and a suite "
+            "with a case NOT RUN and none failed exits 4",
+            "parse_header is STRICT: a bare line or one on lines 11-18 is no header, unless the window is widened",
+            "anchor_claims: bare, short and lines 11-18 are claims, line 19+ is not; a wider window makes it well formed",
+            "anchor_claims: every claim in ORDER, the well-formed one marked with its ADRs, no precedence",
+            "parse_header reads the LAST well-formed claim and ignores loose ones",
+            "clean tree passes",
+            "R1 new doc without a header caught",
+            "R1 OLD doc without a header is fine",
+            "R1 anchor without a goal caught",
+            "R1 undated file is not required",
+            "R1 header below the fold does not count",
+            "G1: a current slug passes in a spec, a plan and an ADR",
+            "G1: a was: slug fails and names the current slug",
+            "G1: an unknown slug fails",
+            "G1: the same slug passes once the tree holds it",
+            "G1: a proposed node cannot anchor a document",
+            "G1: ADR headers at lines 8 to 13 are all read",
+            "G1: an ADR with no ## heading is read whole",
+            "G1: an ADR without a header is fine",
+            "G1: an old spec with a bad header still fails",
+            "a node with no document is fine",
+            "R3 dangling ADR caught",
+            "R3 'none' is legal",
+            "G3: a ROOTS key must be a current slug",
+            "G3: a ROOTS key that is a current slug passes",
+            "G3: a DEPENDS root must be a row or a current slug",
+            "behaviour 1: a stale roots key and a stale depends root planted in the data file are each refused by name "
+            "through main",
+            "behaviour 2: a data file without depends, or without roots, is rc 2 CANNOT RUN naming the key",
+            "behaviour 3: no data file is rc 2 CANNOT RUN naming it as missing",
+            "R6 floor breach caught (an ADR header never counts)",
+            "the tree unreadable is CANNOT RUN",
+            "read_data: each malformed file is DataUnreadable naming the file; a good one yields only its two keys",
+            "r1 CX-M2: a depends key that is not an ASCII decimal row number is rc 2 CANNOT RUN naming it",
+            'r1 CX-M2: a canonical depends key, "3", still reaches G3: a current root passes, a stale one is named',
+            'r1 CX-M2: a depends ROOT is a row number only in ASCII decimal: a "²" or "٣" root is judged as a slug, so refused',
+            "r1 CL-L3: G3 takes its roots from the data file it is handed: a planted root this repository's file lacks is judged",
+            "r2 CL2-M1: a raise inside main is recorded as the case's result (run_main and reflects), never the suite's end",
+            "explain wave 3 cut N: outside this repository the case on the shipped data file is NOT RUN, by its whole name, "
+            "with a data file there or without; in this repository it runs, and fails when the file is gone",
+            "behaviour 9: outside the suite nothing names gen-backlog-page or a literal parser — G3 needs no generator",
+        ),
+    },
+}
 
 
 def suite_seen(world, tree, suite, run=w3_child) -> dict:
@@ -4405,15 +4455,16 @@ WAVE3_TARGETS: list = [
                           ("page", FEATURES_GEN))),
 ]
 # The targets of wave 3 that no change has met yet, WRITTEN OUT. The change that meets one moves it to the list below.
-W3_NOT_YET_REQUIRED = {"w3-anchors-suite-world", "w3-features-suite-world", "w3-page-suite-world",
-                       "w3-anchors-suite-here", "w3-features-suite-here", "w3-page-suite-here"}
+W3_NOT_YET_REQUIRED = {"w3-features-suite-world", "w3-page-suite-world",
+                       "w3-features-suite-here", "w3-page-suite-here"}
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
 # holds every target of wave 3 but `W3_NOT_YET_REQUIRED`; one that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
                   "w3-home-page-unchanged", "w3-template-shipped", "w3-root-settings", "w3-page-under-project-root",
                   "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
                   "w3-own-words", "w3-keeps-tray-page", "w3-links-present-only", "w3-held-words",
-                  "w3-mutations-grew", "w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step")
+                  "w3-mutations-grew", "w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step",
+                  "w3-anchors-suite-world", "w3-anchors-suite-here")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
@@ -8862,12 +8913,12 @@ def _self_test_wave3(case):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
     case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and the ones not required are exactly the "
-         "six of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
+         "four of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
          lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}), len(W3_NOT_YET_REQUIRED),
                   set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets} ^ W3_NOT_YET_REQUIRED,
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 27, 27, 6, set(), (2, True, True)))
+         ("explain-wave-3", 27, 27, 4, set(), (2, True, True)))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)

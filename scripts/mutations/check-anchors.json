@@ -128,5 +128,57 @@
     "expect": [
       "r2 CL2-M1: a raise inside main is recorded as the case's result (run_main and reflects), never the suite's end"
     ]
+  },
+  {
+    "name": "explain wave 3 cut N: a passed case prints a mark the instrument does not read",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "    print(f\"  ok     {label}\" if ok",
+        "    print(f\"  ✓ {label}\" if ok"
+      ]
+    ],
+    "expect": [
+      "explain wave 3 cut N: a passed case prints `  ok     <name>`, a failed one the line it always did, and a suite with a case NOT RUN and none failed exits 4"
+    ]
+  },
+  {
+    "name": "explain wave 3 cut N: a suite with a case NOT RUN exits 0",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "suite_rc(sum(tally), len(tally), not_run)",
+        "suite_rc(sum(tally), len(tally), 0)"
+      ]
+    ],
+    "expect": [
+      "explain wave 3 cut N: a passed case prints `  ok     <name>`, a failed one the line it always did, and a suite with a case NOT RUN and none failed exits 4"
+    ]
+  },
+  {
+    "name": "explain wave 3 cut N: the case on this repository's data file runs in a new project as a plain case",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "    if not fixture_git.is_source_repository(root):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 3 cut N: outside this repository the case on the shipped data file is NOT RUN, by its whole name, with a data file there or without; in this repository it runs, and fails when the file is gone"
+    ]
+  },
+  {
+    "name": "explain wave 3 cut N: the case that did not run is named by its first word alone",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "        not_run(SHIPPED_CASE, f\"",
+        "        not_run(SHIPPED_CASE.split()[0], f\""
+      ]
+    ],
+    "expect": [
+      "explain wave 3 cut N: outside this repository the case on the shipped data file is NOT RUN, by its whole name, with a data file there or without; in this repository it runs, and fails when the file is gone"
+    ]
   }
 ]
