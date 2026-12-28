@@ -3774,7 +3774,7 @@
       ]
     ],
     "expect": [
-      "⛔ #1096 r2: a plan whose every step is done gives the note no fact, neither a late merge nor an age past 24 h"
+      "⛔ #1096 r2: a plan whose every step is done, and whose one merge a step names, gives the note no fact: no late merge, and no age past 24 h"
     ]
   },
   {

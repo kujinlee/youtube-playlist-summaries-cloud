@@ -2415,7 +2415,7 @@ def _self_test_body() -> int:
     check("⭐ #647: the SAME merge, named by a step, is not stale — no subject", lambda: agenda_stale(AG_NAMED, GT, AG_NOW).get("subject"), None)
     AG_DONE = dict(AG_SNAP, agenda=dict(AG_SNAP["agenda"], steps=[
         {"n": 1, "when": "today", "text": "backlog #40 · b", "detail": "d", "state": "merged", "refs": [["backlog", 40]]}]))
-    check("⛔ #1096 r2: a plan whose every step is done gives the note no fact, neither a late merge nor an age past 24 h",
+    check("⛔ #1096 r2: a plan whose every step is done, and whose one merge a step names, gives the note no fact: no late merge, and no age past 24 h",
           lambda: [agenda_stale(AG_DONE, GT, n) for n in (AG_NOW, "2026-11-06 10:05")], [{}, {}])
     check("#1096: a plan is stale by its age at the minute given, and by nothing a minute short of 24 h",
           lambda: [agenda_stale(AG_NAMED, GT, n) for n in (AG_NOW, "2026-11-06 10:05")], [{}, {"age": "49 h 05 m"}])
@@ -2530,9 +2530,9 @@ def _self_test_body() -> int:
     check("#647: an agenda subject keeps `#`; free text with the default `keep` does not",
           lambda: (shape("PR #9", "s", 80, free=True), shape("PR #9", "s", 80, free=True, keep=AGENDA_KEEP_RE)),
           ("PR ?9", "PR #9"))
-    GT_STUB = types.SimpleNamespace(
-        snap_agenda=lambda snap: ("ok", {}), late_text=lambda names: ", ".join(names),
-        plan_stale=lambda snap, ag, now: {"merges": [], "late": ["PR #7"], "age": None, "unread": None})
+    # the REAL goal-tree with ONE function replaced, so the stand-in has whatever else agenda_stale calls (r3 CX3-1)
+    GT_STUB = types.SimpleNamespace(**dict(vars(GT), plan_stale=lambda snap, ag, now: {
+        "merges": [], "late": ["PR #7"], "age": None, "unread": None}))
     check("#647: the subject is read off the goal-tree GIVEN", lambda: (agenda_stale(AG_SNAP, GT_STUB, AG_NOW).get("subject"), agenda_stale(AG_SNAP, GT, AG_NOW).get("subject")),
           ("PR #7", "backlog #40 (merged 11-04 10:00)"))
     # r1 Codex: loading goal-tree in the per-prompt hook wrote bytecode beside it. A COPY of scripts/, a fresh
