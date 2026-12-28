@@ -1186,5 +1186,82 @@
       ]
     ],
     "expect": "explain wave 3 cut N: a case about `main` passes when no path of this script leads to a file, since it reads only what it built"
+  },
+  {
+    "name": "explain wave 3 cut N: only the `slug:` line right under a trunk's heading is taken out, so what else the trunk owns stays",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "(?m)^(## .*\\n)(?:(?!#).*\\n)+",
+        "(?m)^(## .*\\n)slug: .*\\n"
+      ]
+    ],
+    "expect": "grammar: a slugless trunk yields no node"
+  },
+  {
+    "name": "explain wave 3 cut N: a heading with no space after its `#`s is not counted as a node",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "(?m)^###\", text)",
+        "(?m)^### \", text)"
+      ]
+    ],
+    "expect": "grammar: a slugless trunk yields no node"
+  },
+  {
+    "name": "explain wave 3 cut N: a case about `main` reads this repository's ADR folder",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "\"ADR_DIR\": \"adr\",",
+        "\"ADR_DIR\": ADR_DIR,"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: a case about `main` finds the ADRs of the folder it built, and no others"
+  },
+  {
+    "name": "explain wave 3 cut N: the row of the backlog is looked for by one spelling of its number",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "if (m := page.ROW.match(l)) and int(m.group(1)) == nums[0])",
+        "if l.startswith(f\"| {nums[0]} |\"))"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: the first row of any table of the backlog is taken",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        " if r[\"section\"] == \"Items\"], \"no row",
+        " if True], \"no row"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: a backlog that cannot be read as a table ends in the parser's own words",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        nums, why = [], str(e)\n",
+        "        raise\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: a backlog with no row in its `## Items` table ends in words that name neither",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if not nums:\n        raise LookupError(",
+        "    if False:\n        raise LookupError("
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
   }
 ]

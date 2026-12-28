@@ -3,7 +3,7 @@
 
     python3 scripts/check-features.py             # validate the living tree
     python3 scripts/check-features.py --goal-tree # the same, and refuse if a goal-tree file is missing
-    python3 scripts/check-features.py --self-test # 155 cases against synthetic trees
+    python3 scripts/check-features.py --self-test # 156 cases against synthetic trees
 
 A project may keep no goal tree. With neither `docs/goal-threads.md` nor `docs/goal-tree-answers.json` there, their
 names are not checked and the run says so. With one of the two, the missing one is refused.
@@ -777,9 +777,11 @@ _SAID = ("no goal tree is kept here (neither docs/goal-threads.md nor docs/goal-
 
 
 def _drive_world(features: str | None, backlog: str | None, threads, answers, *flags: str,
-                 spec: str | None = None, beside: pathlib.Path | None = None, kept: bool | None = None):
+                 spec: str | None = None, adrs: tuple[str, ...] = (),
+                 beside: pathlib.Path | None = None, kept: bool | None = None):
     """`main` in a folder of its own, given `flags`. `threads` and `answers` are what the two goal-tree files hold, text
-    or bytes; None leaves the file out and `_LINK` puts a dangling link there. `spec` is the text of the one spec.
+    or bytes; None leaves the file out and `_LINK` puts a dangling link there. `spec` is the text of the one spec,
+    and `adrs` are the numbers of the ADRs.
     `beside` is a `docs` folder whose documents and ADRs are read in place of the folder's own. `kept`, when given, is
     what `goal_tree_kept` answers. Returns (exit code, the lines on stdout, the lines on stderr without the folder's
     path)."""
@@ -800,6 +802,8 @@ def _drive_world(features: str | None, backlog: str | None, threads, answers, *f
                 (_d / _file).write_bytes(_text if isinstance(_text, bytes) else _text.encode("utf-8"))
         if spec is not None:
             (_d / "superpowers" / "specs" / "2026-01-01-a-spec.md").write_text(spec, encoding="utf-8")
+        for _number in adrs:
+            (_d / "adr" / f"{_number}-a-decision.md").write_text("# A decision\n", encoding="utf-8")
         _g.update({k: _d / v for k, v in _names.items()})
         if beside is not None:
             _g["DOCS_DIR"], _g["ADR_DIR"] = beside, beside / "adr"
@@ -828,11 +832,24 @@ def _never():
 
 
 def _slugless(text: str) -> tuple:
-    """The feature tree `text` read without its trunks' `slug:` lines and the `for:` line each owns: (whether every
+    """The feature tree `text` read with nothing between a trunk's heading and the next heading: (whether every deeper
     heading is one node, the level-2 nodes, the level-3 nodes with a parent)."""
-    nodes = parse_features(re.sub(r"(?m)^slug: .*\nfor: .*\n", "", text))[0]
-    return (len(nodes) == len(re.findall(r"(?m)^#{3,6} ", text)) > 0, [n.slug for n in nodes if n.level == 2],
+    nodes = parse_features(re.sub(r"(?m)^(## .*\n)(?:(?!#).*\n)+", r"\1", text))[0]
+    return (len(nodes) == len(re.findall(r"(?m)^###", text)) > 0, [n.slug for n in nodes if n.level == 2],
             [n.slug for n in nodes if n.level == 3 and n.parent])
+
+
+def _first_item(lines: list[str]) -> int:
+    """Where in `lines`, those of a backlog, the first row of its `## Items` table is, as the backlog page's parser reads
+    it. LookupError, in words that name the file and the table, when that parser finds no such row."""
+    page = tags()
+    try:
+        nums, why = [r["num"] for r in page.parse(lines) if r["section"] == "Items"], "no row is read under that heading"
+    except page.ShapeError as e:
+        nums, why = [], str(e)
+    if not nums:
+        raise LookupError(f"docs/backlog.md has no `## Items` table that a row can be put in: {why}")
+    return next(i for i, l in enumerate(lines) if (m := page.ROW.match(l)) and int(m.group(1)) == nums[0])
 
 
 def _real_cases(docs: pathlib.Path) -> list:
@@ -844,7 +861,7 @@ def _real_cases(docs: pathlib.Path) -> list:
         return parse_features(_text("features.md"))[0]
     def _decorated_row():
         rows = _text("backlog.md").split("\n")
-        at = next(i for i, l in enumerate(rows) if l.startswith("| 381 |"))
+        at = _first_item(rows)
         bad = backlog_areas("\n".join(rows[:at + 1] + ["| ⭐999 | 🟡 **Probe** | f | S | (not-claimed) | open |"]
                                       + rows[at + 1:]))[1]
         return [p for p in bad if "⭐999" in p] != [] and len(bad) == 1
@@ -861,10 +878,8 @@ def _real_cases(docs: pathlib.Path) -> list:
          lambda: [p for p in slug_problems(_tree()) if "f- id" in p or "goal- id" in p], []),
         ("explain wave 3 cut N: every slug of the feature tree follows the slug grammar (this repository)",
          lambda: [p for p in check_nodes(_tree()) if "is not a slug" in p], []),
-        ("explain wave 3 cut N: no node of the feature tree carries `done:`, so its threads file is not read for one (this "
-         "repository)", lambda: done_problems(_tree(), _never), []),
-        ("explain wave 3 cut N: no name in the threads file is refused, though its requests quote retired slugs (this "
-         "repository)", lambda: thread_name_problems(_text("goal-threads.md"), _tree()), []),
+        ("explain wave 3 cut N: no name in the threads file is refused (this repository)",
+         lambda: thread_name_problems(_text("goal-threads.md"), _tree()), []),
         ("explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so",
          _no_goal_tree, (0, [True])),
     ]
@@ -1177,7 +1192,8 @@ expected-because: standard for a hosted multi-tenant service.
             ("platform", 2, "PLATFORM", None), ("e", 3, "PLATFORM", "platform")], []))
     check("grammar: a slugless trunk yields no node",
           ([_slugless(f"## T\nslug: t\nfor: T.\n{body}") for body in
-            ("### a\nfor: A.\n#### b\nfor: B.\n", "### c\nfor: C.\n### d\nfor: D.\n## U\nslug: u\nfor: U.\n### e\nfor: E.\n")],
+            ("### a\nfor: A.\n#### b\nfor: B.\n",
+             "###c\nfor: C.\n### d\nfor: D.\n## U\n\nslug: u\nwas: v\n\nfor: U.\n### e\nfor: E.\n")],
            len(_one("### a\nfor: A.\n#### b\nfor: B.\n")[0]), _one("### a\nfor: A.\n#### b\nfor: B.\n")[0][0].parent),
           ([(True, [], [])] * 2, 2, None))
     check("grammar: slug under a node is refused",
@@ -1620,7 +1636,7 @@ expected-because: standard for a hosted multi-tenant service.
         fixture_git.SOURCE_MARKER: "{}",
         "docs/features.md": "## T\nslug: harbour\nfor: Boats.\n### row-the-boats\nstate: built\nfor: Rows boats.\n"
                             "areas: (boats)\nadrs: 0001\nwas: sail\n### goal-tide\nstate: built\nfor: Tides.\n",
-        "docs/backlog.md": _bl(_ROW.format(n=381, area="boats")),
+        "docs/backlog.md": _bl(_ROW.format(n=7, area="boats")),
         "docs/goal-threads.md": '## GOAL row-the-boats\n> 2026-11-01 09:00 "sail · also sail"\n- fix · PR #1 · x\n',
         "docs/adr/0001-oars.md": "# Oars\n",
         "docs/superpowers/specs/2026-01-01-tides.md": "# Tides\n\n> **Anchor:** `goal-tide` — **ADR:** none\n",
@@ -1648,10 +1664,7 @@ expected-because: standard for a hosted multi-tenant service.
         "explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this repository)",
         "explain wave 3 cut N: no slug of the feature tree is another node's `f-` or `goal-` id (this repository)",
         "explain wave 3 cut N: every slug of the feature tree follows the slug grammar (this repository)",
-        "explain wave 3 cut N: no node of the feature tree carries `done:`, so its threads file is not read for one (this "
-        "repository)",
-        "explain wave 3 cut N: no name in the threads file is refused, though its requests quote retired slugs (this "
-        "repository)",
+        "explain wave 3 cut N: no name in the threads file is refused (this repository)",
         "explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so",
     )
     def _failing(*at: int) -> tuple:
@@ -1663,7 +1676,7 @@ expected-because: standard for a hosted multi-tenant service.
     check("explain wave 3 cut N: in this repository those cases run, and a file that is gone fails by name each case that "
           "needs it, and no other",
           [_elsewhere("whole"), *(_elsewhere("part", f) for f in list(_FILES)[1:])],
-          [_failing(), _failing(1, 2, 3, 4, 5, 6), _failing(0, 6), _failing(5), _failing(6), _failing(6)])
+          [_failing(), _failing(1, 2, 3, 4, 5), _failing(0, 5), _failing(4), _failing(5), _failing(5)])
     def _with_no_paths(run):
         """What `run` returns while every path this script holds, and the backlog page's, is in a folder that is not there."""
         _g, _page = globals(), tags()
@@ -1678,6 +1691,28 @@ expected-because: standard for a hosted multi-tenant service.
     check("explain wave 3 cut N: a case about `main` passes when no path of this script leads to a file, since it reads "
           "only what it built",
           _with_no_paths(_g2_runs), [(0, False), (1, False)])
+    # No project numbers its ADRs this high, so a run that reads the ADRs of the project it is in finds neither.
+    check("explain wave 3 cut N: a case about `main` finds the ADRs of the folder it built, and no others",
+          [(_rc, ["names ADR 9102" in l for l in _err[1:]]) for _rc, _out, _err in
+           (_drive_world(_BOAT + f"adrs: {a}\n", _one_row, None, None, adrs=("9101", *b))
+            for a, b in (("9101", ()), ("9102", ("9102",)), ("9102", ())))],
+          [(0, []), (0, []), (1, [True, False])])
+    # The place of the decorated row, in tables no checker refuses and in backlogs that hold none.
+    _head = "| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+    _found = "## Found\n| # | Item | Status |\n|---|---|---|\n| 3 | x | open |\n"
+    def _place(text: str):
+        """The line `_first_item` finds in `text`; or, when it says there is none, whether it names the file and the table."""
+        _lines = text.split("\n")
+        try:
+            return _lines[_first_item(_lines)]
+        except Exception as e:
+            return type(e).__name__, "docs/backlog.md" in str(e) and "`## Items` table" in str(e)
+    check("explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, "
+          "spacing or place in the file, and with no such row the case names the file and the table",
+          [_place(t) for t in (f"## Items\n{_head}|  381 | x | f | S | (a) | open |\n| 2 | y | f | S | (a) | open |\n",
+                               f"{_found}\n## Items\n{_head}|4| x | f | S | (a) | open |\n",
+                               "# Backlog\n", _found, f"## Items\n{_head}", f"## Items\n{_head}| 5 | x |\n")],
+          ["|  381 | x | f | S | (a) | open |", "|4| x | f | S | (a) | open |", *[("LookupError", True)] * 4])
     def _ended(cases, skipped):
         """What a suite of these cases and these NOT RUN names prints, and its exit code, none of it this suite's. Each line
         is cut at `: got `, as in `_reported`."""

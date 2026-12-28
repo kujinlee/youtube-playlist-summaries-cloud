@@ -4269,17 +4269,14 @@ W3_SUITE_LISTS: dict = {
         ),
     },
     "scripts/check-features.py": {
-        "written": 155,
+        "written": 156,
         "not_run": (
             "a decorated row inside a copy of the REAL `## Items` table fails the gate, naming it",
             "explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this "
             "repository)",
             "explain wave 3 cut N: no slug of the feature tree is another node's `f-` or `goal-` id (this repository)",
             "explain wave 3 cut N: every slug of the feature tree follows the slug grammar (this repository)",
-            "explain wave 3 cut N: no node of the feature tree carries `done:`, so its threads file is not read for "
-            "one (this repository)",
-            "explain wave 3 cut N: no name in the threads file is refused, though its requests quote retired slugs "
-            "(this repository)",
+            "explain wave 3 cut N: no name in the threads file is refused (this repository)",
             "explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so",
         ),
         "must_run": (
@@ -4439,6 +4436,9 @@ W3_SUITE_LISTS: dict = {
             "case that needs it, and no other",
             "explain wave 3 cut N: a case about `main` passes when no path of this script leads to a file, since it "
             "reads only what it built",
+            "explain wave 3 cut N: a case about `main` finds the ADRs of the folder it built, and no others",
+            "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its "
+            "number, spacing or place in the file, and with no such row the case names the file and the table",
             "explain wave 3 cut N: the suite's total is over the cases that ran, and it exits 1 when one failed, 4 "
             "when none failed and one is NOT RUN, 0 when all ran and passed",
         ),
