@@ -450,3 +450,24 @@ were not looked for.
 coordinator wrote most of the folds: wave 2's section lists 54 fold runs, this one two. With the estimated 318
 coordinator minutes added, the wave is 971.1 minutes over 870 priced, or 1.12. That figure mixes an estimate into a measurement and is no
 calibration row. The checkers plan keeps the 2.11 it was approved with.
+
+## Wave 3 (feature-tree checkers)
+
+Plan `docs/superpowers/plans/2026-12-26-explain-plugin-wave-3-checkers.md`, Tasks 1–7; same rules as wave 2's section.
+Times are read from the harness records, not typed live. Row is the plan's pricing row: its task number.
+
+Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`, `a2fd8c88-9b51-48f3-a7c3-f3cb8fc73c0c`.
+
+| Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
+|---|---|---|---|---|---|---|
+| Task 1 build | 1 | build | `abuild-w3c-t1-0dfc25e6026fc9f0` | 2026-12-27 16:45 | 2026-12-27 17:29 | task 1 |
+| Task 1 r1 review, Claude | 1 | review | `arev-w3c-t1-r1-56158617273be07b` | 2026-12-27 17:30 | 2026-12-27 17:43 | task 1 |
+| Task 1 r1 review, Codex | 1 | review | `explain-w3-checkers-task1-r1-codex` | 2026-12-27 17:30 | 2026-12-27 17:33 | task 1 |
+| Task 1 r1 fold | 1 | fold | `afold-w3c-t1-r1-2e87c4868db1b423` | 2026-12-27 17:45 | 2026-12-27 19:25 | task 1 |
+| Task 1 r2 review, Codex | 1 | review | `explain-w3-checkers-task1-r2-codex` | 2026-12-27 19:26 | 2026-12-27 19:28 | task 1 |
+| Task 1 r2 fold | 1 | fold | `afold-w3c-t1-r2-3a95f87adc0b5e2a` | 2026-12-27 19:31 | 2026-12-27 20:02 | task 1 |
+| Task 1 r3 review, Claude | 1 | review | `arev-w3c-t1-r3-f7c46341b88c9fe2` | 2026-12-27 20:34 | 2026-12-27 21:00 | task 1 |
+| Task 2 behaviours review, Codex | 2 | review | `explain-w3-checkers-task2-behaviours-r1-codex` | 2026-12-27 21:03 | 2026-12-27 21:06 | task 2 |
+| Task 4 behaviours review, Codex | 4 | review | `explain-w3-checkers-task4-behaviours-r1-codex` | 2026-12-27 21:03 | 2026-12-27 21:07 | task 4 |
+| Task 1 r3 fold | 1 | fold | `afold-w3c-t1-r3-872ccd238349ea6f` | 2026-12-27 21:03 | 2026-12-27 21:30 | task 1 |
+| Task 1 r4 review, Codex | 1 | review | `explain-w3-checkers-task1-r4-codex` | 2026-12-27 21:31 | 2026-12-27 21:36 | task 1 |

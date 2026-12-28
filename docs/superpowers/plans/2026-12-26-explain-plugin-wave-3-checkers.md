@@ -12,12 +12,11 @@
 `docs/superpowers/specs/2026-12-24-explain-plugin-wave-3-checkers-design.md` (owner approved 2026-12-25 with every
 recommended answer: Q1 A, Q2 A, Q5b A; the ask is `docs/asks/2026-12-24-explain-wave-3-checkers-spec.md`). Phase 2:
 dual adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c) before any task is
-dispatched. Gate G0 was re-run on `789b5359f` on 2026-12-27, and the spec's facts and this plan's numbers were
-corrected from it. Four review rounds have run; the fourth converged, and its four small corrections of wording are in.
+dispatched. Gate G0 was run on `789b5359f` and again on `14e28cef8`, both on 2026-12-27, and the spec's facts and
+this plan's numbers were corrected from each. Four review rounds have run; the fourth converged, and its four small corrections of wording are in.
 The paragraph on tasks built side by side went wrong in two rounds running, so it was restructured after a design
-review (`docs/reviews/architecture-review-2026-12-27-wave-3-checkers-parallel-merge.md`). Nothing is built. **Of
-the four points that would change the spec, three are settled; point 2, the base commit, is open** (*Points that would
-change the spec*).
+review (`docs/reviews/architecture-review-2026-12-27-wave-3-checkers-parallel-merge.md`). Nothing is built. **All
+four points that would change the spec are settled** (*Points that would change the spec*).
 
 **Goal of the build:** in a project that holds only the `explain-wave-3` subset and keeps no goal tree,
 `python3 scripts/check-features.py` names the faults in the project's feature tree and exits 0 on a sound one, and
@@ -39,15 +38,15 @@ whose point is one of this repository's real files as NOT RUN through `scripts/f
 and N are its §2. The features-page plan is `docs/superpowers/plans/2026-12-25-explain-plugin-wave-3-page.md`
 ("the page plan" below); this plan has its shape and repeats none of its work.
 
-**Measured for this plan** (2026-12-27, in a scratch copy of branch `explain-w3-checkers` at `789b5359f`, which
-holds page Tasks 1 to 5; to be read again at the base commit, G0 Step 4; the method and its bounds are in *What was
-run for this plan, and what was not*):
+**Measured for this plan** (2026-12-27, at `789b5359f`; the counts, the list lengths and the 44 situations read
+again at the base commit, `14e28cef8`, G0 Step 4; the seconds are of the first reading; the method and its bounds
+are in *What was run for this plan, and what was not*):
 
 | What | Value |
 |---|---|
 | `check-features.py --self-test`, here | 132 cases, 132 distinct names, 6.6 s |
 | `check-anchors.py --self-test`, here | 38 cases, 38 distinct names, 0.2 s; a passed case prints `  ✓ <name>` |
-| `gen-features-page.py --self-test`, here | 126 cases, 126 distinct names, 14.1 s; a passed case prints `  ok     <name>` |
+| `gen-features-page.py --self-test`, here | 127 cases, 127 distinct names, 14.1 s; a passed case prints `  ok     <name>` |
 | the three mutation lists | `gen-features-page.json` 129, `check-features.json` 81, `check-anchors.json` 17; every `expect` is a printed case name |
 | the 44 situations, today, over the shipped template with the recipes of Task 1 | red: rows 1 to 6, 27, 29, 31, 33; the other 34 already give the spec's outcome; one pass takes 17 to 20 s |
 | the same, with a prototype of cut L | all 44 met |
@@ -61,7 +60,7 @@ The page plan's Global Constraints hold here unchanged and are not repeated: sui
 shipping sets, references, spend log (section *Wave 3*), ports and pages. What differs:
 
 - **The spec decides.** A task that needs a different behaviour stops and reports; it does not edit the spec. The
-  four reported points are the coordinator's: three are settled, and point 2 is settled before Task 1 is dispatched.
+  four reported points are the coordinator's, and all four are settled.
 - **Out of scope** (spec §2): the page; the goal tree and its pages (wave 4); making the `check-anchors` audit
   configurable (Q1 A: a plain run of `check-anchors.py` in a new project is not claimed to work); any other reader
   of the goal-tree files.
@@ -157,7 +156,7 @@ The page plan's footer holds unchanged. Review ids: `explain-w3-checkers-task<N>
 
 | Task | What | Spec part | Merged first | Edits a script that a page task also edits |
 |---|---|---|---|---|
-| G0 | the spec's facts re-run (done once, on `789b5359f`); the base commit chosen | §2, last paragraph | page Tasks 5 and 6 (2 to 4 are merged) | none (the coordinator's, not a build task) |
+| G0 | the spec's facts re-run (done, on `14e28cef8`); the base commit chosen | §2, last paragraph | page Tasks 5 and 6 (2 to 4 are merged) | none (the coordinator's, not a build task) |
 | 1 | the targets for C1 to C4, red where the spec says red | Set | G0 | the instrument (page Tasks 2 to 5) |
 | 2 | cut L, the flag, pin W3-3 | L | Task 1 | the instrument, `ci.yml` |
 | 3 | cut N for `check-anchors.py` | N | Task 1 | the instrument |
@@ -259,16 +258,20 @@ before the first task is dispatched.
 **Run once, on 2026-12-27, on `789b5359f`** (page Tasks 1 to 5, on a branch): 42 rows, 30 held, 12 moved, none that
 could not run. Moved, and corrected in the spec: F44, F52 to F56, F64, F70, F72, F80, F81, F84. None moves a done
 item; F44 and F70 move only the "Before" notes of C3 (f) and C4 (e). The table and probes of Step 4 were re-read there
-too. The steps below are what is left, at the base commit.
+too.
 
-- [ ] **Step 1.** On `master`, after page Task 6's merge: re-run each row of the spec's §3 by its own command.
-- [ ] **Step 2.** A row that moved is corrected in the spec by the coordinator, and §3 names the commit of this run. A
+**Run again the same day on `14e28cef8`**, `master` with the whole page build and PR #812: 42 rows, 41 held, one
+moved (F84, by the case PR #812 added), none that could not run; no done item moves. The steps below are done.
+
+- [x] **Step 1.** On `master`, after page Task 6's merge: re-run each row of the spec's §3 by its own command.
+- [x] **Step 2.** A row that moved is corrected in the spec by the coordinator, and §3 names the commit of this run. A
   row that moves a done item goes to the owner.
-- [ ] **Step 3.** ⛔ **BASE COMMIT: NOT NAMED YET.** It is the merge commit of page Task 6 on `master`, for C4 (a). The
-  coordinator writes it here once that task merges, and before Task 1 is dispatched. Read at that
-  commit: each of the three suites' case count (run each suite in a `git archive` copy of that commit, in scratch)
+- [x] **Step 3.** **BASE COMMIT: `14e28cef8cae2a88ff287fc23b14344f5e44dd55`**, for C4 (a): the last commit of
+  `master` before this plan's first change, one merge after page Task 6's (`3c9ac043d`). Read there: cases 127
+  (`gen-features-page.py`), 132 (`check-features.py`) and 38 (`check-anchors.py`); mutation entries 129, 81 and 17.
+  The method: each of the three suites' case count (run each suite in a `git archive` copy of that commit, in scratch)
   and each of the three mutation lists' length (`git show <commit>:scripts/mutations/<name>.json`).
-- [ ] **Step 4.** Amend this plan's *Measured for this plan* table with the numbers at that commit, and re-run the
+- [x] **Step 4.** Amend this plan's *Measured for this plan* table with the numbers at that commit, and re-run the
   plan's probes that the page build could have moved: the 44 situations against the shipped template tree, and the
   real-file reads of `gen-features-page.py`.
 
@@ -463,10 +466,10 @@ entry's case printed as passed. So this task makes `check` print that line, thou
 | L3 | threads only; answers only | each exit 2, naming the missing file (as today) |
 | L4 | neither file, a well-formed `done:` line | exit 2, naming `goal-threads.md` |
 | L5 | neither file, an area claimed twice AND a well-formed `done:` line | exit 2, the refusal only; the fault is not printed, and `no goal tree` is not said |
-| L6 | a dangling link at the threads path, no answers file | exit 2; `no goal tree` is not said |
+| L6 | a dangling link at the threads path, no answers file; then a dangling link at the answers path, no threads file | each exits 2; `no goal tree` is not said |
 | L7 | `--goal-tree` over four trees: both files; threads gone; answers gone; both gone | 0; then 2 naming that file; 2 naming that file; 2 naming both, in one line |
 | L8 | plain run, both gone, here's fixture copy | exit 0 with `no goal tree` (the row C4 (c) says the old step cannot catch) |
-| L9 | neither file, an area claimed twice, no `done:` line | exit 1; the `FAILED — ` line and the fault naming the area, as today; then one line that is `note — ` and L1's sentence, compared whole |
+| L9 | neither file, an area claimed twice, no `done:` line | exit 1; the `FAILED — ` line and the fault naming the area, the same two that today's script prints when both files are sound; then one line that is `note — ` and L1's sentence, compared whole |
 | L10 | L9's tree, both files sound | exit 1; the same `FAILED — ` line and fault; no line holds `no goal tree` (the adjacent negative of L9) |
 
 - [ ] **Step 1.** Write N-F1, see it fail, and print the passed line. The `[FAIL]` line is not touched: the mutation
@@ -566,30 +569,32 @@ the real tree only because it was there.
 
 | Reads a real file today | This plan's reading | Then |
 |---|---|---|
-| "a decorated row inside a copy of the REAL `## Items` table…"; "rules: every current slug follows the slug grammar" | the point is this repository's own table and tree | NOT-RUN list |
-| "main: a built node with only an anchored document passes"; "main: without its document it is refused"; "main: G2 reads the threads file"; the three "G9: … threads file is CANNOT RUN" cases; "G2: an unreadable answers file is CANNOT RUN"; "G9: no done line needs no threads file"; "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN…" | the point is `main` | converted: `main` is driven over a fixture tree the case builds |
-| "grammar: a slugless trunk yields no node"; "G6: a goal- slug with no partner passes"; "summary line names no anchor count"; "G2: a request quoting a retired slug is not read" | the point is a rule | converted to a fixture; a case that turns out to assert a fact of the real tree moves to the NOT-RUN list instead, and the task says which and why |
+| "a decorated row inside a copy of the REAL `## Items` table…" | the point is this repository's own table | NOT-RUN list |
+| "rules: every current slug follows the slug grammar"; "grammar: a slugless trunk yields no node"; "G6: a goal- slug with no partner passes"; "G9: no done line needs no threads file"; "G2: a request quoting a retired slug is not read" | two points in one case: a rule, shown on fixtures, and a fact of the real tree or threads file | split: the fixture part keeps the name and must run in a world; the real part becomes a case of its own, `explain wave 3 cut N: <the fact> (this repository)`, on the NOT-RUN list |
+| "main: a built node with only an anchored document passes"; "main: without its document it is refused"; "main: G2 reads the threads file"; the three "G9: … threads file is CANNOT RUN" cases; "G2: an unreadable answers file is CANNOT RUN"; "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN…" | the point is `main` | converted: `main` is driven over a fixture tree the case builds |
+| "summary line names no anchor count" | the point is a rule | converted to a fixture |
 
-So the NOT-RUN list is expected to hold 2 to 6 names, under the cap. The builder confirms each row by reading the
-case; the probe was static and by name.
+So the NOT-RUN list is expected to hold 6 names, under the cap. The 15 names were measured on 2026-12-27 by recording
+the suite's file opens (the behaviours review of this task); the builder confirms each row's reading by the case.
 
 | Case | Input | Expected |
 |---|---|---|
-| N-F2 (`explain wave 3 cut N:`) | one NOT-RUN-list case with the source marker absent, and a recorder in place of `fixture_git.not_run`; then present with its real file absent | NOT RUN, named whole; then a failure |
-| N-F3 (`explain wave 3 cut N:`) | one converted `main` case, with every path the script holds (`FEATURES`, `DOCS_DIR`, `GOAL_THREADS`, `ANSWERS` and the backlog's) first pointed at a folder that does not exist | passes: it reads only what it built. The working directory is not the input: the script finds `docs` from its own place |
+| N-F2 (`explain wave 3 cut N:`) | EVERY NOT-RUN-list case, for each real file it needs: with the source marker absent, and a recorder in place of `fixture_git.not_run`; then with the marker present and that file absent | NOT RUN, named whole; then a failure that names the case |
+| N-F3 (`explain wave 3 cut N:`) | one converted `main` case, with every path the script holds (`FEATURES`, `DOCS_DIR`, `ADR_DIR`, `GOAL_THREADS`, `ANSWERS` and the backlog's) first pointed at a folder that does not exist | passes: it reads only what it built. The working directory is not the input: the script finds `docs` from its own place |
+| N-F4 (`explain wave 3 cut N:`) | the suite's own reporter and ending, on a tally of its own: one passed, one failed and one NOT RUN case; then the same with no failed case | the `[FAIL]` and `NOT RUN: ` lines, a total over the two that ran, exit 1; then exit 4 |
 | the suite, in a world | | exit 4; the NOT RUN names equal to the list; ran plus NOT RUN equal to the written number |
 | the suite, here | | exit 0; no fewer cases than the base's; every `expect` of the 81 entries and Task 2's still printed |
 
-- [ ] **Step 1.** Write N-F2 and N-F3; see them fail.
+- [ ] **Step 1.** Write N-F2, N-F3 and N-F4; see them fail.
 - [ ] **Step 2.** Move every read of a real file out of the suite body's top and into the cases that need it, so the
   body runs in a world. Take the exit code from `suite_rc`.
-- [ ] **Step 3.** Convert the cases of the table's second and third rows, one at a time, each keeping its name; run
-  the suite here after each. Flag the first row's cases.
+- [ ] **Step 3.** Split the cases of the table's second row and convert those of the third and fourth, one at a time,
+  each keeping its name; run the suite here after each. Flag the first row's case and the five real parts.
 - [ ] **Step 4.** Write the suite's entry in `W3_SUITE_LISTS`, with L1, L9 and L10 among the names that must run; run
   the suite in a scratch world.
 - [ ] **Step 5.** `python3 scripts/check-plan-code.py --anchors .`. Every entry whose case was converted still dies by
   the case it names: each shown by hand, and the whole list by CI's shards on the draft pull request. New entries: at
-  least one, naming N-F2 or N-F3 (the converted `main` case reading the real path again).
+  least one, naming N-F2, N-F3 or N-F4 (the converted `main` case reading the real path again).
 - [ ] **Step 6. Register** (done again on `master`'s values if another task merged first; *What can be built at the
   same time*).
   - `WAVE3_CUTS`: cut N holds `scripts/check-features.py`. If `master` has no cut N, add it with this script alone; if
@@ -620,11 +625,11 @@ or a mutation entry that died before this task survives after it; or the suite h
 - Produces: the entry `W3_SUITE_LISTS["scripts/gen-features-page.py"]`; the targets its **Register** step names,
   required.
 
-The suite already prints `  ok     <name>`. Measured on `789b5359f`, in the world: exit 1, three failures of cases
+The suite already prints `  ok     <name>`. Measured on `14e28cef8`, in the world: exit 1, three failures of cases
 over the real tree, then an early end (`KeyError: '0010'`, an ADR this repository has and the world has not). With
-that lookup made harmless in a scratch copy, 122 of the 126 cases pass there; the other four are those three and
-"collect: ADRs come from the node's adrs". Of 121 `check(` sites (126 cases), 7 reach a file only this repository
-has; the cap is 12 of 126. The cases page Tasks 2 to 4 added read shipped files only (the seed page, the two
+that lookup made harmless in a scratch copy, 123 of the 127 cases pass there; the other four are those three and
+"collect: ADRs come from the node's adrs". Of 122 `check(` sites (127 cases), 7 reach a file only this repository
+has (the 7 counted at `789b5359f`, not again); the cap is 12 of 127. The cases page Tasks 2 to 4 added read shipped files only (the seed page, the two
 templates and others). Every render reads `.claude/settings.json`, and its absence is allowed.
 
 | Reads a real file today | This plan's reading | Then |
@@ -779,9 +784,8 @@ or it quotes no passing sweep run for C3 (f).
 
 1. **The plan was written before the page build merged.** Settled: the coordinator changed the spec's §2 on 2026-12-27
    to ask for the re-run before the first task is dispatched, not before the plan's first commit.
-2. **C4 (a)'s base commit.** Open: only page Task 6 is not built, and the commit stays unnamed until it merges; the
-   coordinator then names it in G0 Step 3, before Task 1 is dispatched. No task here merges before that, so C4 (a)
-   stands as written.
+2. **C4 (a)'s base commit.** Settled: page Task 6 merged as `3c9ac043d`, and the coordinator named `14e28cef8`, one
+   merge later, in G0 Step 3. No task here merged before it, so C4 (a) stands as written.
 3. **C1 names "the template tree".** Settled: the template is on this branch, the recipes take its names (Task 1), and
    all 44 rows were run over it; neither the template nor a demand of the spec changes.
 4. **F70 has moved.** Settled: the spec's F70 and C4 (e)'s "Before" now say that W3-2 exists and requires none of C1 to
@@ -827,7 +831,7 @@ The checklist's steps (`docs/process-checklists.md` → *Post-Plan Gate Checklis
 | One target or many for the suites | two rules, three suites, six targets | Each suite's targets are required by the task that makes them pass; one target for all three would stay unrequired until Task 5. | structural |
 | Cut N in one pull request or three | three, one per suite | They share no script; the smallest (`check-anchors.py`) goes first and fixes the pattern. | transitional |
 | Backlog #1047 point (2) | two more situations, 45 and 46, in the same target | The spec's review left it to the plan; it adds two rows and no done item. | structural |
-| The base commit of C4 (a) | the merge commit of page Task 6 on `master`, held as `WAVE3_CHECKERS_BASE` | It is the first commit that meets the spec's words; `WAVE3_BASE` stays the page's own. | structural |
+| The base commit of C4 (a) | `14e28cef8`, the last commit of `master` before this plan's first change, held as `WAVE3_CHECKERS_BASE` | It meets the spec's words, and it counts the case PR #812 added after page Task 6; with that task's own merge as the base, the case could be dropped unseen. `WAVE3_BASE` stays the page's own. | structural |
 | The cap for the tree's node count | counted by the instrument from the tree text | A count asked of the checker would agree with the checker by construction. | structural |
 
 ## What was run for this plan, and what was not
@@ -835,6 +839,10 @@ The checklist's steps (`docs/process-checklists.md` → *Post-Plan Gate Checklis
 All in a scratch folder: a `git archive` copy of this branch with its own `git init`, a scratch `HOME`, and a world
 staged by the instrument's own `wave3_world` data. Two runs: 2026-12-26 at `4d0947b61`, before the template existed,
 and 2026-12-27 at `789b5359f` (gate G0), where the world has 19 files and its tree is the shipped template.
+
+**Run at `14e28cef8`** (gate G0 again, 2026-12-27): every row of the spec's §3; the three suites there and at
+`3c9ac043d`, each in a copy; the three lists' lengths; the 44 situations and row 45 over the shipped template, today
+and with the prototype of cut L. Everything else below was not run again there.
 
 **Run at `789b5359f`:**
 - The 42 rows of the spec's §3, each by its own command.
