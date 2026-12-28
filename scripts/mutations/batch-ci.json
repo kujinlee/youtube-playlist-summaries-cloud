@@ -2471,5 +2471,35 @@
     "expect": [
       "r2 CX-2: `status` and `land` show a job's name without the user part of an address in it, red or cancelled"
     ]
+  },
+  {
+    "name": "backlog #1090 r1 CL-3: a line quoted from a red suite is read as a failure",
+    "file": "scripts/batch-ci.py",
+    "edits": [["    log = \"\\n\".join(l for l in log.split(\"\\n\") if not QUOTED_LINE.match(l))\n", ""]],
+    "expect": "⭐ #1090 r1 CL-3: in a job log a line quoted from a red suite is not a second failure; the red control still is"
+  },
+  {
+    "name": "backlog #1090 r1 CL-3: the job and step in front of a quoted line are not known",
+    "file": "scripts/batch-ci.py",
+    "edits": [["(r\"(?:[^\\t]*\\t[^\\t]*\\t)?", "(r\""]],
+    "expect": "⭐ #1090 r1 CL-3: in a job log a line quoted from a red suite is not a second failure; the red control still is"
+  },
+  {
+    "name": "backlog #1090 r1 CL-3: the time in front of a quoted line is not known",
+    "file": "scripts/batch-ci.py",
+    "edits": [["(?:\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z )?", ""]],
+    "expect": "⭐ #1090 r1 CL-3: in a job log a line quoted from a red suite is not a second failure; the red control still is"
+  },
+  {
+    "name": "backlog #1090 r1 CL-3: a quoted line is known only behind a time",
+    "file": "scripts/batch-ci.py",
+    "edits": [["T[\\d:.]+Z )? +> ", "T[\\d:.]+Z ) +> "]],
+    "expect": "⭐ #1090 r1 CL-3: ...nor in a log with no job, step or time in front of a line"
+  },
+  {
+    "name": "backlog #1090 r1 CL-3: `> ` anywhere in a line makes it a quoted one",
+    "file": "scripts/batch-ci.py",
+    "edits": [["not QUOTED_LINE.match(l)", "\"  > \" not in l"]],
+    "expect": "⭐ #1090 r1 CL-3: a mutation whose NAME holds `> ` is still read as a failure, in both forms"
   }
 ]

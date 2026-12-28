@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors and home paths, no suite run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 753 cases
+    python3 scripts/check-plan-code.py --self-test          # 777 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -798,6 +798,18 @@ DATA_PATHS = {
         frozenset({"scripts/check-canonical-source.py"}),
         DOCS_HOLDERS,
     ),
+    # backlog #1097: the other RECORD files of that folder, one key each. Measured 2026-12-27 on 57fb8e7e3 (macOS only)
+    # as for #1087 above: opens, existence checks and folder listings of every target's self-test. No git command a suite
+    # runs on this tree names the folder. check-canonical-source opens the `.md` files; no suite touches the
+    # `spend-log-wave-*` texts, and they keep that reader because it lists the folder.
+    # ⚠ NOT a tree key: a settings, inventory or shipped file here (`components.json`, `shipping-sets.json`,
+    # `shipped-corpus/`, …) is read by several scripts. It is undeclared, and so is a NEW file: the ordinary rules
+    # select more, never less. A new record file is added here by hand.
+    # The BOUND stated for #1087 above holds here too: this script's suite copies these files, so only their KIND matters.
+    **{f"docs/marketplace/{name}": (frozenset({"scripts/check-canonical-source.py"}), DOCS_HOLDERS) for name in (
+        "README.md", "experiment-tier-a.md", "experiment-tier-b.md", "isolation-baseline.md", "spike-record.md",
+        "wave-1-acceptance.md", "wave-2-acceptance.md", "wave-3-acceptance.md",
+        "spend-log-wave-1-check.txt", "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt")},
     "docs/roadmap-to-launch.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py"}),
         DOCS_HOLDERS,
@@ -1806,6 +1818,30 @@ def diagnostic_tail(stdout: str, stderr: str, window: int = DIAGNOSTIC_WINDOW) -
                                  out[-out_keep:] if out_keep else "") if p)
 
 
+# backlog #1090: how the real suites start a line that reports a failure, after its indent. `control_parts` puts the
+# seed's label in front of the first line of stderr.
+FAILURE_LINE = re.compile(r"(?:\[under PYTHONHASHSEED=\d+\] )?(?:\[FAIL\]|✗|❌|\[DRIFT\]|(?:row \d+: )?FAIL(?:ED)?\b)")
+FAILURE_LINES_SHOWN = 40
+FAILURE_LINE_WIDTH = 300
+
+
+def failing_cases(stdout: str, stderr: str, limit: int = FAILURE_LINES_SHOWN, width: int = FAILURE_LINE_WIDTH) -> str:
+    """The failure lines of a red suite, stdout's first, as text to put AHEAD of `diagnostic_tail`; "" if none. PURE.
+
+    The tail is a few hundred characters, so a failing case with passing lines after it is not in it. At most `limit`
+    lines are shown, each cut at `width`, and the last line says how many were left out. Each starts with `> `, so no
+    line of a report starts with a suite's own failure mark. A form that is not listed is only in the tail.
+    """
+    lines = [t for t in (raw.strip() for raw in (stdout + "\n" + stderr).splitlines()) if FAILURE_LINE.match(t)]
+    if not lines:
+        return ""
+    shown = [f"> {t[:width]}{' …' if len(t) > width else ''}" for t in lines[:limit]]
+    if len(lines) > limit:
+        shown.append(f"> {len(lines) - limit} more left out")
+    return (f"the suite printed {len(lines)} failure line(s):\n" + "".join(f"      {t}\n" for t in shown)
+            + "    its last output:\n    ")
+
+
 def merged_output(stdout: str, stderr: str) -> str:
     """A child's two streams as ONE string, STDOUT LAST. PURE.
 
@@ -2008,6 +2044,49 @@ def run_suite(d: pathlib.Path, name: str, seed: "int | None" = None,
 MANIFEST_DIR = "scripts/mutations"
 
 
+def entry_shape_problem(entry) -> "str | None":
+    """Why ONE manifest entry cannot be used, or None. PURE (backlog #1098).
+
+    The one place an entry's shape is checked, so every later reader may take `name` as text and `edits` as a
+    non-empty list of [find, replacement] texts. `expect` is absent, null, a non-empty text or a non-empty list of them;
+    whether it names a real case is only known at its run. `file` is checked by `load_manifests`.
+    """
+    def _text(what: str, value) -> "str | None":
+        if not isinstance(value, str):
+            return f"{what} is not text but {type(value).__name__}"
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return f"{what} cannot be encoded as UTF-8"
+        return None
+    if not isinstance(entry, dict):
+        return f"it is not an object but {type(entry).__name__}"
+    if "name" not in entry:
+        return "it has no name"
+    why = _text("its name", entry["name"])
+    if why or not entry["name"].strip():
+        return why or "its name is blank"
+    if "edits" not in entry:
+        return "`edits` is missing"
+    edits = entry["edits"]
+    if not isinstance(edits, list):
+        return f"`edits` is not a list but {type(edits).__name__}"
+    if not edits:
+        return "`edits` is empty"
+    for n, edit in enumerate(edits, 1):
+        if not isinstance(edit, list) or len(edit) != 2:
+            return f"edit {n} is not a pair"
+        why = _text(f"the find text of edit {n}", edit[0]) or _text(f"the replacement of edit {n}", edit[1])
+        if why:
+            return why
+    expect = entry.get("expect")
+    if expect is not None:
+        cases = expect if isinstance(expect, list) else [expect]
+        if not cases or not all(isinstance(c, str) and c for c in cases):
+            return "`expect` is not a case name or a non-empty list of case names"
+    return None
+
+
 def load_manifests(root: pathlib.Path) -> tuple[list[dict], list[str]]:
     """Read every `scripts/mutations/<stem>.json` under `root`.
 
@@ -2016,8 +2095,9 @@ def load_manifests(root: pathlib.Path) -> tuple[list[dict], list[str]]:
     copy-paste that retargets an entry is caught, where a single unchecked statement
     would simply be believed.
 
-    An empty manifest, a missing target, and no manifests at all are all REFUSALS. A
-    mutation run that measured nothing must never be readable as one that found nothing.
+    A manifest that cannot be decoded or parsed, an empty one, a missing target, an entry of the wrong shape
+    (`entry_shape_problem`, named by its name, or by its number when the name is what is wrong) and no
+    manifests at all are all REFUSALS. A mutation run that measured nothing must never be readable as one that found nothing.
     """
     d = root / MANIFEST_DIR
     if not d.is_dir():
@@ -2033,21 +2113,28 @@ def load_manifests(root: pathlib.Path) -> tuple[list[dict], list[str]]:
             continue
         try:
             entries = json.loads(man.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            problems.append(f"{man.name}: not valid JSON — {exc}")
+        except (ValueError, RecursionError) as exc:   # ValueError: bad UTF-8, bad JSON, an integer over Python's limit
+            problems.append(f"{man.name}: not JSON this script can read — {exc}")
             continue
         if not isinstance(entries, list) or not entries:
             problems.append(f"{man.name}: no entries — an empty manifest measures nothing")
             continue
         seen_names, seen_anchors = set(), set()
-        for e in entries:
+        for position, e in enumerate(entries, 1):
+            why = entry_shape_problem(e)
+            if why:
+                named = isinstance(e, dict) and entry_shape_problem({**e, "edits": [["a", "b"]], "expect": None}) is None
+                problems.append(f"{man.name}: entry {repr(e['name']) if named else position}: {why} — an entry is an "
+                                f"object with a `name`, a list `edits` of [find, replacement] texts and, if it has one, an "
+                                f"`expect` of one or more texts (backlog #1098)")
+                continue
             # ⟲ IDENTITY, not just cardinality. EXPECTED_MUTATIONS pins HOW MANY entries a
             # script has; on its own that is satisfied by replacing one entry with a copy of
             # another — count unchanged, coverage silently narrowed. Found in branch review
             # by Codex, reproduced: entry 32 swapped for a duplicate of entry 1, still green.
             # This is the same error as asserting a threshold's presence instead of measuring
             # the ratio: a proxy for the property rather than the property.
-            nm, anchors = e.get("name"), tuple(f for f, _ in e.get("edits", []))
+            nm, anchors = e["name"], tuple(f for f, _ in e["edits"])
             if nm in seen_names:
                 problems.append(f"{man.name}: duplicate mutation name {nm!r} — two entries "
                                 f"cannot both be the guard for the same named behaviour, and "
@@ -2075,7 +2162,7 @@ def load_manifests(root: pathlib.Path) -> tuple[list[dict], list[str]]:
             # count so coverage cannot shrink unnoticed. Written out because a comment asserting a
             # property the code lacks is this branch's signature defect, and the first draft of this
             # one landed inside the repair for a finding about exactly that.
-            if anchors and anchors in seen_anchors:
+            if anchors in seen_anchors:
                 problems.append(f"{man.name}: entry {nm!r} repeats the edit anchors of an "
                                 f"earlier entry — it measures nothing new")
                 continue
@@ -2794,6 +2881,8 @@ def anchor_problems(muts: list[dict], read) -> list[str]:
     while 175 sibling entries bought no verdict. This is the same rule, run up front, in well under
     a second, before any tree is staged. `run_mutations` keeps its own check: a target can change
     between this pass and the run only by a bug, and the late check is what would say so.
+
+    `muts` are entries `load_manifests` accepted: their shape is not checked again here.
     """
     out = []
     for m in muts:
@@ -2802,12 +2891,6 @@ def anchor_problems(muts: list[dict], read) -> list[str]:
         if src is None:
             continue                     # an unknown target is refused by its own rule, not here
         for find, repl in m.get("edits", []):
-            if not (isinstance(find, str) and isinstance(repl, str)):
-                n = src.count(find) if isinstance(find, str) else 1
-                out.append(f"mutation {name!r} ({fname}): an edit is not a pair of texts ({type(find).__name__}, "
-                           f"{type(repl).__name__}), so it and any edit after it were NOT RESOLVED"
-                           + ("; its anchor NOT FOUND" if n == 0 else ""))
-                break
             n = src.count(find)
             if n != 1:
                 out.append(f"mutation {name!r} ({fname}): " + (
@@ -2824,8 +2907,8 @@ def home_escape_problems(muts: list[dict], read) -> list[str]:
     replacement text, one line per problem. The ONE copy of the rule's two scans and their messages: `--mutate`'s
     load step and `--anchors` both call it (backlog #1065: only the sweep did, so a slip cost a whole CI run).
 
-    A target `read` returns None for is SKIPPED here, so each caller must refuse an unreadable one itself. A
-    replacement that is not text (`load_manifests` accepts one) is a problem line, never a crash or a pass.
+    A target `read` returns None for is SKIPPED here, so each caller must refuse an unreadable one itself.
+    `muts` are entries `load_manifests` accepted: their shape is not checked again here.
     """
     out = []
     for target in sorted({m["file"] for m in muts}):
@@ -2843,10 +2926,6 @@ def home_escape_problems(muts: list[dict], read) -> list[str]:
     # half an hour earlier: correcting a premise is not the same as covering the branch.
     for m in muts:
         for _find, repl in m.get("edits", []):
-            if not isinstance(repl, str):
-                out.append(f"mutation {m.get('name', '?')!r}: its REPLACEMENT is not text but "
-                           f"{type(repl).__name__}, so its home paths were NOT CHECKED")
-                continue
             for why in home_escapes(repl):
                 out.append(f"mutation {m.get('name', '?')!r}: {why}. Its REPLACEMENT "
                            f"text is scanned as well as its target, because the "
@@ -2861,11 +2940,11 @@ def anchors_main(root: pathlib.Path) -> int:
     No control run, no suite, no local-duration refusal — so it costs seconds and can sit in the fold
     gate list and in `.githooks/pre-push`, where `--mutate` (which reaches the same pass only after staging a
     tree) cannot. One line per unresolved anchor, prefixed by its manifest, and one per home path, naming its
-    target or its mutation, or saying a replacement that is not text was NOT CHECKED; rc 0 every anchor resolves exactly once and no home path is hardcoded, rc 1 otherwise
+    target or its mutation; rc 0 every anchor resolves exactly once and no home path is hardcoded, rc 1 otherwise
     (or a manifest `load_manifests` refuses, or a target cannot be read or decoded), rc 2 CANNOT RUN: no manifest
     directory, no manifest in it, or one that cannot be read. A resolve over nothing is never a pass.
 
-    What it does NOT check: `expect` and the counts against `EXPECTED_MUTATIONS` — the per-script sweep does.
+    What it does NOT check: that `expect` names a real case, and the counts against `EXPECTED_MUTATIONS` — the per-script sweep does.
     """
     d = root / MANIFEST_DIR
     if not d.is_dir():
@@ -2877,7 +2956,7 @@ def anchors_main(root: pathlib.Path) -> int:
         return 2
     try:
         muts, problems = load_manifests(root)
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
         print(f"CANNOT RUN — a manifest under {d} cannot be read: {exc}", file=sys.stderr)
         return 2
     texts: dict = {}
@@ -3486,7 +3565,7 @@ def mutate_delivered(root: pathlib.Path,
                               f"CANNOT RUN — control run of {name} did not prove the suite "
                               f"works (exit {rc}) BEFORE any mutation was applied. Every "
                               f"verdict below would be an artefact. Treat this as NOT "
-                              f"CHECKED.\n    {diagnostic_tail(so, se)}")
+                              f"CHECKED.\n    {failing_cases(so, se)}{diagnostic_tail(so, se)}")
                 control_seconds.pop(name, None)     # r2 L: a FAILED control prices nothing
                 continue
             # PER SUITE: under N seeds the control ran the suite N times (`control_parts`).
@@ -3548,7 +3627,7 @@ def mutate_delivered(root: pathlib.Path,
                     f"CANNOT RUN — {name} is no longer green AFTER the sequence (exit "
                     f"{rc}), so the tree changed underneath it. Any 'caught' above may be "
                     f"an artefact of that, not of its mutation. Treat this run as NOT "
-                    f"CHECKED.\n    {diagnostic_tail(so, se)}")
+                    f"CHECKED.\n    {failing_cases(so, se)}{diagnostic_tail(so, se)}")
         # r1 F1: the budget ran out in, or before, the re-controls — say what that cost, LAST.
         if len(recontrol_rc) < len(targets) or (budget_spent() and 2 in recontrol_rc.values()):
             ok = controls_green = False
@@ -6717,12 +6796,86 @@ def _self_test_body() -> int:
         # drop a whole target's coverage while `--mutate .` still printed `0 survivor(s)`.
         _man.write_text("{ this is not json ]")
         case("a manifest that is not valid JSON is refused, not skipped",
-             any("not valid JSON" in x for x in load_manifests(_r)[1]), True)
+             any("not JSON this script can read" in x for x in load_manifests(_r)[1]), True)
     with tempfile.TemporaryDirectory() as _td:
         _r2 = pathlib.Path(_td)
         (_r2 / "scripts" / "mutations").mkdir(parents=True)
         case("NO manifests at all is CANNOT RUN, never a silent pass",
              any("no manifests" in x for x in load_manifests(_r2)[1]), True)
+
+    # ── backlog #1098: the shape of ONE entry, checked where every mode loads it ──
+    # Each bad entry stands between two good ones, so a refusal names it alone and the others still load.
+    def _shaped(_bad):
+        with tempfile.TemporaryDirectory() as _td:
+            _r3 = pathlib.Path(_td)
+            (_r3 / MANIFEST_DIR).mkdir(parents=True)
+            (_r3 / "scripts" / "thing.py").write_text("x = 1\n")
+            _good = [{"name": n, "file": "scripts/thing.py", "edits": [[a, "z = 2"]], "expect": "e"}
+                     for n, a in (("first", "a = 1"), ("last", "b = 1"))]
+            (_r3 / MANIFEST_DIR / "thing.json").write_text(json.dumps([_good[0], _bad, _good[1]]))
+            try:
+                _got, _why = load_manifests(_r3)
+            except Exception as _exc:
+                return type(_exc).__name__
+            "\n".join(_why).encode("utf-8")     # a refusal that cannot be printed would be a traceback later
+            return [e.get("name") for e in _got], [w.split(" — ")[0] for w in _why]
+    _E = lambda **k: {"name": "odd", "file": "scripts/thing.py", "expect": "e", **k}  # noqa: E731
+    _ref = lambda *w: [(["first", "last"], [f"thing.json: entry {x}"]) for x in w]  # noqa: E731
+    case("⭐ #1098: an entry whose `edits` is missing, null, not a list or empty is refused by manifest and entry name",
+         [_shaped(_E()), _shaped(_E(edits=None)), _shaped(_E(edits="ab")), _shaped(_E(edits={"ab": 1})), _shaped(_E(edits=[]))],
+         _ref("'odd': `edits` is missing", "'odd': `edits` is not a list but NoneType", "'odd': `edits` is not a list but str",
+              "'odd': `edits` is not a list but dict", "'odd': `edits` is empty"))
+    case("⭐ #1098: an edit that is not a list of exactly two is refused, a two-letter text and a two-key object included",
+         [_shaped(_E(edits=[["x = 1"]])), _shaped(_E(edits=[["x = 1", "x = 2"], ["a", "b", "c"]])), _shaped(_E(edits=["ab"])),
+          _shaped(_E(edits=[{"a": 1, "b": 2}])), _shaped(_E(edits=[7]))],
+         _ref("'odd': edit 1 is not a pair", "'odd': edit 2 is not a pair", *["'odd': edit 1 is not a pair"] * 3))
+    case("⭐ #1098: a find text or a replacement that is not text is refused, naming which",
+         [_shaped(_E(edits=[[42, "x = 2"]])), _shaped(_E(edits=[["x = 1", None]])),
+          _shaped(_E(edits=[["x = 1", "x = 2"], ["x = 2", ["x = 3"]]]))],
+         _ref("'odd': the find text of edit 1 is not text but int", "'odd': the replacement of edit 1 is not text but NoneType",
+              "'odd': the replacement of edit 2 is not text but list"))
+    case("⭐ #1098: a text UTF-8 cannot encode is refused, in a find text, a replacement or a name, and the refusal prints",
+         [_shaped(_E(edits=[["\ud800", "x = 2"]])), _shaped(_E(edits=[["x = 1", "\udfff"]])),
+          _shaped(_E(name="odd \ud800", edits=[["x = 1", "x = 2"]]))],
+         _ref("'odd': the find text of edit 1 cannot be encoded as UTF-8", "'odd': the replacement of edit 1 cannot be "
+              "encoded as UTF-8", "2: its name cannot be encoded as UTF-8"))
+    case("⭐ #1098: an entry with no name, or a name that is not text, is refused by its number",
+         [_shaped({"file": "scripts/thing.py", "edits": [["x = 1", "x = 2"]]}), _shaped(_E(name=None)), _shaped(_E(name=7)),
+          _shaped(_E(name=["odd"])), _shaped(_E(name=" "))],
+         _ref("2: it has no name", "2: its name is not text but NoneType", "2: its name is not text but int",
+              "2: its name is not text but list", "2: its name is blank"))
+    _X = lambda x: _shaped(_E(edits=[["x = 1", "x = 2"]], expect=x))  # noqa: E731
+    _bad_x = "'odd': `expect` is not a case name or a non-empty list of case names"
+    case("⭐ #1098: an `expect` that is not a text or a list, an object or `false` included, is refused by manifest and "
+         "entry name", [_X(x) for x in (3, {"a": 1}, False)], _ref(*[_bad_x] * 3))
+    case("⭐ #1098: an empty `expect`, a text or a list, is refused", [_X(x) for x in ("", [])], _ref(*[_bad_x] * 2))
+    case("⭐ #1098: a list `expect` with a member that is not text, or is empty, is refused, wherever it stands",
+         [_X(x) for x in ([3], [["a"]], ["a", None], ["a", ""])], _ref(*[_bad_x] * 4))
+    case("⭐ #1098: an `expect` that is absent, null, a text or a list of texts still loads",
+         [_shaped({"name": "odd", "file": "scripts/thing.py", "edits": [["x = 1", "x = 2"]]}),
+          *[_X(x) for x in (None, "a", ["a"], ["a", "b"])]], [(["first", "odd", "last"], [])] * 5)
+    case("⭐ #1098: an entry that is not an object is refused by its number",
+         [_shaped(x) for x in (None, "text", 3, ["name", "odd"])],
+         _ref(*[f"2: it is not an object but {t}" for t in ("NoneType", "str", "int", "list")]))
+    def _manifest(_text):
+        with tempfile.TemporaryDirectory() as _td:
+            _r3 = pathlib.Path(_td)
+            (_r3 / MANIFEST_DIR).mkdir(parents=True)
+            (_r3 / "scripts" / "thing.py").write_text("x = 1\n")
+            (_r3 / MANIFEST_DIR / "thing.json").write_bytes(_text if isinstance(_text, bytes) else _text.encode())
+            try:
+                return load_manifests(_r3)
+            except Exception as _exc:
+                return type(_exc).__name__
+    case("#1098: a manifest that is not a list is refused by its name, an object with entries in it included",
+         [_manifest(t) for t in ('{"name": "odd"}', "7", '"text"', "null")],
+         [([], ["thing.json: no entries — an empty manifest measures nothing"])] * 4)
+    _unread = lambda t: [(g[0], [w.split(" — ")[0] for w in g[1]]) if isinstance(g, tuple) else g for g in [_manifest(t)]]  # noqa: E731
+    _named = [([], ["thing.json: not JSON this script can read"])]
+    case("⭐ #1098: a manifest that is not UTF-8 is refused by its name, not a traceback", _unread(b'[{"name": "caf\xe9"}]'), _named)
+    case("⭐ #1098: a manifest holding an integer too long for Python to read is refused by its name, not a traceback",
+         _unread('[{"name": ' + "9" * 5000 + "}]"), _named)
+    case("⭐ #1098: a manifest nested too deep to read is refused by its name, not a traceback", _unread("[" * 200000), _named)
 
     # ⟲ Backlog #70, Task 3. The WHOLE scripts/ tree is copied, not the targeted files:
     # gen-dashboard.py loads check-dashboard-entry.py as a sibling at import time. MEASURED
@@ -6821,6 +6974,27 @@ def _self_test_body() -> int:
             case("...and the refusal prices only GREEN controls (it names zzz.py, not the failed aaa.py)",
                  [("the most is scripts/zzz.py" in r, "the most is scripts/aaa.py" in r)
                   for r in _repc if r.startswith(LOCAL_REFUSAL)], [(True, False)])
+            # backlog #1098: the two other modes that load manifests, over one entry with no usable `edits`.
+            with tempfile.TemporaryDirectory() as _td3:
+                _r3 = pathlib.Path(_td3); _mini(_r3)
+                (_r3 / MANIFEST_DIR / "thing.json").write_text(json.dumps(
+                    [{"name": "null edits", "file": "scripts/thing.py", "edits": None, "expect": "value is one"}]))
+                _so3, _se3 = io.StringIO(), io.StringIO()
+                try:
+                    _okm, _repm, _evm = mutate_delivered(_r3)
+                    with contextlib.redirect_stdout(_so3), contextlib.redirect_stderr(_se3):
+                        _rcp = plan_main(_r3, argparse.Namespace(event="schedule", changed=None, sample_key=None,
+                                                                 plan_out=str(_r3 / "plan.txt")))
+                        # the same plan over the good tree, so the refusal above is the entry's and not the call's
+                        _rcg = plan_main(_r, argparse.Namespace(event="workflow_dispatch", changed=None, sample_key=None,
+                                                                plan_out=str(_r3 / "good.txt")))
+                    _got3 = (_okm, ["thing.json: entry 'null edits'" in x for x in _repm], isinstance(_evm, NotMeasured),
+                             _rcp, "thing.json: entry 'null edits'" in _se3.getvalue(), (_r3 / "plan.txt").exists(),
+                             _rcg, (_r3 / "good.txt").exists())
+                except Exception as _exc:
+                    _got3 = type(_exc).__name__
+            case("⭐ #1098: --mutate and the shard plan refuse a malformed entry by name, measuring and planning nothing",
+                 _got3, (False, [True], True, 2, True, False, 0, True))
             _oko, _repo, _evo = mutate_delivered(_r, only=frozenset({"scripts/thing.py"}))
             case("--only runs the named target's mutations to a full verdict",
                  (_oko, isinstance(_evo, Measured)), (True, True))
@@ -7321,6 +7495,8 @@ def _self_test_body() -> int:
                 "        sys.stderr.write('the tree went bad underneath\\n')\n"
                 "        print('  [FAIL] a poisoned run')\n"
                 "        return 1", 1))
+            _t.write_text(_t.read_text().replace("        print('S' * 800)\n", "        print('  [FAIL] the evicted case: got 3')\n"
+                                                 "        print('S' * 800)\n", 1))
             _ok6, _rep6, _ev6 = mutate_delivered(_r)
             case("a tree that goes bad DURING the sequence invalidates the run",
                  (_ok6, any("no longer green AFTER the sequence" in r for r in _rep6)),
@@ -7330,6 +7506,21 @@ def _self_test_body() -> int:
             # slicing the merged string cannot contain it and this case fails.
             case("...and the AFTER-control report shows the reason, not just the verdict",
                  any("the tree went bad underneath" in r for r in _rep6), True)
+            case("⭐ #1090: ...and it names a failing case the tail drops, ahead of the tail",
+                 [("[FAIL] the evicted case" in r, r.find("[FAIL] the evicted case") < r.find("the tree went bad"))
+                  for r in _rep6 if "no longer green AFTER" in r], [(True, True)])
+        # backlog #1090: the FIRST control. Two failures, one on each stream, then 2,000 characters of passing lines.
+        with tempfile.TemporaryDirectory() as _td:
+            _r = pathlib.Path(_td); _mini(_r)
+            (_r / "scripts" / "thing.py").write_text(
+                "import sys\nprint('  [FAIL] the lost case: got 1 want 2')\nprint('  ✗ a lost problem', file=sys.stderr)\n"
+                "print('e' * 2000, file=sys.stderr)\nprint('  [ok] fine\\n' * 200 + '198/200 passed')\n"
+                "if 'VALUE != 1': sys.exit(1)\n")
+            _rep7 = mutate_delivered(_r)[1]
+            case("⭐ #1090: a failed control names each failing case the tail drops, from both streams, ahead of the tail",
+                 [(r.startswith("CANNOT RUN — control run of scripts/thing.py did not"),
+                   0 < r.find("[FAIL] the lost case: got 1 want 2") < r.find("✗ a lost problem") < r.find("198/200 passed"))
+                  for r in _rep7], [(True, True)])
             # ⚠ THE COUNTS ARE COMPLETE HERE and the run is still not a verdict — which is
             # why `trustworthy` cannot be derived from the tally, and why `ok` cannot carry
             # it either (a real survivor is also ok=False). Both were tried and refuted.
@@ -8210,6 +8401,24 @@ def _self_test_body() -> int:
     # common case keeps the full 400 characters it had before any of this.
     case("...and a quiet stderr gives its whole half back to stdout",
          len(diagnostic_tail("S" * 5000, "")), 400)
+
+    # ── backlog #1090: the failing cases of a red suite, printed ahead of its tail ──
+    case("⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is",
+         failing_cases("  [FAIL] a: got 1\n[ok] b\nFAIL: c\n  row 2: FAIL — d\nFAILED — e\nFAILS IF f\nsee [FAIL] g\n"
+                       "[DRIFT] the docstring declares 3 cases; the suite ran 4\n", "✗ h\n    ❌ i\n"),
+         "the suite printed 7 failure line(s):\n      > [FAIL] a: got 1\n      > FAIL: c\n      > row 2: FAIL — d\n"
+         "      > FAILED — e\n      > [DRIFT] the docstring declares 3 cases; the suite ran 4\n      > ✗ h\n      > ❌ i\n    its last output:\n    ")
+    case("#1090: a suite that printed no failure line adds nothing to its tail", failing_cases("[ok] a\n3/3 passed\n", "Traceback\n"), "")
+    case("#1090: under a seed the first stderr line carries the seed's label, and its failure is still found",
+         failing_cases("", "[under PYTHONHASHSEED=7] ✗ seeded\n").split("\n")[1:2], ["      > [under PYTHONHASHSEED=7] ✗ seeded"])
+    _f1090 = "".join(f"[FAIL] n{i}\n" for i in range(1, 44))
+    case("⭐ #1090: the list stops at its limit and says how many were left out, and at the limit it says nothing",
+         [[l.strip() for l in failing_cases(_f1090, "", limit=n).split("\n")[1:-2]] for n in (2, 43)]
+         + [failing_cases(_f1090, "").count("[FAIL]")],
+         [["> [FAIL] n1", "> [FAIL] n2", "> 41 more left out"], [f"> [FAIL] n{i}" for i in range(1, 44)], 40])
+    case("#1090: a failure line longer than the width is cut and marked, one at the width is whole",
+         [failing_cases("[FAIL] " + "x" * n, "", width=12).split("\n")[1:2] for n in (5, 6)],
+         [["      > [FAIL] xxxxx"], ["      > [FAIL] xxxxx …"]])
 
     # ⛔ THE WANT IS THE LITERAL 79, NOT `PROGRESS_WIDTH` — r2 B1, and the SEVENTH instance of this
     # class on this line of work, introduced by the fix to the sixth. Written as
@@ -10599,15 +10808,37 @@ def _self_test_body() -> int:
     case("⭐ #1087 on the real tree: a documents-only diff selects the UNION of those readers and the backlog's",
          select_manifests("pull_request", ["docs/backlog.md", *_r1087], "w", _rs, _rh, modules=_rm)[0],
          frozenset().union(DATA_PATHS["docs/backlog.md"][0], *_r1087.values()))
+    # ⭐ backlog #1097 ON THE REAL TREE. The record files of `docs/marketplace/`, typed out a second time.
+    _r1097 = [f"docs/marketplace/{n}" for n in (
+        "README.md", "experiment-tier-a.md", "experiment-tier-b.md", "isolation-baseline.md", "spike-record.md",
+        "wave-1-acceptance.md", "wave-2-acceptance.md", "wave-3-acceptance.md", "spend-log-wave-1-check.txt",
+        "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt")]
+    case("⭐ #1097 on the real tree: each record file of docs/marketplace/ selects EXACTLY the one measured reader, "
+         "check-canonical-source — wave-3-acceptance.md selected 77 manifests before",
+         [(p, sorted(_rsel(p) or ["FULL"])) for p in _r1097], [(p, ["scripts/check-canonical-source.py"]) for p in _r1097])
+    # Its settings, inventories and shipped texts, with the readers the audit measured or a script's constant names.
+    _c1097 = {"components.json": "ask_answerer brief-compose check-explain-waves check-shipping-sets gen-backlog-page",
+              "shipping-sets.json": "check-explain-waves check-shipping-sets",
+              "decision-5-suspect-files.md": "build-shipped-corpus check-canonical-source check-shipping-sets",
+              "shipped-corpus/sources.json": "build-shipped-corpus check-canonical-source",
+              "inventory.json": "check-inventory", "harness-tools.txt": "check-publishability",
+              "shipped-corpus/route-agents-by-task-model.md": "build-shipped-corpus check-canonical-source",
+              "scan-2026-11-21.json": "check-inventory",
+              "wave-9-acceptance.md": "check-canonical-source"}
+    _s1097 = {n: _rsel(f"docs/marketplace/{n}") for n in _c1097}
+    case("⛔ #1097 on the real tree: a settings, inventory or shipped file there, or a NEW one, is not declared: it "
+         "keeps the ordinary rules, more than its known readers and every one of them",
+         [(n, sel is None or (len(sel) > 20 and not {f"scripts/{t}.py" for t in _c1097[n].split()} - sel))
+          for n, sel in _s1097.items()], [(n, True) for n in _c1097])
     # r1 CL-1: a new target that WALKS `docs/` and names no file must not be left out of a file key without a word.
     _rw = dict(_rs, **{"scripts/check-zz.py": "for p in (ROOT / 'docs').rglob('*.md'): p.read_text()\n"})
-    _rf = [k for k in DATA_PATHS if not k.endswith(("/", "/**"))]
+    _rf = ["docs/backlog.md", "docs/roadmap-to-launch.md", "docs/goal-threads.md", "docs/marketplace/spend-log.md", *_r1097]
     _rws = [[select_manifests("pull_request", [f], "w", src, _rh, modules=_rm) for src in (_rs, _rw)] for f in _rf]
     case("⛔ #1087 r1 on the real tree: a NEW target that walks `docs/` makes every single-FILE key stale, and it is "
          "selected; without it each key is current",
-         (len(_rf), [[(any(l.startswith("stale:") for l in log), sel is None or "scripts/check-zz.py" in sel)
+         (sorted({k for k in DATA_PATHS if not k.endswith(("/", "/**"))} ^ set(_rf)), [[(any(l.startswith("stale:") for l in log), sel is None or "scripts/check-zz.py" in sel)
                       for sel, log in pair] for pair in _rws]),
-         (4, [[(False, False), (True, True)]] * 4))
+         ([], [[(False, False), (True, True)]] * 15))
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
@@ -11235,10 +11466,21 @@ def _self_test_body() -> int:
              (_rc, "gone.json: target scripts/gone.py does not exist" in _out), (1, True))
     with tempfile.TemporaryDirectory() as _td:
         _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
-        (_r / MANIFEST_DIR / "am.json").write_bytes(b"[\xff]")
+        (_r / MANIFEST_DIR / "am.json").unlink()
+        (_r / MANIFEST_DIR / "am.json").mkdir()
         _rc, _out = _anchors_run(lambda: anchors_main(_r))
-        case("#790 r1 CL-L2: a manifest that is NOT UTF-8 -> rc 2, CANNOT RUN: there is no anchor list to resolve",
+        case("#790 r1 CL-L2: a manifest the system cannot read, here a folder -> rc 2, CANNOT RUN: no anchor list to resolve",
              (_rc, "CANNOT RUN" in _out, "cannot be read" in _out), (2, True, True))
+        (_r / MANIFEST_DIR / "am.json").rmdir()
+        _got = []
+        for _raw in (b"[\xff]", b"[" + b"9" * 5000 + b"]"):
+            (_r / MANIFEST_DIR / "am.json").write_bytes(_raw)
+            try:
+                _rc, _out = _anchors_run(lambda: anchors_main(_r))
+            except Exception as _exc:
+                _rc, _out = type(_exc).__name__, ""
+            _got.append((_rc, "am.json: not JSON this script can read" in _out))
+        case("⭐ #1098: --anchors refuses a manifest whose bytes or numbers it cannot read by its name, rc 1", _got, [(1, True)] * 2)
     # ── r1 CL-L3: `--anchors` runs on its own; with `--mutate` or `--only` it is refused, never silently the winner
     with tempfile.TemporaryDirectory() as _td:
         _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
@@ -11291,26 +11533,18 @@ def _self_test_body() -> int:
          (_rc, "mutation 'an, last entry': a hardcoded absolute home path" in _out, "am returns two" in _out,
           "an returns two" in _out), (1, True, False, False))
 
-    # CX-1 / CL-3: a shape `load_manifests` accepts and the scans cannot take is a problem LINE, never a traceback,
-    # and the problem of a later entry (`_late_home`) is still printed.
-    def _odd(_edits, *_words):
+    # backlog #1098: an entry the loader refuses is one problem LINE, and a later entry's home path is still printed.
+    def _odd(_edits):
         _rc, _out = _home_run(_clean, _late=_late_home, _edits=_edits)
-        return (_rc, [_w in _out for _w in _words], "mutation 'an, last entry': a hardcoded" in _out)
-    _unchecked = "mutation 'am returns two': its REPLACEMENT is not text"
-    case("⭐ #1065 r1 CX-1: a REPLACEMENT that is not text -> rc 1, its home paths NOT CHECKED, the other problems printed",
-         [_odd([["missing", 42]], "anchor NOT FOUND", _unchecked, "home paths were NOT CHECKED"),
-          _odd([["return 1", 42]], _unchecked, "home paths were NOT CHECKED"),
-          _odd([["return 1", None]], _unchecked, "home paths were NOT CHECKED"),
-          _odd([["return 1", ["return 2"]]], _unchecked, "home paths were NOT CHECKED")],
-         [(1, [True] * 3, True)] + [(1, [True] * 2, True)] * 3)
-    _untexted = "mutation 'am returns two' (scripts/am.py): an edit is not a pair of texts"
-    case("⭐ #1065 r1 CX-1: an edit that is not two texts is named as NOT RESOLVED, a find-text that is a number included",
-         [_odd([[42, "return 2"]], _untexted), _odd([["return 1", 42]], _untexted)], [(1, [True], True)] * 2)
-    # a lone surrogate reaches a replacement text through JSON's escape for it; a NUL reaches a target as a byte.
-    # On this line it is what Python 3.12 answers with SystemError; in a comment it tokenises.
-    _rc, _out = _home_run(_clean, "return '/home/someone/\ud800'")  # not-a-home-escape: fixture
-    case("⭐ #1065 r1 CX-1: a replacement holding a lone surrogate is scanned: refused with a home path, passed without",
-         (_rc, "mutation 'am returns two': a hardcoded" in _out, _home_run(_clean, "return '\ud800'")[0]), (1, True, 0))
+        return (_rc, "am.json: entry 'am returns two': " in _out, "mutation 'an, last entry': a hardcoded" in _out)
+    case("⭐ #1098: --anchors refuses a malformed entry by name, rc 1, and still prints another manifest's home path",
+         [_odd([["missing", 42]]), _odd([[42, "return 2"]]), _odd([["return 1", None]]), _odd(["ab"])], [(1, True, True)] * 4)
+    # a lone surrogate reaches a manifest through JSON's escape for it. No script can hold it, so it is refused.
+    _rc, _out = _home_run(_clean, "return '\ud800'")
+    case("⭐ #1098: --anchors refuses a replacement UTF-8 cannot encode, which it passed before",
+         (_rc, "the replacement of edit 1 cannot be encoded as UTF-8" in _out), (1, True))
+    # A NUL reaches a target as a byte. On this line it is what Python 3.12 answers with SystemError; in a comment
+    # it tokenises.
     _rc, _out = _home_run(_clean, _raw=(_homed + "\0\n").encode())
     case("#1065 r1 CX-1: a target holding a NUL and a home path is refused, naming it",
          (_rc, "scripts/am.py: a hardcoded absolute home path" in _out), (1, True))

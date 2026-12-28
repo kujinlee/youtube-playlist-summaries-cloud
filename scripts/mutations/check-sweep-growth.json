@@ -391,6 +391,19 @@
     ]
   },
   {
+    "name": "a manifest nested too deep ends the growth check without its name",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        except (ValueError, RecursionError):\n            continue\n",
+        "        except ValueError:\n            continue\n"
+      ]
+    ],
+    "expect": [
+      "a manifest nested too deep to read is CANNOT RUN, and named"
+    ]
+  },
+  {
     "name": "a blob that is not UTF-8 raises instead of giving a reason",
     "file": "scripts/check-sweep-growth.py",
     "edits": [
