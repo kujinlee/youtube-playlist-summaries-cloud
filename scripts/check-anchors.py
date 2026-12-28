@@ -396,7 +396,8 @@ SHIPPED_CASE = "G3 reads the shipped data file at docs/backlog-page.json, and it
 
 
 def _shipped_case(root: pathlib.Path, data: pathlib.Path, check_eq, not_run) -> None:
-    """The one case whose point is this repository's own data file: NOT RUN in any other project, whatever file it holds."""
+    """The one case whose point is this repository's own data file: NOT RUN in any other project, which is one that holds
+    no `fixture_git.SOURCE_MARKER`; that file alone decides, not the data file."""
     import fixture_git
     if not fixture_git.is_source_repository(root):
         not_run(SHIPPED_CASE, f"{root.name} is not this repository (it holds no {fixture_git.SOURCE_MARKER})")

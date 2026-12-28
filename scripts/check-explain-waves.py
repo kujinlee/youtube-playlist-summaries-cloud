@@ -4323,6 +4323,21 @@ def _suite_read(out: str, own: dict, counted: bool) -> tuple:
     return ran, skipped, said + _crash(out)
 
 
+W3_LISTS_AT = " (the lists: W3_SUITE_LISTS in scripts/check-explain-waves.py)"
+
+
+def _named(pairs) -> list:
+    """`<what>: <names>` for each (what, names) that has a name."""
+    return [f"{what}: {_few(sorted(names))}" for what, names in pairs if names]
+
+
+def _off_lists(pairs, count: str) -> list:
+    """Where a suite and its written lists disagree, on a name or on the number (`count`, empty when it is right): one text
+    that ends in where the lists are, or none."""
+    off = _named(pairs) + ([count] if count else [])
+    return ["; ".join(off) + W3_LISTS_AT] if off else []
+
+
 def w3_suite_world_rule(suite, obs, lists=None):
     """`w3-<suite>-suite-world` (C3 (a), (b), (c), (e)): in a new project the suite exits 4 when its NOT-RUN list holds a
     name and 0 when it holds none; the cases it says are NOT RUN are that list; those and the cases it ran are as many as
@@ -4334,14 +4349,14 @@ def w3_suite_world_rule(suite, obs, lists=None):
     want = 4 if own["not_run"] else 0
     ran, skipped, wrong = _suite_read(obs["out"], own, counted=bool(own["not_run"]))
     said = [] if obs["rc"] == want else [f"exit {obs['rc']}, not {want}"]
-    for what, names in (("NOT RUN and not on its list", set(skipped) - set(own["not_run"])),
-                        ("on its NOT-RUN list and not printed", set(own["not_run"]) - set(skipped)),
-                        ("must run and did not", set(own["must_run"]) - set(ran)),
-                        ("a file more", set(obs["after"]) - set(obs["before"])),
-                        ("a file gone", set(obs["before"]) - set(obs["after"]))):
-        said += [f"{what}: {_few(sorted(names))}"] if names else []
+    count = ""
     if len(ran) + len(skipped) != own["written"]:
-        said.append(f"{len(ran)} ran and {len(skipped)} NOT RUN, {own['written']} written")
+        count = f"{len(ran)} ran and {len(skipped)} NOT RUN, {own['written']} written"
+    said += _off_lists((("NOT RUN and not on its list", set(skipped) - set(own["not_run"])),
+                        ("on its NOT-RUN list and not printed", set(own["not_run"]) - set(skipped)),
+                        ("must run and did not", set(own["must_run"]) - set(ran))), count)
+    said += _named((("a file more", set(obs["after"]) - set(obs["before"])),
+                    ("a file gone", set(obs["before"]) - set(obs["after"]))))
     said += wrong
     return not said, f"{Path(suite).name}: " + ("; ".join(said) or f"{len(ran)} ran, {len(skipped)} NOT RUN, as written")
 
@@ -4360,12 +4375,13 @@ def w3_suite_here_rule(suite, obs, lists=None):
         return False, f"no list is written for {suite}; here it ended {_w3_said(obs['rc'], obs['out'])}"
     (printed, skipped, wrong), away, must = _suite_read(obs["out"], own, counted=False), set(own["not_run"]), set(own["must_run"])
     said = [] if obs["rc"] == 0 else [_w3_said(obs["rc"], obs["out"])]
-    for what, names in (("printed and on neither list", set(printed) - away - must),
-                        ("on a list and not printed", (away | must) - set(printed)), ("NOT RUN here", set(skipped)),
-                        ("a mutation names a case not printed", set(expect_names(obs["entries"])) - set(printed))):
-        said += [f"{what}: {_few(sorted(names))}"] if names else []
+    count = ""
     if len(printed) != own["written"]:
-        said.append(f"{len(printed)} cases printed, {own['written']} written")
+        count = f"{len(printed)} cases printed, {own['written']} written"
+    said += _off_lists((("printed and on neither list", set(printed) - away - must),
+                        ("on a list and not printed", (away | must) - set(printed))), count)
+    said += _named((("NOT RUN here", set(skipped)),
+                    ("a mutation names a case not printed", set(expect_names(obs["entries"])) - set(printed))))
     if 10 * len(own["not_run"]) > own["written"]:
         said.append(f"{len(own['not_run'])} of {own['written']} NOT RUN, over one in ten")
     for what, now, was in zip(("cases", "mutations"), (len(set(printed)), len(obs["entries"])), WAVE3_CHECKERS_BASE_COUNTS[suite]):
@@ -9135,9 +9151,9 @@ def _w3_checker_cases(case):
          lambda: (w3_suite_world_rule(checker, in_world()["obs"], {**lists, checker: empty[anchors]})[0], world_rule(in_world(rc=0, missing=(), own=empty))[0], named(world_rule, in_world(), {
              "off the list": (in_world(missing=("reads — the real tree", "another")), "NOT RUN and not on its list: another"),
              "not printed": (in_world(missing=("another",)), "on its NOT-RUN list and not printed: reads — the real tree"),
-             "one fewer": (in_world(own={anchors: {**lists[anchors], "written": 5}}), "3 ran and 1 NOT RUN, 5 written"),
+             "one fewer": (in_world(own={anchors: {**lists[anchors], "written": 5}}), "3 ran and 1 NOT RUN, 5 written (the lists: W3_SUITE_LISTS in"),
              "a [FAIL]": (in_world(extra="  [FAIL] x: got 1 want 2\n"), "a failure line: [FAIL] x"),
-             "must run": (in_world(names=("one", "two", "other")), "must run and did not: three — with a dash"),
+             "must run": (in_world(names=("one", "two", "other")), "did not: three — with a dash (the lists: W3_SUITE_LISTS in"),
              "exit 0": (in_world(rc=0), "exit 0, not 4"),
              "exit 4": (in_world(missing=(), own=empty), "exit 4, not 0"),
              "traceback": (in_world(extra=crash + "\n"), "a traceback"),
@@ -9261,7 +9277,7 @@ def _w3_checker_cases(case):
          "suite's own",
          lambda: (w3_suite_here_rule(checker, here()["obs"], {checker: here()["lists"][anchors]})[1], named(here_rule, here(), {
              "on neither": ({**here([*many, "new one"]), "lists": here()["lists"]}, "printed and on neither list: new one"),
-             "not printed": (here(extra=("old one",)), "on a list and not printed: old one"),
+             "not printed": (here(extra=("old one",)), "on a list and not printed: old one (the lists: W3_SUITE_LISTS in"),
              "on both": (here(extra=("case 38",)), "listed more than once: case 38"),
              "4 of 38": (here(off=4), "4 of 38 NOT RUN, over one in ten"),
              "no list": (here(own={}), "no list is written for scripts/check-anchors.py"),
@@ -9279,7 +9295,7 @@ def _w3_checker_cases(case):
     case("explain wave 3 C3: a suite here is NOT MET, naming it, when it prints another number of cases than is written, all "
          "else in order",
          lambda: (here_rule(here(own=one_off)), here_rule(here(own={anchors: {**one_off[anchors], "written": 38}}))[0]),
-         ((False, "check-anchors.py: 38 cases printed, 39 written"), True))
+         ((False, "check-anchors.py: 38 cases printed, 39 written (the lists: W3_SUITE_LISTS in scripts/check-explain-waves.py)"), True))
     case("explain wave 3 C3: a suite here is NOT MET, naming it, on a total that is not n/n for the cases it ran, a NOT RUN line "
          "or count, a failure line in either form, or a traceback set in",
          lambda: named(here_rule, here(), {
