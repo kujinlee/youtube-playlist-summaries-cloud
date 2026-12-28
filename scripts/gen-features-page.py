@@ -2296,24 +2296,31 @@ def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
     def bands(nodes, rows, frag, placed, lines) -> tuple:
         return len(nodes) > 30, [n.slug for n in nodes if not _band_agrees(frag[n.slug], placed[n.slug])]
 
-    # A node that claims and inherits no area carries the sentence instead of a count, and each counted row's severity is
-    # the one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open
-    # rows its heading and index line count, and the headings add up to the backlog's own open rows, so rows lost alike
-    # from the band and the count are seen: no other case gives the card renderer real row text.
+    # A node that claims and inherits no area, and has no row placed under it by an `epic:`, carries the sentence instead
+    # of a count (the rule is written out here, not asked of `claims_no_area`), and each counted row's severity is the
+    # one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open rows
+    # its heading and index line count, and the headings add up to the backlog's own open rows, so rows lost alike from
+    # the band and the count are seen: no other case gives the card renderer real row text.
     def counts(nodes, rows, frag, placed, lines) -> tuple:
         parents = by_slug(nodes)
         bad = [n.slug for n in nodes
-               if (gap_label(open_gaps(frag[n.slug]), order) if n.areas or inherits_area(n, parents)
+               if (gap_label(open_gaps(frag[n.slug]), order)
+                   if n.areas or inherits_area(n, parents) or frag[n.slug]["backlog"]
                    else "claims no area — gaps not counted") not in lines[n.slug]]
         sevless = [e["label"] for n in nodes for e in open_gaps(frag[n.slug]) if e["label"].split()[1] != e.get("sev")]
         page = render(nodes, frag, built_at="2001-01-01T00:00")
         return len(nodes) > 30, bad + gap_disagreements(page, order), g7_refusal(page, rows), sevless[:3]
 
     # `counts` derives WHICH nodes carry the sentence through `inherits_area`, the predicate under test. `no_area` reads
-    # the rendered index and compares it with a literal. ⚠ A tree edit that gives one of these an area, or adds another,
-    # is meant to redden it; update the literal by hand.
+    # the rendered index and compares it with a literal; one of these with a row placed under it by an `epic:` shows a
+    # count and stays on the list. ⚠ A tree edit that gives one of these an area, or adds another, is meant to redden
+    # it; update the literal by hand.
+    unclaimed = ["cloud-sync", "dev-infrastructure", "platform", "product",
+                 "serve-path-bounding", "share-and-download", "shared-dig-deeper"]
+
     def no_area(nodes, rows, frag, placed, lines) -> list:
-        return sorted(n.slug for n in nodes if NO_AREA in lines[n.slug])
+        return sorted(n.slug for n in nodes
+                      if NO_AREA in lines[n.slug] or (n.slug in unclaimed and frag[n.slug]["backlog"]))
 
     cases = (
         ("every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
@@ -2322,9 +2329,7 @@ def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
          bands, (True, [])),
         ("over the REAL tree, every index line's count is the card's own open-row count, by severity",
          counts, (True, [], None, [])),
-        ("over the REAL tree, the nodes that claim no area are exactly these", no_area,
-         ["cloud-sync", "dev-infrastructure", "platform", "product",
-          "serve-path-bounding", "share-and-download", "shared-dig-deeper"]))
+        ("over the REAL tree, the nodes that claim no area are exactly these", no_area, unclaimed))
     if not fixture_git.is_source_repository(root):
         for name, _fn, _want in cases:
             not_run(name, "it reads the feature tree and the backlog of the repository this script comes from")
