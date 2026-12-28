@@ -103,8 +103,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if port != LIVE_PORT and not (answers or socket_answers)(port):\n",
-        "        if not (answers or socket_answers)(port):\n"
+        "        if port != LIVE_PORT and not (socket_answers if",
+        "        if not (socket_answers if"
       ]
     ],
     "expect": "free_port: r1 N2 — a candidate that IS the live port is passed over for the next one"
@@ -2520,8 +2520,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "env={**env, _serve().CLAIM_ENV: str(claim)}, stdin=subprocess.DEVNULL",
-        "env=env, stdin=subprocess.DEVNULL"
+        "env={**env, **RUN_MARK, _serve().CLAIM_ENV: str(claim)},",
+        "env={**env, **RUN_MARK},"
       ]
     ],
     "expect": "step 5: a start that exits nonzero yields its rc and output unchanged; one that exits 0 was handed the claim path in the claim env"
@@ -4068,8 +4068,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "return 2 if (outcome.problems or left)",
-        "return 2 if left"
+        "    count = len(problems) + len(outcome.problems)\n",
+        "    count = len(problems)\n"
       ]
     ],
     "expect": "backlog #1107: a part that exits 0 with no summary is CANNOT RUN, exit 2, though no case was red; beside a red case it is still said, and the red case decides: exit 1"
@@ -4079,8 +4079,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        " or left) and rc != 1 else rc",
-        " or left) else rc"
+        "return 2 if count and rc != 1 else rc",
+        "return 2 if count else rc"
       ]
     ],
     "expect": "backlog #1107: a part that exits 0 with no summary is CANNOT RUN, exit 2, though no case was red; beside a red case it is still said, and the red case decides: exit 1"
@@ -4090,8 +4090,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "(outcome.problems or left)",
-        "outcome.problems"
+        "        problem(f\"after the parts: {left}\")\n",
+        "        print(f\"CANNOT RUN — after the parts: {left}\")\n"
       ]
     ],
     "expect": "backlog #1107: a whole run that cannot tell whether a process of it is left says so, exit 2"
@@ -4123,8 +4123,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "                    os.kill(pid, signal.SIGKILL)\n            time.sleep(0.05)\n",
-        "                    pass\n            time.sleep(0.05)\n"
+        "                        os.kill(pid, signal.SIGKILL)\n            time.sleep(0.05)\n",
+        "                        pass\n            time.sleep(0.05)\n"
       ]
     ],
     "expect": "backlog #1107: a part that ends early leaves nothing: the process it started in a session of its own is ended, and its temp folder is removed"
@@ -4134,8 +4134,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "env={**os.environ, \"TMPDIR\": str(run)}",
-        "env={**os.environ}"
+        "env={**os.environ, \"TMPDIR\": str(run), RUN_ENV: marker}",
+        "env={**os.environ, RUN_ENV: marker}"
       ]
     ],
     "expect": "backlog #1107: a part that ends early leaves nothing: the process it started in a session of its own is ended, and its temp folder is removed"
@@ -4249,5 +4249,258 @@
       ]
     ],
     "expect": "backlog #1107: a program compiled once runs as itself (its name, file, arguments and exit status), and the child it forks holds the suite's lifeline: it ends when that is cut, and at once when there is none"
+  },
+  {
+    "name": "backlog #1107: the parts are not given the run's marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"TMPDIR\": str(run), RUN_ENV: marker}",
+        "\"TMPDIR\": str(run)}"
+      ]
+    ],
+    "expect": "backlog #1107: a part that ends early leaves nothing: the process it started in a session of its own is ended, and its temp folder is removed"
+  },
+  {
+    "name": "backlog #1107: a process found is signalled without a second look at it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if pid in _marked(marker, pid)[0]:",
+        "if True:"
+      ]
+    ],
+    "expect": "backlog #1107: a process is looked at again just before its signal: one that is not the run's any more is not ended"
+  },
+  {
+    "name": "backlog #1107: one look that finds nothing ends the clean-up",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "while clean < 2:",
+        "while clean < 1:"
+      ]
+    ],
+    "expect": "backlog #1107: one look that finds nothing is not the end: a process that shows its marker in the next is ended"
+  },
+  {
+    "name": "backlog #1107: a process whose environment could not be read counts as ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "clean = 0 if left or unread else clean + 1",
+        "clean = 0 if left else clean + 1"
+      ]
+    ],
+    "expect": "backlog #1107: what is still there after the wait is said: a process that could not be ended, or one whose environment could not be read, which is not called ended"
+  },
+  {
+    "name": "backlog #1107: on Linux an entry that only contains the marker is a hit",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        ".read_bytes().split(b\"\\0\"):",
+        ".read_bytes():"
+      ]
+    ],
+    "expect": "backlog #1107: on Linux a process is the run's by one whole entry of its environment; one of this user, younger than the run, that cannot be read is told apart, and an older one or another user's is left out"
+  },
+  {
+    "name": "backlog #1107: on Linux another user's unreadable process is called unread",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "int(uid[1]) == os.getuid() and ",
+        ""
+      ]
+    ],
+    "expect": "backlog #1107: on Linux a process is the run's by one whole entry of its environment; one of this user, younger than the run, that cannot be read is told apart, and an older one or another user's is left out"
+  },
+  {
+    "name": "backlog #1107: on Linux an unreadable process older than the run is called unread",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " and started(folder.name) >= started(since):",
+        ":"
+      ]
+    ],
+    "expect": "backlog #1107: on Linux a process is the run's by one whole entry of its environment; one of this user, younger than the run, that cannot be read is told apart, and an older one or another user's is left out"
+  },
+  {
+    "name": "backlog #1107: on macOS the arguments of a process are read as its environment",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "text[len(arguments[pid]):].split",
+        "text.split"
+      ]
+    ],
+    "expect": "backlog #1107: on macOS a process's environment is what `ps -E` prints after its arguments; one that changed between the two calls, or was not in both, is left out, and only the marker as a whole word is a hit"
+  },
+  {
+    "name": "backlog #1107: on macOS a process that changed between the two calls is read",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if pid in arguments and text.startswith(arguments[pid])}",
+        "if pid in arguments}"
+      ]
+    ],
+    "expect": "backlog #1107: on macOS a process's environment is what `ps -E` prints after its arguments; one that changed between the two calls, or was not in both, is left out, and only the marker as a whole word is a hit"
+  },
+  {
+    "name": "backlog #1107: on macOS a word that only contains the marker is a hit",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if f\"{RUN_ENV}={marker}\" in words], []",
+        "if f\"{RUN_ENV}={marker}\" in \" \".join(words)], []"
+      ]
+    ],
+    "expect": "backlog #1107: on macOS a process's environment is what `ps -E` prints after its arguments; one that changed between the two calls, or was not in both, is left out, and only the marker as a whole word is a hit"
+  },
+  {
+    "name": "backlog #1107: a case name recorded twice is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if name in names:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "backlog #1107: a case name recorded twice, in one part or in two, is CANNOT RUN, exit 2, though the number of cases is right; beside a red case the red case decides: exit 1"
+  },
+  {
+    "name": "backlog #1107: a number of cases that is not the declared one is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if there != declared and not outcome.problems:",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #1107: parts that give no total are held to the one the docstring declares: one case less, or one more, is CANNOT RUN, exit 2, and the last line is no full pass"
+  },
+  {
+    "name": "backlog #1107: the last line of a run with a problem reads as a full pass",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "print(f\"{ok}/{ok + fail + count} self-test",
+        "print(f\"{ok}/{ok + fail} self-test"
+      ]
+    ],
+    "expect": "backlog #1107: parts that give no total are held to the one the docstring declares: one case less, or one more, is CANNOT RUN, exit 2, and the last line is no full pass"
+  },
+  {
+    "name": "backlog #1107: a whole run given no number holds its parts to none",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_declared_cases() if declared is None else declared, ok",
+        "ok + fail + outcome.not_run if declared is None else declared, ok"
+      ]
+    ],
+    "expect": "backlog #1107: a whole run given no number holds its parts to the docstring's own"
+  },
+  {
+    "name": "backlog #1107: free_port drops a source that is false as a truth value",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ephemeral_port if bind is None else bind)()",
+        "bind or ephemeral_port)()"
+      ]
+    ],
+    "expect": "backlog #1107: free_port asks the source and the check it is given, also one that is false as a truth value"
+  },
+  {
+    "name": "backlog #1107: free_port drops a check that is false as a truth value",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "socket_answers if answers is None else answers)(port)",
+        "answers or socket_answers)(port)"
+      ]
+    ],
+    "expect": "backlog #1107: free_port asks the source and the check it is given, also one that is false as a truth value"
+  },
+  {
+    "name": "backlog #1107: a block hands out a port that is held",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            with socket.socket() as s, contextlib.suppress(OSError):\n                s.bind((\"127.0.0.1\", port))\n                return port\n",
+        "            return port\n"
+      ]
+    ],
+    "expect": "backlog #1107: two processes of the suite hand out different ports, a port comes round again only after the others, and one that is taken is passed over"
+  },
+  {
+    "name": "backlog #1107: a part with a case that was not run ends 0",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "suite_rc(ok, ok + fail, len(_fixture_git().not_run_names()))",
+        "suite_rc(ok, ok + fail, 0)"
+      ]
+    ],
+    "expect": "backlog #1107: a part with a case that was not run ends 4, as the whole run does, never 0"
+  },
+  {
+    "name": "backlog #1107: a tree's environment does not carry the marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if k in os.environ}, **RUN_MARK}",
+        "if k in os.environ}}"
+      ]
+    ],
+    "expect": "backlog #1107: a child whose environment is built from nothing carries the run's marker, and so does this part's own"
+  },
+  {
+    "name": "backlog #1107: a child does not carry the marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "cwd=cwd, env={**env, **RUN_MARK}, stdin",
+        "cwd=cwd, env=env, stdin"
+      ]
+    ],
+    "expect": "backlog #1107: a child whose environment is built from nothing carries the run's marker, and so does this part's own"
+  },
+  {
+    "name": "backlog #1107: a started server does not carry the marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "env={**env, **RUN_MARK, _serve()",
+        "env={**env, _serve()"
+      ]
+    ],
+    "expect": "backlog #1107: a child whose environment is built from nothing carries the run's marker, and so does this part's own"
+  },
+  {
+    "name": "backlog #1107: a part's own environment does not carry the marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        os.environ.update(RUN_MARK)\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #1107: a child whose environment is built from nothing carries the run's marker, and so does this part's own"
+  },
+  {
+    "name": "backlog #1107: a small world's server does not carry the marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "port=port, drive=text)",
+        "port=port, drive=drive)"
+      ]
+    ],
+    "expect": "backlog #1107: the server a small world's driver starts carries the marker of the self-test's run"
   }
 ]

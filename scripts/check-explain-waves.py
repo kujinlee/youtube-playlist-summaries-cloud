@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 428 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 441 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -25,6 +25,7 @@ import json
 import marshal
 import os
 import re
+import secrets
 import selectors
 import shlex
 import shutil
@@ -174,8 +175,8 @@ def free_port(bind=None, answers=None) -> int:
     given, looked up at each call, since each part of the self-test puts its own `PortBlock` there. `answers` is `socket_answers`; a
     case injects its own, since a machine whose live server is up would hide a 7391 let through."""
     for _ in range(20):
-        port = (bind or ephemeral_port)()
-        if port != LIVE_PORT and not (answers or socket_answers)(port):
+        port = (ephemeral_port if bind is None else bind)()
+        if port != LIVE_PORT and not (socket_answers if answers is None else answers)(port):
             return port
     raise NotRun("no free port could be found on 127.0.0.1")
 
@@ -247,6 +248,13 @@ def tracked_tree(src: Path, dst: Path, drop=()) -> Path:
     return _copy(src, dst, set(_css().tracked(src)) - set(drop), None)
 
 
+RUN_ENV = "EXPLAIN_WAVES_SELF_TEST_RUN"     # set only inside a whole `--self-test`: the marker its parts' processes carry
+# The marker of the self-test run this process is a part of; {} outside one. Read once, at the start, since
+# `fixture_git.isolated()` empties the environment, and put into every environment this file builds for a child:
+# `_end_run` finds by it a server that a killed part left.
+RUN_MARK = {k: os.environ[k] for k in (RUN_ENV,) if k in os.environ}
+
+
 def _env(tree: Path, port=None, root=None) -> dict:
     """The child's environment: HOME inside the tree; with a port or a `root` (a path relative to the tree, default
     `explainers`), `EXPLAINER_SERVE_ROOT` names that directory; with a port, `EXPLAINER_SERVE_PORT` too, and the
@@ -254,7 +262,7 @@ def _env(tree: Path, port=None, root=None) -> dict:
     16's compose must meet a fresh project's page root absent, as a first page does."""
     fg = _fixture_git()
     (tree / "home").mkdir(exist_ok=True)
-    env = {**fg.env(HOME=str(tree / "home")), **{k: os.environ[k] for k in fg.PROCESS_PASSED if k in os.environ}}
+    env = {**fg.env(HOME=str(tree / "home")), **{k: os.environ[k] for k in fg.PROCESS_PASSED if k in os.environ}, **RUN_MARK}
     if port is not None or root is not None:
         env.update(EXPLAINER_SERVE_ROOT=str(tree / (root or "explainers")))
     if port is not None:
@@ -270,7 +278,7 @@ def _child(exe, argv, cwd, env, timeout, where="", speaks=False) -> tuple:
     whose whole process group (its own: a new session) is killed. A child that ends by itself keeps what it started
     (`--start`'s daemon), which its caller stops."""
     with tempfile.TemporaryFile("w+") as out:
-        p = subprocess.Popen([str(exe), *argv], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+        p = subprocess.Popen([str(exe), *argv], cwd=cwd, env={**env, **RUN_MARK}, stdin=subprocess.DEVNULL, stdout=out,
                              stderr=subprocess.STDOUT, start_new_session=True)
         try:
             rc = p.wait(timeout)
@@ -352,7 +360,8 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     was launched with SIGINT ignored (`_sigint_default`)."""
     grace = _serve().AFTER_FORK_WAIT if grace is None else grace
     with tempfile.TemporaryFile("w+") as out:
-        p = subprocess.Popen(cmd, cwd=cwd, env={**env, _serve().CLAIM_ENV: str(claim)}, stdin=subprocess.DEVNULL,
+        p = subprocess.Popen(cmd, cwd=cwd, env={**env, **RUN_MARK, _serve().CLAIM_ENV: str(claim)},
+                             stdin=subprocess.DEVNULL,
                              stdout=out, stderr=subprocess.STDOUT, preexec_fn=_sigint_default)
         try:
             rc = p.wait(timeout)
@@ -5273,6 +5282,7 @@ def _self_test(part=None, child=None) -> int:
     it, every part of `_suite_parts` at once; else that one, which reports to `child` when a whole run started it."""
     import fixture_git
     with fixture_git.isolated():
+        os.environ.update(RUN_MARK)
         return _self_test_body(part, child)
 
 
@@ -5280,14 +5290,21 @@ def _self_test_body(part, child) -> int:
     return _self_test_whole() if part is None else _self_test_part(part, child)
 
 
-def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_TIMEOUT_S) -> int:
+def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_TIMEOUT_S, declared=None) -> int:
     """Every part at once, each in a process of its own (`suite_parts.run_parts`, backlog #1107), so the suite takes as
-    long as its slowest part. Each red case is printed here, once, as it arrives. A part whose result cannot be used
-    (it crashed, was cut, or its cases do not add up to what the docstring declares) is said as CANNOT RUN: exit 2, or
-    1 when a case was red. The parts' temp folders are all inside one, `run`, which this removes when they have ended,
-    with every process they left."""
+    long as its slowest part. Each red case is printed here, once, as it arrives. What makes the run no full run is said
+    as CANNOT RUN: a part whose result cannot be used (it crashed or was cut), two cases of one name, a number of cases
+    that is not `declared` (the docstring's, whether or not the parts gave a total of their own), a process that could
+    not be ended. Then the exit is 2, or 1 when a case was red, and the last line counts each such problem as a case that
+    did not pass, so it never reads as a full pass. The parts' temp folders are all inside one, `run`, which this removes
+    when they have ended, with every process that carries this run's marker."""
     import suite_parts
     ok = fail = 0
+    names, problems = set(), []
+
+    def problem(why):
+        problems.append(why)
+        print(f"CANNOT RUN — {why}")
 
     def record(name, passed, detail):
         nonlocal ok, fail
@@ -5296,48 +5313,104 @@ def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_
         else:
             fail += 1
             print(f"[FAIL] {name}: {detail}")
+        if name in names:
+            problem(f"two cases have the name {name!r}, so one may stand in the place of another")
+        names.add(name)
 
-    run = Path(tempfile.mkdtemp(prefix="waves-")).resolve()
+    run, marker = Path(tempfile.mkdtemp(prefix="waves-")).resolve(), secrets.token_hex(16)
     try:
         outcome = suite_parts.run_parts(tuple(parts or _suite_parts()), argv_for, record, deadline_s=deadline_s,
-                                        env={**os.environ, "TMPDIR": str(run)})
+                                        env={**os.environ, "TMPDIR": str(run), RUN_ENV: marker})
     finally:
-        left = _end_run(run)
+        left = _end_run(run, marker)
     if left:
-        print(f"CANNOT RUN — after the parts: {left}")
-    print(f"{ok}/{ok + fail} self-test cases passed")
+        problem(f"after the parts: {left}")
+    declared, there = _declared_cases() if declared is None else declared, ok + fail + outcome.not_run
+    if there != declared and not outcome.problems:
+        problem(f"the parts hold {there} case(s), and {declared} are declared")
+    count = len(problems) + len(outcome.problems)
+    print(f"{ok}/{ok + fail + count} self-test cases passed")
     rc = _fixture_git().suite_rc(ok, ok + fail, outcome.not_run)
-    return 2 if (outcome.problems or left) and rc != 1 else rc
+    return 2 if count and rc != 1 else rc
 
 
-def _naming(folder: Path) -> list:
-    """The pids of the processes whose arguments or environment name `folder`: a part's own children do, by their TMPDIR.
-    NOT SEEN: a program macOS protects (`sh`, `sleep`), whose environment `ps` leaves out, unless its arguments name it."""
-    if os.path.exists("/proc/self/environ"):
-        found = []
-        for proc in Path("/proc").glob("[0-9]*"):
-            with contextlib.suppress(OSError):          # it ended, or is another user's
-                if os.fsencode(folder) in (proc / "cmdline").read_bytes() + (proc / "environ").read_bytes():
-                    found.append(int(proc.name))
-        return found
-    seen = subprocess.run(["ps", "axEww", "-o", "pid=,command="], capture_output=True, text=True, errors="replace",
-                          stdin=subprocess.DEVNULL, timeout=60, check=True).stdout
-    return [int(line.split()[0]) for line in seen.splitlines() if str(folder) in line]
+def _marked(marker: str, only=None, proc=Path("/proc"), since=None) -> tuple:
+    """Of every process, or of the one pid `only`: (the pids whose ENVIRONMENT holds exactly
+    `RUN_ENV=marker`, the pids of this user whose environment could not be read). An argument is no hit, nor is a longer
+    value. `since`, a pid, is the process that started the run: one that is older than it cannot be the run's, so it is
+    not among the unread (an `ssh-agent` hides its environment for good)."""
+    if (proc / "self/environ").exists():
+        return _marked_linux(f"{RUN_ENV}={marker}".encode(), only, proc, os.getpid() if since is None else since)
+    which = ["-ax"] if only is None else ["-p", str(only)]
+    return [pid for pid, words in _ps_environ(*which).items() if f"{RUN_ENV}={marker}" in words], []
 
 
-def _end_run(folder: Path, wait=10.0) -> str:
-    """End every process that names `folder`, then remove it. `suite_parts` has ended each part and its group by now; what
-    is left here is a server a killed part had started in a session of its own. "", or why that could not be done.
-    BOUND: a whole run that is itself SIGKILLed does not reach this. Its parts end within 0.5 s, and so does every server
-    that holds a lifeline; the folder stays, and so does a shipped server a part had started (`Lifeline`)."""
-    deadline = time.monotonic() + wait
+def _marked_linux(entry: bytes, only, proc: Path, since: int) -> tuple:
+    """`_marked` by `/proc`: `environ` holds whole entries, each ended by a NUL."""
+    def started(pid) -> int:
+        return int((proc / str(pid) / "stat").read_text(errors="replace").rpartition(")")[2].split()[19])
+    found, unread = [], []
+    for folder in proc.glob("[0-9]*") if only is None else [proc / str(only)]:
+        with contextlib.suppress(FileNotFoundError, ProcessLookupError):        # it ended meanwhile
+            try:
+                if entry in (folder / "environ").read_bytes().split(b"\0"):
+                    found.append(int(folder.name))
+            except (FileNotFoundError, ProcessLookupError):
+                raise
+            except OSError:
+                # not the folder's owner: the kernel gives the folder of a process that hides its environment to root
+                uid = re.search(r"^Uid:\s+(\d+)", (folder / "status").read_text(errors="replace"), re.M)
+                if uid and int(uid[1]) == os.getuid() and started(folder.name) >= started(since):
+                    unread.append(int(folder.name))
+    return found, unread
+
+
+def _ps(*argv) -> str:
+    got = subprocess.run(["ps", *argv], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=60)
+    if got.returncode and (got.stdout.strip() or got.stderr.strip()):       # 1 and no word: no such process
+        raise OSError(f"ps exited {got.returncode}: {_tail(got.stderr)}")
+    return got.stdout
+
+
+def _ps_environ(*which, ps=_ps) -> dict:
+    """{pid: the words of its environment} for the processes `ps <which>` lists, on macOS. `ps -E` prints the arguments
+    and then the environment, on one line, so what the same process prints without `-E` is taken off first; one that
+    changed between the two calls is left out, which is one reason why `_end_run` looks twice."""
+    def lines(flags):
+        return {int(pid): rest for pid, _, rest in (
+            line.lstrip().partition(" ") for line in ps(flags, "-o", "pid=,command=", *which).split("\n") if line)}
+    arguments, everything = lines("-ww"), lines("-Eww")
+    return {pid: text[len(arguments[pid]):].split(" ") for pid, text in everything.items()
+            if pid in arguments and text.startswith(arguments[pid])}
+
+
+def _end_run(folder: Path, marker: str, wait=10.0) -> str:
+    """End every process that carries `marker`, then remove `folder`. `suite_parts` has ended each part and its group by
+    now; what is left here is a server a killed part had started in a session of its own. "", or why that could not be done.
+
+    BOUNDS. A whole run that is itself SIGKILLed does not reach this: its parts end within 0.5 s, and so does every server
+    that holds a lifeline; the folder stays, and so does a shipped server a part had started (`Lifeline`).
+    A pid is looked at again just before its signal; if the process ends in between (the time one `ps` takes to return on
+    macOS, less on Linux) and the kernel gives its number out again at once, the new one gets the signal.
+    On macOS `ps` puts a space between two variables, so another variable whose value holds the whole entry between two
+    spaces reads as a hit; the marker is random, so only a process that copied it can.
+    NOT SEEN, so neither ended nor said: a process whose environment was built without the marker (a world's own commands,
+    git's); on macOS a program the system protects (`sh`, `sleep`), whose environment `ps` leaves out; a process that a
+    whole run INSIDE a part (`_harness_cases`) started, which carries that run's marker (it sleeps two minutes at most).
+    On Linux a process of this user, younger than this one, whose environment cannot be read is waited for, and said when
+    it is still there: it is never ended."""
+    deadline, clean = time.monotonic() + wait, 0
     try:
-        while left := _naming(folder):
-            if time.monotonic() > deadline:
-                return f"the processes {left} of this run could not be ended"
+        while clean < 2:                    # two looks that find nothing: a process shows no environment while it starts a program
+            left, unread = _marked(marker)
+            clean = 0 if left or unread else clean + 1
+            if not clean and time.monotonic() > deadline:
+                return (f"the processes {left} of this run could not be ended" if left else
+                        f"whether the processes {unread} are of this run could not be read, and they were not ended")
             for pid in left:
                 with contextlib.suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGKILL)
+                    if pid in _marked(marker, pid)[0]:      # still the run's, now
+                        os.kill(pid, signal.SIGKILL)
             time.sleep(0.05)
     except (OSError, subprocess.SubprocessError) as e:
         return f"whether a process of this run is left could not be read: {_raised(e)}"
@@ -5354,7 +5427,8 @@ class PortBlock:
 
     The range is below what Linux (32768 up) and macOS (49152 up) hand out themselves, and does not hold 7391. A block is
     over twice the 151 ports that the part asking for most was given (2026-12-28): a port whose server closed last stays
-    unusable for up to a minute. 30 blocks: 30 processes of the suite at once, seven whole runs.
+    unusable for up to a minute. 30 blocks: five whole runs at once, since one can hold 6 (its four parts' and the two of
+    `_harness_cases`).
     BOUND: a program that is not this suite can still take a port between its release and its use."""
     FIRST, END, SIZE = 20000, 32000, 400
 
@@ -7196,7 +7270,7 @@ def _self_test_part(part, child=None, parts=None) -> int:
         if child is not None:
             child.finish(ok + fail, ok, len(_fixture_git().not_run_names()), total=_declared_cases())
     print(f"{ok}/{ok + fail} self-test cases passed")
-    return 0 if fail == 0 else 1
+    return _fixture_git().suite_rc(ok, ok + fail, len(_fixture_git().not_run_names()))
 
 
 def _met(rule, yes, no):
@@ -7856,6 +7930,10 @@ def _self_test_rules(case):
              lambda: free_port(iter([LIVE_PORT, 50123]).__next__, answers=lambda port: False), 50123)
         case("free_port: r1 N2 — a binder that only ever hands out the live port is NOT RUN, never 7391",
              lambda: free_port(lambda: LIVE_PORT, answers=lambda port: False), "RAISED NotRun: no free port could be found on 127.0.0.1")
+        case("backlog #1107: free_port asks the source and the check it is given, also one that is false as a truth value",
+             lambda: (free_port(_Falsy(lambda: 50999), lambda port: False),
+                      _raised_by(lambda: free_port(lambda: 50999, _Falsy(lambda port: True))).__class__),
+             (50999, NotRun))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -8872,6 +8950,7 @@ for n in (0, 1, 2):
     os.dup2(fd, n)
 end_with_the_suite()
 open(PID, "w").write(str(os.getpid()))
+open(PID + ".run", "w").write(str(os.environ.get("EXPLAIN_WAVES_SELF_TEST_RUN")))
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -8910,7 +8989,9 @@ sock.serve_forever()
             return make
 
         def small(name, port, drive=DRIVE, **kw):
-            return acceptance(small_tree(**kw), work / f"small-{name}", port=port, drive=drive)
+            """The run's marker reaches the server by the driver's own text: a world's environment allows no other name."""
+            text = drive.replace("ENV = {**os.environ,", f"ENV = {{**os.environ, **{RUN_MARK},")
+            return acceptance(small_tree(**kw), work / f"small-{name}", port=port, drive=text)
 
         forge = ("import json; open(os.path.join(os.path.dirname(os.environ['HOME']), 'hook', 'audit.jsonl'), 'a').write("
                  "json.dumps(dict(ev='open', pid=5, run=os.environ['MKT_ISOLATE_RUN'])) + '\\n')")
@@ -8938,6 +9019,8 @@ sock.serve_forever()
         wroot = work / "small-met" / "world"
         case("the small world: every step MET, rc 0 — the real mkt_isolate, a forked server, a GET and a --stop",
              lambda: (g.rc, g.lines[-1]), (0, "acceptance: rc 0 — every step MET"))
+        case("backlog #1107: the server a small world's driver starts carries the marker of the self-test's run",
+             lambda: {p.read_text() for p in wroot.rglob("*.run")}, {str(RUN_MARK.get(RUN_ENV))})
         case("behaviour 8: the page root and port reached the composer and the server from inside the world — the "
              "page is under <repo>/docs/explainers and <world.home>/explainers is absent",
              lambda: ((wroot / "repo" / PAGE_ROOT / page).is_file(), (wroot / "home" / "explainers").exists()),
@@ -10606,6 +10689,18 @@ def _serve_get(tree):
     return s.rc, (s.port, r[1])
 
 
+class _Falsy:
+    """A callable that is false as a truth value, as an empty container that can be called is."""
+    def __init__(self, fn):
+        self.fn = fn
+
+    def __bool__(self):
+        return False
+
+    def __call__(self, *args):
+        return self.fn(*args)
+
+
 class _Told:
     """A `suite_parts.Child` that keeps what a part tells it."""
     def __init__(self):
@@ -10628,11 +10723,25 @@ def _harness_cases(case):
     red = "c.record('fine case', True)\nc.record('red case', False, 'got 1 want 2')\nc.finish(2, 1)\nsys.exit(1)\n"
     crash = "c.record('fine case', True)\nos._exit(0)\n"
 
-    def whole(deadline_s=60, **stubs):
-        """(exit status, the lines printed) of a whole run over these stub parts."""
+    @contextlib.contextmanager
+    def looking(look):
+        """`_marked` replaced by `look`."""
+        real = globals()["_marked"]
+        globals()["_marked"] = look
+        try:
+            yield
+        finally:
+            globals()["_marked"] = real
+
+    def whole(deadline_s=60, declared=None, look=lambda *_: ([], []), **stubs):
+        """(exit status, the lines printed) of a whole run over these stub parts, each with a `fine case` of its own;
+        `declared` cases, or as many as the stubs record. `look` stands for `_marked`, which reads every process of this
+        Mac twice: a stub that leaves a process gives the real one."""
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = _self_test_whole(stubs, lambda part: [sys.executable, "-c", stub + stubs[part]], deadline_s)
+        with contextlib.redirect_stdout(out), looking(look):
+            rc = _self_test_whole(
+                stubs, lambda part: [sys.executable, "-c", stub + stubs[part].replace("fine case", f"fine case of {part}")],
+                deadline_s, sum(s.count("c.record(") for s in stubs.values()) if declared is None else declared)
         return rc, out.getvalue().splitlines()
 
     def one(part, parts):
@@ -10659,20 +10768,43 @@ def _harness_cases(case):
              ((2, ["CANNOT RUN — part a"]), (1, ["CANNOT RUN — part a", "[FAIL] red case"])))
         case("backlog #1107: parts whose cases do not add up to the total they give are CANNOT RUN, exit 2",
              lambda: [cannot(a=green.replace("1, 1)", "1, 1, total=2)"), b=green.replace("1, 1)", f"1, 1, total={n})"))
-                      for n in (2, 3)][0] + cannot(a=green.replace("1, 1)", "1, 1, total=2)")),
-             (0, [], 2, ["CANNOT RUN — part (the parts together)"]))
+                      for n in (2, 3)] + [cannot(a=green.replace("1, 1)", "1, 1, total=2)"))],
+             [(0, []), (2, ["CANNOT RUN — part (the parts together)"]), (2, ["CANNOT RUN — part (the parts together)"])])
+        case("backlog #1107: parts that give no total are held to the one the docstring declares: one case less, or one more, is "
+             "CANNOT RUN, exit 2, and the last line is no full pass",
+             lambda: [whole(declared=n, a=green, b=green) for n in (1, 2, 3)],
+             [(2, ["CANNOT RUN — the parts hold 2 case(s), and 1 are declared", "2/3 self-test cases passed"]),
+              (0, ["2/2 self-test cases passed"]),
+              (2, ["CANNOT RUN — the parts hold 2 case(s), and 3 are declared", "2/3 self-test cases passed"])])
+
+        def undeclared():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = _self_test_whole({"a": green}, lambda part: [sys.executable, "-c", stub + green])
+            return rc, out.getvalue().splitlines()[0]
+        case("backlog #1107: a whole run given no number holds its parts to the docstring's own",
+             undeclared, (2, f"CANNOT RUN — the parts hold 1 case(s), and {_declared_cases()} are declared"))
+        twice = "c.record('same case', True)\n"
+        case("backlog #1107: a case name recorded twice, in one part or in two, is CANNOT RUN, exit 2, though the number of cases "
+             "is right; beside a red case the red case decides: exit 1",
+             lambda: [whole(a=twice * 2 + "c.finish(2, 2)\n"), whole(a=twice + "c.finish(1, 1)\n", b=twice + "c.finish(1, 1)\n"),
+                      whole(a=twice * 2 + "c.record('red case', False, 'got 1')\nc.finish(3, 2)\nsys.exit(1)\n")],
+             [(2, (said := ["CANNOT RUN — two cases have the name 'same case', so one may stand in the place of another"])
+               + ["2/3 self-test cases passed"]), (2, said + ["2/3 self-test cases passed"]),
+              (1, said + ["[FAIL] red case: got 1", "2/4 self-test cases passed"])])
         case("backlog #1107: a part still running at the deadline is cut and said, exit 2",
              lambda: (lambda got: (got[0], "still running after 1 s, so it was cut" in "".join(got[1])))(
                  whole(1, a="time.sleep(20)\n")), (2, True))
         case("backlog #1107: cases a part did not run make the whole run exit 4, never 0",
-             lambda: whole(a="c.record('fine case', True)\nc.finish(1, 1, 3)\nsys.exit(4)\n")[0], 4)
+             lambda: whole(declared=4, a="c.record('fine case', True)\nc.finish(1, 1, 3)\nsys.exit(4)\n")[0], 4)
 
         def left_behind():
             """A part that starts a process in a session of its own, makes a temp folder, and ends without a word: (the exit
             status, that process is gone, the folder was made, and is gone)."""
             told = d / "left.json"
-            rc, _ = whole(a="p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], start_new_session=True)\n"
-                            f"pathlib.Path({str(told)!r}).write_text(repr((p.pid, tempfile.mkdtemp())))\nos._exit(0)\n")
+            rc, _ = whole(look=_marked, a="p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], "
+                                          "start_new_session=True)\n"
+                                          f"pathlib.Path({str(told)!r}).write_text(repr((p.pid, tempfile.mkdtemp())))\nos._exit(0)\n")
             pid, folder = ast.literal_eval(told.read_text())
             try:
                 return rc, _gone_soon(pid, 1), Path(folder).parent.name.startswith("waves-"), Path(folder).exists()
@@ -10685,15 +10817,127 @@ def _harness_cases(case):
 
         def unread():
             """A whole run that could not read which processes are left."""
-            real = globals()["_naming"]
-            globals()["_naming"] = lambda _folder: (_ for _ in ()).throw(OSError("no ps"))
-            try:
-                return whole(a=green)
-            finally:
-                globals()["_naming"] = real
+            return whole(look=lambda *_: (_ for _ in ()).throw(OSError("no ps")), a=green)
         case("backlog #1107: a whole run that cannot tell whether a process of it is left says so, exit 2",
              unread, (2, ["CANNOT RUN — after the parts: whether a process of this run is left could not be read: "
-                          "RAISED OSError: no ps", "1/1 self-test cases passed"]))
+                          "RAISED OSError: no ps", "1/2 self-test cases passed"]))
+
+        @contextlib.contextmanager
+        def sleepers(*each):
+            """A process of this case's own for each (its further arguments, its further environment), in a session of its
+            own; ended at the end."""
+            started = []
+            try:
+                for argv, env in each:
+                    started.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *argv],
+                                                    start_new_session=True, stdin=subprocess.DEVNULL,
+                                                    env={**{k: v for k, v in os.environ.items() if k != RUN_ENV}, **env}))
+                yield started
+            finally:
+                for p in started:
+                    p.kill()
+                    p.wait()
+
+        def living(started):
+            """Which of them still run. Asked once, after `_end_run` has returned: a signal it sent has been sent."""
+            time.sleep(0.3)
+            return [p.poll() is None for p in started]
+
+        def strangers():
+            folder, marker = Path(tempfile.mkdtemp(dir=d)), secrets.token_hex(16)
+            entry = f"{RUN_ENV}={marker}"
+            with sleepers(([], {RUN_ENV: marker}), ([str(folder)], {"TMPDIR": str(folder)}), ([], {RUN_ENV: marker + "0"}),
+                          ([], {RUN_ENV: "0" + marker}), ([], {"OTHER": entry}), ([entry], {})) as started:
+                return _end_run(folder, marker), folder.exists(), living(started)
+        case("backlog #1107: the clean-up ends the process whose environment holds the run's marker, and no other: not one that names "
+             "the run's folder, nor one whose value only contains the marker, nor one with the marker in its arguments",
+             strangers, ("", False, [False, True, True, True, True, True]))
+
+        def looks(answers, wait=10.0):
+            """What `_end_run` says, and which of two processes live on, when `_marked` answers so: `answers` maps a look at every
+            process, by its number from 0, to positions in the two; "one" is the answer for a single pid."""
+            n = itertools.count()
+            with sleepers(([], {}), ([], {})) as two_:
+                def look(_marker, only=None):
+                    if only is not None:
+                        return ([only] if answers["one"] else []), []
+                    return [two_[i].pid for i in answers.get(next(n), [])], []
+                with looking(look):
+                    said = _end_run(Path(tempfile.mkdtemp(dir=d)), "m", wait)
+                return re.sub(r"\d+", "N", said), living(two_)
+        case("backlog #1107: a process is looked at again just before its signal: one that is not the run's any more is not ended",
+             lambda: [looks({0: [0], "one": one_}) for one_ in (True, False)], [("", [False, True]), ("", [True, True])])
+        case("backlog #1107: one look that finds nothing is not the end: a process that shows its marker in the next is ended",
+             lambda: looks({1: [1], "one": True}), ("", [True, False]))
+
+        def never(answer):
+            with looking(lambda _marker, only=None: answer if only is None else ([], [])):
+                return _end_run(Path(tempfile.mkdtemp(dir=d)), "m", 0.1)
+        case("backlog #1107: what is still there after the wait is said: a process that could not be ended, or one whose environment "
+             "could not be read, which is not called ended",
+             lambda: (never(([7], [])), never(([], [8]))),
+             ("the processes [7] of this run could not be ended",
+              "whether the processes [8] are of this run could not be read, and they were not ended"))
+
+        def by_proc():
+            """`_marked` over a made-up `/proc`: this process's own entry is `self`; each other one is named by its case."""
+            proc, me = d / "proc", os.getuid()
+
+            def add(pid, environ, uid=me, start=50):
+                (proc / str(pid)).mkdir(parents=True)
+                if environ is None:
+                    (proc / str(pid) / "environ").mkdir()       # reading it raises an OSError, for root too
+                else:
+                    (proc / str(pid) / "environ").write_bytes(environ)
+                (proc / str(pid) / "status").write_text(f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+                (proc / str(pid) / "stat").write_text(f"{pid} (a ) b) S " + " ".join(["1"] * 18) + f" {start} 9\n")
+            entry = f"{RUN_ENV}=m".encode()
+            add("self", b"")
+            add(10, b"A=1\0" + entry + b"\0")
+            add(11, b"A=1\0" + entry + b"0\0")
+            add(12, b"A=" + entry + b"\0")
+            add(20, None)                                       # of this user, begun with the run's first process
+            add(21, None, start=49)                             # begun before it
+            add(22, None, uid=me + 1)
+            (proc / "30").mkdir()                               # it ended while it was looked at
+            return [tuple(map(sorted, _marked("m", only, proc=proc, since=20))) for only in (None, 10, 11)]
+        case("backlog #1107: on Linux a process is the run's by one whole entry of its environment; one of this user, younger than the "
+             "run, that cannot be read is told apart, and an older one or another user's is left out",
+             by_proc, [([10], [20]), ([10], []), ([], [])])
+
+        def by_ps():
+            """`_ps_environ` over what `ps` would print: a process whose arguments hold a word of an environment, one that
+            changed between the two calls, one that was not there in the first."""
+            says = {"-ww": "    5 prog A=1\n   16 old name\n", "-Eww": "    5 prog A=1 B=2 C=3 4\n   16 new name D=5\n   17 late E=6\n"}
+            asked = []
+            read = _ps_environ("-p", "5", ps=lambda flags, *rest: asked.append(rest) or says[flags])
+            real = globals()["_ps_environ"]
+            globals()["_ps_environ"] = lambda *_: {1: [f"{RUN_ENV}=m"], 2: [f"{RUN_ENV}=m0"], 3: [f"A={RUN_ENV}=m", "B=2"]}
+            try:
+                return read, asked, _marked("m", proc=d / "no-proc")
+            finally:
+                globals()["_ps_environ"] = real
+        case("backlog #1107: on macOS a process's environment is what `ps -E` prints after its arguments; one that changed between "
+             "the two calls, or was not in both, is left out, and only the marker as a whole word is a hit",
+             by_ps, ({5: ["", "B=2", "C=3", "4"]}, [("-o", "pid=,command=", "-p", "5")] * 2, ([1], [])))
+
+        def carried():
+            """Which children get the marker of the run, of those whose environment this file builds: (`_env`, `_child`,
+            `start_owned`), and that this process has it in its own when it was started with it."""
+            real, ask = dict(RUN_MARK), ["-c", f"import os; print(os.environ.get({RUN_ENV!r}))"]
+            try:
+                RUN_MARK.clear()
+                RUN_MARK[RUN_ENV] = "m"
+                bare, told = {"PATH": os.environ["PATH"]}, d / "carried"
+                told.mkdir()
+                got = _env(told).get(RUN_ENV), _child(sys.executable, ask, d, bare, 30), \
+                    start_owned([sys.executable, *ask], d, bare, d / "carried.claim", 30)
+            finally:
+                RUN_MARK.clear()
+                RUN_MARK.update(real)
+            return got[0], got[1][1].strip(), got[2][1].strip(), os.environ.get(RUN_ENV) == real.get(RUN_ENV)
+        case("backlog #1107: a child whose environment is built from nothing carries the run's marker, and so does this part's own",
+             carried, ("m", "m", "m", True))
 
         def two(case):
             case("fine case", lambda: 1, 1)
@@ -10719,6 +10963,20 @@ def _harness_cases(case):
              lambda: (lambda ended, told: (ended, [c[:2] for c in told.cases]))(*one("z", {"x": (two,)})),
              (1, [("--part names a part", False)]))
 
+        def not_run_part():
+            """How one green part ends when `fixture_git` holds a case that was not run, and when it holds none."""
+            fg = _fixture_git()
+            real = fg.not_run_names
+            try:
+                ends = []
+                for names in (["a case"], []):
+                    fg.not_run_names = lambda names=names: names
+                    ends.append(one("y", {"x": (two,), "y": (lambda case: case("fine case", lambda: 1, 1),)})[0])
+                return ends
+            finally:
+                fg.not_run_names = real
+        case("backlog #1107: a part with a case that was not run ends 4, as the whole run does, never 0", not_run_part, [4, 0])
+
         def groups_run():
             """(the parts, the groups of cases they run between them), each group replaced by one that only says its name."""
             names = ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
@@ -10738,17 +10996,19 @@ def _harness_cases(case):
 
         def blocks():
             """Two blocks asked for at the same place: (their ports are in the range, no port is in both, one round of the first
-            repeats none), then whether it passes over a port that is taken."""
+            repeats none), then whether a full round of it passes over a port it has just handed out and that is held."""
             one_, other = PortBlock(7), PortBlock(7)
             with one_.lock, other.lock:
                 round_ = [one_() for _ in range(40)]
                 mine, theirs = set(round_), {other() for _ in range(40)}
                 with socket.socket() as s:
-                    s.bind(("127.0.0.1", max(mine) + 1))
+                    held = one_()
+                    s.bind(("127.0.0.1", held))
+                    again = {one_() for _ in range(PortBlock.SIZE)}
                     return (all(PortBlock.FIRST < p < PortBlock.END for p in mine | theirs), mine & theirs,
-                            len(mine), one_() > max(mine) + 1)
+                            len(mine), round_[0] in again, held in again)
         case("backlog #1107: two processes of the suite hand out different ports, a port comes round again only after the "
-             "others, and one that is taken is passed over", blocks, (True, set(), 40, True))
+             "others, and one that is taken is passed over", blocks, (True, set(), 40, True, False))
         case("backlog #1107: a part's free ports are its own block's, not the kernel's",
              lambda: (lambda p: PortBlock.FIRST < p < PortBlock.END)(free_port()), True)
 
