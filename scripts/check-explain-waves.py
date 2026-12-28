@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 409 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 413 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -3841,14 +3841,31 @@ def _cut_groups(scripts) -> list:
     return [(r,) for r in scripts if r not in pair] + ([tuple(pair)] if pair else [])
 
 
+def without_their_own(wants: dict) -> list:
+    """The keys of `wants` (key -> the entries that serve it) left with none when each entry goes to one key. An entry
+    already given is taken back when its holder can have another, so a key is left out only when no way serves them all."""
+    holder: dict = {}
+
+    def give(key, tried: set) -> bool:
+        for entry in wants[key]:
+            if entry not in tried:
+                tried.add(entry)
+                if entry not in holder or give(holder[entry], tried):
+                    holder[entry] = key
+                    return True
+        return False
+    return [key for key in wants if not give(key, set())]
+
+
 def w3_mutations_rule(obs, cuts=None):
     """`w3-mutations-grew` (P7 (d)): for each cut, each script it edits has a mutation the base commit's list lacks,
     naming a case that begins with the cut's prefix, that the shared run printed as passed and that the base's script
-    did not hold; the instrument's own list holds one for each of P1 to P8 and C1 to C4; each list (the tray pair's two
-    together) is longer than the base's by at least the cuts that edit the script, the instrument's by twelve, so an
-    entry replaced is none added; the pin file agrees with every list. `cuts` is `WAVE3_CUTS` when none is given."""
+    did not hold, and a different one for each cut and script (`without_their_own`); the instrument's own list holds one
+    for each of P1 to P8 and C1 to C4; each list (the tray pair's two together) is longer than the base's by at least
+    the cuts that edit the script, the instrument's by twelve, so an entry replaced is none added; the pin file agrees
+    with every list. `cuts` is `WAVE3_CUTS` when none is given."""
     items = (*(f"P{n}" for n in range(1, 9)), *(f"C{n}" for n in range(1, 5)))
-    said, more = [], collections.Counter({(W3_INSTRUMENT,): len(items)})
+    said, more, wants = [], collections.Counter({(W3_INSTRUMENT,): len(items)}), {}
     for cut, scripts in (WAVE3_CUTS if cuts is None else cuts).items():
         prefix = f"explain wave 3 cut {cut}:"
         for group in _cut_groups(scripts):
@@ -3856,13 +3873,16 @@ def w3_mutations_rule(obs, cuts=None):
             more[group] += 1
             if any(prefix in obs["base"][r] for r in group):
                 said.append(f"cut {cut}, {named}: the base commit already holds `{prefix}`")
-            cases = [(r, e) for r in group for e in obs["new"][r] if e.startswith(prefix)]
-            unseen = [e for r, e in cases if e not in obs["ok"][r]]
+            cases = [(r, i, e) for r in group for i, names in enumerate(obs["new"][r]) for e in names if e.startswith(prefix)]
+            unseen = [e for r, _, e in cases if e not in obs["ok"][r]]
             if not cases:
                 said.append(f"cut {cut}, {named}: no new mutation")
-            elif unseen:
+                continue
+            wants[f"cut {cut}, {named}"] = [(r, i) for r, i, _ in cases]
+            if unseen:
                 said.append(f"cut {cut}, {named}: not printed as passed: {_few(unseen, 1)}")
-    lacks = [k for k in items if not any(e.startswith(f"explain wave 3 {k}:") for e in obs["new"][W3_INSTRUMENT])]
+    said += [f"{want}: each new mutation that names its case counts for another cut" for want in without_their_own(wants)]
+    lacks = [k for k in items if not any(e.startswith(f"explain wave 3 {k}:") for names in obs["new"][W3_INSTRUMENT] for e in names)]
     said += [f"the instrument's list has no new mutation for {', '.join(lacks)}"] if lacks else []
     for group, n in more.items():
         was, now = (sum(obs["counts"][r][i] for r in group) for i in (0, 1))
@@ -3902,7 +3922,7 @@ def fetch_w3_mutations(ctx, present=wave3_base_present, cuts=None, bases=(WAVE3_
     for rel in dict.fromkeys((*WAVE3_BASE_COUNTS, W3_INSTRUMENT, *edited)):
         old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(rel, _w3_manifest(rel)) or "[]")]
         now = json.loads((ctx.src / _w3_manifest(rel)).read_text(encoding="utf-8"))
-        obs["new"][rel] = expect_names(m for m in now if json.dumps(m, sort_keys=True) not in old)
+        obs["new"][rel] = [expect_names([m]) for m in now if json.dumps(m, sort_keys=True) not in old]
         obs["counts"][rel] = (len(old), len(now))
         obs["base"][rel] = at_base(rel, rel)
         # The instrument's own suite is the one never run here: this is a run of the instrument.
@@ -3918,8 +3938,11 @@ def fetch_w3_mutations(ctx, present=wave3_base_present, cuts=None, bases=(WAVE3_
 # --- P8: a page that has its tray is replaced only by one that has it
 W3_OLD_PAGE = "<!doctype html><title>Old</title><p>An older page, with no tray.</p>\n"
 W3_NO_TRAY = "WITHOUT the Ask tray"
-W3_COMPOSER_WAYS = {"exit 3, a page without the tray": (3, True), "exit 0, no file": (0, False),
-                    "exit 0, a page without the tray": (0, True)}
+# Each stand-in outcome: its exit code, whether it writes a page, and how the generator's reason for it begins.
+W3_COMPOSER_WAYS = {
+    "exit 3, a page without the tray": (3, True, "brief-compose.py exited 3:"),
+    "exit 0, no file": (0, False, "brief-compose.py exited 0 and wrote no page"),
+    "exit 0, a page without the tray": (0, True, "brief-compose.py exited 0 and wrote a page without the Ask tray")}
 W3_COMPOSER = '''"""A stand-in composer (check-explain-waves.py, w3-keeps-tray-page): loaded, it answers as the real one; run,
 it leaves a marker, then does what RC and WRITES say. Generated."""
 import importlib.util as _u, pathlib as _p, sys
@@ -3952,10 +3975,11 @@ def stand_in_composer(tree: Path, rc: int, writes: bool) -> Path:
 W3_FAILED = "FAILED — "
 
 
-def kept_line(out: str, page: str) -> bool:
-    """Whether a line of `out` is `FAILED — <reason>; <page> is kept as it was`, `page` being the path the fetch made."""
+def kept_line(out: str, page: str, why: str = "") -> bool:
+    """Whether a line of `out` is `FAILED — <reason>; <page> is kept as it was`, `page` being the path the fetch made
+    and the reason beginning with `why`."""
     tail = f"; {page} is kept as it was"
-    return any(ln.startswith(W3_FAILED) and ln.endswith(tail) and ln[len(W3_FAILED):len(ln) - len(tail)].strip()
+    return any(ln.startswith(W3_FAILED + why) and ln.endswith(tail) and ln[len(W3_FAILED):len(ln) - len(tail)].strip()
                for ln in out.split("\n"))
 
 
@@ -3963,7 +3987,7 @@ def w3_keeps_rule(obs):
     """`w3-keeps-tray-page` (P8): with no tray to lift, an absent page or one without a tray is written without it,
     exit 0, one `⚠` line saying so; a page with its tray keeps its bytes, exit 1, a `FAILED` line with the reason
     (`kept_line`). With each of the three other failures of the composer (which was run: its marker is there) the page with its tray
-    does the same."""
+    does the same, and the reason is that failure's own (`W3_COMPOSER_WAYS`)."""
     said = []
     for name in ("no page", "a page without the tray"):
         r = obs[name]
@@ -3978,9 +4002,10 @@ def w3_keeps_rule(obs):
         r = obs[name]
         if r["after"] != r["before"]:
             said.append(f"{name}: the page with its tray was {'replaced' if r['after'] else 'removed'}")
-        if r["rc"] != 1 or not kept_line(r["out"], r["page"]):
-            said.append(f"{name}: exit {r['rc']}, not 1 with a `FAILED` line saying why and that the page was kept — "
-                        f"{_tail(r['out'])[:120]}")
+        why = W3_COMPOSER_WAYS[name][2] if name in W3_COMPOSER_WAYS else ""
+        if r["rc"] != 1 or not kept_line(r["out"], r["page"], why):
+            said.append(f"{name}: exit {r['rc']}, not 1 with a `FAILED` line saying why{why and f' (`{why}`)'} and that "
+                        f"the page was kept — {_tail(r['out'])[:120]}")
         if not r.get("marker", True):
             said.append(f"{name}: the stand-in composer was never run")
     return not said, "; ".join(said) or "six ways to fail: a page with its tray is kept, one without is replaced and said"
@@ -3998,7 +4023,7 @@ def fetch_w3_keeps(ctx):
         at, marker = root / f"{FEATURES_SLUG}.html", None
         if name in W3_COMPOSER_WAYS:
             (root / f"{PAGE_SLUG}.html").write_text(seed, encoding="utf-8")
-            marker = stand_in_composer(tree, *W3_COMPOSER_WAYS[name])
+            marker = stand_in_composer(tree, *W3_COMPOSER_WAYS[name][:2])
         else:
             (tree / SEED_SOURCE).unlink()
         if page is not None:
@@ -9112,11 +9137,11 @@ def _self_test_wave3(case):
     cuts = {**WAVE3_CUTS, "N": W3_CHECKERS}      # one cut that names both checkers too
     read = (*scripts, *W3_CHECKERS)
     grew_rule = functools.partial(w3_mutations_rule, cuts=cuts)
-    grew: dict = {"new": {r: [f"explain wave 3 cut {c}: a case of {r}" for c, edits in cuts.items() if r in edits]
+    grew: dict = {"new": {r: [[f"explain wave 3 cut {c}: a case of {r}"] for c, edits in cuts.items() if r in edits]
                           for r in read}, "base": {r: "" for r in read}, "pins": {"x": 3}, "lists": {"x": 3}}
-    grew["new"][W3_INSTRUMENT] = [*(f"explain wave 3 P{n}: a rule" for n in range(1, 9)),
-                                  *(f"explain wave 3 C{n}: a rule" for n in range(1, 5))]
-    grew["ok"] = {r: set(v) for r, v in grew["new"].items()}
+    grew["new"][W3_INSTRUMENT] = [*([f"explain wave 3 P{n}: a rule"] for n in range(1, 9)),
+                                  *([f"explain wave 3 C{n}: a rule"] for n in range(1, 5))]
+    grew["ok"] = {r: set(itertools.chain(*v)) for r, v in grew["new"].items()}
     grew["counts"] = {r: (20, 20 + len(v)) for r, v in grew["new"].items()}
 
     def less(key, rel, value):
@@ -9129,7 +9154,7 @@ def _self_test_wave3(case):
              **{f"{r} gained none": less("new", r, []) for r in read if r not in W3_TRAY_PAIR},
              "neither tray script": {**grew, "new": {**grew["new"], one_: [], two_: []}},
              "not printed": less("ok", SERVER, set()), "in the base": less("base", SERVER, "x explain wave 3 cut J: y"),
-             **{f"{k} missing": less("new", W3_INSTRUMENT, [e for e in grew["new"][W3_INSTRUMENT] if f" {k}:" not in e])
+             **{f"{k} missing": less("new", W3_INSTRUMENT, [e for e in grew["new"][W3_INSTRUMENT] if f" {k}:" not in e[0]])
                 for k in ("P5", "C1", "C2", "C3", "C4")},
              "pin": {**grew, "pins": {"x": 2}}, "no pin": {**grew, "pins": {}}})), (True, True, READS))
     case("explain wave 3 P7: w3-mutations-grew counts entries: NOT MET when a list is cut to three entries with its pin to match, "
@@ -9142,6 +9167,21 @@ def _self_test_wave3(case):
              "the pair": {**grew, "counts": {**grew["counts"], one_: (20, 21), two_: (20, 19)}},
              "a checker two cuts edit": less("counts", W3_CHECKERS[0], (20, 21)),
              "eleven": less("counts", W3_INSTRUMENT, (20, 31))}), READS)
+
+    def told(rule, good, broken: dict):
+        """(the verdict on `good`, the names in `broken` the rule calls MET or refuses without the words given)."""
+        verdicts = {name: (rule(obs), words) for name, (obs, words) in broken.items()}
+        return rule(good)[0], [name for name, ((met, text), words) in verdicts.items() if met or words not in text]
+    j, k, m = (f"explain wave 3 cut {c}: a case of {FEATURES_GEN}" for c in "JKM")      # the cuts that edit it here
+    case("explain wave 3 P7: w3-mutations-grew counts one new mutation for one cut: NOT MET, naming the cut and the script, when "
+         "one names the cases of two cuts and an unrelated one makes up the growth, or when three cuts share two; MET when a "
+         "mutation of each cut's own can be found, whichever comes first in the list",
+         lambda: (told(grew_rule, less("new", FEATURES_GEN, [[j, k], [j, m], [m]]), {
+             "one for two": (less("new", FEATURES_GEN, [[j, k], ["an unrelated case"], [m]]),
+                             "cut K, gen-features-page.py: each new mutation that names its case counts for another cut"),
+             "two for three": (less("new", FEATURES_GEN, [[j, k, m], [j, k, m], ["an unrelated case"]]),
+                               "cut M, gen-features-page.py: each new mutation")}),
+                  grew_rule(less("new", FEATURES_GEN, [[j, m], [k, j], [k]]))[0]), (READS, True))
 
     def fetched_names(**expects) -> list:
         with tempfile.TemporaryDirectory(prefix="w3-lists-") as td:
@@ -9161,7 +9201,7 @@ def _self_test_wave3(case):
          "of the list a name of its own, and one that names none; without the base commit it reads none of them",
          lambda: [fetched_names(gen_backlog_page=["first", "second"]), fetched_names(page_markup=["alone"], gen_backlog_page="one"),
                   type(_raised_by(lambda: fetch_w3_mutations(Ctx(REPO, REPO), present=lambda src, commit: False))).__name__],
-         [[["a case"], ["first", "second"]], [["alone"], ["one"]], "NotRun"])
+         [[[["a case"], [], []], [["first", "second"], [], []]], [[["alone"], [], []], [["one"], [], []]], "NotRun"])
 
     # ---- P8
     tray = "<p id=\"qbox\"></p>"
@@ -9170,10 +9210,13 @@ def _self_test_wave3(case):
             "page": "/t/features.html"}
     ways = {"no page": done, "a page without the tray": {**done, "before": W3_OLD_PAGE}, "a page with the tray": keep,
             **{w: {**keep, "marker": True} for w in W3_COMPOSER_WAYS}}
+    why = {"a page with the tray": "no tray to lift", "exit 3, a page without the tray": "brief-compose.py exited 3: no output",
+           "exit 0, no file": "brief-compose.py exited 0 and wrote no page",
+           "exit 0, a page without the tray": "brief-compose.py exited 0 and wrote a page without the Ask tray"}
+    ways.update({w: {**ways[w], "out": f"FAILED — {why[w]}; /t/features.html is kept as it was"} for w in why})
     lay = lambda name, **kw: {**ways, name: {**ways[name], **kw}}  # noqa: E731
     kept_at = lambda at: {**ways, **{w: {**ways[w], "page": at,  # noqa: E731
-                                         "out": f"FAILED — no tray; none here; {at} is kept as it was"}
-                                     for w in ("a page with the tray", *W3_COMPOSER_WAYS)}}
+                                         "out": f"FAILED — {why[w]}; none here; {at} is kept as it was"} for w in why}}
     exit3 = next(iter(W3_COMPOSER_WAYS))
     case("explain wave 3 P8: w3-keeps-tray-page is MET when a page with its tray is kept in every way to fail and one without is "
          "replaced and said, and NOT MET when a kept page changes or goes, the exit is 0, no `FAILED` line is printed, "
@@ -9188,16 +9231,28 @@ def _self_test_wave3(case):
     case("explain wave 3 P8: w3-keeps-tray-page wants the reason: NOT MET in any of the four kept ways on a bare `FAILED`, on one "
          "that says the page is kept and not why, or on one that says why and not that it is kept",
          lambda: _stay_met(w3_keeps_rule, ways, {
-             f"{w}: {out}": lay(w, out=out) for w in ("a page with the tray", *W3_COMPOSER_WAYS)
+             f"{w}: {out}": lay(w, out=out.replace("no tray", why[w])) for w in why
              for out in ("FAILED", "FAILED — ", "FAILED — kept as it was", "FAILED — /t/features.html is kept as it was",
-                         "FAILED — no tray to lift", "FAILED — no tray to lift; /t/features.html is not kept as it was",
-                         "FAILED — no tray to lift; kept as it was", "FAILED — no tray to lift; is kept as it was",
+                         "FAILED — no tray", "FAILED — no tray; /t/features.html is not kept as it was",
+                         "FAILED — no tray; kept as it was", "FAILED — no tray; is kept as it was",
                          "FAILED — ; /t/features.html is kept as it was", "FAILED — no tray; /t/other.html is kept as it was",
                          "FAILED — no tray; /t/features.html is kept as it was not")}), READS)
     case("explain wave 3 P8: w3-keeps-tray-page is MET at any path the page may have: one with a space, one with a `;`, and a "
          "reason with a `;` of its own",
          lambda: [w3_keeps_rule(kept_at("/t/my pages/features.html"))[0], w3_keeps_rule(kept_at("/t/x;features.html"))[0]],
          [True, True])
+    # Each stand-in outcome, and the reason the generator gives for the same outcome with its own check of it taken out.
+    unread = "[Errno 2] No such file or directory: '/t/.features-x/features.html'"
+    for way, name, other in (
+            (exit3, "a composer that exits 3 needs its exit code as the reason", why["exit 0, a page without the tray"]),
+            ("exit 0, no file", "a composer that writes no page needs the missing page as the reason", unread),
+            ("exit 0, a page without the tray", "a composer that writes a page without the tray needs that as the reason",
+             why["exit 0, no file"])):
+        case(f"explain wave 3 P8: w3-keeps-tray-page, {name}: NOT MET, naming the outcome, when the page is kept for "
+             "another reason",
+             lambda way=way, other=other: told(w3_keeps_rule, ways, {
+                 said: (lay(way, out=f"FAILED — {said}; /t/features.html is kept as it was"), f"{way}: exit 1, not 1 with")
+                 for said in (other, "no tray to lift")}), READS)
 
     def stand_in_leaves():
         """Per run of two stand-ins, one that writes and exits 0 and one that writes nothing and exits 3: the files in
@@ -9810,7 +9865,7 @@ def _w3_checker_cases(case):
         case("explain wave 3 C3: a checker's mutation newer than wave 3's base and older than the checkers' is not counted as new; "
              "read from the first base it is",
              lambda: (need(whole)["new"][anchors], need(attempt(lambda: fetched(bases=(first, first))))["new"][anchors]),
-             (grown[anchors], between[anchors] + grown[anchors]))
+             ([[e] for e in grown[anchors]], [[e] for e in between[anchors] + grown[anchors]]))
         absent = ("0" * 40, "1" * 40)
         case("explain wave 3 C3: w3-mutations-grew asks for both base commits: with either one absent from the history it is NOT RUN "
              "naming that one, and with both it goes on",

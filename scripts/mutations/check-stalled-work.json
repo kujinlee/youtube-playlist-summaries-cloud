@@ -3802,5 +3802,18 @@
     "expect": [
       "⛔ #1096: merges the snapshot could not read are a NOTE with the reason, beside the late merge it did see"
     ]
+  },
+  {
+    "name": "backlog #1103: the note names only the first of the late merges",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "gt.late_text(got[\"late\"]), \"age\"",
+        "gt.late_text(got[\"late\"][:1]), \"age\""
+      ]
+    ],
+    "expect": [
+      "#1103: two merges that no step names are both in the note"
+    ]
   }
 ]
