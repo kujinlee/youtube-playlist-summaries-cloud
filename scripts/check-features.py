@@ -1489,15 +1489,16 @@ expected-because: standard for a hosted multi-tenant service.
 
     # ── explain wave 3 ──────────────────────────────────────────────────────────────────────────
     def _reported(*cases):
-        """The lines `_report_case` prints for these cases, and the tally it keeps, neither of them the suite's own."""
+        """The lines `_report_case` prints for these cases, and the tally it keeps, neither of them the suite's own. Each
+        line is cut at `: got `: the mutation harness ends a red case's name at the last one in its line."""
         _own: list[bool] = []
         with contextlib.redirect_stdout(io.StringIO()) as _said:
             for _case in cases:
                 _report_case(*_case, _own)
-        return _said.getvalue().splitlines(), _own
+        return [_line.split(": got ") for _line in _said.getvalue().splitlines()], _own
     check("explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one the line it always did",
           _reported(("two boats", 2, 2), ("three boats", 2, 3)),
-          (["  ok     two boats", "  [FAIL] three boats: got 2 want 3"], [True, False]))
+          ([["  ok     two boats"], ["  [FAIL] three boats", "2 want 3"]], [True, False]))
 
     # Cut L: a project may keep no goal tree. Every world here is built whole, so no case reads this repository's
     # files (L8 reads copies of two of them).
