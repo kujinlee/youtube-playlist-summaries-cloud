@@ -106,8 +106,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "            if anchors and anchors in seen_anchors:",
-        "            if anchors and anchors in seen_anchors and False:"
+        "            if anchors in seen_anchors:",
+        "            if anchors in seen_anchors and False:"
       ]
     ],
     "expect": "an entry REPEATING another's edit anchors is refused"
@@ -760,7 +760,7 @@
     "name": "the before-control diagnostic goes back to slicing one merged string, so whichever stream is longer owns the window and the report stops saying why the control died",
     "edits": [
       [
-        "                              f\"CHECKED.\\n    {diagnostic_tail(so, se)}\")",
+        "                              f\"CHECKED.\\n    {failing_cases(so, se)}{diagnostic_tail(so, se)}\")",
         "                              f\"CHECKED.\\n    {out[-400:]}\")"
       ]
     ],
@@ -838,7 +838,7 @@
     "name": "the AFTER-control diagnostic goes back to slicing one merged string — the identical line to the before-control site, in the same function, and it had no entry",
     "edits": [
       [
-        "mutation. Treat this run as NOT \"\n                    f\"CHECKED.\\n    {diagnostic_tail(so, se)}\")",
+        "mutation. Treat this run as NOT \"\n                    f\"CHECKED.\\n    {failing_cases(so, se)}{diagnostic_tail(so, se)}\")",
         "mutation. Treat this run as NOT \"\n                    f\"CHECKED.\\n    {out[-400:]}\")"
       ]
     ],
@@ -5716,15 +5716,213 @@
     "expect": "⭐ #1065 r1: ...and with a SystemError, which is what Python 3.12 raises over a NUL"
   },
   {
-    "name": "backlog #1065 r1: a replacement that is not text is skipped by the home-path scan without a line",
+    "name": "backlog #1097: a record file of docs/marketplace/ is not declared",
     "file": "scripts/check-plan-code.py",
-    "edits": [["            if not isinstance(repl, str):\n                out.append(", "            if not isinstance(repl, str):\n                str("]],
-    "expect": "⭐ #1065 r1 CX-1: a REPLACEMENT that is not text -> rc 1, its home paths NOT CHECKED, the other problems printed"
+    "edits": [["\"wave-2-acceptance.md\", \"wave-3-acceptance.md\",\n        \"spend-log-wave-1", "\"wave-2-acceptance.md\",\n        \"spend-log-wave-1"]],
+    "expect": "⭐ #1097 on the real tree: each record file of docs/marketplace/ selects EXACTLY the one measured reader, check-canonical-source — wave-3-acceptance.md selected 77 manifests before"
   },
   {
-    "name": "backlog #1065 r1: an edit that is not a pair of texts is left unresolved without a line",
+    "name": "backlog #1097: a settings file of docs/marketplace/ is declared as a record",
     "file": "scripts/check-plan-code.py",
-    "edits": [["else 1\n                out.append(", "else 1\n                str("]],
-    "expect": "⭐ #1065 r1 CX-1: an edit that is not two texts is named as NOT RESOLVED, a find-text that is a number included"
+    "edits": [["for name in (\n        \"README.md\", ", "for name in (\n        \"components.json\", \"README.md\", "]],
+    "expect": "⛔ #1097 on the real tree: a settings, inventory or shipped file there, or a NEW one, is not declared: it keeps the ordinary rules, more than its known readers and every one of them"
+  },
+  {
+    "name": "backlog #1098: the loader does not check an entry's shape",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["            why = entry_shape_problem(e)\n", "            why = None\n"]],
+    "expect": "⭐ #1098: --mutate and the shard plan refuse a malformed entry by name, measuring and planning nothing"
+  },
+  {
+    "name": "backlog #1098: a refused entry is loaded all the same",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["texts (backlog #1098)\")\n                continue\n", "texts (backlog #1098)\")\n"]],
+    "expect": "⭐ #1098: an entry whose `edits` is missing, null, not a list or empty is refused by manifest and entry name"
+  },
+  {
+    "name": "backlog #1098: a refusal gives the entry's number where its name is good",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["{repr(e['name']) if named else position}", "{position}"]],
+    "expect": "⭐ #1098: an entry whose `edits` is missing, null, not a list or empty is refused by manifest and entry name"
+  },
+  {
+    "name": "backlog #1098: a refusal gives a name that is itself what is wrong",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["                named = isinstance(e, dict) and entry_shape_problem({**e, \"edits\": [[\"a\", \"b\"]]}) is None", "                named = isinstance(e, dict) and \"name\" in e"]],
+    "expect": "⭐ #1098: an entry with no name, or a name that is not text, is refused by its number"
+  },
+  {
+    "name": "backlog #1098: an entry that is not an object is not refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if not isinstance(entry, dict):\n        return f\"it is", "    if False:\n        return f\"it is"]],
+    "expect": "⭐ #1098: an entry that is not an object is refused by its number"
+  },
+  {
+    "name": "backlog #1098: an entry without a name is not refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if \"name\" not in entry:", "    if False:"]],
+    "expect": "⭐ #1098: an entry with no name, or a name that is not text, is refused by its number"
+  },
+  {
+    "name": "backlog #1098: a blank name is accepted",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if why or not entry[\"name\"].strip():", "    if why:"]],
+    "expect": "⭐ #1098: an entry with no name, or a name that is not text, is refused by its number"
+  },
+  {
+    "name": "backlog #1098: missing `edits` is not refused as missing",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if \"edits\" not in entry:", "    if False:"]],
+    "expect": "⭐ #1098: an entry whose `edits` is missing, null, not a list or empty is refused by manifest and entry name"
+  },
+  {
+    "name": "backlog #1098: `edits` that is not a list is not refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if not isinstance(edits, list):", "    if False:"]],
+    "expect": "⭐ #1098: an entry whose `edits` is missing, null, not a list or empty is refused by manifest and entry name"
+  },
+  {
+    "name": "backlog #1098: empty `edits` is accepted",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if not edits:\n        return \"`edits` is empty\"", "    if False:\n        return \"`edits` is empty\""]],
+    "expect": "⭐ #1098: an entry whose `edits` is missing, null, not a list or empty is refused by manifest and entry name"
+  },
+  {
+    "name": "backlog #1098: only the first edit of an entry is checked",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    for n, edit in enumerate(edits, 1):", "    for n, edit in enumerate(edits[:1], 1):"]],
+    "expect": "⭐ #1098: an edit that is not a list of exactly two is refused, a two-letter text and a two-key object included"
+  },
+  {
+    "name": "backlog #1098: a two-letter text or a two-key object passes as a pair",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if not isinstance(edit, list) or len(edit) != 2:", "        if len(edit) != 2:"]],
+    "expect": "⭐ #1098: an edit that is not a list of exactly two is refused, a two-letter text and a two-key object included"
+  },
+  {
+    "name": "backlog #1098: an edit of one or three members passes as a pair",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if not isinstance(edit, list) or len(edit) != 2:\n            return", "        if not isinstance(edit, list):\n            return"]],
+    "expect": "⭐ #1098: an edit that is not a list of exactly two is refused, a two-letter text and a two-key object included"
+  },
+  {
+    "name": "backlog #1098: a find text is not checked",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        why = _text(f\"the find text of edit {n}\", edit[0]) or _text(", "        why = _text("]],
+    "expect": "⭐ #1098: a find text or a replacement that is not text is refused, naming which"
+  },
+  {
+    "name": "backlog #1098: a replacement is not checked",
+    "file": "scripts/check-plan-code.py",
+    "edits": [[" or _text(f\"the replacement of edit {n}\", edit[1])\n", "\n"]],
+    "expect": "⭐ #1098: a find text or a replacement that is not text is refused, naming which"
+  },
+  {
+    "name": "backlog #1098: a member that is not text is not refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if not isinstance(value, str):\n            return f\"{what} is", "        if False:\n            return f\"{what} is"]],
+    "expect": "⭐ #1098: a find text or a replacement that is not text is refused, naming which"
+  },
+  {
+    "name": "backlog #1098: a text UTF-8 cannot encode is accepted",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["            return f\"{what} cannot be encoded as UTF-8\"", "            return None"]],
+    "expect": "⭐ #1098: a text UTF-8 cannot encode is refused, in a find text, a replacement or a name, and the refusal prints"
+  },
+  {
+    "name": "backlog #1098: a manifest that is not a list is read as one",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if not isinstance(entries, list) or not entries:", "        if not entries:"]],
+    "expect": "#1098: a manifest that is not a list is refused by its name, an object with entries in it included"
+  },
+  {
+    "name": "backlog #1090: the control report does not name the failing cases",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["NOT \"\n                              f\"CHECKED.\\n    {failing_cases(so, se)}{", "NOT \"\n                              f\"CHECKED.\\n    {"]],
+    "expect": "⭐ #1090: a failed control names each failing case the tail drops, from both streams, ahead of the tail"
+  },
+  {
+    "name": "backlog #1090: the re-control report does not name the failing cases",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["NOT \"\n                    f\"CHECKED.\\n    {failing_cases(so, se)}{", "NOT \"\n                    f\"CHECKED.\\n    {"]],
+    "expect": "⭐ #1090: ...and it names a failing case the tail drops, ahead of the tail"
+  },
+  {
+    "name": "backlog #1090: a failure printed on stderr is not read",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(stdout + \"\\n\" + stderr).splitlines()", "stdout.splitlines()"]],
+    "expect": "⭐ #1090: a failed control names each failing case the tail drops, from both streams, ahead of the tail"
+  },
+  {
+    "name": "backlog #1090: an indented failure line is not found",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(raw.strip() for raw in", "(raw for raw in"]],
+    "expect": "⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is"
+  },
+  {
+    "name": "backlog #1090: a failure after the seed's label is not found",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(?:\\[under PYTHONHASHSEED=\\d+\\] )?(?:", "(?:"]],
+    "expect": "#1090: under a seed the first stderr line carries the seed's label, and its failure is still found"
+  },
+  {
+    "name": "backlog #1090: the ✗ form is not found",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(?:\\[FAIL\\]|✗|❌|", "(?:\\[FAIL\\]|❌|"]],
+    "expect": "⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is"
+  },
+  {
+    "name": "backlog #1090: the ❌ form is not found",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["|✗|❌|(", "|✗|("]],
+    "expect": "⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is"
+  },
+  {
+    "name": "backlog #1090: the `row N: FAIL` form is not found",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(?:row \\d+: )?FAIL(?:ED)?\\b", "FAIL(?:ED)?\\b"]],
+    "expect": "⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is"
+  },
+  {
+    "name": "backlog #1090: the FAILED form is not found",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["FAIL(?:ED)?\\b)\")", "FAIL\\b)\")"]],
+    "expect": "⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is"
+  },
+  {
+    "name": "backlog #1090: a word that only begins with FAIL is taken for a failure",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(?:ED)?\\b)\")", "(?:ED)?)\")"]],
+    "expect": "⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is"
+  },
+  {
+    "name": "backlog #1090: a suite with no failure line gets an empty list",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if not lines:\n        return \"\"\n    shown", "    shown"]],
+    "expect": "#1090: a suite that printed no failure line adds nothing to its tail"
+  },
+  {
+    "name": "backlog #1090: the list has no limit",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["for t in lines[:limit]]", "for t in lines]"]],
+    "expect": "⭐ #1090: the list stops at its limit and says how many were left out, and at the limit it says nothing"
+  },
+  {
+    "name": "backlog #1090: the list does not say how many were left out",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if len(lines) > limit:\n        shown", "    if False:\n        shown"]],
+    "expect": "⭐ #1090: the list stops at its limit and says how many were left out, and at the limit it says nothing"
+  },
+  {
+    "name": "backlog #1090: a long failure line is not cut",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["{t[:width]}{", "{t}{"]],
+    "expect": "#1090: a failure line longer than the width is cut and marked, one at the width is whole"
+  },
+  {
+    "name": "backlog #1090: a line at the width is marked as cut",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if len(t) > width else ''", "if len(t) >= width else ''"]],
+    "expect": "#1090: a failure line longer than the width is cut and marked, one at the width is whole"
   }
 ]
