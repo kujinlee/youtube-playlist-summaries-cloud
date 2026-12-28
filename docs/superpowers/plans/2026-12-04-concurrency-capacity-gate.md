@@ -1109,7 +1109,7 @@ self-test's `PATH` is the fixture's bin directory plus `git`'s directory only, r
 
 | Edit | Case |
 |---|---|
-| the `flock` call is removed | row 3 |
+| the `flock` call is removed | `T4 fold M1` |
 | the decision uses the runs list read before the lock | row 14 |
 | live reservations are not added to the count | row 2 |
 | `>= 600` becomes `> 600` | row 5 |
