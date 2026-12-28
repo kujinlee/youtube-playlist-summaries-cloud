@@ -3963,5 +3963,16 @@
       ]
     ],
     "expect": "explain wave 3 C4: WAVE3_REQUIRED holds the nine targets of the checkers, and WAVE3_CUTS cut L's one script and cut N's three; any one taken out is named"
+  },
+  {
+    "name": "the port finder of the wave-3 acceptance cases asks again without a bound",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                for _ in range(20):\n                    port = source()\n",
+        "                while True:\n                    port = source()\n"
+      ]
+    ],
+    "expect": "explain wave 3: a source that only repeats a port already handed out ends these runs' port finder in NotRun after 20 tries, and the next run can ask"
   }
 ]

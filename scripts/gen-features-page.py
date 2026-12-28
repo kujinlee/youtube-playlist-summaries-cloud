@@ -2297,18 +2297,20 @@ def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
         return len(nodes) > 30, [n.slug for n in nodes if not _band_agrees(frag[n.slug], placed[n.slug])]
 
     # A node that claims and inherits no area, and has no row placed under it by an `epic:`, carries the sentence instead
-    # of a count (the rule is written out here, not asked of `claims_no_area`), and each counted row's severity is the
-    # one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open rows
+    # of a count (the rule is written out here, not asked of `claims_no_area`), and no other gap text, in the index line
+    # and in the heading. Each counted row's severity is the one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open rows
     # its heading and index line count, and the headings add up to the backlog's own open rows, so rows lost alike from
     # the band and the count are seen: no other case gives the card renderer real row text.
     def counts(nodes, rows, frag, placed, lines) -> tuple:
-        parents = by_slug(nodes)
+        parents, page = by_slug(nodes), render(nodes, frag, built_at="2001-01-01T00:00")
+        said = lambda html: re.findall(r'<span class="gaps[^"]*">([^<]*)</span>', html)
+        head = lambda n: _found(re.search(rf'id="{frag_id(n.slug)}"[^>]*>\s*<summary.*?</summary>', page, re.S), 0)
         bad = [n.slug for n in nodes
-               if (gap_label(open_gaps(frag[n.slug]), order)
+               if not said(lines[n.slug]) == said(head(n))
+               == [gap_label(open_gaps(frag[n.slug]), order)
                    if n.areas or inherits_area(n, parents) or frag[n.slug]["backlog"]
-                   else "claims no area — gaps not counted") not in lines[n.slug]]
+                   else "claims no area — gaps not counted"]]
         sevless = [e["label"] for n in nodes for e in open_gaps(frag[n.slug]) if e["label"].split()[1] != e.get("sev")]
-        page = render(nodes, frag, built_at="2001-01-01T00:00")
         return len(nodes) > 30, bad + gap_disagreements(page, order), g7_refusal(page, rows), sevless[:3]
 
     # `counts` derives WHICH nodes carry the sentence through `inherits_area`, the predicate under test. `no_area` asks it
@@ -2760,11 +2762,13 @@ def _self_test_body() -> int:
                             "adrs: 0003\n")
     _na_ix, _na_page = render_index(_na, {}, _order), render(_na, {})
     _na_head = _found(re.search(r'id="goal-recall"[^>]*>\s*<summary.*?</summary>', _na_page, re.S), 0)
+    # A row an `epic:` placed on the node, closed here, turns the sentence into a count.
+    _na_placed = render_index(_na, {"recall": {"backlog": [_g(8, "🟡", closed=True)]}}, _order)
     check("index: a node claiming and inheriting no area says so",
           ("claims no area — gaps not counted" in _na_ix, "0 gaps" in _na_ix,
            "claims no area — gaps not counted" in _na_head, "0 gaps" in _na_head,
-           _parses(_na_ix), _parses(_na_page)),
-          (True, False, True, False, True, True))
+           _parses(_na_ix), _parses(_na_page), re.findall(r'<span class="gaps[^"]*">([^<]*)</span>', _na_placed)),
+          (True, False, True, False, True, True, ["0 gaps"]))
 
     _inh, _ = parse_features("## GOALS\n### parent\nstate: built\nfor: P.\nareas: (worker)\n"
                              "#### child\nstate: built\nfor: C.\n##### grandchild\nstate: built\nfor: G.\n")

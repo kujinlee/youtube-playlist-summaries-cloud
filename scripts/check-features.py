@@ -3,7 +3,7 @@
 
     python3 scripts/check-features.py             # validate the living tree
     python3 scripts/check-features.py --goal-tree # the same, and refuse if a goal-tree file is missing
-    python3 scripts/check-features.py --self-test # 156 cases against synthetic trees
+    python3 scripts/check-features.py --self-test # 157 cases against synthetic trees
 
 A project may keep no goal tree. With neither `docs/goal-threads.md` nor `docs/goal-tree-answers.json` there, their
 names are not checked and the run says so. With one of the two, the missing one is refused.
@@ -1200,6 +1200,10 @@ expected-because: standard for a hosted multi-tenant service.
              "###c\nfor: C.\n### d\nfor: D.\n## U\n\nslug: u\nwas: v\n\nfor: U.\n### e\nfor: E.\n")],
            len(_one("### a\nfor: A.\n#### b\nfor: B.\n")[0]), _one("### a\nfor: A.\n#### b\nfor: B.\n")[0][0].parent),
           ([(True, [], [])] * 2, 2, None))
+    _next, _np = parse_features("## A\nslug: a\nfor: A.\n### b\nfor: B.\n## C\n### d\nfor: D.\n")
+    check("grammar: a new trunk starts without the parents of the one before",
+          ([(n.slug, n.trunk, n.parent) for n in _next], _np),
+          ([("a", "A", None), ("b", "A", "a"), ("d", "C", None)], []))
     check("grammar: slug under a node is refused",
           [any("only a trunk" in p for p in parse_features(src)[1]) for src in
            ("# F\n## PRODUCT\n### x\nfor: X.\nslug: y\n",

@@ -1533,5 +1533,27 @@
    ]
   ],
   "expect": "the page's backlog band lists exactly the rows match_rows places, for every node"
+ },
+ {
+  "name": "a counted node also says that its gaps are not counted, in the index line and in the heading",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "{esc(gap_label(gaps, order))}</span>'",
+    "{esc(gap_label(gaps, order))}</span>' + (\n        f'<span class=\"gaps none\">{esc(NO_AREA)}</span>' if n.slug == \"summarise-a-playlist\" else \"\")"
+   ]
+  ],
+  "expect": "over the REAL tree, every index line's count is the card's own open-row count, by severity"
+ },
+ {
+  "name": "a node with no area whose rows were placed by an `epic:` is still told that its gaps are not counted",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "inherits_area(n, nodes_by_slug) and not band",
+    "inherits_area(n, nodes_by_slug)"
+   ]
+  ],
+  "expect": "index: a node claiming and inheriting no area says so"
  }
 ]

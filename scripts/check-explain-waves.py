@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 408 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 409 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -4269,7 +4269,7 @@ W3_SUITE_LISTS: dict = {
         ),
     },
     "scripts/check-features.py": {
-        "written": 156,
+        "written": 157,
         "not_run": (
             "a decorated row inside a copy of the REAL `## Items` table fails the gate, naming it",
             "explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this "
@@ -4344,6 +4344,7 @@ W3_SUITE_LISTS: dict = {
             "grammar: a skipped level is refused",
             "grammar: a trunk slug makes a level-2 node",
             "grammar: a slugless trunk yields no node",
+            "grammar: a new trunk starts without the parents of the one before",
             "grammar: slug under a node is refused",
             "grammar: a duplicate was line is refused",
             "rules: a stateless node needs no fragment",
@@ -9950,12 +9951,15 @@ def _w3_accept_cases(case):
         d = Path(tmp).resolve()
         handed, handing = set(), threading.Lock()
 
-        def unshared():
+        def unshared(source=free_port):
             """A free port that no other run here was handed: each is let go again until its server binds it."""
             with handing:
-                port = next(p for p in iter(free_port, None) if p not in handed)
-                handed.add(port)
-                return port
+                for _ in range(20):
+                    port = source()
+                    if port not in handed:
+                        handed.add(port)
+                        return port
+            raise NotRun("20 free ports in a row were already handed to another run")
         accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")), find_port=unshared)
         busy_port = held.enter_context(_standin_serve(d)).port
         full = d / "full"
@@ -10072,6 +10076,24 @@ def _w3_accept_cases(case):
              "serves on that one",
              lambda: (asked, sorted({urllib.parse.urlsplit(u).port for u, _ in urls})),
              ([busy_port, LIVE_PORT, free], [free]))
+        def repeated():
+            """(how `unshared` ends over a source that only repeats a port already handed out, how often it asked, whether
+            it still holds the lock). The source gives up after 100, so a finder with no bound ends too."""
+            tries = []
+
+            def same():
+                tries.append(free)
+                if len(tries) > 100:
+                    raise LookupError("asked more than 100 times")
+                return free
+            try:
+                ended = unshared(same)
+            except Exception as e:  # noqa: BLE001 — the kind and the words are what the case reads
+                ended = _raised(e)
+            return ended, len(tries), handing.locked()
+        case("explain wave 3: a source that only repeats a port already handed out ends these runs' port finder in NotRun after "
+             "20 tries, and the next run can ask",
+             repeated, ("RAISED NotRun: 20 free ports in a row were already handed to another run", 20, False))
         case("explain wave 3: accepted, not met, not run or interrupted, the acceptance leaves no server on its port and no "
              "HOME, while the folder the caller named stays; nor does a world refused or only partly built leave a HOME",
              lambda: (len(ports), [p for p in ports if socket_answers(p)], got["interrupted"].rc,
