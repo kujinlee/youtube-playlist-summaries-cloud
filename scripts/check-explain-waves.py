@@ -4251,13 +4251,15 @@ def _twice(names) -> list:
 
 def _suite_read(out: str, own: dict, counted: bool) -> tuple:
     """(the cases a suite ran, those it says are NOT RUN, what is wrong with its output whatever its lists hold). Its last
-    line is a total that reads n/n, and n is the number of distinct cases that RAN: one NOT RUN is left out of it and
-    counted on a line of its own, `<k> cases NOT RUN`. When `counted`, there is exactly one such line and k is the number
-    of cases named NOT RUN; else there is none. Each of those has a reason. No case failed, no traceback, no name printed
-    or listed twice. Lines are known by how they open, never by a word in them: a case's name may hold any."""
+    line is a total that reads n/n and nothing else (a case's name may end like one), and n is the number of distinct
+    cases that RAN: one NOT RUN is left out of it and counted on a line of its own, `<k> cases NOT RUN`. When `counted`,
+    there is exactly one such line and k is the number of cases named NOT RUN; else there is none. Each of those has a
+    reason. No case failed, no traceback, no name printed or listed twice. Lines are known by how they open, never by a
+    word in them: a case's name may hold any."""
     ran, told = W3_OK_LINE.findall(out), _not_run_told(out, own["not_run"])
     lines, skipped = [ln.strip() for ln in out.splitlines()], [name for name, _ in told]
-    said = [] if _passed(out) == len(set(ran)) else [f"its last line is `{_tail(out)}`, for {len(set(ran))} cases that ran"]
+    alone = PASS_LINE_RE.fullmatch(_tail(out))
+    said = [] if alone and _passed(out) == len(set(ran)) else [f"its last line is `{_tail(out)}`, for {len(set(ran))} cases that ran"]
     counts = [ln for ln in lines if NR_COUNT.match(ln)]
     if counts != ([f"{len(told)} cases NOT RUN"] if counted else []):
         said.append(f"{', '.join(f'`{c}`' for c in counts) or 'no `<k> cases NOT RUN` line'}, for {len(told)} named")
@@ -9081,6 +9083,7 @@ def _w3_checker_cases(case):
              "a file gone": (in_world(after=()), "a file gone: a"),
              "no list": (in_world(own={}), "no list is written for scripts/check-anchors.py")})), (False, True, CLEAN))
 
+    like = ("one", "two", "case 3/3 passed")
     case("explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is "
          "the number of distinct cases that ran, those NOT RUN left out",
          lambda: named(world_rule, in_world(), {
@@ -9088,7 +9091,9 @@ def _w3_checker_cases(case):
              "NOT RUN counted in": (in_world(total="4/4 self-test cases passed\n"), "its last line is `4/4 self-test cases passed`"),
              "one fewer": (in_world(total="2/2 passed\n"), "its last line is `2/2 passed`"),
              "no total": (in_world(total=""), "its last line is `1 cases NOT RUN`, for 3"),
-             "on exit 0": (in_world(rc=0, missing=(), own=empty, total="3/4 passed\n"), "its last line is `3/4 passed`")}), CLEAN)
+             "on exit 0": (in_world(rc=0, missing=(), own=empty, total="3/4 passed\n"), "its last line is `3/4 passed`"),
+             "no total, a case named like one": (in_world(rc=0, names=like, missing=(), own={
+                 anchors: {**empty[anchors], "must_run": like}}, total=""), "its last line is `  ok     case 3/3 passed`, for 3")}), CLEAN)
     case("explain wave 3 C3: a suite in the world that exits 4 is NOT MET, naming it, unless exactly one `<k> cases NOT RUN` line "
          "says how many it named and each has a reason; one that exits 0 prints neither kind of line",
          lambda: named(world_rule, in_world(), {
@@ -9204,6 +9209,9 @@ def _w3_checker_cases(case):
          lambda: named(here_rule, here(), {
              "37 of 38": (here(total="37/38 passed\n"), "its last line is `37/38 passed`, for 38 cases that ran"),
              "another total": (here(total="39/39 passed\n"), "its last line is `39/39 passed`"),
+             "no total, a case named like one": (here([*many[:-1], "case 38/38 passed"], total=""),
+                                                 "its last line is `  ok     case 38/38 passed`, for 38"),
+             "no total, a note that ends like one": (here(total="note: 38/38 passed\n"), "its last line is `note: 38/38 passed`"),
              "NOT RUN": (here(extra_line="NOT RUN: case 9 — gone\n"), "NOT RUN here: case 9"),
              "a count": (here(count="1 cases NOT RUN\n"), "`1 cases NOT RUN`, for 0 named"),
              "[FAIL]": (here(extra_line="  [FAIL] case 4: got 1 want 2\n"), "a failure line: [FAIL] case 4"),

@@ -3570,8 +3570,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "if _passed(out) == len(set(ran)) else",
-        "if _passed(out) else"
+        "and _passed(out) == len(set(ran)) else",
+        "and _passed(out) else"
       ]
     ],
     "expect": "explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is the number of distinct cases that ran, those NOT RUN left out"
@@ -3817,5 +3817,19 @@
       ]
     ],
     "expect": "explain wave 3 C4: w3-goal-tree-step is NOT MET, naming the state, when the command without a file exits another code than 2, crashes, or names a missing file on no refusal line of its own or on two; and when it crashes with both files there"
+  },
+  {
+    "name": "explain wave 3 checkers r2 CX2-1: a last line that only ends like a total is read as one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "PASS_LINE_RE.fullmatch(_tail(out))",
+        "PASS_LINE_RE.search(_tail(out))"
+      ]
+    ],
+    "expect": [
+      "explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is the number of distinct cases that ran, those NOT RUN left out",
+      "explain wave 3 C3: a suite here is NOT MET, naming it, on a total that is not n/n for the cases it ran, a NOT RUN line or count, a failure line in either form, or a traceback set in"
+    ]
   }
 ]
