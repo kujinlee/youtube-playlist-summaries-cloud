@@ -2848,7 +2848,7 @@ console.log(JSON.stringify(REP));
             saved = os.environ.get("HOME")
             os.environ["HOME"] = home
             try:
-                return [str(home_path(t)) for t in ("~/a.html", "/b/~/c.html", "d.html")]
+                return [str(p) for p in (home_path("~/a.html"), home_path("/b/~/c.html"), home_path("d.html"))]
             finally:
                 os.environ.pop("HOME") if saved is None else os.environ.update(HOME=saved)
         case("home_path: a leading ~ is the home folder of the moment, and any other path stays as given",
