@@ -3,7 +3,7 @@
 
     python3 scripts/check-features.py             # validate the living tree
     python3 scripts/check-features.py --goal-tree # the same, and refuse if a goal-tree file is missing
-    python3 scripts/check-features.py --self-test # 143 cases against synthetic trees
+    python3 scripts/check-features.py --self-test # 146 cases against synthetic trees
 
 A project may keep no goal tree. With neither `docs/goal-threads.md` nor `docs/goal-tree-answers.json` there, their
 names are not checked and the run says so. With one of the two, the missing one is refused.
@@ -658,6 +658,11 @@ def no_goal_tree_words() -> str:
 
 
 def main() -> int:
+    unknown = [a for a in sys.argv[1:] if a not in ("--self-test", "--goal-tree")]
+    if unknown:
+        print(f"CANNOT RUN — unknown argument {', '.join(unknown)}: this script takes `--goal-tree` or `--self-test`. "
+              f"Treat this as NOT RUN.", file=sys.stderr)
+        return 2
     if "--goal-tree" in sys.argv:
         missing = [str(p) for p in (GOAL_THREADS, ANSWERS) if not p.exists()]
         if missing:
@@ -689,7 +694,8 @@ def main() -> int:
         return 2
     problems += adr_problems(nodes, known_adrs)
     problems += check_cross(nodes, None if not areas else areas)
-    kept = goal_tree_kept()
+    # `--goal-tree` has both files read whatever is there by now: one that has gone since the test above is refused.
+    kept = "--goal-tree" in sys.argv or goal_tree_kept()
     try:
         # The threads file is read by G9 only when a node carries `done:` — the guard is `done_problems'` —
         # and by G2 (goal node tree Task 13) on every run where a goal tree is kept, after G9 and through the
@@ -1497,15 +1503,16 @@ expected-because: standard for a hosted multi-tenant service.
     # files (L8 reads copies of two of them).
     _LINK = "a link to nothing"
     _THREADS, _ANSWERS = "## GOAL row-the-boats\n- fix · PR #1 · x\n", '{"answers": []}'
-    def _drive_world(features: str, backlog: str, threads: str | None, answers: str | None, *flags: str,
-                     live: tuple[str, ...] = ()):
+    def _drive_world(features: str | None, backlog: str | None, threads: str | None, answers: str | None, *flags: str,
+                     live: tuple[str, ...] = (), kept: bool | None = None):
         """`main` in a folder of its own, given `flags`. `threads` and `answers` are the two goal-tree files' text;
         None leaves the file out and `_LINK` puts a dangling link there. The paths named in `live` stay this
-        repository's own. Returns (exit code, the lines on stdout, the lines on stderr without the folder's path)."""
+        repository's own. `kept`, when given, is what `goal_tree_kept` answers. Returns (exit code, the lines on
+        stdout, the lines on stderr without the folder's path)."""
         _g = globals()      # bound HERE: check-main-drivable reads a rebind in the function that calls main
         _names = {"FEATURES": "features.md", "BACKLOG": "backlog.md", "DOCS_DIR": "", "ADR_DIR": "adr",
                   "GOAL_THREADS": "goal-threads.md", "ANSWERS": "goal-tree-answers.json"}
-        _keep, _argv = {k: _g[k] for k in _names}, sys.argv
+        _keep, _argv = {k: _g[k] for k in (*_names, "goal_tree_kept")}, sys.argv
         with tempfile.TemporaryDirectory() as _td:
             _d = pathlib.Path(_td) / "docs"
             for _sub in ("adr", "superpowers/specs", "superpowers/plans"):
@@ -1517,6 +1524,8 @@ expected-because: standard for a hosted multi-tenant service.
                 elif _text is not None:
                     (_d / _file).write_text(_text, encoding="utf-8")
             _g.update({k: _d / v for k, v in _names.items() if k not in live})
+            if kept is not None:
+                _g["goal_tree_kept"] = lambda: kept
             sys.argv = ["check-features.py", *flags]
             _out, _err = io.StringIO(), io.StringIO()
             try:
@@ -1578,7 +1587,13 @@ expected-because: standard for a hosted multi-tenant service.
            *[(2, [], 1, True, ["docs/goal-threads.md", "docs/goal-tree-answers.json"], False)] * 2])
     # A copied `done:` line would be L4's refusal; the nodes that lean on a document alone have none in the copy, so
     # the copy is read beside this repository's own `docs/`.
-    _here = re.sub(r"(?m)^done:.*\n", "", FEATURES.read_text(encoding="utf-8"))
+    def _no_done(text):
+        """The feature tree `text` without its `done:` lines, the last line too when no newline ends it."""
+        return re.sub(r"(?m)^done:.*\n?", "", text)
+    check("explain wave 3 cut L: the copy of L8 loses each `done:` line, also one that ends the file with no newline",
+          [_no_done("### a\ndone: x\nfor: A.\n"), _no_done("### b\nfor: B.\ndone: y")],
+          ["### a\nfor: A.\n", "### b\nfor: B.\n"])
+    _here = _no_done(FEATURES.read_text(encoding="utf-8"))
     _rc8, _out8, _ = _drive_world(_here, BACKLOG.read_text(encoding="utf-8"), None, None,
                                    live=("DOCS_DIR", "ADR_DIR"))
     check("explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so",
@@ -1594,6 +1609,19 @@ expected-because: standard for a hosted multi-tenant service.
     check("explain wave 3 cut L: L10 with both files the same run prints the same fault and no note",
           [_drive_world(*_twice_boats, _THREADS, _ANSWERS), _drive_world(*_twice_ports, _THREADS, _ANSWERS)],
           [(1, [], f) for f in _faults])
+    # The files can go between the flag's own test and the later one, so the flag alone must have both read.
+    _strays = [_drive_world(*_one, t, a, "--goal-tree", kept=False)
+               for t, a in ((_THREADS.replace("row-the-boats", "sink-the-boats"), _ANSWERS),
+                            (_THREADS, '{"answers": [{"key": "goal:burn-the-boats"}]}'))]
+    check("explain wave 3 cut L: L11 with `--goal-tree` both files are read, even when no goal tree is said to be kept",
+          [(rc, out, len(err), [n for n in ("sink-the-boats", "burn-the-boats") if n in err[-1]] if err else [])
+           for rc, out, err in _strays],
+          [(1, [], 2, ["sink-the-boats"]), (1, [], 2, ["burn-the-boats"])])
+    check("explain wave 3 cut L: L12 an argument that is not known is refused by name, before any file is read",
+          [_drive_world(*_one, None, None, "--goaltree"), _drive_world(*_one, None, None, "--goal-tree=1"),
+           _drive_world(None, None, None, None, "--goal-tree", "--goaltree")],
+          [(2, [], [f"CANNOT RUN — unknown argument {a}: this script takes `--goal-tree` or `--self-test`. Treat this "
+                    "as NOT RUN."]) for a in ("--goaltree", "--goal-tree=1", "--goaltree")])
 
     print(f"\n{sum(tally)}/{len(tally)} self-test cases passed")
     return 0 if all(tally) else 1

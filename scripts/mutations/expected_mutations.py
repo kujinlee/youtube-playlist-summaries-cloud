@@ -2078,9 +2078,9 @@ EXPECTED_MUTATIONS = {
     # (the ` ·` separator, or a `<date> "` head); six variants of `_PRIORITY_ATTEMPT`, each killed by a named table row.
     # ⟳ 2026-12-20, explain wave 2 Task 7 (cut E): 79 -> 81 — two mutants moved from the generator's manifest with
     # its node_slugs: settled_slugs accepting former slugs, and main's no-node CANNOT RUN removed.
-    # ⟳ 2026-12-27, explain wave 3 checkers Task 2 (cut L): 81 -> 94 — twelve on a run with no goal tree (when one is
+    # ⟳ 2026-12-27, explain wave 3 checkers Task 2 (cut L): 81 -> 96 — fourteen on a run with no goal tree (when one is
     # kept, the two skipped reads, what each run says, `--goal-tree`), one on the line for a passed case; 1 re-anchored.
-    "scripts/check-features.py": 94,
+    "scripts/check-features.py": 96,
     # ⟳ 2026-09-07. Second of PR #247's four. Its `--self-test` printed `❌ {label}` — no
     # `[FAIL] ` prefix and no `: got ` — so all six mutations first reported CRASH with zero
     # parseable failure lines, indistinguishable from no coverage. Contract (1) was fixed

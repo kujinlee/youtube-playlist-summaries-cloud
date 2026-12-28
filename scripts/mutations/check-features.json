@@ -1087,5 +1087,27 @@
       ]
     ],
     "expect": "explain wave 3 cut L: L10 with both files the same run prints the same fault and no note"
+  },
+  {
+    "name": "explain wave 3 cut L: with `--goal-tree` the files are not read when no goal tree is said to be kept",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "\"--goal-tree\" in sys.argv or goal_tree_kept()",
+        "goal_tree_kept()"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L11 with `--goal-tree` both files are read, even when no goal tree is said to be kept"
+  },
+  {
+    "name": "explain wave 3 cut L: an argument that is not known is ignored",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if unknown:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut L: L12 an argument that is not known is refused by name, before any file is read"
   }
 ]
