@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 353 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 354 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -5380,6 +5380,10 @@ def _self_test_body() -> int:
          lambda: (lambda w: (w["rc"], w["made"]))(_root_run("pages", ("--out", "<w>/elsewhere/p.html"),
                                                            prep=_dir_at("pages")))
          == (0, ["elsewhere", "elsewhere/p.html"]))
+    case("backlog #1085: a ~ that no shell expanded is the home folder in --out: the page is written there, the run "
+         "names it there, and no folder named ~ is made where the command ran",
+         lambda: (lambda w: (w["rc"], w["wrote"], w["made"]))(_root_run(None, ("--out=~/y.html",)))
+         == (0, "<w>/home/y.html", ["home/y.html"]))  # not-a-home-escape: a path in the case's own temporary folder
     case("explain wave 2 Task 11 behaviour 6, the generator's half: --print-out prints the path a run with no --out "
          "writes — under EXPLAINER_SERVE_ROOT when set, under <HOME>/explainers when not — and writes nothing",
          lambda: [(lambda p: (p["rc"], p["out"].strip(), p["made"]))(_root_run(s, ("--print-out",), prep=m))
@@ -5774,9 +5778,15 @@ def _compose(fragment_path: str, out: pathlib.Path, *source: str) -> subprocess.
          "--out", str(out), *source], capture_output=True, text=True)
 
 
+def _home_path(text: str) -> pathlib.Path:
+    """A path given to an option. A shell leaves the `~` of `--out=~/x.html` as it is, so it is expanded here. A copy of
+    `gen-features-page.py`'s: it is one standard library call, and no module both scripts import is about options."""
+    return pathlib.Path(os.path.expanduser(text))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=pathlib.Path, default=None,
+    ap.add_argument("--out", type=_home_path, default=None,
                     help=f"where to write (default: <EXPLAINER_SERVE_ROOT, else ~/explainers>/{PAGE_NAME} — "
                          "brief-compose.py's served_root, read when this runs)")
     ap.add_argument("--print-out", action="store_true",

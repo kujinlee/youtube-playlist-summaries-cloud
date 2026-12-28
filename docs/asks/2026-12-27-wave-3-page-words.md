@@ -23,3 +23,8 @@ fault is already known and has its own fix (backlog #1091): the row and section 
 **Decide:** are the page's own words right for a new project?
 - Yes, they are true and clear enough [recommended]
 - No, some are wrong or unclear (say which)
+
+## Answer
+A — yes, true and clear. The owner answered on a selection card on 2026-12-27 at about 10:45; the card linked the page
+and said this choice records that they had read it and accepted its words. The one stray group, "How a node is
+written", is removed by its own fix (backlog #1091).
