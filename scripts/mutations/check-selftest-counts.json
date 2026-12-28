@@ -1516,5 +1516,31 @@
     "expect": [
       "⭐ backlog #1033 r3: the places outside the self-test that print, by function, are these and no others"
     ]
+  },
+  {
+    "name": "backlog #1095: the self-test's helper `once_ready` does not wait, so a suite's time limit begins before it is ready",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                        while not (root / f\"{name}.ready\").exists() and time.monotonic() < until:\n                            time.sleep(0.02)\n                        was_ready.append((root / f\"{name}.ready\").exists())\n",
+        "                        was_ready.append(time.monotonic() < until)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1029: a TIMED-OUT suite's verdict carries what it printed on each stream before the kill"
+    ]
+  },
+  {
+    "name": "backlog #1095 r1: a suite is given three times the time limit that was asked for",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        out, err = proc.communicate(timeout=timeout)\n",
+        "        out, err = proc.communicate(timeout=timeout * 3)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1095: a suite is given the time limit that was asked for, no more and no less"
+    ]
   }
 ]

@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5081 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-28T06:39:58Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "5078191b24247ea9b78e726ecac2b00589354c09",
+  "intrusions": [],
+  "loosening_answers": {
+    "4c1a7d85f56d": "not a loosening",
+    "5e3840888ef7": "finding",
+    "951d9bfadf94": "not a loosening",
+    "a30f25179c08": "finding",
+    "be51b8542c39": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-timing-cases-1082-r2-codex.txt",
+  "reason": "5081 chars",
+  "refused": false,
+  "review": "timing-cases-1082-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-28T06:36:33Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/timing-cases-1082"
+}
