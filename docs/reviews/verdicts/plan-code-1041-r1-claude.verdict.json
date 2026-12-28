@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/plan-code-1041-r1-claude.md": "100644 8efc3bfc2a31e36dfb612cc0d69707821b0affe3",
+    "docs/reviews/codex/plan-code-1041-r1-codex.md": "100644 4b29ce48aac8395272af8bb1a614afb515383673",
+    "docs/reviews/verdicts/plan-code-1041-r1-codex.verdict.json": "100644 b7111cb4ca081fdd6dc4854a72469aeaec2d5ce2"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "abd5c8aff199a0b015603f6076796b6f5b07b481",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6237 chars, names abd5c8aff199",
+  "refused": false,
+  "review": "plan-code-1041-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-code-1041",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
