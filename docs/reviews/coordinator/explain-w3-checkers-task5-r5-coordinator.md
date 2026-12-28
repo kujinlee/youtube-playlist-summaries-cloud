@@ -28,3 +28,9 @@ Codex alone read head `d5861e1e6`, the last round the cap allows: not converged,
 **The bet held:** no Blocker.
 
 **Thrashing or prose floor?** Thrashing. Rounds 4 and 5 each hold a finding the fold before caused, in one component, real-tree cases. Each fold moved one question between the two cases and lost another. A Phase 6 architecture review is convened on that component, and this task does not merge before it has answered.
+
+## After the architecture review
+
+`architecture-review-2026-12-28-real-tree-cases.md` answers that no redesign is owed: round 4's fold was the redesign, and each case now asks one question. It recommends a five-line edit of `counts`, and that it land in this branch.
+
+**The edit goes to backlog #1100 instead.** The review makes a good case that the edit can only turn more inputs red. But it changes a guarded file after the last round, so it would merge with no round having read it, and the cap has round 5 file everything. The page is right today, so waiting costs little. The rule nobody holds (a row placed by `epic:` turns the sentence into a count) is in the same row.
