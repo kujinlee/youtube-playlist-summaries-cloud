@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/plan-code-1097-r1-claude.md": "100644 1cab8aae6ed66422c77e603b63d0b08b91cb73ce",
+    "docs/reviews/codex/plan-code-1097-r1-codex.md": "100644 2890e1dce315c2c1d901932cb33f560c8405d913",
+    "docs/reviews/verdicts/plan-code-1097-r1-codex.verdict.json": "100644 4a921027e4f6e4b9eb02617297bf1b08b03f01cf"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "107108e49067b7dc2836d90793c1c50e592ed586",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9978 chars, names 107108e49067",
+  "refused": false,
+  "review": "plan-code-1097-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-code-1097",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
