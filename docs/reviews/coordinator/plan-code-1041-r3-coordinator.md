@@ -17,6 +17,8 @@ findings:
     summary: "python3 --version can pass while the python3 the hook runs fails, seen with a bad PYTHONHOME and with a broken json.py in the folder of the session."
 ```
 
+REVIEW GAP: codex — alternation
+
 Claude alone read `f6f27c8cd`: CONVERGED, one Minor.
 
 **CL-1, right, and it corrects round 2.** That ruling declined CX-1 because the case needed a wrapper written for the probe. The

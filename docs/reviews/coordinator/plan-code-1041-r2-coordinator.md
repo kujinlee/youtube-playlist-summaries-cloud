@@ -17,6 +17,8 @@ findings:
     summary: "For an answer the hook does not know, the advice to check python3 --version can pass without showing the cause."
 ```
 
+REVIEW GAP: claude — alternation
+
 Codex alone read `23f08389f`, the round 1 fold (`e160ef6a0`) and one corrected sentence of row #1049: CONVERGED, one Minor.
 
 **CX-1, true of the case it builds, declined.** It needs a `python3` that starts, runs the hook's program without an error and
