@@ -6959,12 +6959,16 @@ def _self_test_body() -> int:
                     with contextlib.redirect_stdout(_so3), contextlib.redirect_stderr(_se3):
                         _rcp = plan_main(_r3, argparse.Namespace(event="schedule", changed=None, sample_key=None,
                                                                  plan_out=str(_r3 / "plan.txt")))
+                        # the same plan over the good tree, so the refusal above is the entry's and not the call's
+                        _rcg = plan_main(_r, argparse.Namespace(event="workflow_dispatch", changed=None, sample_key=None,
+                                                                plan_out=str(_r3 / "good.txt")))
                     _got3 = (_okm, ["thing.json: entry 'null edits'" in x for x in _repm], isinstance(_evm, NotMeasured),
-                             _rcp, "thing.json: entry 'null edits'" in _se3.getvalue(), (_r3 / "plan.txt").exists())
+                             _rcp, "thing.json: entry 'null edits'" in _se3.getvalue(), (_r3 / "plan.txt").exists(),
+                             _rcg, (_r3 / "good.txt").exists())
                 except Exception as _exc:
                     _got3 = type(_exc).__name__
             case("⭐ #1098: --mutate and the shard plan refuse a malformed entry by name, measuring and planning nothing",
-                 _got3, (False, [True], True, 2, True, False))
+                 _got3, (False, [True], True, 2, True, False, 0, True))
             _oko, _repo, _evo = mutate_delivered(_r, only=frozenset({"scripts/thing.py"}))
             case("--only runs the named target's mutations to a full verdict",
                  (_oko, isinstance(_evo, Measured)), (True, True))
