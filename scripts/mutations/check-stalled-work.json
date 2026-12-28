@@ -1760,12 +1760,12 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if k == \"stale\" and text.startswith(gt.AGENDA_STALE_HEAD)",
-        "if k == \"now\" and text.startswith(gt.AGENDA_STALE_HEAD)"
+        "gt.late_text(got[\"late\"])",
+        "\"\""
       ]
     ],
     "expect": [
-      "⭐ #647: a thread merged after the plan was set that NO step names is the stale subject, read off goal-tree's own STALE line"
+      "⭐ #647: a thread merged after the plan was set that NO step names is the stale subject, read off goal-tree's own stale facts"
     ]
   },
   {
@@ -1946,25 +1946,12 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "in gt.agenda_context(snap, ag, now):",
-        "in _goal_tree().agenda_context(snap, ag, now):"
+        "gt.plan_stale(snap, ag, now)",
+        "_goal_tree().plan_stale(snap, ag, now)"
       ]
     ],
     "expect": [
-      "#647: the subject is read off the goal-tree GIVEN, between its markers — and the 'every step is done' line is not a late merge"
-    ]
-  },
-  {
-    "name": "backlog #647 r1: agenda_stale takes ANY stale line, the 'every step is done' one too",
-    "file": "scripts/check-stalled-work.py",
-    "edits": [
-      [
-        "if k == \"stale\" and text.startswith(gt.AGENDA_STALE_HEAD) and gt.AGENDA_STALE_TAIL in text:",
-        "if k == \"stale\":"
-      ]
-    ],
-    "expect": [
-      "#647: the subject is read off the goal-tree GIVEN, between its markers — and the 'every step is done' line is not a late merge"
+      "#647: the subject is read off the goal-tree GIVEN"
     ]
   },
   {
@@ -3730,8 +3717,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if k == \"stale\" and gt.AGENDA_OLD_TAIL in text:",
-        "if False:"
+        "None if got[\"age\"] is None else gt._h_m(got[\"age\"])",
+        "None"
       ]
     ],
     "expect": [
@@ -3775,6 +3762,32 @@
     ],
     "expect": [
       "⭐ #1096, END TO END: over one logged snapshot, a plan 23 h old at the run's clock prints nothing, and 25 h old prints its age"
+    ]
+  },
+  {
+    "name": "backlog #1096 r1: the plan's age is printed unshaped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "was set {said['age']} ago",
+        "was set {f['age']} ago"
+      ]
+    ],
+    "expect": [
+      "#1096 r1: the age is shaped like the subject — a newline and a backtick do not survive"
+    ]
+  },
+  {
+    "name": "backlog #1096 r1: the reason loses the # of the pull request it names",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "'error', 300, free=True, keep=AGENDA_KEEP_RE",
+        "'error', 300, free=True"
+      ]
+    ],
+    "expect": [
+      "⛔ #1096: merges the snapshot could not read are a NOTE with the reason, beside the late merge it did see"
     ]
   }
 ]
