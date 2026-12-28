@@ -483,3 +483,4 @@ Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`, `a2fd8c88-9b51-48
 | Task 5 r1 review, Codex | 5 | review | `explain-w3-checkers-task5-r1-codex` | 2026-12-28 00:13 | 2026-12-28 00:25 | task 5 |
 | Task 5 r2 review, Codex | 5 | review | `explain-w3-checkers-task5-r2-codex` | 2026-12-28 00:45 | 2026-12-28 00:50 | task 5 |
 | Task 5 r3 review, Codex | 5 | review | `explain-w3-checkers-task5-r3-codex` | 2026-12-28 01:00 | 2026-12-28 01:03 | task 5 |
+| Task 5 r4 review, Codex | 5 | review | `explain-w3-checkers-task5-r4-codex` | 2026-12-28 01:15 | 2026-12-28 01:18 | task 5 |

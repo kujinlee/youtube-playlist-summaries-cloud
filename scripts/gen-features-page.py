@@ -2311,16 +2311,12 @@ def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
         page = render(nodes, frag, built_at="2001-01-01T00:00")
         return len(nodes) > 30, bad + gap_disagreements(page, order), g7_refusal(page, rows), sevless[:3]
 
-    # `counts` derives WHICH nodes carry the sentence through `inherits_area`, the predicate under test. `no_area` reads
-    # the rendered index and compares it with a literal; one of these with a row placed under it by an `epic:` shows a
-    # count and stays on the list. ⚠ A tree edit that gives one of these an area, or adds another, is meant to redden
-    # it; update the literal by hand.
-    unclaimed = ["cloud-sync", "dev-infrastructure", "platform", "product",
-                 "serve-path-bounding", "share-and-download", "shared-dig-deeper"]
-
+    # `counts` derives WHICH nodes carry the sentence through `inherits_area`, the predicate under test. `no_area` asks it
+    # the same of the tree alone, so no backlog row changes the answer, and compares with a literal. ⚠ A tree edit that
+    # gives one of these an area, or adds another, is meant to redden it; update the literal by hand.
     def no_area(nodes, rows, frag, placed, lines) -> list:
-        return sorted(n.slug for n in nodes
-                      if NO_AREA in lines[n.slug] or (n.slug in unclaimed and frag[n.slug]["backlog"]))
+        parents = by_slug(nodes)
+        return sorted(n.slug for n in nodes if not n.areas and not inherits_area(n, parents))
 
     cases = (
         ("every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
@@ -2329,7 +2325,9 @@ def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
          bands, (True, [])),
         ("over the REAL tree, every index line's count is the card's own open-row count, by severity",
          counts, (True, [], None, [])),
-        ("over the REAL tree, the nodes that claim no area are exactly these", no_area, unclaimed))
+        ("over the REAL tree, the nodes that claim no area are exactly these", no_area,
+         ["cloud-sync", "dev-infrastructure", "platform", "product",
+          "serve-path-bounding", "share-and-download", "shared-dig-deeper"]))
     if not fixture_git.is_source_repository(root):
         for name, _fn, _want in cases:
             not_run(name, "it reads the feature tree and the backlog of the repository this script comes from")
