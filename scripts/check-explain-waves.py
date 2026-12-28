@@ -4851,7 +4851,8 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     order. Each step is a target's own rule over what the step read: with a backlog and no feature tree, the refusal,
     its copy command and the first page; that page's words, beside a second project's; its tray; its Refresh; and its
     links, then those of the pages built as the other pages come and go. Then the feature-tree checker, with no goal
-    tree, and the three suites, each run in that same world and tree. No step builds the first page again, so what is
+    tree, and the three suites, each run in that same world and tree; a suite that writes over a file an earlier step
+    left is not seen here, only by its target, whose world is fresh. No step builds the first page again, so what is
     judged is what a new reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can
     add a file they would find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
 
@@ -10034,8 +10035,8 @@ def _w3_accept_cases(case):
              "suites, and each reads its command's own output",
              lambda: [ln.split(": ", 1)[1] for ln in good.lines[len(page):len(names)]],
              ["MET — 1 runs, the last over 4 nodes, each saying `no goal tree`",
-              "MET — check-anchors.py: 39 ran, 1 NOT RUN, as written", "MET — check-features.py: 150 ran, 6 NOT RUN, as written",
-              "MET — gen-features-page.py: 128 ran, 4 NOT RUN, as written"])
+              *(f"MET — {script[len('scripts/'):]}: {len(own['must_run'])} ran, {len(own['not_run'])} NOT RUN, as written"
+                for script, own in ((c.split()[0], W3_SUITE_LISTS[c.split()[0]]) for c in asked_of[1:]))])
         case("explain wave 3 C4: a checker that does not say there is no goal tree, or a suite with a case fewer than its lists "
              "hold, ends the acceptance at its own step and at no later one, not accepted, rc 1",
              lambda: [ended(c) for c in asked_of],
