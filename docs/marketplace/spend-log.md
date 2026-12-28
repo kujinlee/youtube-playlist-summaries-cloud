@@ -463,3 +463,4 @@ Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`.
 | Task 1 build | 1 | build | `abuild-w3c-t1-0dfc25e6026fc9f0` | 2026-12-27 16:45 | 2026-12-27 17:29 | task 1 |
 | Task 1 r1 review, Claude | 1 | review | `arev-w3c-t1-r1-56158617273be07b` | 2026-12-27 17:30 | 2026-12-27 17:43 | task 1 |
 | Task 1 r1 review, Codex | 1 | review | `explain-w3-checkers-task1-r1-codex` | 2026-12-27 17:30 | 2026-12-27 17:33 | task 1 |
+| Task 1 r1 fold | 1 | fold | `afold-w3c-t1-r1-2e87c4868db1b423` | 2026-12-27 17:45 | 2026-12-27 19:25 | task 1 |
