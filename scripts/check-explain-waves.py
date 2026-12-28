@@ -4860,7 +4860,8 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     server is part of the subject: one that starts and then gives a request no answer is NOT MET, as in waves 1 and 2.
     Accepted, rc 0, only when every step is MET; then the held words are printed too, for a person to read (P6 (g)). The
     world's HOME is removed at the end; the folder the caller named stays. `judged` is wave 2's. `gen` (`w3_child`'s
-    arguments and answer, for every command) and `drive` are a case's stand-ins, and `src` its own repository to take the subset from."""
+    arguments and answer, for every command) and `drive` are a case's stand-ins, and `src` its own repository to take
+    the subset from."""
     run, drive, lines = gen or w3_child, drive or tray_drive, [] if judged is None else judged
     ready = attempt(lambda: accept_world(
         3, world_dir, port, WAVE3_ALLOW, lambda dst, _w: wave_tree(3, src, dst, files={BACKLOG: _read(src / TEMPLATE)}),
@@ -5938,7 +5939,7 @@ class StandinIso:
         os.symlink(sys.executable, root / "bin" / "python3")
         os.symlink("/bin/sh", root / "bin" / "sh")
         return types.SimpleNamespace(root=root, home=root / "home", bindir=root / "bin",
-                                     hookdir=root / "hook",
+                                     hookdir=root / "hook",      # where a real world keeps its audit log
                                      env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
                                           "LANG": "C.UTF-8"})
 
@@ -9890,7 +9891,8 @@ def _standin_w3_gen(extra="", refusal="", first=lambda html: html, answers=None)
 
 def _w3_accept_cases(case):
     """Explain wave 3, the page plan's Task 5 (A1-A5) and the checkers plan's Task 6 (A6-A9): the acceptance over
-    stand-ins for the subset's commands and the tray's driver, in the real subset's tree, behind its real server. The runs share nothing, so they run at once."""
+    stand-ins for the subset's commands and the tray's driver, in the real subset's tree, behind its real server.
+    The runs share nothing, so they run at once."""
     from concurrent.futures import ThreadPoolExecutor
     page = ("w3-no-tree-refusal", "w3-own-words", "w3-tray-on-first-page", "w3-no-runner-refresh", "w3-links-present-only")
     checkers = ("w3-no-goal-tree", "w3-anchors-suite-world", "w3-features-suite-world", "w3-page-suite-world")
@@ -9920,8 +9922,8 @@ def _w3_accept_cases(case):
             return Accepted(130, ["interrupted"], [])
 
     def failing(command):
-        """What `command` answers when it does not do as its step wants: the checker names no goal tree and says
-        nothing of it, a suite has one case fewer than its lists hold."""
+        """What `command` answers when it does not do as its step wants: the checker does not say that there is
+        no goal tree, a suite has one case fewer than its lists hold."""
         script, _, flag = command.partition(" ")
         if not flag:
             return 0, "feature map: 4 nodes\n"
