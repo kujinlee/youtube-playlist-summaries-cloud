@@ -8,7 +8,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1101 cases
+    python3 scripts/goal-tree.py --self-test                 # 1126 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -684,6 +684,30 @@ def _subject_names_row(subject: str, n: int) -> bool:
     """PURE. True when merge `subject` names backlog row `n` in a `(backlog #…)` list (backlog #689 r1). It says the
     subject NAMES the row — context only; whether that is the row's MERGE is `_subject_merges_row`."""
     return any(int(m) == n for g in _ROW_TAIL_RE.findall(subject or "") for m in re.findall(r"#(\d+)", g))
+
+
+_ROWS_MORE_RE = re.compile(r"(?:(?P<to>\s*(?:[-–]|\bto\b)\s*)|\s*(?:,\s*(?:and\b|&)?|/|&|\band\b)\s*|\s+)"
+                           r"(?:backlog\s+)?#(?P<n>\d+)\b", re.I)
+ROWS_RANGE_MAX = 50   # a longer range is read as its two ends, so a mistyped one cannot name a million rows
+
+
+def _subject_rows(subject: str) -> list:
+    """PURE (backlog #1096). Every backlog row merge `subject` names, sorted: each `backlog #N` and the list after it,
+    split by a comma, a space, a slash, `and` or `&`, with a range (`#996-#1002`, an en dash, `to`) as each row between.
+    A `PR #N`, an `issue #N` and the final `(#N)` are never rows. ⚠ BOUNDS: a range wider than ROWS_RANGE_MAX, or a
+    backwards one, is read as its two ends, so a merge named only by a row inside it is called unnamed (the widest in
+    master's subjects is 17 rows); one whose second number has no `#` (`#92-94`) gives its first row only. A number
+    behind a bracketed remark (`Backlog #784 (…) and #785`), or one no `backlog #` leads to, is not read."""
+    text, rows = subject or "", set()
+    for lead in re.finditer(r"\bbacklog\s+#(\d+)\b", text, re.I):
+        last, end = int(lead[1]), lead.end()
+        rows.add(last)
+        while m := _ROWS_MORE_RE.match(text, end):
+            n, end = int(m["n"]), m.end()
+            rows |= set(range(last, n)) if m["to"] and n - last < ROWS_RANGE_MAX else set()
+            rows.add(n)
+            last = n
+    return sorted(rows)
 
 
 def _subject_merges_row(subject: str, n: int, closed_rows) -> bool:
@@ -1563,6 +1587,49 @@ def _merge_time(n: int, src: dict):
     return (src.get("merged_at") or {}).get(merged[n]) if n in merged else None
 
 
+def merges_since(at, src: dict) -> dict:
+    """PURE (backlog #1096). The pull requests merged to master after minute `at`, a plan's stamp, newest first, as
+    `{"rows": [[pr, minute, [the backlog rows its subject names]], …]}`, with `"unread": why` when some may be missing:
+    git or gh was not read, a merge has no time, a master commit after `at` has no pull request number in its subject, or
+    the log was cut (`merged_reach`) and starts after `at`. What was read is listed all the same. An `at` that is no
+    minute has nothing after it. ⚠ BOUND: a merge in the plan's own minute is not after it.
+    ⚠ BOUND: stamps are compared as local clock readings, so inside the hour the autumn change repeats their order may
+    be wrong."""
+    if not _is_minute(at):
+        return {"rows": []}
+    rows, undated, seen = [], [], set()
+    for _, pr, subject in src.get("merged_rows") or []:
+        if pr in seen:
+            continue
+        seen.add(pr)
+        when = _merge_time(pr, src)
+        if when is None:
+            undated.append(f"PR #{pr}")
+        elif when > at:
+            rows.append([pr, when, _subject_rows(subject)])
+    times, numbered = src.get("merged_at") or {}, {sha for sha, _, _ in src.get("merged_rows") or []}
+    bare = [sha for sha, when in times.items() if sha not in numbered and when > at]
+    oldest = min(times.values(), default=at)
+    why = [src["errors"].get("merged"), src["errors"].get("gh"),
+           undated and f"no merge time was read for {late_text(undated)}",
+           bare and f"no pull request number is in the subject of master commit {late_text(bare)}",
+           oldest > at and src.get("merged_reach") != (None, None) and f"the merge log read goes back only to {oldest}"]
+    return {"rows": rows} | ({"unread": "; ".join(w for w in why if w)} if any(why) else {})
+
+
+def _merges_ok(v) -> bool:
+    """PURE. True when `v` is what `merges_since` writes."""
+    return (isinstance(v, dict) and isinstance(v.get("rows"), list)
+            and all(isinstance(m, list) and len(m) == 3 and _is(m[0], int) and _is_minute(m[1])
+                    and isinstance(m[2], list) and all(_is(n, int) for n in m[2]) for m in v["rows"])
+            and ("unread" not in v or (isinstance(v["unread"], str) and v["unread"].strip() != "")))
+
+
+def _merge_label(m: list) -> str:
+    """One row of `merges_since` as the STALE line and the timeline name it."""
+    return f"PR #{m[0]} (merged {m[1][5:]})"
+
+
 def is_parked(entry: dict) -> bool:
     """A ledger entry that PARKS work rather than doing it: DECLARED `kind` owner-wait, or its text says so
     (`PARKED_RE` / `PARKED_LEAD_RE`, after its negations are struck out)."""
@@ -2167,6 +2234,10 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
         if ends[0] != ends[1]:
             out.append("agenda end " + (f"added: {ends[1]}" if ends[0] is None else f"removed: was {ends[0]}"
                                         if ends[1] is None else f"changed: {ends[0]} → {ends[1]}"))
+        if "merges" in pa and "merges" in ca:   # backlog #1096: a merge that overtook the plan, and no step names it
+            known = {m[0] for m in pa["merges"]["rows"]}
+            out += [f"agenda overtaken by {_merge_label(m)}" for m in plan_stale(cur, ca, cur.get("at"))["merges"]
+                    if m[0] not in known]
         was = {st["n"]: st["state"] for st in pa["steps"]}
         # backlog #1000 r3 CL-2: a hand tick is marked through free_step_hand, the ONE reader of the stored stamp
         out += [f"agenda step {st['n']}: {was[st['n']]} → {step_glyph(st['state'])} {st['state']} — {st['text']}"
@@ -3095,7 +3166,7 @@ def merged_log_reach(merged_at: dict, root: pathlib.Path, run) -> tuple:
     without a PR number. `(MERGED_DEPTH, None)`: it stopped there, so older merges were not read. `(None, None)`: it is
     the whole history. `(None, why)`: the clone is SHALLOW and holds fewer, so the log ends where the clone was cut and
     a count over it would call the merges below the cut `not named` (r1 CX-1); a probe that does not answer `true` or
-    `false` is a why too. ⚠ Asked for the PLANS only: a merge the short log does show is still a merge."""
+    `false` is a why too. ⚠ A merge the short log does show is still a merge."""
     if len(merged_at) >= MERGED_DEPTH:
         return MERGED_DEPTH, None
     rc, said = run(BEHIND_SHALLOW, root, 30)
@@ -3332,6 +3403,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             errors["merged"] = why
         else:
             src["merged_by_pr"], src["merged_rows"], src["merged_at"] = parse_merged_log(out)
+            src["merged_reach"] = merged_log_reach(src["merged_at"], root, run)   # the plans and `merges_since` read it
             src["head"] = out.split("\t", 1)[0]
     rc, out = run(["gh", "pr", "list", "--state", "open", "--limit", str(OPEN_LIMIT), "--json",
                    "number,title,isDraft,mergeStateStatus,statusCheckRollup,headRefOid,isCrossRepository"],
@@ -3543,7 +3615,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             else:
                 plans, notes = (read_plans or wl.read_plans_noted)(read_from)
                 src["plans"], src["plan_notes"] = open_plans(plans, wl), notes0 + list(notes)
-                depth, cut = (None, None) if errors.get("merged") else merged_log_reach(src["merged_at"], root, run)
+                depth, cut = src.get("merged_reach") or (None, None)
                 src["plan_notes"] += land_plans(src["plans"], src["merged_rows"], errors.get("merged") or cut, wl, depth)
         except Exception as exc:                  # noqa: BLE001 - NOT READ, named, never "none"
             errors["plans"] = f"{plan_dir} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
@@ -4252,7 +4324,7 @@ def derive_agenda(ag: dict | None, src: dict, threads: list[dict] = (), now: "st
             steps.append(dict(st, n=n, state=FREE, detail=f"{why} — ticked by hand",
                               hand={"ticked": False, "at": ag["at"]}))
     return ({"at": ag["at"], "id": ag.get("id"), "window": ag["window"], "change_if": ag.get("change_if"),
-             "steps": steps}
+             "steps": steps, "merges": merges_since(ag["at"], src)}
             # backlog #997: the declared end, only when declared; whether it has PASSED is judged at render, never stored
             | ({"until": ag["until"]} if "until" in ag else {}))
 
@@ -4381,6 +4453,7 @@ def snap_agenda(snap: dict) -> tuple[str, object]:
     if not (isinstance(ag, dict) and _is(ag.get("id"), int) and _is(ag.get("at"), str) and _is(ag.get("window"), str)
             and (ag.get("change_if") is None or _is(ag.get("change_if"), str))
             and ("until" not in ag or _is_minute(ag["until"]))   # backlog #997
+            and ("merges" not in ag or _merges_ok(ag["merges"]))   # backlog #1096
             and _steps_ok(ag.get("steps"), (("state", str), ("text", str), ("when", str), ("detail", str),
                                             ("refs", list)))):
         return "malformed", ("the snapshot's agenda is not an agenda (an id, a time, a window, a minute it ends if it "
@@ -4432,20 +4505,83 @@ def sources_unread(snap: dict) -> list:
             if (why := unread_why(snap, key))]
 
 
+PLAN_MAX_MINUTES = 24 * 60   # backlog #1096: a plan older than this is stale, whatever merged
+
+
+def plan_minutes(ag: dict, now) -> "int | None":
+    """PURE. How many whole minutes before `now` the plan was set, as time that passed: both are local stamps, and a day
+    the clocks change on is 23 h or 25 h. None when it was set later, or either is no time. ⚠ BOUND: no stamp in the log
+    holds its zone, so a reader in another zone than the writer's gets an age wrong by the difference."""
+    try:
+        mins = (int(_instant(now).timestamp() - _instant(ag["at"]).timestamp()) // 60 if _STAMP.fullmatch(ag["at"])
+                else -1)
+    except ValueError:   # the pattern admits 2026-02-30 and 24:00, which are no time
+        return None
+    return mins if mins >= 0 else None
+
+
+def plan_overage(ag: dict, now) -> "int | None":
+    """PURE (backlog #1096). The plan's age in minutes at `now` when it is past PLAN_MAX_MINUTES, else None. None too
+    for a plan that is done or past its declared end: those say so in their own words."""
+    mins = plan_minutes(ag, now)
+    return mins if (mins is not None and mins > PLAN_MAX_MINUTES and not plan_done(ag)
+                    and agenda_expiry(ag, now)[0] != "expired") else None
+
+
+def plan_done(ag: dict) -> bool:
+    return bool(ag["steps"]) and all(st["state"] in ("merged", "closed") for st in ag["steps"])
+
+
+def _h_m(mins: int) -> str:
+    return f"{mins // 60} h {mins % 60:02d} m"
+
+
+LATE_SHOWN = 8   # the names one line lists; the rest are counted
+
+
+def late_text(names: list) -> str:
+    """PURE. `names` as one line shows them: the first LATE_SHOWN, then how many more."""
+    more = len(names) - LATE_SHOWN
+    return ", ".join(names[:LATE_SHOWN] + ([f"and {more} more"] if more > 0 else []))
+
+
+def plan_stale(snap: dict, ag: dict, now) -> dict:
+    """PURE (backlog #1096). What makes the plan out of date at `now`, as DATA: the page, --print, the timeline and
+    check-stalled-work.py all read it here, and none reads another's text.
+      merges — the rows of the agenda's `merges` that no step names, by the pull request or a row its subject names;
+      late   — each of those as it is shown, then each goal thread that merged after the plan was set and that neither a
+               step nor a listed merge names. Compared only when both times are `YYYY-MM-DD HH:MM`;
+      age    — the plan's age in minutes when it is over the limit (`plan_overage`), else None;
+      unread — why some merges after the plan may be missing, else None."""
+    named = frozenset().union(*(_refset(st["refs"]) for st in ag["steps"]))
+    merged = [({("PR", m[0]), *(("backlog", n) for n in m[2])}, m) for m in (ag.get("merges") or {"rows": []})["rows"]]
+    merges = [m for keys, m in merged if not keys & named]
+    late, seen = [_merge_label(m) for m in merges], set()
+    covered = named.union(*(keys for keys, _ in merged))
+    for t in (t for _, g in numbered_goals(snap) for t in g["threads"]):
+        label, ended = t["key"].split(" · ", 1)[-1], t.get("merged_at")
+        if (t["state"] == "merged" and isinstance(ended, str) and _STAMP.fullmatch(ended)
+                and _STAMP.fullmatch(ag["at"]) and ended > ag["at"] and label not in seen
+                and not covered.intersection(_refset(t.get("refs") or []))):
+            seen.add(label)
+            late.append(f"{label} (merged {ended[5:]})")
+    why = (ag["merges"].get("unread") if "merges" in ag else
+           "this snapshot is older than the merge list" if _STAMP.fullmatch(ag["at"]) else None)
+    return {"merges": merges, "late": late, "age": plan_overage(ag, now),
+            "unread": why and f"the merges after this plan was set: {why}"}
+
+
 def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     """PURE (backlog #509, owner 11-05 14:37). What the agenda block says beyond its steps, as DATA, so the text
     lines (`agenda_context`) and the page's laid-out block read ONE derivation:
       now   — the threads in flight (⏳, not parked), each with its goal and its one-line `what`;
       focus — the steps not yet done, grouped by goal: the plan read as areas, not a flat list;
-      late  — threads MERGED after the plan was set that no step names (owner 08:24: a page generated at 08:15 showed
-              the plan set 19:55 the day before, and said nothing). Compared only when both times are
-              `YYYY-MM-DD HH:MM`; any other stamp says nothing rather than guess;
       done  — every step is done.
+    What makes the plan out of date is `plan_stale`'s.
     `now` is the READER's clock, which judges every declared worktree (PR #606 r1 Codex MAJOR 1, Claude F1); left out,
     the snapshot's own time."""
     judge = snap.get("at") if now is None else now
-    now, named = [], frozenset().union(*(_refset(st["refs"]) for st in ag["steps"]))
-    late, seen = [], set()
+    now = []
     listed: set = set()   # backlog #815 r1 R1-CL-B1: the worktrees the LISTED items carry — the join, never the ledger
     for i, g in numbered_goals(snap):
         # backlog #514 (d): an entry placed by its goal field is in flight under that goal, with the wait the entry
@@ -4484,12 +4620,6 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
                      "prs": list(ops)} | _owed_keys(t.get("entries") or [], t.get("blockers"), t.get("waits"))
                     | _builds(t.get("entries") or [], judge) | _notes(t.get("entries") or [], judge)))
                 listed |= _carried(t.get("entries") or [])
-            ended = t.get("merged_at")
-            if (t["state"] == "merged" and isinstance(ended, str) and _STAMP.fullmatch(ended)
-                    and _STAMP.fullmatch(ag["at"]) and ended > ag["at"]
-                    and not named.intersection(_refset(t.get("refs") or [])) and label not in seen):
-                seen.add(label)
-                late.append(f"{label} (merged {ended[5:]})")
     # r1 Codex M2: ledger work no goal claims is in flight too — the tree lists it under IN FLIGHT, UNDER NO GOAL
     # r1 Codex M2 (agenda-digest): its purpose too — the ledger's `what`, cut to one line
     loose = [u for u in snap.get("inflight_loose") or [] if isinstance(u, dict) and "id" in u]
@@ -4537,14 +4667,7 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
         if st["state"] not in ("merged", "closed") and st["refs"]:
             for gl in sg.get(st["n"]) or ["no goal"]:
                 focus.setdefault(gl, []).append(st)
-    # r1 Codex L1 (item 4): say how old the plan is beside the snapshot's own time, when both are minute stamps
-    at, mins = snap.get("at"), None
-    if isinstance(at, str) and _STAMP.fullmatch(at) and _STAMP.fullmatch(ag["at"]) and at >= ag["at"]:
-        try:  # r3 Codex L1: the pattern admits 2026-02-30 and 24:00, which strptime refuses — say nothing, never crash
-            mins = int((_dt.datetime.strptime(at, MINUTE_FMT) - _dt.datetime.strptime(ag["at"], MINUTE_FMT)).total_seconds()
-                       // 60)
-        except ValueError:
-            mins = None
+    at = snap.get("at")
     # r1 Codex M1 (agenda-digest): every step not done is LEFT, a free one too — the recap never says "none left"
     # while All steps still shows an open one
     left = sum(st["state"] not in ("merged", "closed") for st in ag["steps"])
@@ -4552,9 +4675,9 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     return ({"look_done": done_n} if done_n else {}) | {"now": now, "undeclared": len(snap.get("undeclared") or []), "stray": stray, "focus": focus, "left": left, "at": at,
             "checkouts_unread": snap.get("checkouts_unread"),   # backlog #815: CANNOT RUN, said under Running now
             "checkouts_not_read": not_read,   # backlog #953: its own line under Running now, never a row
-            "mins": mins,
+            "mins": plan_minutes(ag, at),   # r1 Codex L1 (item 4): how old the plan is beside the snapshot's own time
             **({"sources_unread": su} if (su := sources_unread(snap)) else {}),   # backlog #1000 Task 7
-            "late": late, "done": bool(ag["steps"]) and all(st["state"] in ("merged", "closed") for st in ag["steps"])}
+            "done": plan_done(ag)}
 
 
 def _carried(entries: list) -> set:
@@ -4746,11 +4869,6 @@ def _fold_item(it: dict, goals: list, x: dict) -> None:
             it["notes"].append(nt)
 
 
-# backlog #647: the STALE line's subject (the late threads) sits between these two; check-stalled-work.py reads it there
-AGENDA_STALE_HEAD = "⚠ STALE — "
-AGENDA_STALE_TAIL = " merged after this plan was set"
-
-
 def _now_text(x: dict) -> str:
     """backlog #996 Task 4: one agenda `now:` item. A thread keeps its ⏳; an item that IS a ledger entry (its only note
     is its own id) loses the bare glyph; every ledger entry behind it is said as `[<id>: <done_note>]`."""
@@ -4764,6 +4882,8 @@ def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
     """PURE (backlog #509). The digest as (kind, text) lines, for --print: now, focus, age, stale. `now` is the RENDER
     clock the hand marks are aged at (r1 CX-4); absent, the snapshot's own `at`."""
     d, out = agenda_digest(snap, ag), []
+    stale = plan_stale(snap, ag, now or snap.get("at"))
+    late, old = stale["late"], stale["age"]
     loose = d["undeclared"]
     # backlog #1000 Task 7: a source not read (the ledger, gh, the checkouts) is said on this line with its reason, and
     # then the line never says "nothing in flight"
@@ -4780,13 +4900,17 @@ def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
             f"{gl} (step{'s' if len(sts) > 1 else ''} {', '.join(str(st['n']) for st in sts)})"
             for gl, sts in d["focus"].items()) + " · " + hand_mark(ag.get("at"), now or snap.get("at"))))
     if d["mins"] is not None:
-        out.append(("age", f"age: set {d['mins'] // 60} h {d['mins'] % 60:02d} m before this snapshot ({d['at']})"))
-    if d["late"]:
+        out.append(("age", f"age: set {_h_m(d['mins'])} before this snapshot ({d['at']})"))
+    if stale["unread"]:
+        out.append(("merges", f"⚠ NOT READ — {stale['unread']}"))
+    if late or old is not None:
         # owner 11-17 09:47 (option A) / 09:49 "someone has to trigger the work": WHO acts, and that Refresh does not
-        # clear it (a Refresh re-derives the same plan). check-stalled-work.py reads this line's subject between the two
-        # markers, so the page and the per-prompt note cannot disagree (backlog #647).
-        out.append(("stale", f"{AGENDA_STALE_HEAD}{', '.join(d['late'])}{AGENDA_STALE_TAIL}, and no step names "
-                             f"{'it' if len(d['late']) == 1 else 'them'}; the coordinator re-records the agenda "
+        # clear it (a Refresh re-derives the same plan)
+        why = ([f"{late_text(late)} merged after this plan was set, and no step names {'it' if len(late) == 1 else 'them'}"]
+               if late else [])
+        if old is not None:
+            why.append(f"{'it' if why else 'this plan'} was set {_h_m(old)} ago, more than {PLAN_MAX_MINUTES // 60} h")
+        out.append(("stale", f"⚠ STALE — {'; '.join(why)}; the coordinator re-records the agenda "
                              "(Refresh does not clear this)."))
     if d["done"]:
         # r1 CL-1: a step ticked by hand is counted done too — how many is said, marked
@@ -5742,7 +5866,7 @@ def _agenda_current_html(snap: dict, now=None) -> str:
         return f'<section class="agenda">{lead}<h2 class="warn">{html.escape(lines[0])}</h2>'
     # owner 11-05 14:37: the heading in the goals' accent style; the plan's when and window on a meta line beneath
     d = agenda_digest(snap, ag, now)
-    age = f" ({d['mins'] // 60} h {d['mins'] % 60:02d} m before this snapshot)" if d["mins"] is not None else ""
+    age = f" ({_h_m(d['mins'])} before this snapshot)" if d["mins"] is not None else ""
     # backlog #997: the meta line is `agenda_heading`'s text, its age put in after the first `set <at>` (in every form
     # that stands before the window, the only free prose)
     form, said = agenda_heading(snap, ag, now)
@@ -5805,7 +5929,7 @@ def _agenda_current_html(snap: dict, now=None) -> str:
         for gl, sts in d["focus"].items()) + ("" if d["focus"] else f'<p class="lede">{"no remaining step names a goal" if d["left"] else "no step left"}</p>')
         + "</div></div>")
     for kind_, text in agenda_context(snap, ag, now):
-        if kind_ == "stale":
+        if kind_ in ("stale", "merges"):
             parts.append(f'<p class="warn">{_html_line(text, repo)}</p>')
     parts.append('<h3>All steps</h3>')
     parts.append('<pre class="tree">' + "\n".join(
@@ -7420,7 +7544,7 @@ def _cases_815(case) -> None:
         _raw_l3 = agenda_html(snap_l3, minute(t0 + 5 * 60)).split("<h3>Running now</h3>", 1)[1].split("<h3>Owed", 1)[0]
         _rows_l3 = strip(_raw_l3.split("</ul>", 1)[0])      # the Running-now ROWS, without the lines after them
         _nr_l3 = [ln for ln in run_l3.split("\n") if "NOT READ" in ln]
-        _txt_l3 = [t for k, t in agenda_context(snap_l3, snap_l3["agenda"]) if "NOT READ" in t]
+        _txt_l3 = [t for k, t in agenda_context(snap_l3, snap_l3["agenda"]) if "NOT READ" in t and k != "merges"]
         case("⭐ backlog #953 FALSIFIER (R1-CL-L3): an undeclared checkout whose time is in the FUTURE, or that cannot be "
              "read, is NOT a Running-now row — it is named on ONE `N checkouts NOT READ` line under the section (kept, "
              "never dropped), in --print too; a BUILDING undeclared checkout beside them stays a row; neither NOT READ "
@@ -11522,8 +11646,10 @@ def _plan_landed_cases(case) -> None:
         log = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(
             ["Explain wave 3 Task 1: x (#900)"] + WAVE2_SUBJECTS))
 
-        def plans_of(log_answer, shallow="false\n") -> tuple:
+        def plans_of(log_answer, shallow="false\n", asked=None) -> tuple:
             def run(cmd, cwd, timeout):
+                if asked is not None and cmd == BEHIND_SHALLOW:
+                    asked.append(cmd)
                 if cmd[:2] == ["git", "fetch"]:
                     return 0, ""
                 if cmd == MERGED_LOG_ARGS:
@@ -11538,6 +11664,13 @@ def _plan_landed_cases(case) -> None:
             s = collect(co, run, read_plans=read)
             return {p["plan"]: {k: p[k] for k in ("landed", "landed_why") if k in p} for p in s["plans"]}, s
         got, src_ok = plans_of((0, log))
+        probes = [[], []]
+        case("⭐ backlog #1096 r1: `collect` keeps how far back the merged log goes, whole or cut, and asks git ONCE for it and "
+             "the plans",
+             [(plans_of((0, log), shallow=s, asked=n)[1].get("merged_reach"), len(n))
+              for s, n in zip(("false\n", "true\n"), probes)],
+             [((None, None), 1), ((None, f"shallow history: this clone holds only {len(log.splitlines())} of origin/master's "
+                                         "commits (`git fetch --unshallow` reads the rest)"), 1)])
         case("⭐ backlog #999: `tasks-from:` reads the ids AND the phrase from the file it names, under the plan's own "
              "checkout — two plans, two files, two results; the plan's own phrase is ignored, with a note",
              (got["from2"], got["from3"], [n for n in src_ok["plan_notes"] if "lands-as" in n]),
@@ -15183,7 +15316,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⭐ backlog #970 r1 (Claude M1): a FREE step whose second segment names a row still tags that row's goal "
              "and is not listed as merged-but-not-on-the-agenda; a step not naming it is",
              [(a["steps"][0]["state"], goal_agenda_steps(_g970, a), step_goals(_gs970, a),
-               agenda_digest(_gs970, a)["late"]) for a in _ga970],
+               plan_stale(_gs970, a, None)["late"]) for a in _ga970],
              [(FREE, [1], {1: ["GOAL 1 · alpha"]}, []),
               (FREE, [], {}, ["backlog #47 (merged 11-04 11:00)"])])
         # r2 Codex High: the waits lookup keys on the DECLARED source (`step_refs` reads backlog #12 alone from this
@@ -15604,7 +15737,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ("blocked", True))
         case("...and EVERY distinct declared wait is said, not only the first (r2 Codex H1)",
              ("waits on PR #20; the owner (declared · NOT VERIFIED)" in _both, _both.count("the owner")), (True, 1))
-        _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]), _s1)},
+        _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]),
+                                                    dict(_s1, merged_at={"aaaa111": "2026-11-01 08:00"}))},
                             now="2026-11-04 10:00")
         # ⟳ backlog #509: a NOW line and a focus line now sit between `changes if` and the steps (+2 lines)
         case("agenda_lines groups by when, numbers the steps, and marks a free step ◇ until ticked",
@@ -15632,7 +15766,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                       *[dict(_th(f"fix · backlog #{n}", st, [["backlog", n]]), inflight=True)
                         for n, st in ((18, "closed"), (19, "superseded"), (20, "withdrawn"))],
                       _th("fix · backlog #16", "cannot", [["backlog", 16]])]}]
-        _a509 = {"id": 1, "at": "2026-11-04 09:00", "window": "w", "change_if": None, "steps": [
+        _a509 = {"id": 1, "at": "2026-11-04 09:00", "window": "w", "change_if": None, "merges": {"rows": []}, "steps": [
             {"n": 1, "when": "today", "text": "backlog #11 · a", "detail": "d", "state": "open", "refs": [["backlog", 11]]},
             {"n": 2, "when": "today", "text": "backlog #12 · b", "detail": "d", "state": "next", "refs": [["backlog", 12]]},
             {"n": 3, "when": "today", "text": "restart", "detail": "d", "state": FREE, "refs": []},
@@ -15693,6 +15827,184 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _done = dict(_a509, at="2026-11-04 12:00", steps=[dict(st, state="merged") for st in _a509["steps"]])
         case("⭐ #509: a plan whose every step is done says so, and its focus line is gone",
              [k for k, _ in agenda_context(_sn509, _done)], ["now", "age", "stale"])
+        # ── backlog #1096: a plan is stale past 24 h, or past any merge no step names, declared as a thread or not ──
+        def _w1096(**kw):
+            """Master after a plan set 12-25 09:00: PR #60 names no row, PR #61 names backlog #12 in its tail, PR #62
+            names backlog #13 in prose, two commits carry PR #60, and PR #59 merged before the plan."""
+            return src(**({"merged_rows": [("c62", 62, "Backlog #13's part two (#62)"), ("c61", 61, "x (backlog #11, #12) (#61)"),
+                                           ("c60", 60, "a side job (#60)"), ("c60b", 60, "its second half (#60)"),
+                                           ("c59", 59, "old (#59)")],
+                           "merged_by_pr": {62: "c62", 61: "c61", 60: "c60", 59: "c59"},
+                           "merged_at": {"c62": "2026-12-25 13:00", "c61": "2026-12-25 12:00", "c60": "2026-12-25 11:00",
+                                         "c59": "2026-12-25 08:00"}} | kw))
+        def _s1096(*steps, at="2026-12-25 09:00", goals=(), read="2026-12-25 14:00", w=None):
+            """A snapshot read at `read` of a plan set at `at`, one step per text, derived from `w`."""
+            ag = dict(parse_agenda("window: w\nuntil: 2027-01-30 02:00\n## g\n" + "".join(f"- {t}\n" for t in steps)),
+                      at=at, id=1, ticked=[])
+            return {"at": read, "goals": list(goals), "agenda": derive_agenda(ag, _w1096() if w is None else w)}
+        def _stale1096(sn, now=None):
+            return [t for k, t in agenda_context(sn, sn["agenda"], now) if k == "stale"]
+        def _late1096(sn, now=None):
+            tail = " merged after this plan was set"
+            return [re.findall(r"PR #\d+|backlog #\d+|\d+ more", t.split(tail)[0]) for t in _stale1096(sn, now) if tail in t]
+        _all1096 = _s1096("restart")
+        case("⭐ backlog #1096: a merge after the plan that no step names is STALE though no goal thread lists it; one "
+             "before the plan is not; a plan set later is stale for fewer",
+             (_late1096(_all1096), _late1096(_s1096("restart", at="2026-12-25 11:30")),
+              _late1096(_s1096("restart", at="2026-12-25 13:00"))),
+             ([["PR #62", "PR #61", "PR #60"]], [["PR #62", "PR #61"]], []))
+        case("⭐ backlog #1096: a step names a merge by its PR number, or by a backlog row its subject names, in the "
+             "tail list or in prose",
+             [_late1096(_s1096(t)) for t in ("PR #60 · x", "backlog #12 · x", "backlog #13 · x", "backlog #14 · x")],
+             [[["PR #62", "PR #61"]], [["PR #62", "PR #60"]], [["PR #61", "PR #60"]], [["PR #62", "PR #61", "PR #60"]]])
+        case("⭐ backlog #1096 r1: a plan whose text says `work on PR #60` is not STALE when only that merged, and is when "
+             "only PR #61 did; the one that names PR #61 is the other way round",
+             [[_late1096(_s1096(t, w=_w1096(merged_rows=[(f"c{n}", n, f"x (#{n})")]))) for n in (60, 61)]
+              for t in ("work on PR #60", "work on PR #61")], [[[], [["PR #61"]]], [[["PR #60"]], []]])
+        _two1096 = (_s1096("PR #60 · x", "PR #61 · x"), "2026-12-25 14:00"), (_s1096("PR #62 · x", "restart", w=_w1096(
+            errors={"gh": "gh: down"})), "2026-12-26 09:01")
+        case("backlog #1096 r1: the stale facts are data — the late merges, the age only over the limit, and why some merges "
+             "may be missing — at two plans and two clocks",
+             [(lambda f: ([m[0] for m in f["merges"]], f["late"], f["age"], f["unread"]))(plan_stale(sn, sn["agenda"], at))
+              for sn, at in _two1096],
+             [([62], ["PR #62 (merged 12-25 13:00)"], None, None),
+              ([61, 60], ["PR #61 (merged 12-25 12:00)", "PR #60 (merged 12-25 11:00)"], 1441,
+               "the merges after this plan was set: gh: down")])
+        case("⭐ backlog #1096 r1: a merge subject's list of rows is read whole — by comma, space, slash, `and` or `&`, with "
+             "the word backlog again or without; the first four are the subjects of PR #746, PR #742, PR #735 and PR #725",
+             [_subject_rows(s) for s in (
+                 "Archiver and goal tree (backlog #952 #953): batch-landed worktrees archived, NOT READ checkouts off Running "
+                 "now; #954 #955 filed (#746)",
+                 "Land 12-11 batch: regen hooks report failure, batch-ci refresh on a middle member, ratchet written twice "
+                 "refused, usage-pace self-test under load (backlog #493 #940 #941 #942) (#742)",
+                 "Land 12-10 batch 2: batch-ci plan without local branch, goal-tree Running now, cheaper explain suite, re-check "
+                 "rounds off the cap (backlog #836 #816 #902 #929 #917 #918 #924) (#735)",
+                 "land-1208b: PR #724 + six fix branches (backlog #881 #883 #866 #874 #851 #795 #845) + mutation sweep 66→68 "
+                 "shards (#725)",
+                 "backlog #746/#757 (#9)", "Backlog #1, #2 and #3, and backlog #4 & #5; backlog #6 (#9)")],
+             [[952, 953], [493, 940, 941, 942], [816, 836, 902, 917, 918, 924, 929], [795, 845, 851, 866, 874, 881, 883],
+              [746, 757], [1, 2, 3, 4, 5, 6]])
+        case("⭐ backlog #1096 r1: a range of rows is each row between its ends, by a hyphen, an en dash or `to`; one too long, "
+             "or written backwards, is its two ends",
+             [_subject_rows(s) for s in ("Backlog #996-#1002 (#9)", "backlog #7 – #9, #12", "backlog #3 to #5", "backlog #1-#50",
+                                         "backlog #1-#51", "backlog #9-#7")],
+             [[996, 997, 998, 999, 1000, 1001, 1002], [7, 8, 9, 12], [3, 4, 5], list(range(1, 51)), [1, 51], [7, 9]])
+        case("⛔ backlog #1096 r1: a pull request, an issue and the final `(#N)` are never rows, in a list or alone",
+             [_subject_rows(s) for s in ("backlog #12 (#700)", "backlog #12, PR #13, #14 (#700)", "backlog #15 and issue #16 (#700)",
+                                         "PR #17, #18 (#700)", None)], [[12], [12], [15], [], []])
+        _g1096 = [{"slug": "g", "requests": [{"when": "2026-11-01 08:00"}], "threads": [
+            _th("fix · backlog #12", "merged", [["backlog", 12]], "2026-12-25 12:00"),
+            _th("side · PR #60", "merged", [["PR", 60]], "2026-12-25 11:00"),
+            _th("fix · backlog #40", "merged", [["backlog", 40]], "2026-12-25 12:30")]}]
+        case("⭐ backlog #1096: a merge its goal thread names too is on the line ONCE, by its PR; a late thread no "
+             "merge covers keeps its own label",
+             (_late1096(_s1096("restart", goals=_g1096)), _late1096(_s1096("PR #61 · x", goals=_g1096))),
+             ([["PR #62", "PR #61", "PR #60", "backlog #40"]], [["PR #62", "PR #60", "backlog #40"]]))
+        def _many1096(n):
+            return _s1096("restart", w=_w1096(
+                merged_rows=[(f"d{i}", i, f"x (#{i})") for i in range(100 + n, 100, -1)],
+                merged_by_pr={i: f"d{i}" for i in range(101, 101 + n)},
+                merged_at={"c59": "2026-12-25 08:00"} | {f"d{i}": "2026-12-25 10:00" for i in range(101, 101 + n)}))
+        case("backlog #1096: a long list is cut with a count — eight merges are all named, eleven are eight and `3 more`",
+             [(len(x), x[-1]) for n in (8, 11) for x in _late1096(_many1096(n))], [(8, "PR #101"), (9, "3 more")])
+        _unread1096 = [
+            _s1096("restart", w=_w1096(errors={"merged": "git log exited 128"})),
+            _s1096("restart", w=_w1096(errors={"gh": "gh pr list: down"}, merged_rows=None, merged_at=None)),
+            _s1096("restart", w=_w1096(merged_at={"c62": "2026-12-25 13:00", "c61": "2026-12-25 12:00", "c60": "2026-12-25 11:00",
+                                                  "c59": "2026-12-25 10:30"})),
+            _s1096("restart", w=_w1096(merged_at={"c61": "2026-12-25 12:00", "c60": "2026-12-25 11:00", "c59": "2026-12-25 08:00"})),
+            (lambda sn: dict(sn, agenda={k: v for k, v in sn["agenda"].items() if k != "merges"}))(_all1096), _all1096]
+        case("⛔ backlog #1096: merges NOT READ are said with the reason, never read as none — git down, gh down, a log that "
+             "starts after the plan, a merge with no time, a snapshot older than the list; and nothing is said when all were read",
+             [[t.split(": ", 1)[1] for k, t in agenda_context(sn, sn["agenda"]) if k == "merges"] for sn in _unread1096],
+             [["git log exited 128"], ["gh pr list: down"], ["the merge log read goes back only to 2026-12-25 10:30"],
+              ["no merge time was read for PR #62"], ["this snapshot is older than the merge list"], []])
+        _bald1096 = [_s1096("restart", at=at, w=_w1096(merged_at={
+            "c62": "2026-12-25 13:00", "c61": "2026-12-25 12:00", "c60": "2026-12-25 11:00", "c59": "2026-12-25 08:00",
+            "c60b": "2026-12-25 11:00", **more})) for at, more in (
+                ("2026-12-25 09:00", {"beef01": "2026-12-25 10:00"}), ("2026-12-25 10:00", {"beef01": "2026-12-25 10:00"}),
+                ("2026-12-25 09:00", {"beef01": "2026-12-25 10:00", "beef02": "2026-12-25 10:01"}))]
+        case("⛔ backlog #1096 r1: a master commit after the plan with no pull request number is NOT READ, named by its sha; "
+             "one in the plan's own minute, and a numbered commit, are not",
+             [sn["agenda"]["merges"].get("unread") for sn in _bald1096],
+             ["no pull request number is in the subject of master commit beef01", None,
+              "no pull request number is in the subject of master commit beef01, beef02"])
+        case("backlog #1096 r1: every reason a merge may be missing is said, not only the first",
+             _s1096("restart", w=_w1096(errors={"gh": "gh: down"}, merged_at={
+                 "c61": "2026-12-25 12:00", "c60": "2026-12-25 11:00", "beef01": "2026-12-25 08:00"}))["agenda"]["merges"]["unread"],
+             "gh: down; no merge time was read for PR #62, PR #59")
+        case("⭐ backlog #1096 r1: a log that starts after the plan is said to go back only so far when it stopped at its depth, "
+             "at a shallow clone's cut or it is unknown where; the whole history of a young repository is not",
+             [_s1096("restart", at="2026-12-25 07:00", w=_w1096(**kw))["agenda"]["merges"].get("unread") for kw in (
+                 {"merged_reach": (MERGED_DEPTH, None)}, {"merged_reach": (None, "shallow history")}, {},
+                 {"merged_reach": (None, None)})],
+             ["the merge log read goes back only to 2026-12-25 08:00"] * 3 + [None])
+        _bare1096 = _s1096("restart", at="12-25")
+        case("backlog #1096: a plan whose stamp is no minute is compared with no merge: neither STALE nor NOT READ, with "
+             "the list or without",
+             [[t for k, t in agenda_context(sn, sn["agenda"]) if k in ("stale", "merges")] for sn in (
+                 _bare1096, dict(_bare1096, agenda={k: v for k, v in _bare1096["agenda"].items() if k != "merges"}))], [[], []])
+        case("backlog #1096: the merges that WERE read are still on the STALE line beside the not-read one",
+             _late1096(_unread1096[3]), [["PR #61", "PR #60"]])
+        case("⛔ backlog #1096: a snapshot's merge list of the wrong shape makes the agenda malformed; the derived one is read",
+             [snap_agenda({"agenda": dict(_all1096["agenda"], merges=m)})[0] for m in (
+                 _all1096["agenda"].get("merges"), [], {}, {"rows": [["60", "2026-12-25 11:00", []]]}, {"rows": [[60, "soon", []]]},
+                 {"rows": [[60, "2026-12-25 11:00", ["x"]]]}, {"rows": [], "unread": " "})], ["ok"] + ["malformed"] * 6)
+        _old1096 = _s1096("PR #60 · x", "PR #61 · x", "PR #62 · x", "restart")
+        case("⭐ backlog #1096: a plan is stale past 24 h at the READER's clock, whatever merged: not at 24 h exactly, at one "
+             "minute more and at two days; its age is on the line",
+             [_stale1096(_old1096, t) for t in ("2026-12-26 09:00", "2026-12-26 09:01", "2026-12-27 10:05:30")],
+             [[], *[[f"⚠ STALE — this plan was set {x} ago, more than 24 h; the coordinator re-records the agenda "
+                     "(Refresh does not clear this)."] for x in ("24 h 01 m", "49 h 05 m")]])
+        def _zoned1096(zone):
+            """Both clock changes read in `zone`; the zone this run had is put back."""
+            spring, autumn = (dict(_old1096["agenda"], at=at) for at in ("2026-03-07 12:00", "2026-10-31 12:00"))
+            was = os.environ.get("TZ")
+            os.environ["TZ"] = zone
+            time.tzset()
+            try:
+                return [(plan_minutes(spring, "2026-03-08 12:01"), plan_overage(spring, "2026-03-08 12:01") is not None),
+                        (plan_minutes(autumn, "2026-11-01 12:00"), plan_overage(autumn, "2026-11-01 12:00") is not None)]
+            finally:
+                os.environ.pop("TZ")
+                if was is not None:
+                    os.environ["TZ"] = was
+                time.tzset()
+        case("⭐ backlog #1096 r1: a plan's age is the time that passed, not a difference of clock readings — 23 h 01 m over "
+             "the spring change is not stale, 25 h over the autumn one is; in a zone with no change, 24 h 01 m and 24 h",
+             [_zoned1096(z) for z in ("America/Los_Angeles", "UTC")],
+             [[(1381, False), (1500, True)], [(1441, True), (1440, False)]])
+        case("backlog #1096: with no clock given the snapshot's own time judges the age",
+             [len(_stale1096(dict(_old1096, at=r), n)) for r, n in (
+                 ("2026-12-26 09:00", None), ("2026-12-26 09:01", None))], [0, 1])
+        case("⭐ backlog #1096: a plan both past 24 h and past a merge is ONE line with both",
+             _stale1096(_s1096("PR #62 · x", "PR #61 · x", "restart"), "2026-12-26 10:00"),
+             ["⚠ STALE — PR #60 (merged 12-25 11:00) merged after this plan was set, and no step names it; it was set "
+              "25 h 00 m ago, more than 24 h; the coordinator re-records the agenda (Refresh does not clear this)."])
+        _fin1096 = dict(_old1096, agenda=dict(_old1096["agenda"], steps=_old1096["agenda"]["steps"][:3]))
+        case("backlog #1096: a finished plan, and one past its declared end, keep the words they had: no age",
+             (_stale1096(_fin1096, "2026-12-28 09:00"),
+              [_stale1096(dict(_old1096, agenda=dict(_old1096["agenda"], until=u)), "2026-12-28 09:00") != []
+               for u in ("2026-12-28 09:00", "2026-12-28 09:01")]),
+             (["⚠ every step is done — the plan is finished. Record the next one."], [False, True]))
+        _pg1096 = [dict(_all1096, repo="o/r"), dict(_unread1096[0], repo="o/r")]
+        case("⭐ backlog #1096: --print and the page say the same STALE and NOT READ lines, at the clock each is given",
+             [(all(any(t in ln for ln in agenda_lines(sn, c)) for t in ts), [html.unescape(re.sub(r"<[^>]+>", "", x)) for x in
+               re.findall(r'<p class="warn">(.*?)</p>', agenda_html(sn, c))] == ts, len(ts))
+              for sn, c in ((_pg1096[0], "2026-12-25 14:00"), (_pg1096[1], "2026-12-25 14:00"), (_pg1096[1], "2026-12-27 14:00"))
+              for ts in [[t for k, t in agenda_context(sn, sn["agenda"], c) if k in ("stale", "merges")]]],
+             [(True, True, 1), (True, True, 2), (True, True, 2)])
+        _no1096 = {"undeclared": [], "inflight_loose": []}
+        case("backlog #1096: the timeline names a merge that overtook the plan, and never calls it only wording; the first "
+             "snapshot with the list says nothing of it",
+             [[ln for ln in changes(dict(a, **_no1096), dict(_all1096, **_no1096)) if "agenda" in ln] for a in (
+                 dict(_all1096, agenda=dict(_all1096["agenda"], merges={"rows": _all1096["agenda"].get("merges", {"rows": []})["rows"][1:]})),
+                 _unread1096[4], _all1096)],
+             [["agenda overtaken by PR #62 (merged 12-25 13:00)"], [], []])
+        case("⭐ backlog #1096 r1: of two new merges the timeline names the one no step names, and not the other",
+             [[ln for ln in changes(dict(a, agenda=dict(a["agenda"], merges={"rows": []}), **_no1096), dict(a, **_no1096))
+               if "overtaken" in ln] for a in (_s1096(*t) for t in (("PR #60 · x", "PR #61 · x"), ("backlog #13 · x", "PR #61 · x")))],
+             [["agenda overtaken by PR #62 (merged 12-25 13:00)"], ["agenda overtaken by PR #60 (merged 12-25 11:00)"]])
         _lines509 = agenda_lines(_sn509)
         case("⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step names no goal — "
              "only its hand mark (backlog #1000 r1 CX-2: built at render for a step stored without a stamp)",

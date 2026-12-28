@@ -1,0 +1,37 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 7562 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-28T12:58:54Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "918d524bfd41dfaa4490097d93bd1bfe8ccaa9e4",
+  "intrusions": [],
+  "loosening_answers": {
+    "122bb4997933": "not a loosening",
+    "15e86fdd433e": "not a loosening",
+    "1a65f5bb6619": "not a loosening",
+    "47fce55ca973": "not a loosening",
+    "4fc77331712a": "not a loosening",
+    "72e913360d2f": "not a loosening",
+    "783b71b00cdc": "not a loosening",
+    "85e573d6c7bc": "not a loosening",
+    "916085b1adbb": "not a loosening",
+    "9b3787aa5bba": "not a loosening",
+    "b3487060ba5c": "not a loosening",
+    "ec80da220f32": "not a loosening",
+    "f99388d04682": "not a loosening",
+    "fcf3ea2b71ce": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-plan-age-1096-r1-codex.txt",
+  "reason": "7562 chars",
+  "refused": false,
+  "review": "plan-age-1096-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-28T12:50:02Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-age-1096"
+}

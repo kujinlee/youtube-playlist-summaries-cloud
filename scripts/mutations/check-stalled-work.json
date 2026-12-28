@@ -1756,16 +1756,16 @@
     ]
   },
   {
-    "name": "backlog #647: agenda_late never finds goal-tree's STALE line",
+    "name": "backlog #647: agenda_stale drops the late merges from the stale facts",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if k == \"stale\" and text.startswith(gt.AGENDA_STALE_HEAD)",
-        "if k == \"now\" and text.startswith(gt.AGENDA_STALE_HEAD)"
+        "gt.late_text(got[\"late\"])",
+        "\"\""
       ]
     ],
     "expect": [
-      "⭐ #647: a thread merged after the plan was set that NO step names is the stale subject, read off goal-tree's own STALE line"
+      "⭐ #647: a thread merged after the plan was set that NO step names is the stale subject, read off goal-tree's own stale facts"
     ]
   },
   {
@@ -1774,7 +1774,7 @@
     "edits": [
       [
         "raise ValueError(f\"its agenda is malformed: {ag}\")",
-        "return None"
+        "return {}"
       ]
     ],
     "expect": [
@@ -1920,8 +1920,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "agenda_facts(Path(every_tree[0][\"path\"]))",
-        "agenda_facts(Path(every_tree[-1][\"path\"]))"
+        "agenda_facts(Path(every_tree[0][\"path\"]), now)",
+        "agenda_facts(Path(every_tree[-1][\"path\"]), now)"
       ]
     ],
     "expect": [
@@ -1942,29 +1942,16 @@
     ]
   },
   {
-    "name": "backlog #647 r1: agenda_late reads its own goal-tree, not the one given",
+    "name": "backlog #647 r1: agenda_stale reads its own goal-tree, not the one given",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "for k, text in gt.agenda_context(snap, ag):",
-        "for k, text in _goal_tree().agenda_context(snap, ag):"
+        "gt.plan_stale(snap, ag, now)",
+        "_goal_tree().plan_stale(snap, ag, now)"
       ]
     ],
     "expect": [
-      "#647: the subject is read off the goal-tree GIVEN, between its markers — and the 'every step is done' line is not a late merge"
-    ]
-  },
-  {
-    "name": "backlog #647 r1: agenda_late takes ANY stale line, the 'every step is done' one too",
-    "file": "scripts/check-stalled-work.py",
-    "edits": [
-      [
-        "if k == \"stale\" and text.startswith(gt.AGENDA_STALE_HEAD) and gt.AGENDA_STALE_TAIL in text:",
-        "if k == \"stale\":"
-      ]
-    ],
-    "expect": [
-      "#647: the subject is read off the goal-tree GIVEN, between its markers — and the 'every step is done' line is not a late merge"
+      "#647: the subject is read off the goal-tree GIVEN"
     ]
   },
   {
@@ -3710,6 +3697,110 @@
     ],
     "expect": [
       "backlog #1034 r1: a job reader stopped by Ctrl-C or by an exit stops the check: neither is taken for a reason to withhold the advice"
+    ]
+  },
+  {
+    "name": "backlog #1096: the plan's age is judged at the snapshot's clock",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "time.strftime(gt.MINUTE_FMT, time.localtime(now))",
+        "snap.get(\"at\")"
+      ]
+    ],
+    "expect": [
+      "⭐ #1096: a plan is stale past 24 h at THIS check's clock, whatever the snapshot's time — clear at 24 h exactly, a fact one minute later and two days later"
+    ]
+  },
+  {
+    "name": "backlog #1096: the plan's age is dropped from the stale facts",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "None if got[\"age\"] is None else gt._h_m(got[\"age\"])",
+        "None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1096: a plan is stale past 24 h at THIS check's clock, whatever the snapshot's time — clear at 24 h exactly, a fact one minute later and two days later"
+    ]
+  },
+  {
+    "name": "backlog #1096: merges the snapshot could not read are silent",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "([f\"agenda-unread:{unread}\"] if unread else [])",
+        "[]"
+      ]
+    ],
+    "expect": [
+      "⛔ #1096: merges the snapshot could not read are a NOTE with the reason, beside the late merge it did see"
+    ]
+  },
+  {
+    "name": "backlog #1096: the item drops the plan's age",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "[x for x in (late, old) if x]",
+        "[x for x in (late,) if x]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1096: the line for a plan stale by its age, and for one stale by both"
+    ]
+  },
+  {
+    "name": "backlog #1096: the run judges the plan at the wall clock, not its own",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "[\"path\"]), now) if",
+        "[\"path\"]), time.time()) if"
+      ]
+    ],
+    "expect": [
+      "⭐ #1096, END TO END: over one logged snapshot, a plan 23 h old at the run's clock prints nothing, and 25 h old prints its age"
+    ]
+  },
+  {
+    "name": "backlog #1096 r2: a finished plan's 'every step is done' is taken for a late merge",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "out = {\"subject\": gt.late_text(got[\"late\"])",
+        "out = {\"subject\": gt.late_text(got[\"late\"] + [\"every step is done\"] * gt.plan_done(ag))"
+      ]
+    ],
+    "expect": [
+      "⛔ #1096 r2: a plan whose every step is done, and whose one merge a step names, gives the note no fact: no late merge, and no age past 24 h"
+    ]
+  },
+  {
+    "name": "backlog #1096 r1: the plan's age is printed unshaped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "was set {said['age']} ago",
+        "was set {f['age']} ago"
+      ]
+    ],
+    "expect": [
+      "#1096 r1: the age is shaped like the subject — a newline and a backtick do not survive"
+    ]
+  },
+  {
+    "name": "backlog #1096 r1: the reason loses the # of the pull request it names",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "'error', 300, free=True, keep=AGENDA_KEEP_RE",
+        "'error', 300, free=True"
+      ]
+    ],
+    "expect": [
+      "⛔ #1096: merges the snapshot could not read are a NOTE with the reason, beside the late merge it did see"
     ]
   }
 ]

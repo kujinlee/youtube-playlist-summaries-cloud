@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/plan-age-1096-r4-claude.md": "100644 9cd432a5a1b2ad201e389d7eb06e20f0004c054b"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "45b7a47207545d1f8bafb88ddc93a6cf796face0",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 4430 chars, names 45b7a4720754",
+  "refused": false,
+  "review": "plan-age-1096-r4-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-age-1096",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
