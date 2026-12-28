@@ -21,6 +21,7 @@ import inspect
 import io
 import itertools
 import json
+import marshal
 import os
 import re
 import selectors
@@ -436,14 +437,19 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
         shutil.rmtree(own, ignore_errors=True)
 
 
+@functools.cache
+def _direct_opener():
+    """The one opener `request` uses, past any proxy. It keeps no connection and no state between two requests."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def request(port: int, method: str, path: str, body=None):
     """(status, text), or (None, why) when no HTTP response came. Never a raise."""
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method,
                                  headers={"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req, timeout=60) as r:
+        with _direct_opener().open(req, timeout=60) as r:
             return r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode("utf-8", "replace")
@@ -4984,13 +4990,37 @@ def suite_lifeline() -> int:
     return line.port
 
 
-def standin(source: str) -> str:
-    """The one way a stand-in server's `source` becomes a file: with the suite's lifeline in it. A case that writes the
-    source without this gets a server that cannot start (`end_with_the_suite` is no name), never one that leaks."""
+def standin(source: str, port=None) -> str:
+    """The one way a stand-in server's `source` becomes a file: with the suite's lifeline in it (or a case's own, at
+    `port`). A case that writes the source without this gets a server that cannot start (`end_with_the_suite` is no
+    name), never one that leaks."""
     head, mark, tail = source.partition("\n# SUITE LIFELINE\n")
     if not mark:
         raise ValueError("a stand-in server's source has no `# SUITE LIFELINE` line")
-    return head + SUITE_LIFE.replace("SUITE_PORT", str(suite_lifeline())) + tail
+    return head + SUITE_LIFE.replace("SUITE_PORT", str(port or suite_lifeline())) + tail
+
+
+# What `precompiled` puts in a server file's place. The server starts its daemon with `os.fork()`, so the daemon takes the
+# suite's lifeline as it is forked; one whose suite is gone ends at once (an error in this hook would be ignored).
+PRECOMPILED = '''#!/usr/bin/env python3
+import marshal, os, pathlib
+# SUITE LIFELINE
+def follow_the_suite():
+    try:
+        end_with_the_suite()
+    except OSError:
+        os._exit(0)
+os.register_at_fork(after_in_child=follow_the_suite)
+exec(marshal.loads(pathlib.Path(COMPILED).read_bytes()), globals())
+'''
+
+
+def precompiled(server: Path, code: Path, port=None) -> None:
+    """Replace the program `server` by one that runs the same code, compiled once, here, into the file `code`: Python
+    keeps no compiled copy of the file it is started with, so each start compiled over 11,900 lines (backlog #1107).
+    The code runs as `__main__`, with the same `__file__`, arguments and names."""
+    code.write_bytes(marshal.dumps(compile(server.read_text(), str(server), "exec", dont_inherit=True)))
+    server.write_text(standin(PRECOMPILED, port).replace("COMPILED", repr(str(code))))
 
 
 # The stand-in server the fetch cases run (plan Task 1: "a fixture source tree whose scripts/explainer-serve.py is a
@@ -5925,7 +5955,8 @@ def _standin_serve(root: Path, status=200, alter=False, port=0):
             self.wfile.write(b"{}")
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    # `shutdown` waits for the loop's next look, 0.5 s apart by default: the longest wait of most cases (backlog #1107)
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
     try:
         yield Started(srv.server_address[1], 0, "")
@@ -6008,8 +6039,8 @@ class Lifeline:
     and this case cannot reach it; the daemon exits when the connection ends. No signal is sent and no pid is looked
     up. A killed suite closes it too.
 
-    Two servers also hold the suite's own one (`suite_lifeline`): `STANDIN_SERVER` and the small world's, the two that
-    `standin` writes. The others do not. The `claimer`'s daemon holds its case's `Lifeline` alone; a `listener`, Python
+    Three servers also hold the suite's own one (`suite_lifeline`): `STANDIN_SERVER`, the small world's and the one
+    `precompiled` writes, all through `standin`. The others do not. The `claimer`'s daemon holds its case's `Lifeline` alone; a `listener`, Python
     or node, holds none and ends by its own limit, 60 s after it starts (backlog #1023 r3).
 
     BOUND: the SHIPPED server takes no lifeline, since only a production change could give it one. The cases that start it
@@ -7663,7 +7694,8 @@ def _self_test_body() -> int:
                 return list(pool.map(fn, args))
 
         def ports(n):
-            """`n` different free ports: each is held until the last is found."""
+            """`n` different free ports: each is held until the last is found. A held port is bound and does not listen,
+            and no other process can bind it, so nothing can answer there: `free_port` need not ask (backlog #1107)."""
             held = []
 
             def bind():
@@ -7671,7 +7703,7 @@ def _self_test_body() -> int:
                 held[-1].bind(("127.0.0.1", 0))
                 return held[-1].getsockname()[1]
             try:
-                return [free_port(bind) for _ in range(n)]
+                return [free_port(bind, answers=lambda _held: False) for _ in range(n)]
             finally:
                 for s in held:
                     s.close()
@@ -10015,7 +10047,12 @@ def _w3_accept_cases(case):
                         handed.add(port)
                         return port
             raise NotRun("20 free ports in a row were already handed to another run")
-        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")), find_port=unshared)
+        # These runs' server is the shipped code, compiled once for all their starts. So no case here runs the server's
+        # FILE: that it can be started by its own path, and what it does with its own text. The tray's step 10 case and
+        # `real_claim` start the shipped file itself (backlog #1107).
+        src = _map_files(d / "src")
+        precompiled(src / SERVER, d / "server.code")
+        accept = functools.partial(accept_wave3, src=_commit(src), find_port=unshared)
         busy_port = held.enter_context(_standin_serve(d)).port
         full = d / "full"
         full.mkdir()
