@@ -2095,7 +2095,7 @@ def _self_test_body() -> int:
         import os
         g, runs = globals(), []
         saved = {k: g[k] for k in ("ROOT", "DOCS", "DATA", "EXPLAINERS")}
-        kept = sys.argv, os.environ.get("HOME"), page_markup.REPO, page_markup.ROWS
+        kept, cwd = (sys.argv, os.environ.get("HOME"), page_markup.REPO, page_markup.ROWS), os.getcwd()
         with tempfile.TemporaryDirectory() as td_:
             top = pathlib.Path(td_)
             docs, home = _world(td_, {}), top / "home"
@@ -2114,6 +2114,7 @@ def _self_test_body() -> int:
             g.update(ROOT=top, DOCS=docs, DATA=docs / "backlog-page.json", EXPLAINERS=docs / "explainers")
             os.environ["HOME"] = str(home)
             try:
+                os.chdir(top)                       # a path whose `~` is not expanded stays in this fixture
                 for option, name in (("--fragment-only", "f.html"), ("--out", "g.html")):
                     sys.argv, said = ["gen-goals-page.py", f"{option}=~/{name}"], io.StringIO()
                     try:
@@ -2125,6 +2126,7 @@ def _self_test_body() -> int:
                              if name in ln]
                     runs.append((rc, named, sorted(p.name for p in home.iterdir())))
             finally:
+                os.chdir(cwd)
                 g.update(saved)
                 sys.argv, page_markup.REPO, page_markup.ROWS = kept[0], kept[2], kept[3]
                 os.environ.pop("HOME") if kept[1] is None else os.environ.update(HOME=kept[1])
