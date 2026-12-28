@@ -3442,7 +3442,7 @@
         "        elif rc != 0 and not gone:"
       ]
     ],
-    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and non-zero naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
+    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
   },
   {
     "name": "explain wave 3 checkers C4 (c): the step need not name each file that is gone",
@@ -3453,7 +3453,7 @@
         "for rel in gone if False]"
       ]
     ],
-    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and non-zero naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
+    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
   },
   {
     "name": "explain wave 3 checkers S12: a suite that left no output is read as one with no passed case",
@@ -3761,7 +3761,7 @@
         "red = None\n"
       ]
     ],
-    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and non-zero naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
+    "expect": "explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with both there, on a state not run, or with no such step"
   },
   {
     "name": "explain wave 3 checkers C4 (c): the step may be excused by `if` or `continue-on-error`",

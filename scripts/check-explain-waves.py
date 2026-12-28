@@ -9223,14 +9223,14 @@ def _w3_checker_cases(case):
               (W3_ANSWERS,): (2, f"CANNOT RUN — {W3_ANSWERS}"),
               (W3_THREADS, W3_ANSWERS): (2, f"CANNOT RUN — {W3_THREADS}, {W3_ANSWERS}")}
     stepped = lambda workflow=ci, **kw: {"workflow": workflow, "runs": {**states, **kw.get("runs", {})}}  # noqa: E731
-    case("explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and non-zero naming each "
+    case("explain wave 3 C4: w3-goal-tree-step is MET when a step runs W3-3 and it exits 0 with both files and 2 naming each "
          "file that is gone, and NOT MET, naming it, on exit 0 with one gone, on both gone and one named, on a failure with "
          "both there, on a state not run, or with no such step",
          lambda: named(w3_goal_tree_step_rule, stepped(), {
              "threads gone, exit 0": (stepped(runs={(W3_THREADS,): (0, W3_THREADS)}), f"without {W3_THREADS}: rc 0"),
              "answers gone, exit 0": (stepped(runs={(W3_ANSWERS,): (0, W3_ANSWERS)}), f"without {W3_ANSWERS}: rc 0"),
-             "one named": (stepped(runs={(W3_THREADS, W3_ANSWERS): (2, W3_THREADS)}), f"does not name {W3_ANSWERS}"),
-             "the other named": (stepped(runs={(W3_THREADS, W3_ANSWERS): (2, W3_ANSWERS)}), f"does not name {W3_THREADS}"),
+             "one named": (stepped(runs={(W3_THREADS, W3_ANSWERS): (2, f"CANNOT RUN — {W3_THREADS}")}), f"does not name {W3_ANSWERS}"),
+             "the other named": (stepped(runs={(W3_THREADS, W3_ANSWERS): (2, f"CANNOT RUN — {W3_ANSWERS}")}), f"does not name {W3_THREADS}"),
              "fails with both": (stepped(runs={(): (1, "FAILED — 1 problem")}), "with both files: rc 1"),
              "not run": ({"workflow": ci, "runs": {k: v for k, v in states.items() if len(k) < 2}},
                          f"without {W3_THREADS} and {W3_ANSWERS}: not run"),
