@@ -35,4 +35,4 @@ The bound that stays: a mutation name that holds a line break is not read from a
 
 **Not checked by the reviewer, and what covers it.** It did not run the mutations or both suites. The author ran 53 mutations, all killed; the local gates run the suites, and CI's sweep runs the rest of the mutations.
 
-**The bet of round 1 held:** no Blocker, one finding, and not another manifest shape that ends in a traceback. Nothing is folded, so no round is owed.
+**The bet of round 1 held:** no Blocker, one finding, and not another manifest shape that ends in a traceback. Nothing is folded. `check-review-decision.py` still asks for a third round, because the fixes of round 1 were not trivial; Claude alone runs it, first on what this round left unchecked.
