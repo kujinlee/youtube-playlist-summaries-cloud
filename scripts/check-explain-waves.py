@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 404 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 408 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -4831,11 +4831,8 @@ WAVE3_TARGETS: list = [
       for name, suite in (("anchors", "scripts/check-anchors.py"), ("features", "scripts/check-features.py"),
                           ("page", FEATURES_GEN))),
 ]
-# The targets of wave 3 that no change has met yet, WRITTEN OUT. The change that meets one moves it to the list below.
-# Empty: every target is met and required. A new target starts here.
-W3_NOT_YET_REQUIRED: set = set()
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
-# holds every target of wave 3 but `W3_NOT_YET_REQUIRED`; one that reads MET outside the list exits 1 (the ratchet).
+# holds every target of wave 3; one that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
                   "w3-home-page-unchanged", "w3-template-shipped", "w3-root-settings", "w3-page-under-project-root",
                   "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
@@ -4850,19 +4847,20 @@ W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".
 
 def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
                  judged=None, src=REPO) -> Accepted:
-    """Wave 3's acceptance: the features page met as a new project meets it, in one world and in this order. Each step is
-    a target's own rule over what the step read: with a backlog and no feature tree, the refusal, its copy command and
-    the first page; that page's words, beside a second project's; its tray; its Refresh; and its links, then those of
-    the pages built as the other pages come and go. No step builds the first page again, so what is judged is what a new
-    reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can add a file they would
-    find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
+    """Wave 3's acceptance: the features page and its checkers met as a new project meets them, in one world and in this
+    order. Each step is a target's own rule over what the step read: with a backlog and no feature tree, the refusal,
+    its copy command and the first page; that page's words, beside a second project's; its tray; its Refresh; and its
+    links, then those of the pages built as the other pages come and go. Then the feature-tree checker, with no goal
+    tree, and the three suites, each run in that same world and tree. No step builds the first page again, so what is
+    judged is what a new reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can
+    add a file they would find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
 
     One `STEP n <target>: MET|NOT MET|CANNOT RUN — <what it read>` line a step. The run stops at the first step that is
     not MET: rc 1 when that is NOT MET, 2 when it is CANNOT RUN, which is any step that could not read its subject. The
     server is part of the subject: one that starts and then gives a request no answer is NOT MET, as in waves 1 and 2.
     Accepted, rc 0, only when every step is MET; then the held words are printed too, for a person to read (P6 (g)). The
     world's HOME is removed at the end; the folder the caller named stays. `judged` is wave 2's. `gen` (`w3_child`'s
-    arguments and answer) and `drive` are a case's stand-ins, and `src` its own repository to take the subset from."""
+    arguments and answer, for every command) and `drive` are a case's stand-ins, and `src` its own repository to take the subset from."""
     run, drive, lines = gen or w3_child, drive or tray_drive, [] if judged is None else judged
     ready = attempt(lambda: accept_world(
         3, world_dir, port, WAVE3_ALLOW, lambda dst, _w: wave_tree(3, src, dst, files={BACKLOG: _read(src / TEMPLATE)}),
@@ -4890,10 +4888,17 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
         other = wave_tree(3, src, wd / "second-tree", files={FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG})
         return w3_words_rule({"slugs": own_slugs(REPO), "worlds": [
             with_input(seen["after"], tree), with_input(first_page(world, other, run), other)]})
+
+    def suite(script):
+        return w3_suite_world_rule(script, suite_seen(world, tree, script, run))
     steps = (("w3-no-tree-refusal", no_tree), ("w3-own-words", words),
              ("w3-tray-on-first-page", lambda: w3_tray_rule(tray_seen(seen["after"], tree, serve(), drive))),
              ("w3-no-runner-refresh", lambda: w3_refresh_rule(refresh_seen(seen["after"], tree, serve()))),
-             ("w3-links-present-only", links))
+             ("w3-links-present-only", links),
+             ("w3-no-goal-tree", lambda: w3_no_goal_tree_rule([checker_seen(world, tree, run)], wanted=1)),
+             ("w3-anchors-suite-world", lambda: suite("scripts/check-anchors.py")),
+             ("w3-features-suite-world", lambda: suite("scripts/check-features.py")),
+             ("w3-page-suite-world", lambda: suite(FEATURES_GEN)))
     try:
         for n, (name, judge) in enumerate(steps, 1):
             word, text = judged_as(judge)
@@ -5933,6 +5938,7 @@ class StandinIso:
         os.symlink(sys.executable, root / "bin" / "python3")
         os.symlink("/bin/sh", root / "bin" / "sh")
         return types.SimpleNamespace(root=root, home=root / "home", bindir=root / "bin",
+                                     hookdir=root / "hook",
                                      env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
                                           "LANG": "C.UTF-8"})
 
@@ -9291,12 +9297,25 @@ def _self_test_wave3(case):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
     case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and every one of them is "
-         "required, so W3_NOT_YET_REQUIRED is empty; an unknown --require id is rc 2 naming it, and nothing runs",
-         lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}), len(W3_NOT_YET_REQUIRED),
-                  set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets} ^ W3_NOT_YET_REQUIRED,
+         "required; an unknown --require id is rc 2 naming it, and nothing runs",
+         lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}),
+                  set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets},
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 27, 27, 0, set(), (2, True, True)))
+         ("explain-wave-3", 27, 27, set(), (2, True, True)))
+    nine = ("w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step", "w3-anchors-suite-world", "w3-features-suite-world",
+            "w3-page-suite-world", "w3-anchors-suite-here", "w3-features-suite-here", "w3-page-suite-here")
+    edited = (("L", "scripts/check-features.py"), ("N", "scripts/check-anchors.py"), ("N", "scripts/check-features.py"),
+              ("N", "scripts/gen-features-page.py"))
+
+    def lacking(required, cuts):
+        return [i for i in nine if i not in required] + [(c, s) for c, s in edited if s not in cuts.get(c, ())]
+    case("explain wave 3 C4: WAVE3_REQUIRED holds the nine targets of the checkers, and WAVE3_CUTS cut L's one script and cut N's "
+         "three; any one taken out is named",
+         lambda: (lacking(WAVE3_REQUIRED, WAVE3_CUTS),
+                  [lacking([i for i in WAVE3_REQUIRED if i != gone], WAVE3_CUTS) for gone in nine],
+                  [lacking(WAVE3_REQUIRED, {**WAVE3_CUTS, c: [x for x in WAVE3_CUTS[c] if x != s]}) for c, s in edited]),
+         ([], [[i] for i in nine], [[e] for e in edited]))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
@@ -9325,6 +9344,15 @@ def _self_test_wave3(case):
                    step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
                   for cmd in (W3_1, W3_2, W3_3)],
          [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 3)
+
+
+def _standin_told(names, missing=(), extra="", why="no such file here", count=None, total=None):
+    """A stand-in suite's output: its cases that ran, those NOT RUN, `extra`, the count line and the total; `count` and
+    `total` stand in for the last two."""
+    n = len(set(names))
+    return ("".join(f"  ok     {n}\n" for n in names) + "".join(f"NOT RUN: {n} — {why}\n" for n in missing) + extra
+            + ((f"{len(missing)} cases NOT RUN\n" if missing else "") if count is None else count)
+            + (f"{n}/{n} passed\n" if total is None else total))
 
 
 def _w3_checker_cases(case):
@@ -9494,16 +9522,9 @@ def _w3_checker_cases(case):
     empty = {anchors: {"written": 3, "not_run": (), "must_run": kept}}
     nested = ("reads", "reads — the real tree")      # one is the other's start, up to ` — `
 
-    def told(names, missing=(), extra="", why="no such file here", count=None, total=None):
-        """A suite's output: its cases that ran, those NOT RUN, `extra`, the count line and the total; `count` and `total`
-        stand in for the last two."""
-        n = len(set(names))
-        return ("".join(f"  ok     {n}\n" for n in names) + "".join(f"NOT RUN: {n} — {why}\n" for n in missing) + extra
-                + ((f"{len(missing)} cases NOT RUN\n" if missing else "") if count is None else count)
-                + (f"{n}/{n} passed\n" if total is None else total))
-
     def in_world(rc=4, names=kept, missing=("reads — the real tree",), extra="", after=("a",), own=lists, **said):
-        return {"lists": own, "obs": {"rc": rc, "out": told(names, missing, extra, **said), "before": ["a"], "after": list(after)}}
+        return {"lists": own, "obs": {"rc": rc, "out": _standin_told(names, missing, extra, **said),
+                                      "before": ["a"], "after": list(after)}}
     world_rule = lambda o: w3_suite_world_rule(anchors, o["obs"], o["lists"])  # noqa: E731
     case("explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and "
          "on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, "
@@ -9615,7 +9636,7 @@ def _w3_checker_cases(case):
             world, tree = wave3_world(Ctx(_commit(_map_files(Path(td) / "src")), Path(td)), "standin")
             left = [str(world.root / rel) for rel in stray]
             (tree / anchors).write_text("import pathlib\nfor p in %r:\n    pathlib.Path(p).write_text('')\nprint(%r)\nraise SystemExit(4)\n"
-                                        % (left, told(kept, lists[anchors]["not_run"]).rstrip()))
+                                        % (left, _standin_told(kept, lists[anchors]["not_run"]).rstrip()))
             return w3_suite_world_rule(anchors, suite_seen(world, tree, anchors), lists)
     case("explain wave 3 C3: a suite that does as its list says is MET in a real wave-3 world, whose own audit log is set aside; a "
          "file it leaves beside that log is named, and so is one of the log's name in another folder",
@@ -9631,7 +9652,7 @@ def _w3_checker_cases(case):
         """A run of `names`, the last `off` of them on the NOT-RUN list, the rest and `extra` on the must-run one."""
         own = own if own is not None else {anchors: {"written": len(names), "not_run": tuple(names[len(names) - off:]),
                                                      "must_run": (*names[:len(names) - off], *extra)}}
-        return {"lists": own, "obs": {"rc": rc, "out": told(names, (), extra_line, **said), "entries": entries}}
+        return {"lists": own, "obs": {"rc": rc, "out": _standin_told(names, (), extra_line, **said), "entries": entries}}
     here_rule = lambda o: w3_suite_here_rule(anchors, o["obs"], o["lists"])  # noqa: E731
     case("explain wave 3 C3: a suite here is MET on exit 0 when its two lists hold each printed name once, at most one in ten "
          "NOT RUN in a world, with the base's cases and mutations and every `expect` printed, and NOT MET, naming it, on a "
@@ -9755,7 +9776,7 @@ def _w3_checker_cases(case):
         def run(tree, argv, **kw):
             """The stand-in runner: each suite prints the names its list holds; `silent` ones do not finish."""
             runs.append(argv[0])
-            return 0, told(["an old case", *between.get(argv[0], ()), *grown.get(argv[0], ())])
+            return 0, _standin_told(["an old case", *between.get(argv[0], ()), *grown.get(argv[0], ())])
 
         def silent(tree, argv, **kw):
             if argv[0] == anchors:
@@ -9832,11 +9853,20 @@ def _w3_checker_cases(case):
               [(), (W3_THREADS,), (W3_ANSWERS,), (W3_THREADS, W3_ANSWERS)], True, True, ["threads\n", "answers\n"]))
 
 
-def _standin_w3_gen(extra="", refusal="", first=lambda html: html):
+def _standin_w3_gen(extra="", refusal="", first=lambda html: html, answers=None):
     """A case's stand-in for `w3_child`: the features page of the tree's own nodes and rows, the backlog page, and with
     no feature tree the refusal and its copy command. `extra` is added to each features page, `refusal` to the refusal;
-    `first` changes the features page of a page root that has none, and no later one."""
+    `first` changes the features page of a page root that has none, and no later one. The tree checker counts the tree's
+    nodes and says there is no goal tree, and a `--self-test` prints what the suite's written lists hold; `answers` gives
+    another (exit code, output) for the arguments it names."""
     def gen(world, tree, argv):
+        if " ".join(argv) in (answers or {}):
+            return answers[" ".join(argv)]
+        if argv[1:] == ["--self-test"]:
+            own = W3_SUITE_LISTS[argv[0]]
+            return 4 if own["not_run"] else 0, _standin_told(own["must_run"], own["not_run"])
+        if argv == ["scripts/check-features.py"]:
+            return 0, f"feature map: {len(tree_nodes(_read(tree / FEATURES)))} nodes, no goal tree\n"
         root = tree / PAGE_ROOT
         root.mkdir(parents=True, exist_ok=True)
         backlog = _read(tree / BACKLOG)
@@ -9859,10 +9889,14 @@ def _standin_w3_gen(extra="", refusal="", first=lambda html: html):
 
 
 def _w3_accept_cases(case):
-    """Explain wave 3, plan Task 5 (A1-A5): the acceptance over stand-ins for the generator and the tray's driver, in
-    the real subset's tree, behind its real server. The runs share nothing, so they run at once."""
+    """Explain wave 3, the page plan's Task 5 (A1-A5) and the checkers plan's Task 6 (A6-A9): the acceptance over
+    stand-ins for the subset's commands and the tray's driver, in the real subset's tree, behind its real server. The runs share nothing, so they run at once."""
     from concurrent.futures import ThreadPoolExecutor
-    names = ("w3-no-tree-refusal", "w3-own-words", "w3-tray-on-first-page", "w3-no-runner-refresh", "w3-links-present-only")
+    page = ("w3-no-tree-refusal", "w3-own-words", "w3-tray-on-first-page", "w3-no-runner-refresh", "w3-links-present-only")
+    checkers = ("w3-no-goal-tree", "w3-anchors-suite-world", "w3-features-suite-world", "w3-page-suite-world")
+    names = (*page, *checkers)
+    asked_of = ("scripts/check-features.py", "scripts/check-anchors.py --self-test", "scripts/check-features.py --self-test",
+                "scripts/gen-features-page.py --self-test")      # what each of the four steps runs
     drive = _standin_drive(slug="features")
 
     def left_behind(url, marker):
@@ -9885,6 +9919,30 @@ def _w3_accept_cases(case):
         except KeyboardInterrupt:
             return Accepted(130, ["interrupted"], [])
 
+    def failing(command):
+        """What `command` answers when it does not do as its step wants: the checker names no goal tree and says
+        nothing of it, a suite has one case fewer than its lists hold."""
+        script, _, flag = command.partition(" ")
+        if not flag:
+            return 0, "feature map: 4 nodes\n"
+        own = W3_SUITE_LISTS[script]
+        return 4, _standin_told(own["must_run"][1:], own["not_run"])
+
+    def one_world():
+        """The acceptance with `wave3_world` made to raise; its runner records the world, the tree and the command."""
+        def refuse(*_a, **_k):
+            raise NotRun("a second world was asked for")
+
+        def recorded(world, tree, argv):
+            calls.append((world, tree, " ".join(argv)))
+            return gen(world, tree, argv)
+        gen, kept = _standin_w3_gen(), wave3_world
+        globals()["wave3_world"] = refuse
+        try:
+            return accept(d / "one-world", iso=StandinIso(), gen=recorded, drive=drive)
+        finally:
+            globals()["wave3_world"] = kept
+
     with tempfile.TemporaryDirectory(prefix="w3-accept-") as tmp, contextlib.ExitStack() as held:
         d = Path(tmp).resolve()
         accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")))
@@ -9897,7 +9955,7 @@ def _w3_accept_cases(case):
         def finder():
             asked.append((busy_port, LIVE_PORT, free)[len(asked)])
             return asked[-1]
-        urls, judged, ports = [], [], [free]
+        urls, judged, ports, calls = [], [], [free], []
 
         def own():
             ports.append(free_port())
@@ -9929,7 +9987,11 @@ def _w3_accept_cases(case):
                                               drive=lambda url, marker: _not_run("node is not installed")),
             "no world": lambda: accept(d / "no-world", load=RefusingStandinIso, gen=_standin_w3_gen(), drive=drive),
             "refused": lambda: accept(d / "refused", iso=UnreadyStandinIso(), gen=_standin_w3_gen(), drive=drive),
-            "not empty": lambda: accept(full, port=free, iso=StandinIso(), gen=_standin_w3_gen(), drive=drive)}
+            "not empty": lambda: accept(full, port=free, iso=StandinIso(), gen=_standin_w3_gen(), drive=drive),
+            "one world": one_world,
+            **{command: functools.partial(accept, d / f"fails-{i}", iso=StandinIso(), drive=drive,
+                                          gen=_standin_w3_gen(answers={command: failing(command)}))
+               for i, command in enumerate(asked_of)}}
 
         def safely(run):
             try:
@@ -9949,23 +10011,38 @@ def _w3_accept_cases(case):
         good = got["good"]
         case("explain wave 3: the acceptance over a generator and a driver that meet every step is rc 0, names each step MET "
              "with what it read, prints every held word for a person, and ends in the accepted line",
-             lambda: (ended("good"), [ln.split(" — ")[0] for ln in good.lines[:5]], good.lines[-1],
-                      [w for w in WAVE3_HELD_WORDS if not any(w in ln for ln in good.lines[5:-1])]),
+             lambda: (ended("good"), [ln.split(" — ")[0] for ln in good.lines[:len(names)]], good.lines[-1],
+                      [w for w in WAVE3_HELD_WORDS if not any(w in ln for ln in good.lines[len(names):-1])]),
              ((0, list(names), "MET", True), [f"STEP {i} {n}: MET" for i, n in enumerate(names, 1)],
               "acceptance: rc 0 — accepted: every step MET", []))
         case("explain wave 3 P3: a refusal that prints two copy commands ends the acceptance there, not accepted, rc 1",
              lambda: ended("refusal"), (1, [*names[:1]], "NOT MET", False))
         case("explain wave 3 P5: a page that links to a page that is not there ends the acceptance there, not accepted, rc 1",
-             lambda: ended("links"), (1, [*names], "NOT MET", False))
+             lambda: ended("links"), (1, [*page], "NOT MET", False))
         case("explain wave 3 P5: a link to a page that is not there, on the first page alone, ends the acceptance, rc 1",
-             lambda: ended("first links"), (1, [*names], "NOT MET", False))
+             lambda: ended("first links"), (1, [*page], "NOT MET", False))
         case("explain wave 3 P5: a link of the first page that is dead when it is built, its page there once the tray's step has "
              "run, ends the acceptance at the links, rc 1",
-             lambda: (ended("root grows"), "/foo" in got["root grows"].lines[4]), ((1, [*names], "NOT MET", False), True))
+             lambda: (ended("root grows"), "/foo" in got["root grows"].lines[4]), ((1, [*page], "NOT MET", False), True))
         case("explain wave 3 P4: a first page without the tray, every later one with it, ends the acceptance there, rc 1",
              lambda: ended("first tray"), (1, [*names[:3]], "NOT MET", False))
         case("explain wave 3 P6: a page that speaks of a self-test ends the acceptance there, not accepted, rc 1",
              lambda: ended("words"), (1, [*names[:2]], "NOT MET", False))
+        case("explain wave 3 C4: the acceptance's four steps after the page's are the checker with no goal tree and the three "
+             "suites, and each reads its command's own output",
+             lambda: [ln.split(": ", 1)[1] for ln in good.lines[len(page):len(names)]],
+             ["MET — 1 runs, the last over 4 nodes, each saying `no goal tree`",
+              "MET — check-anchors.py: 39 ran, 1 NOT RUN, as written", "MET — check-features.py: 150 ran, 6 NOT RUN, as written",
+              "MET — gen-features-page.py: 128 ran, 4 NOT RUN, as written"])
+        case("explain wave 3 C4: a checker that does not say there is no goal tree, or a suite with a case fewer than its lists "
+             "hold, ends the acceptance at its own step and at no later one, not accepted, rc 1",
+             lambda: [ended(c) for c in asked_of],
+             [(1, [*names[:i]], "NOT MET", False) for i in range(len(page) + 1, len(names) + 1)])
+        case("explain wave 3 C4: the acceptance's four last steps run in its own world and first tree, by its own runner, and "
+             "build no other world",
+             lambda: (ended("one world"), [(w is calls[0][0], w.root == d / "one-world" / "world", t == d / "one-world" / "tree", c)
+                                           for w, t, c in calls[-4:]]),
+             ((0, [*names], "MET", True), [(True, True, True, c) for c in asked_of]))
         case("explain wave 3 P4: a tray that sends nothing ends the acceptance there, not accepted, rc 1, and each "
              "step's line was handed on as it was judged",
              lambda: (ended("tray"), [n for n, _ in judged]), ((1, [*names[:3]], "NOT MET", False), [1, 2, 3]))
