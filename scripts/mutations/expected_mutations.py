@@ -2082,7 +2082,9 @@ EXPECTED_MUTATIONS = {
     # its node_slugs: settled_slugs accepting former slugs, and main's no-node CANNOT RUN removed.
     # ⟳ 2026-12-27, explain wave 3 checkers Task 2 (cut L): 81 -> 96 — fourteen on a run with no goal tree (when one is
     # kept, the two skipped reads, what each run says, `--goal-tree`), one on the line for a passed case; 1 re-anchored.
-    "scripts/check-features.py": 96,
+    # ⟳ 2026-12-28, explain wave 3 checkers Task 4 (cut N): 96 -> 103 — what the suite does with a case NOT RUN (exit code,
+    # total, whole name, only outside this repository), a file that is gone, and the paths the `main` cases read.
+    "scripts/check-features.py": 103,
     # ⟳ 2026-09-07. Second of PR #247's four. Its `--self-test` printed `❌ {label}` — no
     # `[FAIL] ` prefix and no `: got ` — so all six mutations first reported CRASH with zero
     # parseable failure lines, indistinguishable from no coverage. Contract (1) was fixed

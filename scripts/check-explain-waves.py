@@ -2836,7 +2836,7 @@ WAVE3_CUTS = {"J": ("scripts/gen-features-page.py", "scripts/explainer-serve.py"
               "K": ("scripts/gen-features-page.py", "scripts/brief-compose.py", "scripts/gen-backlog-page.py"),
               "L": ("scripts/check-features.py",),
               "M": ("scripts/page_markup.py", "scripts/gen-features-page.py"),
-              "N": ("scripts/check-anchors.py",)}
+              "N": ("scripts/check-anchors.py", "scripts/check-features.py")}
 W3_TRAY_PAIR = ("scripts/brief-compose.py", "scripts/gen-backlog-page.py")
 # P6 (g): every piece of its own text a first page may show, as `own_words` reads it: without the project's names and
 # rows, and without numbers, so `python3` reads `python`. A person reads this list. Add a piece only when it is true on
@@ -4268,6 +4268,181 @@ W3_SUITE_LISTS: dict = {
             "behaviour 9: outside the suite nothing names gen-backlog-page or a literal parser — G3 needs no generator",
         ),
     },
+    "scripts/check-features.py": {
+        "written": 155,
+        "not_run": (
+            "a decorated row inside a copy of the REAL `## Items` table fails the gate, naming it",
+            "explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this "
+            "repository)",
+            "explain wave 3 cut N: no slug of the feature tree is another node's `f-` or `goal-` id (this repository)",
+            "explain wave 3 cut N: every slug of the feature tree follows the slug grammar (this repository)",
+            "explain wave 3 cut N: no node of the feature tree carries `done:`, so its threads file is not read for "
+            "one (this repository)",
+            "explain wave 3 cut N: no name in the threads file is refused, though its requests quote retired slugs "
+            "(this repository)",
+            "explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so",
+        ),
+        "must_run": (
+            "two nodes parsed",
+            "trunk is carried down",
+            "state read",
+            "adrs read",
+            "absent reason read",
+            "absent node still says what it is for",
+            "clean tree has no problems",
+            "clean tree passes the rules",
+            "a built node with no fragment fails",
+            "an absent node WITH a fragment fails",
+            "an absent node with no reason fails",
+            "a status token in prose fails",
+            "a built node carrying expected-because fails",
+            "a duplicate slug fails",
+            "a wrapped for: line is REFUSED, not silently dropped",
+            "a `>` blockquote line inside a node is REFUSED, not exempted",
+            "an HTML comment line inside a node is REFUSED — a status token cannot ride in on it",
+            "a `#` line that is not a heading is REFUSED",
+            "a duplicate field is REFUSED, not applied last-write-wins",
+            "the FIRST value stands, so a blanking duplicate cannot hide the fragment it contradicts",
+            "`now` is no longer a banned word",
+            "clean cross-check is silent",
+            "cross: areas are still claimed exactly once",
+            "an area no backlog row uses fails",
+            "an in-use area claimed by nobody fails",
+            "an area claimed by TWO nodes fails",
+            "backlog areas are read from the area cell",
+            "a row with an ESCAPED PIPE is not dropped",
+            "#394: a kind marker is not an area — only the Bundle cell is",
+            "⛔ #394: an unknown kind FAILS the gate, through the parser",
+            "⛔ #394: a parent naming a missing row or an unregistered anchor FAILS the gate",
+            "⛔ F3: an epic naming a proposed node FAILS the gate",
+            "#394: a row with NO kind is a WARNING, not a failure",
+            "explain wave 2 Task 7 (moved): an epic naming a former slug FAILS the gate, its current slug passes",
+            "#394: valid kinds and parents raise nothing and warn nothing",
+            "a cell with two tags puts BOTH in use",
+            "a malformed cell is REPORTED with its row, and its one guessed tag is still in use",
+            "an EMPTY tag group `()` FAILS the gate, naming its row",
+            "a `|` inside a tag group is MALFORMED here too, and named by its row",
+            "a non-item row is not read as a tag cell",
+            "an EXTRA column separator is a gate FAILURE naming the row",
+            "a MISSING column separator is a gate FAILURE naming the row",
+            "two spellings of one tag on ONE node are a duplicate claim, not two areas",
+            "an in-use leaf is claimed by its family's area, and that area is not stale",
+            "a decorated or non-integer row number is a gate FAILURE naming the line, for every shape",
+            "a table whose header misspells Bundle FAILS the gate, naming the table",
+            "a table headed `| No |` FAILS the gate, naming its first line",
+            "a family area that is nobody's NEAREST claimant is stale",
+            "an UNREADABLE backlog (areas None) asks no per-area question, so the one real cause is not buried",
+            "a tag that merely SHARES a prefix is not in the family",
+            "a duplicate SCALAR field is told to delete one, and NOT to use a comma list",
+            "a duplicate LIST field IS told to put the values on one comma-separated line",
+            "anchors: is no longer a field",
+            "a refused line states the GRAMMAR an author needs, not only the rationale",
+            "grammar: adrs and was are bare comma lists",
+            "grammar: adrs entry must be four digits",
+            "grammar: state may be omitted",
+            "grammar: done parses when and words",
+            "grammar: done needs a time and a quote",
+            "grammar: proposed parses",
+            "grammar: depth five and six carry a parent",
+            "grammar: a skipped level is refused",
+            "grammar: a trunk slug makes a level-2 node",
+            "grammar: a slugless trunk yields no node",
+            "grammar: slug under a node is refused",
+            "grammar: a duplicate was line is refused",
+            "rules: a stateless node needs no fragment",
+            "rules: adrs is a fragment",
+            "rules: an anchored document is a fragment",
+            "rules: built with no fragment is refused",
+            "G6: two nodes may not share a slug",
+            "G6: a was entry may not equal a current slug",
+            "G6: a former slug listed twice is refused",
+            "G6: a rename passes",
+            "G6: a slug equal to another's f- id is refused",
+            "G6: a slug equal to another's goal- id is refused",
+            "G6: a slug equal to a former slug's goal- id is refused",
+            "G6: a goal- slug with no partner passes",
+            "resolve: current, former and unknown",
+            "rules: absent may carry adrs",
+            "rules: absent may carry an anchored document",
+            "rules: absent with an area is refused",
+            "summary: a stateless node is not counted absent",
+            "rules: every current slug follows the slug grammar",
+            "rules: a stateless node may not carry expected-because",
+            "rules: an EMPTY expected-because is still the field",
+            "rules: a BARE state: is not reported as a missing state:",
+            "G9: done equals a request under its node",
+            "G9: one changed character is refused",
+            "G9: a different time is refused",
+            "G9: a request under another node does not count",
+            "G9: a request under a former slug counts",
+            "G9: an unreadable threads file is CANNOT RUN",
+            "G9: an undecodable threads file is CANNOT RUN",
+            "G9: a threads file with no goal heading is CANNOT RUN",
+            "main: a built node with only an anchored document passes",
+            "main: without its document it is refused",
+            "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN, a tree with a grammar problem FAILS "
+            "and prints it — never an empty vocabulary",
+            "summary line names no anchor count",
+            "G9: no done line needs no threads file",
+            "G2: a heading must be a current slug",
+            "G2: a former heading names its node",
+            "G2: an also slug must be current",
+            "G2: also may not name the primary",
+            "G2: a request quoting a retired slug is not read",
+            "G2: a PRIORITY slug must be current",
+            "G2: PRIORITY sits once, in the preamble",
+            "G2: preamble prose beginning `PRIORITY` is not a PRIORITY line",
+            "G2: PRIORITY attempt row 1",
+            "G2: PRIORITY attempt row 2",
+            "G2: PRIORITY attempt row 3",
+            "G2: PRIORITY attempt row 4",
+            "G2: PRIORITY attempt row 5",
+            "G2: PRIORITY attempt row 6",
+            "G2: PRIORITY attempt row 7",
+            "G2: PRIORITY attempt row 8",
+            "G2: PRIORITY attempt row 9",
+            "G2: PRIORITY attempt row 10",
+            "G2: PRIORITY attempt row 11",
+            "G2: PRIORITY attempt row 12",
+            "G2: PRIORITY attempt row 13",
+            "G2: PRIORITY attempt row 14",
+            "G2: PRIORITY attempt row 15",
+            "G2: a slug repeated in `also` or PRIORITY is refused",
+            "G2: an answer key on a former slug is refused",
+            "G2: thread keys are not names",
+            "G2: a proposed node may head threads",
+            "main: G2 reads the threads file",
+            "G2: an unreadable answers file is CANNOT RUN",
+            "adrs: a number with no file is refused",
+            "adrs: two nodes, one bad number, names only that one",
+            "explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one the line it always did",
+            "explain wave 3 cut L: L1 with neither goal-tree file a sound tree passes, and its one line says no goal "
+            "tree is kept",
+            "explain wave 3 cut L: L2 with both goal-tree files sound the line does not say it",
+            "explain wave 3 cut L: L3 with one goal-tree file the run is refused, and the missing one is named",
+            "explain wave 3 cut L: L4 with neither file a `done:` line is refused, since its request cannot be "
+            "looked up",
+            "explain wave 3 cut L: L5 a refusal is printed alone, without the fault found before it",
+            "explain wave 3 cut L: L6 a dangling link at either path counts as a file, and is refused",
+            "explain wave 3 cut L: L7 `--goal-tree` wants both files, and one line names each missing one",
+            "explain wave 3 cut L: the copy of L8 loses each `done:` line, also one that ends the file with no "
+            "newline",
+            "explain wave 3 cut L: L9 with neither file a run that finds a fault prints it, then notes that no goal "
+            "tree is kept",
+            "explain wave 3 cut L: L10 with both files the same run prints the same fault and no note",
+            "explain wave 3 cut L: L11 with `--goal-tree` both files are read, even when no goal tree is said to be "
+            "kept",
+            "explain wave 3 cut L: L12 an argument that is not known is refused by name, before any file is read",
+            "explain wave 3 cut N: in a project that is not this repository each case on this repository's own files "
+            "is NOT RUN, by its whole name, with those files there or without",
+            "explain wave 3 cut N: in this repository those cases run, and a file that is gone fails by name each "
+            "case that needs it, and no other",
+            "explain wave 3 cut N: a case about `main` passes when no path of this script leads to a file, since it "
+            "reads only what it built",
+            "explain wave 3 cut N: the suite's total is over the cases that ran, and it exits 1 when one failed, 4 "
+            "when none failed and one is NOT RUN, 0 when all ran and passed",
+        ),
+    },
 }
 
 
@@ -4471,8 +4646,7 @@ WAVE3_TARGETS: list = [
                           ("page", FEATURES_GEN))),
 ]
 # The targets of wave 3 that no change has met yet, WRITTEN OUT. The change that meets one moves it to the list below.
-W3_NOT_YET_REQUIRED = {"w3-features-suite-world", "w3-page-suite-world",
-                       "w3-features-suite-here", "w3-page-suite-here"}
+W3_NOT_YET_REQUIRED = {"w3-page-suite-world", "w3-page-suite-here"}
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
 # holds every target of wave 3 but `W3_NOT_YET_REQUIRED`; one that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
@@ -4480,7 +4654,8 @@ WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suit
                   "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
                   "w3-own-words", "w3-keeps-tray-page", "w3-links-present-only", "w3-held-words",
                   "w3-mutations-grew", "w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step",
-                  "w3-anchors-suite-world", "w3-anchors-suite-here")
+                  "w3-anchors-suite-world", "w3-anchors-suite-here", "w3-features-suite-world",
+                  "w3-features-suite-here")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
@@ -8929,12 +9104,12 @@ def _self_test_wave3(case):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
     case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and the ones not required are exactly the "
-         "four of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
+         "two of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
          lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}), len(W3_NOT_YET_REQUIRED),
                   set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets} ^ W3_NOT_YET_REQUIRED,
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 27, 27, 4, set(), (2, True, True)))
+         ("explain-wave-3", 27, 27, 2, set(), (2, True, True)))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
