@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 402 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 403 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2861,7 +2861,8 @@ WAVE3_HELD_WORDS = (
     "This page is as old as that. Build it again with",
     "Two of the six sources are keyword matches, and are lower bounds.",
 )
-WAVE3_ALLOW = (*WAVE2_ALLOW, "cp")   # `cp`: P3 runs the refusal's own copy command unchanged
+# `mkdir` and `cp`: the refusal's own command is `mkdir -p … && cp …` when there is no docs folder, and it is run unchanged.
+WAVE3_ALLOW = (*WAVE2_ALLOW, "cp", "mkdir")
 FEATURES_GEN = "scripts/gen-features-page.py"
 FEATURES = "docs/features.md"
 FEATURES_TEMPLATE = "scripts/features-template.md"      # Task 3's shipped template
@@ -9011,12 +9012,14 @@ def _w3_checker_cases(case):
                 if met or re.findall(r"\brow (\d+):", text) != [str(n)]:
                     wrong.append(n)
         return wrong
-    case("explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row that wants "
-         "exit 1 or 2 stands only on a line that is not the checker's answer: a note, a crash's last line, or the refusal of a "
-         "row that wants a fault",
+    case("explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row "
+         "stands only on a line that is not the checker's answer: a note, a crash's last line, the refusal of a row that wants a "
+         "fault, or a line of its own beside a sound summary",
          lambda: (elsewhere("note — {}\n"), elsewhere("KeyError: '{}'\n"),
                   w3_situations_rule({**wanted, 3: (1, "CANNOT RUN — billing\n")})[0],
-                  w3_situations_rule({**wanted, 38: (2, "  ✗ docs/backlog.md is missing\n")})[0]), ([], [], False, False))
+                  w3_situations_rule({**wanted, 38: (2, "  ✗ docs/backlog.md is missing\n")})[0],
+                  w3_situations_rule({**wanted, 1: (0, f"feature map: 4 nodes\n{_NO_GOALS}\n")})),
+         ([], [], False, False, (False, f"row 1: does not say `{_NO_GOALS}`")))
     case("explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when a row that ended as wanted "
          "prints a traceback too, at the line's start or set in",
          lambda: [re.findall(r"\brow (\d+): a traceback", w3_situations_rule(
@@ -9054,6 +9057,7 @@ def _w3_checker_cases(case):
     kept = ("one", "two", "three — with a dash")
     lists = {anchors: {"written": 4, "not_run": ("reads — the real tree",), "must_run": kept}}
     empty = {anchors: {"written": 3, "not_run": (), "must_run": kept}}
+    nested = ("reads", "reads — the real tree")      # one is the other's start, up to ` — `
 
     def told(names, missing=(), extra="", why="no such file here", count=None, total=None):
         """A suite's output: its cases that ran, those NOT RUN, `extra`, the count line and the total; `count` and `total`
@@ -9069,7 +9073,8 @@ def _w3_checker_cases(case):
     case("explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and "
          "on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, "
          "a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an "
-         "empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another",
+         "empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; "
+         "of two listed names that both open a line, the longer is the case",
          lambda: (w3_suite_world_rule(checker, in_world()["obs"], {**lists, checker: empty[anchors]})[0], world_rule(in_world(rc=0, missing=(), own=empty))[0], named(world_rule, in_world(), {
              "off the list": (in_world(missing=("reads — the real tree", "another")), "NOT RUN and not on its list: another"),
              "not printed": (in_world(missing=("another",)), "on its NOT-RUN list and not printed: reads — the real tree"),
@@ -9081,7 +9086,9 @@ def _w3_checker_cases(case):
              "traceback": (in_world(extra=crash + "\n"), "a traceback"),
              "a file more": (in_world(after=("a", "home/page.html")), "a file more: home/page.html"),
              "a file gone": (in_world(after=()), "a file gone: a"),
-             "no list": (in_world(own={}), "no list is written for scripts/check-anchors.py")})), (False, True, CLEAN))
+             "no list": (in_world(own={}), "no list is written for scripts/check-anchors.py")}),
+             world_rule(in_world(missing=nested, own={anchors: {"written": 5, "not_run": nested, "must_run": kept}}))),
+         (False, True, CLEAN, (True, "check-anchors.py: 3 ran, 2 NOT RUN, as written")))
 
     like = ("one", "two", "case 3/3 passed")
     case("explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is "
@@ -9153,6 +9160,18 @@ def _w3_checker_cases(case):
          ((0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept"]),
           (0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept", "world/left/page.html"]),
           (1, checker, ["tree/gone"], [])))
+
+    def copied_to_a_new_folder():
+        """(exit code, output, whether the file is there) of the command a refusal prints for a project with no docs folder,
+        run through the `sh` of a wave-3 world."""
+        with tempfile.TemporaryDirectory(prefix="w3-mkdir-") as td:
+            world, tree = wave3_world(Ctx(_commit(_map_files(Path(td) / "src")), Path(td)), "mkdir")
+            docs = tree.parent / "new" / "docs"
+            line = f"{shlex.join(['mkdir', '-p', str(docs)])} && {shlex.join(['cp', str(tree / BACKLOG), f'{docs}/'])}"
+            rc, out = _child(world.bindir / "sh", ["-c", line], tree, world.env, 60, " in the wave-3 world")
+            return rc, out, _read(docs / Path(BACKLOG).name) == _read(tree / BACKLOG) != ""
+    case("explain wave 3 C3: in a wave-3 world `mkdir -p <new>/docs && cp <file> <new>/docs/` makes the folder and puts the file "
+         "there, as the refusal's own command must when a project has no docs folder", copied_to_a_new_folder, (0, "", True))
 
     def in_a_real_world(stray):
         """The world rule's verdict on a stand-in suite of three cases, one NOT RUN, run in a wave-3 world built for it. It

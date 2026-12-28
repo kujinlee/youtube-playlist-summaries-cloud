@@ -3343,7 +3343,7 @@
         "(\"NOT RUN and not on its list\", ())"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (a): a case's name is cut at its own dash",
@@ -3354,7 +3354,7 @@
         "rest.split(\" — \")[0]"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (b): the cases that ran and those NOT RUN need not add up to the written number",
@@ -3365,7 +3365,7 @@
         "if False:"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (c): a suite's exit code in the world is not judged",
@@ -3376,7 +3376,7 @@
         "said: list = []"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (d): a printed case on neither list is not named",
@@ -3409,7 +3409,7 @@
         "()"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (f): a mutation may name a case nobody prints",
@@ -3530,7 +3530,7 @@
         ")"
       ]
     ],
-    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row that wants exit 1 or 2 stands only on a line that is not the checker's answer: a note, a crash's last line, or the refusal of a row that wants a fault"
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row stands only on a line that is not the checker's answer: a note, a crash's last line, the refusal of a row that wants a fault, or a line of its own beside a sound summary"
   },
   {
     "name": "explain wave 3 checkers C2: a situation that prints a traceback too is not named",
@@ -3552,7 +3552,7 @@
         "()"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (b): a must-run case that did not run is not named",
@@ -3563,7 +3563,7 @@
         "()"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (c): a suite's total need not be the number of cases that ran",
@@ -3607,7 +3607,7 @@
         "if ln.startswith(("
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (b): a `✗` line is not a failure",
@@ -3629,7 +3629,7 @@
         "return ran, skipped, said"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (b): a traceback that is set in is not seen",
@@ -3673,7 +3673,7 @@
         "()"
       ]
     ],
-    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another"
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   },
   {
     "name": "explain wave 3 checkers C3 (e): the world's own audit log counts as a file the suite left",
@@ -3831,5 +3831,38 @@
       "explain wave 3 C3: a suite in the world is NOT MET, naming it, unless its last line is a total that reads n/n and n is the number of distinct cases that ran, those NOT RUN left out",
       "explain wave 3 C3: a suite here is NOT MET, naming it, on a total that is not n/n for the cases it ran, a NOT RUN line or count, a failure line in either form, or a traceback set in"
     ]
+  },
+  {
+    "name": "explain wave 3 checkers r3 CL3-1: the wave-3 world has no `mkdir`",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "WAVE3_ALLOW = (*WAVE2_ALLOW, \"cp\", \"mkdir\")",
+        "WAVE3_ALLOW = (*WAVE2_ALLOW, \"cp\")"
+      ]
+    ],
+    "expect": "explain wave 3 C3: in a wave-3 world `mkdir -p <new>/docs && cp <file> <new>/docs/` makes the folder and puts the file there, as the refusal's own command must when a project has no docs folder"
+  },
+  {
+    "name": "explain wave 3 checkers r3 CL3-2: the words of a row that wants exit 0 count on any line",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W3_ANSWER = {0: (\"feature map: \", \"⚠ \")",
+        "W3_ANSWER = {0: (\"\",)"
+      ]
+    ],
+    "expect": "explain wave 3 C2: w3-checker-situations is NOT MET, naming that row and no other, when the word of a row stands only on a line that is not the checker's answer: a note, a crash's last line, the refusal of a row that wants a fault, or a line of its own beside a sound summary"
+  },
+  {
+    "name": "explain wave 3 checkers r3 CL3-2: a NOT RUN line is the shortest listed name that opens it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "name = max((n for n in listed",
+        "name = min((n for n in listed"
+      ]
+    ],
+    "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
   }
 ]
