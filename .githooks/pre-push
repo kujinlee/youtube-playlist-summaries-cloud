@@ -7,7 +7,7 @@
 # so a crash of the checker blocks too. Escape: ALLOW_PLAN_LEAK=1 in the push's environment.
 here=$(cd "$(dirname "$0")/.." && pwd)
 # backlog #790: FIRST, every mutation anchor in the checkout being pushed must resolve exactly once
-# (`check-plan-code.py --anchors`, about a second, no suite run). Any non-zero blocks the push, a CANNOT RUN
+# and no home path be hardcoded (`check-plan-code.py --anchors`, seconds, no suite run). Any non-zero blocks the push, a CANNOT RUN
 # included (a tree with no `scripts/mutations/` is rc 2, so it REFUSES — r1 X-H2: it used to step aside).
 #
 # ⚠ IT READS THE WORKING TREE of that checkout, not the pushed commits (r1 CL-L4). Both directions:
@@ -67,7 +67,7 @@ if [ -f "$here/scripts/check-plan-code.py" ]; then
     exit 1
   fi
   python3 "$here/scripts/check-plan-code.py" --anchors "$top" </dev/null >&2 || {
-    echo "pre-push: REFUSED — the mutation anchors in $top did not all resolve exactly once (backlog #790); re-bind them, or see the CANNOT RUN above." >&2
+    echo "pre-push: REFUSED — check-plan-code.py --anchors did not pass over $top (backlog #790); fix each problem it names above, or see its CANNOT RUN." >&2
     exit 1
   }
 else

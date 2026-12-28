@@ -163,8 +163,9 @@ something, and the table is the reason this is a condition and not a preference:
 4. **Every mutation anchor in every manifest is re-resolved after the fold.** This is the failure
    the exception was measured to cause. **Run `python3 scripts/check-plan-code.py --anchors`** after
    the fold and before the next round is dispatched (backlog #790): it resolves every anchor in every
-   manifest in about a second, runs no suite, and exits 1 naming the manifest and entry of any anchor
-   that matches 0 or 2+ times (2, CANNOT RUN, when it reads no manifest). `.githooks/pre-push` runs it
+   manifest in seconds, runs no suite, and exits 1 naming the manifest and entry of any anchor
+   that matches 0 or 2+ times, and any target or replacement text that hardcodes a home path
+   (backlog #1065); it exits 2, CANNOT RUN, when it reads no manifest. `.githooks/pre-push` runs it
    over the checkout being pushed, and CI's `verify` job runs it on every push. ⚠ The hook reads the
    working tree, not the pushed commits; CI reads the commit. Both directions: an uncommitted fix can
    hide a committed unbound anchor (CI catches it), and an uncommitted manifest or target edit that does
