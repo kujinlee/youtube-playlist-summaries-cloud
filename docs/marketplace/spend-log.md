@@ -505,3 +505,4 @@ Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`, `a2fd8c88-9b51-48
 | Task 6 r1 review, Claude | 6 | review | `arev-w3c-t6-r1-65a32f913706de79` | 2026-12-28 06:35 | 2026-12-28 06:57 | task 6 |
 | Task 6 r1 review, Codex | 6 | review | `explain-w3-checkers-task6-r1-codex` | 2026-12-28 06:35 | 2026-12-28 06:39 | task 6 |
 | Task 6 r2 review, Codex | 6 | review | `explain-w3-checkers-task6-r2-codex` | 2026-12-28 07:03 | 2026-12-28 07:09 | task 6 |
+| Task 6 r3 review, Codex | 6 | review | `explain-w3-checkers-task6-r3-codex` | 2026-12-28 07:11 | 2026-12-28 07:14 | task 6 |
