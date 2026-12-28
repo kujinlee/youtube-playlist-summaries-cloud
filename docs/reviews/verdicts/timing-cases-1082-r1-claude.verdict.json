@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/timing-cases-1082-r1-claude.md": "100644 0efaf6f913257b72a0c0e2976af1d75be9c474af",
+    "docs/reviews/codex/timing-cases-1082-r1-codex.md": "100644 4fe9944e019a738da9f0bde8cfd7493f67fded2a",
+    "docs/reviews/verdicts/timing-cases-1082-r1-codex.verdict.json": "100644 5ef972e6bdc9b9c67bff72f92c89bb11fedffedb"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c223865a2c33294e3c2740f45c82504327d91cb5",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6366 chars, names c223865a2c33",
+  "refused": false,
+  "review": "timing-cases-1082-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/timing-cases-1082",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

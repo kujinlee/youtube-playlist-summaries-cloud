@@ -4624,14 +4624,16 @@ def _task2_cases(case) -> None:
     got = attempt(lambda: gh_prs(fake({"prs": FileNotFoundError(2, "No such file", "gh")})))
     case("T2 row 4: gh missing for the pull-request list is CannotRun", raised_cannot(got), True)
     with tempfile.TemporaryDirectory() as d:
-        pidfile = Path(d) / "pid"
-        t0 = time.monotonic()
-        got = attempt(lambda: deadline_run(1)(["sh", "-c", f"sleep 30 & echo $! > {pidfile}; wait"]))
-        took = time.monotonic() - t0
-        case("T2 row 4: a real child past a 1-second deadline is CannotRun",
-             raised_cannot(got, "deadline"), True)
-        case("T2 row 4: the deadline returned within a few seconds, not the child's 30", took < 5, True)
-        pid = int(pidfile.read_text().strip()) if pidfile.exists() else None
+        pidfile, real, began = Path(d) / "pid", subprocess.Popen, []
+
+        class Started(real):
+            """The real child, given its seconds once the grandchild's pid is written, however slowly `sh` starts."""
+            def communicate(self, input=None, timeout=None):
+                until = time.monotonic() + 60
+                while not began and time.monotonic() < until and not (pidfile.exists() and pidfile.read_text().strip()):
+                    time.sleep(0.02)
+                began.append(time.monotonic())
+                return super().communicate(input, timeout)
 
         def alive(p):
             try:
@@ -4641,10 +4643,26 @@ def _task2_cases(case) -> None:
             except PermissionError:
                 return True
             return True
-        end = time.monotonic() + 3
-        while pid is not None and alive(pid) and time.monotonic() < end:
-            time.sleep(0.05)                                    # a killed grandchild is reaped by init
-        case("T2 row 4: the sleeping grandchild is dead afterwards", pid is not None and not alive(pid), True)
+        subprocess.Popen = Started
+        try:
+            got = attempt(lambda: deadline_run(1)(["sh", "-c", f"sleep 300 & echo $! > {pidfile}; wait"]))
+        finally:
+            # Before any case reports, and whatever the call raised: a failing case may end the run.
+            subprocess.Popen = real
+            took = time.monotonic() - began[0] if began else None
+            text = pidfile.read_text().strip() if pidfile.exists() else ""
+            pid = int(text) if text else None
+            end = time.monotonic() + 60                         # far less than the 300 s it would sleep
+            while pid is not None and alive(pid) and time.monotonic() < end:
+                time.sleep(0.05)                                # a killed grandchild is reaped by init
+            left = pid is not None and alive(pid)
+            if left:
+                os.kill(pid, signal.SIGKILL)                    # never leave the case's own grandchild behind
+        case("T2 row 4: a real child past a 1-second deadline is CannotRun",
+             raised_cannot(got, "deadline"), True)
+        case("T2 row 4: the deadline returned within a few seconds, not the child's 300",
+             took is not None and took < 5, True)
+        case("T2 row 4: the sleeping grandchild is dead afterwards", pid is not None and not left, True)
         case("T2 row 4: a real child within the deadline answers (rc, stdout, stderr)",
              attempt(lambda: deadline_run(5)(["sh", "-c", "echo out; echo err >&2; exit 3"])), (3, "out\n", "err\n"))
         case("T2 row 4: a missing executable through the real runner is CannotRun",
@@ -4831,14 +4849,33 @@ def _task2_cases(case) -> None:
          raised_cannot(got, "waiting"), True)
 
     # round-1 fold: every line the reads depend on is pinned by a case
-    t0 = time.monotonic()
-    shared = deadline_run(1)
-    first = attempt(lambda: shared(["sleep", "0.7"]))
-    second = attempt(lambda: shared(["sleep", "0.7"]))
-    took = time.monotonic() - t0
-    case("T2 row 4: ONE deadline for every call: the second 0.7 s call past a shared 1 s deadline is CannotRun",
-         (first[0] if isinstance(first, tuple) else first, raised_cannot(second, "deadline"), took < 2),
-         (0, True, True))
+    class Child:
+        """A child that ends at once and prints the seconds it was given."""
+        returncode, started = 0, 0
+
+        def __init__(self, argv, **kw):
+            Child.started += 1
+
+        def communicate(self, timeout):
+            return f"{timeout:g} s left", ""
+
+    def given(run_of, times):
+        """What the runner `run_of()` makes at 100 answers to a call at each of `times`, on a clock moved by hand; then
+        (the calls answered, the children started), which must be equal."""
+        saved, clock = (time.monotonic, subprocess.Popen), [100.0]
+        time.monotonic, subprocess.Popen, Child.started = (lambda: clock[0]), Child, 0
+        try:
+            shared, got = run_of(), []
+            for clock[0] in times:
+                got.append(attempt(lambda: shared(["gh", "run", "list"])))
+        finally:
+            time.monotonic, subprocess.Popen = saved
+        got = ["CannotRun" if raised_cannot(x, "deadline passed before") else x for x in got]
+        return got, (len(got) - got.count("CannotRun"), Child.started)
+    case("T2 row 4: ONE deadline for every call: each is given the seconds left of it, and none starts once it has passed",
+         (given(lambda: deadline_run(10), (103.0, 108.0, 109.5, 110.0)), given(lambda: deadline_run(4), (100.5, 105.0))),
+         (([(0, "7 s left", ""), (0, "2 s left", ""), (0, "0.5 s left", ""), "CannotRun"], (3, 3)),
+          ([(0, "3.5 s left", ""), "CannotRun"], (1, 1))))
     got = attempt(lambda: gh_runs(fake({"in_progress": (0, "[1, 2]", "")})))
     case("T2 row 3: a JSON list of non-objects is CannotRun", raised_cannot(got, "list of objects"), True)
     got = attempt(lambda: gh_runs(fake({}, default=(0, "[" * 200000, ""))))
@@ -6881,10 +6918,10 @@ def _task4_cases(case, part: str = "all") -> None:
              (rc, "dated 1000s in the future" in out, "0s old" in out), (1, True, False))
 
         # ---- R1-CL-M1: every reservation write is made while the lock is held ----
-        def locked_now(d):
+        def locked_now(d):                      # asks for a SHARED lock: only an exclusive holder refuses one
             fd = os.open(Path(d) / "lock", os.O_RDWR | os.O_CREAT, 0o644)
             try:
-                fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
+                fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_SH)
             except BlockingIOError:
                 return True
             finally:
@@ -6903,7 +6940,8 @@ def _task4_cases(case, part: str = "all") -> None:
             ask(rm, "--release", ids(rm)[0] if ids(rm) else "missing")
         finally:
             G["_save"] = real_save
-        case("T4 fold M1: both writes (an admit, a release) are made while the lock is held", saw, [True, True])
+        case("T4 fold M1: both writes (an admit, a release) are made while the lock is held, and held EXCLUSIVELY: a "
+             "shared lock on it is refused", saw, [True, True])
 
         # ---- R1-CL-M2: an `unread` or `pr-ready` start writes no reservation and is no provisional one ----
         for p_ in (w,):

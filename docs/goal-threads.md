@@ -256,4 +256,5 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #697, PR #621 · the recall package installs the shipped memory corpus, not the raw docs/memory/
 - side · backlog #1077 · explain plugin wave 3, the features page: a new project can build its own (PR #805 to PR #809), then its acceptance record
 - side · backlog #1047 · explain plugin wave 3, the feature-tree checkers: planned and reviewed, built after the page
+- side · backlog #1082 · self-tests that depended on how fast the machine is (backlog #1095)
 - side · backlog #1091 · small page fixes: a stray feature group on a new project's first page, and a stray folder (backlog #1085)
