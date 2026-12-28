@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/shard-room-1094-r1-claude.md": "100644 b9aaf9fbcb357db117a9fd34037297cb69292d34",
+    "docs/reviews/codex/shard-room-1094-r1-codex.md": "100644 3c5cf6441a3aca38d827d2a6af3921338bb075ca",
+    "docs/reviews/verdicts/shard-room-1094-r1-codex.verdict.json": "100644 ccf1c560204faca8c5cdc027548eab99277a60b6"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8cab979c39fe52e5123282cfe6164a017c40ede7",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5487 chars, names 8cab979c39fe",
+  "refused": false,
+  "review": "shard-room-1094-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/shard-room-1094",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

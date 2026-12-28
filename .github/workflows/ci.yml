@@ -1158,7 +1158,8 @@ jobs:
         run: python3 scripts/check-plan-code.py --self-test
       # backlog #790 (W-1): every mutation anchor in every manifest resolves exactly once, on EVERY push —
       # the sweep sees an unbound anchor only for the manifests it selects, and master pushes sweep none.
-      # About a second; no suite runs. FAILS IF an anchor matches 0 or 2+ times, or no manifest is read.
+      # Seconds; no suite runs. FAILS IF an anchor matches 0 or 2+ times, a target or a replacement text hardcodes
+      # a home path (backlog #1065), or no manifest is read.
       - name: check-plan-code anchors (every manifest)
         run: python3 scripts/check-plan-code.py --anchors
       # backlog #438: the local battery runner. CI runs every gate as its own step, so the runner
@@ -1529,7 +1530,7 @@ jobs:
       # matrix maximum, so it caps nothing. `strategy` accepts the `github` context (GitHub's documented context
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).
       # ⟳ 2026-12-09: the wave arithmetic above stops at 63; at 120 shards (the matrix note, ⟳ 12-21 issue #788) it is 120 / 12 = 10 waves
-      # (exactly; 109 is the first count past 108 = 9 x 12). The cap and its 8 free slots for PR CI are unchanged.
+      # (exactly; 109 is the first count past 108 = 9 x 12). ⟳ 2026-12-27, backlog #1094: 132 / 12 = 11 waves. The cap and its 8 free slots for PR CI are unchanged.
       max-parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || 256 }}
       matrix:
         # ⛔ ONLY THE LENGTH OF THIS LIST MATTERS. The step below takes I from
@@ -1773,6 +1774,8 @@ jobs:
         # 120 keeps 11% (7399 s) and 9% (3730 s), and is 10 full waves of 12 slots (109-120 are all 10 waves).
         # ⟳ 2026-12-25, backlog #1071: the literal list 1..120 is gone. The count above is now the CEILING
         # (`SHARD_CEILING`, in `scripts/check-plan-code.py`), and each run starts the first N of it that the plan asks for.
+        # ⟳ 2026-12-27, backlog #1094: 120 -> 132. At 120 the sweep had grown to 8090 s of 8280 s on the schedule and 4075 s of
+        # 4080 s on other events; 132 keeps 7% (7672 s) and 5% (3866 s), and is 11 full waves of 12 slots (121-132 are all 11 waves).
         shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}
     steps:
       # ⛔ FIRST, BEFORE CHECKOUT — PR #538 r2 fold (backlog #558). `check-plan-code.ci_deadline` counts the
