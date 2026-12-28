@@ -17,6 +17,8 @@ findings:
     summary: "End-of-file passes for a grandchild that ended and is not reaped yet; the old check of the pid did not."
 ```
 
+REVIEW GAP: claude — alternation
+
 Codex read `6c9949181`: CONVERGED, one Minor. The fold of round 1 holds: with either tilde fix taken out nothing is written
 outside the fixture and the case goes red by its own name. Both of the coordinator's reasons against the round 1 Majors held.
 

@@ -24,6 +24,8 @@ findings:
     summary: "Started from a deleted or unreadable folder the suite is red, 117/118, where it was green."
 ```
 
+REVIEW GAP: codex — alternation
+
 Claude read `d2578421c`: CONVERGED, two Minors, both about a start folder that is deleted or unreadable.
 
 **CL-1, declined here.** The case is the last of its suite, so no case runs with what it leaves, and it goes red by its name.
