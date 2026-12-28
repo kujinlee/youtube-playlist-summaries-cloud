@@ -1516,5 +1516,18 @@
     "expect": [
       "⭐ backlog #1033 r3: the places outside the self-test that print, by function, are these and no others"
     ]
+  },
+  {
+    "name": "backlog #1095: a hanging suite's time limit begins when its process starts, not when it is ready",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                        while not (root / f\"{name}.ready\").exists() and time.monotonic() < until:\n                            time.sleep(0.02)\n                        was_ready.append((root / f\"{name}.ready\").exists())\n",
+        "                        was_ready.append(time.monotonic() < until)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1029: a TIMED-OUT suite's verdict carries what it printed on each stream before the kill"
+    ]
   }
 ]

@@ -698,7 +698,7 @@
       ]
     ],
     "expect": [
-      "T2 row 4: ONE deadline for every call: the second 0.7 s call past a shared 1 s deadline is CannotRun"
+      "T2 row 4: ONE deadline for every call: each is given the seconds left of it, and none starts once it has passed"
     ]
   },
   {
@@ -2592,7 +2592,7 @@
       ]
     ],
     "expect": [
-      "T4 fold M1: both writes (an admit, a release) are made while the lock is held"
+      "T4 fold M1: both writes (an admit, a release) are made while the lock is held, and held EXCLUSIVELY: a shared lock on it is refused"
     ]
   },
   {
@@ -2956,7 +2956,7 @@
       ]
     ],
     "expect": [
-      "T4 fold M1: both writes (an admit, a release) are made while the lock is held"
+      "T4 fold M1: both writes (an admit, a release) are made while the lock is held, and held EXCLUSIVELY: a shared lock on it is refused"
     ]
   },
   {
@@ -3097,7 +3097,7 @@
     ]
   },
   {
-    "name": "T4 fold: the lock is shared, not exclusive (the hook-path race)",
+    "name": "T4 fold: the lock is shared, not exclusive",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -3106,7 +3106,7 @@
       ]
     ],
     "expect": [
-      "T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one ADMIT and one REFUSE, in 4 of 4 repeats"
+      "T4 fold M1: both writes (an admit, a release) are made while the lock is held, and held EXCLUSIVELY: a shared lock on it is refused"
     ]
   },
   {

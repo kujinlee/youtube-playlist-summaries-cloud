@@ -4831,14 +4831,30 @@ def _task2_cases(case) -> None:
          raised_cannot(got, "waiting"), True)
 
     # round-1 fold: every line the reads depend on is pinned by a case
-    t0 = time.monotonic()
-    shared = deadline_run(1)
-    first = attempt(lambda: shared(["sleep", "0.7"]))
-    second = attempt(lambda: shared(["sleep", "0.7"]))
-    took = time.monotonic() - t0
-    case("T2 row 4: ONE deadline for every call: the second 0.7 s call past a shared 1 s deadline is CannotRun",
-         (first[0] if isinstance(first, tuple) else first, raised_cannot(second, "deadline"), took < 2),
-         (0, True, True))
+    class Child:
+        """A child that ends at once and prints the seconds it was given."""
+        returncode = 0
+
+        def __init__(self, argv, **kw):
+            pass
+
+        def communicate(self, timeout):
+            return f"{timeout:g} s left", ""
+
+    def given(run_of, times):
+        """What the runner `run_of()` makes at 100 answers to a call at each of `times`, on a clock moved by hand."""
+        saved, clock = (time.monotonic, subprocess.Popen), [100.0]
+        time.monotonic, subprocess.Popen = (lambda: clock[0]), Child
+        try:
+            shared, got = run_of(), []
+            for clock[0] in times:
+                got.append(attempt(lambda: shared(["gh", "run", "list"])))
+        finally:
+            time.monotonic, subprocess.Popen = saved
+        return ["CannotRun" if raised_cannot(x, "deadline passed before") else x for x in got]
+    case("T2 row 4: ONE deadline for every call: each is given the seconds left of it, and none starts once it has passed",
+         (given(lambda: deadline_run(10), (103.0, 108.0, 110.0)), given(lambda: deadline_run(4), (100.5, 105.0))),
+         ([(0, "7 s left", ""), (0, "2 s left", ""), "CannotRun"], [(0, "3.5 s left", ""), "CannotRun"]))
     got = attempt(lambda: gh_runs(fake({"in_progress": (0, "[1, 2]", "")})))
     case("T2 row 3: a JSON list of non-objects is CannotRun", raised_cannot(got, "list of objects"), True)
     got = attempt(lambda: gh_runs(fake({}, default=(0, "[" * 200000, ""))))
@@ -6881,10 +6897,10 @@ def _task4_cases(case, part: str = "all") -> None:
              (rc, "dated 1000s in the future" in out, "0s old" in out), (1, True, False))
 
         # ---- R1-CL-M1: every reservation write is made while the lock is held ----
-        def locked_now(d):
+        def locked_now(d):                      # asks for a SHARED lock: only an exclusive holder refuses one
             fd = os.open(Path(d) / "lock", os.O_RDWR | os.O_CREAT, 0o644)
             try:
-                fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
+                fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_SH)
             except BlockingIOError:
                 return True
             finally:
@@ -6903,7 +6919,8 @@ def _task4_cases(case, part: str = "all") -> None:
             ask(rm, "--release", ids(rm)[0] if ids(rm) else "missing")
         finally:
             G["_save"] = real_save
-        case("T4 fold M1: both writes (an admit, a release) are made while the lock is held", saw, [True, True])
+        case("T4 fold M1: both writes (an admit, a release) are made while the lock is held, and held EXCLUSIVELY: a "
+             "shared lock on it is refused", saw, [True, True])
 
         # ---- R1-CL-M2: an `unread` or `pr-ready` start writes no reservation and is no provisional one ----
         for p_ in (w,):
