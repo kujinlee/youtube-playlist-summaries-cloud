@@ -1518,7 +1518,7 @@
     ]
   },
   {
-    "name": "backlog #1095: a hanging suite's time limit begins when its process starts, not when it is ready",
+    "name": "backlog #1095: the self-test's helper `once_ready` does not wait, so a suite's time limit begins before it is ready",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
@@ -1528,6 +1528,19 @@
     ],
     "expect": [
       "backlog #1029: a TIMED-OUT suite's verdict carries what it printed on each stream before the kill"
+    ]
+  },
+  {
+    "name": "backlog #1095 r1: a suite is given three times the time limit that was asked for",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        out, err = proc.communicate(timeout=timeout)\n",
+        "        out, err = proc.communicate(timeout=timeout * 3)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1095: a suite is given the time limit that was asked for, no more and no less"
     ]
   }
 ]

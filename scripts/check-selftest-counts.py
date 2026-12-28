@@ -129,7 +129,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 129 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 130 cases
 """
 from __future__ import annotations
 
@@ -1662,9 +1662,12 @@ def _self_test_body() -> int:
     # ── PR #487 r1: a run that could not complete, and what `main` reports ──
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
+        limits: dict[str, float | None] = {}
+
         def once_ready(name: str, run):
             """(what `run()` returns, whether the suite `name` wrote `<name>.ready` before its time limit began). The
-            limit starts when the suite is ready, so a slow start of Python changes nothing (backlog #1095)."""
+            limit starts when the suite is ready, so a slow start of Python changes nothing (backlog #1095). The limit
+            that the suite was given is kept in `limits`."""
             real, was_ready = subprocess.Popen, []
 
             class Ready(real):
@@ -1674,6 +1677,7 @@ def _self_test_body() -> int:
                         while not (root / f"{name}.ready").exists() and time.monotonic() < until:
                             time.sleep(0.02)
                         was_ready.append((root / f"{name}.ready").exists())
+                        limits[name] = timeout
                     return super().communicate(input, timeout)
             subprocess.Popen = Ready
             try:
@@ -1697,7 +1701,7 @@ def _self_test_body() -> int:
 
         def hangs() -> bool | str:
             try:
-                run_self_test(root / "hangs.py", dict(os.environ), timeout=0.3, grace=0.2)
+                run_self_test(root / "hangs.py", dict(os.environ), timeout=0.4, grace=0.2)
             except subprocess.TimeoutExpired:
                 return True
             except OSError as exc:  # a refusal that escapes `kill_group` is a red case, not the end of the suite
@@ -1829,10 +1833,10 @@ def _self_test_body() -> int:
         check("backlog #917: the SIGKILLs and the probes are spread over time, and the whole wait is three times `grace`",
               [waits(1.0), waits(2.0)], [[1.0, 0.1, 1.0, 0.9], [2.0, 0.2, 2.0, 1.8]])
 
-        # The same two macOS shapes with REAL signals (Linux accepts them, and must say the same). The second suite
-        # exits at once and leaves a helper OUTSIDE its group that holds its output open, so it never "finishes". The
-        # third stops inside a UTF-8 character. ⛔ Each of these two reaches its state before its time limit begins, or
-        # the case is red: a suite killed on its way there passed for the wrong reason (review r1, X1-L2).
+        # The same two macOS shapes with REAL signals (Linux accepts them, and must say the same). The first suite
+        # sleeps. The second exits at once and leaves a helper OUTSIDE its group that holds its output open, so it never
+        # "finishes". The third stops inside a UTF-8 character. ⛔ Each of the three reaches its state before its time
+        # limit begins, or the case is red: a suite killed on its way there passed for the wrong reason (review r1, X1-L2).
         def ready_then_cut(name: str) -> tuple[tuple[str, str] | None, bool]:
             return once_ready(name, lambda: timed_out_suite(name, timeout=0.3, grace=0.2)[0])
         # The helper is ready once its parent is no longer the suite: the suite has exited.
@@ -1847,12 +1851,15 @@ def _self_test_body() -> int:
             "import os, subprocess, sys\n"
             f"subprocess.Popen([sys.executable, {str(root / 'helper.py')!r}, str(os.getpid()), {str(ready)!r}], "
             "start_new_session=True)\n")
-        real_runs = [(timed_out_suite("sleeps.py", timeout=0.3, grace=0.2)[0], True), ready_then_cut("escapes.py")]
+        (root / "dies.py").write_text(
+            f"import time\nopen({str(root / 'dies.py.ready')!r}, 'w').close()\ntime.sleep(60)\n")
+        real_runs = [ready_then_cut("dies.py"), ready_then_cut("escapes.py")]
         if ready.exists():
-            os.kill(int(ready.read_text()), signal.SIGKILL)     # never leave the probe's helper behind
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(ready.read_text()), signal.SIGKILL)     # never leave the probe's helper behind
         check("⭐ backlog #917: with real signals, a suite that dies on SIGTERM and one that had already exited both "
               "\"did not finish\"", real_runs,
-              [(("cannot", f"{n}: --self-test did not finish. NOT CHECKED." + nothing), True) for n in ("sleeps.py", "escapes.py")])
+              [(("cannot", f"{n}: --self-test did not finish. NOT CHECKED." + nothing), True) for n in ("dies.py", "escapes.py")])
         cut = "import sys, time\nsys.stdout.buffer.write(b'ok \\xe2\\x9c')\nsys.stdout.flush()\n"
         (root / "cut.py").write_text(cut + f"open({str(root / 'cut.py.ready')!r}, 'w').close()\ntime.sleep(60)\n")
         (root / "cut_ends.py").write_text(cut + "sys.exit(3)\n")
@@ -1877,6 +1884,8 @@ def _self_test_body() -> int:
                           + "\n".join(EVIDENCE_INDENT + ln for ln in (
                               "its stdout, 25 character(s):", f"{EVIDENCE_QUOTE}[FAIL] case delta", f"{EVIDENCE_QUOTE}waiting",
                               "its stderr, 20 character(s):", f"{EVIDENCE_QUOTE}[FAIL] case epsilon"))), True))
+        check("backlog #1095: a suite is given the time limit that was asked for, no more and no less",
+              limits, {"hangs.py": 0.4, **dict.fromkeys(("dies.py", "escapes.py", "cut.py", "hangs_red.py"), 0.3)})
 
         def left_running(script: Path, env: dict[str, str]):
             raise LeftRunning("x", 1, b"[FAIL] case zeta\n", None)

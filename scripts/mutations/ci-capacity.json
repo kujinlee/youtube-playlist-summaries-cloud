@@ -6456,5 +6456,35 @@
       ]
     ],
     "expect": "backlog #1070: a CI run dispatched on another branch is not called the nightly sweep; master's is"
+  },
+  {
+    "name": "backlog #1082 r1: every call is given at least one second, past the shared deadline",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "p.communicate(timeout=left)",
+        "p.communicate(timeout=max(left, 1))"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: ONE deadline for every call: each is given the seconds left of it, and none starts once it has passed"
+    ]
+  },
+  {
+    "name": "backlog #1082 r1: a call is refused for the passed deadline only after its child has started",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if left <= 0:\n            raise CannotRun(f\"the {seconds:g}s deadline passed before {argv[:3]}\")\n",
+        ""
+      ],
+      [
+        "            raise CannotRun(f\"{argv[0]} failed to start: {exc}\") from None\n",
+        "            raise CannotRun(f\"{argv[0]} failed to start: {exc}\") from None\n        if left <= 0:\n            raise CannotRun(f\"the {seconds:g}s deadline passed before {argv[:3]}\")\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: ONE deadline for every call: each is given the seconds left of it, and none starts once it has passed"
+    ]
   }
 ]
