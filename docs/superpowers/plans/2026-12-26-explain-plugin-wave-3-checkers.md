@@ -466,10 +466,10 @@ entry's case printed as passed. So this task makes `check` print that line, thou
 | L3 | threads only; answers only | each exit 2, naming the missing file (as today) |
 | L4 | neither file, a well-formed `done:` line | exit 2, naming `goal-threads.md` |
 | L5 | neither file, an area claimed twice AND a well-formed `done:` line | exit 2, the refusal only; the fault is not printed, and `no goal tree` is not said |
-| L6 | a dangling link at the threads path, no answers file | exit 2; `no goal tree` is not said |
+| L6 | a dangling link at the threads path, no answers file; then a dangling link at the answers path, no threads file | each exits 2; `no goal tree` is not said |
 | L7 | `--goal-tree` over four trees: both files; threads gone; answers gone; both gone | 0; then 2 naming that file; 2 naming that file; 2 naming both, in one line |
 | L8 | plain run, both gone, here's fixture copy | exit 0 with `no goal tree` (the row C4 (c) says the old step cannot catch) |
-| L9 | neither file, an area claimed twice, no `done:` line | exit 1; the `FAILED — ` line and the fault naming the area, as today; then one line that is `note — ` and L1's sentence, compared whole |
+| L9 | neither file, an area claimed twice, no `done:` line | exit 1; the `FAILED — ` line and the fault naming the area, the same two that today's script prints when both files are sound; then one line that is `note — ` and L1's sentence, compared whole |
 | L10 | L9's tree, both files sound | exit 1; the same `FAILED — ` line and fault; no line holds `no goal tree` (the adjacent negative of L9) |
 
 - [ ] **Step 1.** Write N-F1, see it fail, and print the passed line. The `[FAIL]` line is not touched: the mutation
@@ -569,30 +569,32 @@ the real tree only because it was there.
 
 | Reads a real file today | This plan's reading | Then |
 |---|---|---|
-| "a decorated row inside a copy of the REAL `## Items` table…"; "rules: every current slug follows the slug grammar" | the point is this repository's own table and tree | NOT-RUN list |
-| "main: a built node with only an anchored document passes"; "main: without its document it is refused"; "main: G2 reads the threads file"; the three "G9: … threads file is CANNOT RUN" cases; "G2: an unreadable answers file is CANNOT RUN"; "G9: no done line needs no threads file"; "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN…" | the point is `main` | converted: `main` is driven over a fixture tree the case builds |
-| "grammar: a slugless trunk yields no node"; "G6: a goal- slug with no partner passes"; "summary line names no anchor count"; "G2: a request quoting a retired slug is not read" | the point is a rule | converted to a fixture; a case that turns out to assert a fact of the real tree moves to the NOT-RUN list instead, and the task says which and why |
+| "a decorated row inside a copy of the REAL `## Items` table…" | the point is this repository's own table | NOT-RUN list |
+| "rules: every current slug follows the slug grammar"; "grammar: a slugless trunk yields no node"; "G6: a goal- slug with no partner passes"; "G9: no done line needs no threads file"; "G2: a request quoting a retired slug is not read" | two points in one case: a rule, shown on fixtures, and a fact of the real tree or threads file | split: the fixture part keeps the name and must run in a world; the real part becomes a case of its own, `explain wave 3 cut N: <the fact> (this repository)`, on the NOT-RUN list |
+| "main: a built node with only an anchored document passes"; "main: without its document it is refused"; "main: G2 reads the threads file"; the three "G9: … threads file is CANNOT RUN" cases; "G2: an unreadable answers file is CANNOT RUN"; "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN…" | the point is `main` | converted: `main` is driven over a fixture tree the case builds |
+| "summary line names no anchor count" | the point is a rule | converted to a fixture |
 
-So the NOT-RUN list is expected to hold 2 to 6 names, under the cap. The builder confirms each row by reading the
-case; the probe was static and by name.
+So the NOT-RUN list is expected to hold 6 names, under the cap. The 15 names were measured on 2026-12-27 by recording
+the suite's file opens (the behaviours review of this task); the builder confirms each row's reading by the case.
 
 | Case | Input | Expected |
 |---|---|---|
-| N-F2 (`explain wave 3 cut N:`) | one NOT-RUN-list case with the source marker absent, and a recorder in place of `fixture_git.not_run`; then present with its real file absent | NOT RUN, named whole; then a failure |
-| N-F3 (`explain wave 3 cut N:`) | one converted `main` case, with every path the script holds (`FEATURES`, `DOCS_DIR`, `GOAL_THREADS`, `ANSWERS` and the backlog's) first pointed at a folder that does not exist | passes: it reads only what it built. The working directory is not the input: the script finds `docs` from its own place |
+| N-F2 (`explain wave 3 cut N:`) | EVERY NOT-RUN-list case, for each real file it needs: with the source marker absent, and a recorder in place of `fixture_git.not_run`; then with the marker present and that file absent | NOT RUN, named whole; then a failure that names the case |
+| N-F3 (`explain wave 3 cut N:`) | one converted `main` case, with every path the script holds (`FEATURES`, `DOCS_DIR`, `ADR_DIR`, `GOAL_THREADS`, `ANSWERS` and the backlog's) first pointed at a folder that does not exist | passes: it reads only what it built. The working directory is not the input: the script finds `docs` from its own place |
+| N-F4 (`explain wave 3 cut N:`) | the suite's own reporter and ending, on a tally of its own: one passed, one failed and one NOT RUN case; then the same with no failed case | the `[FAIL]` and `NOT RUN: ` lines, a total over the two that ran, exit 1; then exit 4 |
 | the suite, in a world | | exit 4; the NOT RUN names equal to the list; ran plus NOT RUN equal to the written number |
 | the suite, here | | exit 0; no fewer cases than the base's; every `expect` of the 81 entries and Task 2's still printed |
 
-- [ ] **Step 1.** Write N-F2 and N-F3; see them fail.
+- [ ] **Step 1.** Write N-F2, N-F3 and N-F4; see them fail.
 - [ ] **Step 2.** Move every read of a real file out of the suite body's top and into the cases that need it, so the
   body runs in a world. Take the exit code from `suite_rc`.
-- [ ] **Step 3.** Convert the cases of the table's second and third rows, one at a time, each keeping its name; run
-  the suite here after each. Flag the first row's cases.
+- [ ] **Step 3.** Split the cases of the table's second row and convert those of the third and fourth, one at a time,
+  each keeping its name; run the suite here after each. Flag the first row's case and the five real parts.
 - [ ] **Step 4.** Write the suite's entry in `W3_SUITE_LISTS`, with L1, L9 and L10 among the names that must run; run
   the suite in a scratch world.
 - [ ] **Step 5.** `python3 scripts/check-plan-code.py --anchors .`. Every entry whose case was converted still dies by
   the case it names: each shown by hand, and the whole list by CI's shards on the draft pull request. New entries: at
-  least one, naming N-F2 or N-F3 (the converted `main` case reading the real path again).
+  least one, naming N-F2, N-F3 or N-F4 (the converted `main` case reading the real path again).
 - [ ] **Step 6. Register** (done again on `master`'s values if another task merged first; *What can be built at the
   same time*).
   - `WAVE3_CUTS`: cut N holds `scripts/check-features.py`. If `master` has no cut N, add it with this script alone; if
