@@ -1,0 +1,37 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3139 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-28T09:28:54Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d5861e1e6ee9ce82ace91993fb9afd52ef856841",
+  "intrusions": [],
+  "loosening_answers": {
+    "1dc528c6fdaf": "not a loosening",
+    "4466cfa6e448": "not a loosening",
+    "644986bc2d5a": "not a loosening",
+    "67adc62d1d92": "not a loosening",
+    "8e19d84aedca": "not a loosening",
+    "96de42ed1f4b": "not a loosening",
+    "ab0473a089cf": "not a loosening",
+    "b0c183b9a3bb": "not a loosening",
+    "b6c18952eba4": "not a loosening",
+    "c0c8a2255748": "not a loosening",
+    "d1afff47f247": "finding",
+    "d3115f672106": "not a loosening",
+    "f147366b062d": "finding",
+    "ffb035de8d42": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-explain-w3-checkers-task5-r5-codex.txt",
+  "reason": "3139 chars",
+  "refused": false,
+  "review": "explain-w3-checkers-task5-r5-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-28T09:25:34Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w3c-t5"
+}
