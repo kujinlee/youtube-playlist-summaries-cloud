@@ -307,9 +307,12 @@ _HOOK_CLAUSES = [
     (_BLOCK, "  exit 2\n}", "  exit 0\n}", False),
     (_BLOCK, " 2>/dev/null) ||", ") ||", False),
 ]
-# What the blocking hook says when it cannot tell what it was asked.
-UNREADABLE = "the input of this call is not the JSON object that the hook reads"
-NO_ANSWER = "python3, which reads the call for the hook, is missing, failed or gave an unknown answer"
+# What the blocking hook says when it cannot tell what it was asked: what it knows, then a reason and what to do.
+ARMED = "BLOCKED: the plan gate is armed (its marker is there), and this call could not be judged: "
+UNREADABLE = ("its input could not be read as a JSON object, or its tool_input is not an object",
+              "make the input a JSON object in text that python3 can read, with a tool_input that is an object")
+NO_ANSWER = ("python3, which reads the call for the hook, is missing, failed or gave an unknown answer",
+             "make python3 on the PATH run again")
 _REL, _OTHER = PLANS + "2026-01-02-demo.md", PLANS + "2026-01-03-other.md"
 _PLAN = "# Demo plan\n\nReviewed in `docs/reviews/coordinator/demo-plan-r1-coordinator.md`.\n"
 _EDITED = _PLAN + "\n## Task 9, unreviewed\n"
@@ -382,7 +385,7 @@ class _World:
         """The real hook given `text` as its whole input, with `path` as its PATH when one is given."""
         import shutil
         p = subprocess.run([shutil.which("bash"), str(self.root / ".claude" / "hooks" / name)], capture_output=True,
-                           text=True, input=text, env={**os.environ, **({"PATH": path} if path else {})})
+                           text=True, errors="surrogateescape", input=text, env={**os.environ, **({"PATH": path} if path else {})})
         return p.returncode, p.stderr
 
     def arm(self, *rels: str) -> str:
@@ -759,7 +762,8 @@ def _self_test_body() -> int:
 
         # the hook that blocks, when it cannot tell what it was asked
         SECRET = "zq-words-of-the-call"
-        not_json = ("", SECRET, '{"tool_name": "Skill", "tool_input": {"skill": "' + SECRET)
+        not_json = ("", SECRET, '{"tool_name": "Skill", "tool_input": {"skill": "' + SECRET,
+                    '\ufeff{"tool_name": "Skill", "said": "' + SECRET + '"}', "\udcff{}")   # a byte order mark; the byte 0xff
         not_objects = ("null", f'["{SECRET}"]', f'"review {SECRET}"')
         odd_input = ("null", "[]", f'"review {SECRET}"', f'["review {SECRET}"]')
         calls = tuple(f'{{"tool_name": "{t}", "tool_input": {i}}}' for t in ("Agent", "Skill") for i in odd_input)
@@ -770,15 +774,16 @@ def _self_test_body() -> int:
             rc, said = w.send(_BLOCK, text, path)
             return rc, said.strip().split("\n")
 
-        def cannot_tell(result: "tuple[int, list[str]]", reason: str) -> object:
-            """True for a refusal in two lines, the first with `reason`, the second with what to do, that holds no word
-            of the call and does not send the reader to the marker; else the result."""
+        def cannot_tell(result: "tuple[int, list[str]]", why: "tuple[str, str]") -> object:
+            """True for a refusal in two lines, the first with ARMED and the reason, the second with what to do,
+            that holds no word of the call and does not send the reader to the marker; else the result."""
             rc, lines = result
             text = "\n".join(lines)
-            return True if (rc == 2 and len(lines) == 2 and reason in lines[0] and "send the call again" in lines[1]
+            return True if (rc == 2 and len(lines) == 2 and ARMED + why[0] in lines[0] and why[1] in lines[1]
+                            and "send the call again" in lines[1]
                             and SECRET not in text and "plan-gate-pending" not in text and "delete" not in text.lower()) else result
         check("input that is not JSON is refused, with the reason and what to do",
-              lambda: [cannot_tell(blind(t), UNREADABLE) for t in not_json], [True] * 3)
+              lambda: [cannot_tell(blind(t), UNREADABLE) for t in not_json], [True] * 5)
         check("input that is JSON and not an object is refused the same way",
               lambda: [cannot_tell(blind(t), UNREADABLE) for t in not_objects], [True] * 3)
         check("a tool_input that is not an object is refused the same way, whatever words it holds",
@@ -817,7 +822,7 @@ def _self_test_body() -> int:
             w.marker.unlink(missing_ok=True)
             return w.send(_BLOCK, text)
         check("without a marker, input that cannot be read goes through and nothing is said",
-              lambda: [unarmed(t) for t in (*not_json, *not_objects, *calls)], [(0, "")] * 14)
+              lambda: [unarmed(t) for t in (*not_json, *not_objects, *calls)], [(0, "")] * 16)
         check("without a marker a dispatch goes through", lambda: (w.dispatch()[0], w.marker.exists()), (0, False))
 
         def instead(body: "str | None") -> "tuple[int, str]":

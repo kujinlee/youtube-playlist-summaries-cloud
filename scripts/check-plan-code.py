@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, count and home paths, no suite run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 786 cases
+    python3 scripts/check-plan-code.py --self-test          # 788 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -3223,7 +3223,7 @@ def declared_total(pins: "dict | None" = None) -> int:
 
 def pin_drift(counts: dict, pins: "dict | None" = None) -> list[str]:
     """PURE over `pins`, by default `EXPECTED_MUTATIONS`. Every manifest whose entry count differs from its
-    pin, and every manifest with no pin — the ONE rule, read by the sweep, by `--anchors` (with the pins of
+    pin, every pin with no manifest and every manifest with no pin — the ONE rule, read by the sweep, by `--anchors` (with the pins of
     the root it was given, backlog #1041) and by the cheap self-test alike.
 
     Per file, in both directions: a TOTAL cannot see one manifest gain what another loses. When
@@ -3233,7 +3233,11 @@ def pin_drift(counts: dict, pins: "dict | None" = None) -> list[str]:
     pins = EXPECTED_MUTATIONS if pins is None else pins
     drift = []
     for target, want in sorted(pins.items()):
-        got = counts.get(target, 0)
+        if target not in counts:   # asked apart from the count: a pin of 0 without a manifest is a drift too
+            drift.append(f"{target}: no manifest, but its pin in {PINS_FILE} declares {want} mutation(s) — add the "
+                         f"manifest, or remove the pin and say why in the message")
+            continue
+        got = counts[target]
         if got != want:
             drift.append(f"{target}: manifest holds {got} mutation(s), expected {want}. "
                          f"Coverage cannot change silently — if this is deliberate, change "
@@ -11224,10 +11228,14 @@ def _self_test_body() -> int:
              pin_drift({"scripts/a.py": 3, "scripts/b.py": 4}), [])
         # `a` holds 3 here, as this process's own pin says; each set of pins handed in says otherwise, or nothing.
         case("#1041: pins that are handed in replace this process's own, an empty set too, in the lines and in the total",
-             [[len(_d), _d[0].split(":")[0], _d[-1].split(" — ")[0]] for _d in
+             [[len(_d), [_l.split(":")[0] for _l in _d[:1]], [_l.split(" — ")[0] for _l in _d[-1:]]] for _d in
               (pin_drift({"scripts/a.py": 3}, _p) for _p in ({"scripts/a.py": 5}, {}))] + [declared_total({"scripts/a.py": 5}), declared_total({})],
-             [[2, "scripts/a.py", "in all: the manifests hold 3 mutation(s) and the pins declare 5"],
-              [2, "scripts/a.py", "in all: the manifests hold 3 mutation(s) and the pins declare 0"], 5, 0])
+             [[2, ["scripts/a.py"], ["in all: the manifests hold 3 mutation(s) and the pins declare 5"]],
+              [2, ["scripts/a.py"], ["in all: the manifests hold 3 mutation(s) and the pins declare 0"]], 5, 0])
+        case("#1041: a pin of 0 without a manifest is a drift, and a pin of 0 beside a manifest that holds nothing is not",
+             [_l.split(" — ")[0] for _l in pin_drift({"scripts/a.py": 0}, {"scripts/a.py": 0, "scripts/b.py": 0})],
+             [f"scripts/b.py: no manifest, but its pin in {PINS_FILE} declares 0 mutation(s)",
+              "in all: the manifests hold 0 mutation(s) and the pins declare 0"])
     finally:
         EXPECTED_MUTATIONS.clear(); EXPECTED_MUTATIONS.update(_saved_t)
 
@@ -11596,8 +11604,12 @@ def _self_test_body() -> int:
                "in all: the manifests hold 3 mutation(s) and the pins declare 0"])])
     case("⭐ #1041: --anchors refuses a pin without a manifest",
          _drift_lines({_am: 1, _an: 2, "scripts/gone.py": 4}),
-         (1, ["scripts/gone.py: manifest holds 0 mutation(s), expected 4",
+         (1, [f"scripts/gone.py: no manifest, but its pin in {PINS_FILE} declares 4 mutation(s)",
               "in all: the manifests hold 3 mutation(s) and the pins declare 7"]))
+    case("⭐ #1041: --anchors refuses a pin without a manifest when the pin is 0 too",
+         _drift_lines({_am: 1, _an: 2, "scripts/gone.py": 0}),
+         (1, [f"scripts/gone.py: no manifest, but its pin in {PINS_FILE} declares 0 mutation(s)",
+              "in all: the manifests hold 3 mutation(s) and the pins declare 3"]))
     _got = []
     for _raw in (b"", b"\xff\n", b"PINS = {}\n", b"EXPECTED_MUTATIONS = {'a': 1, 'a': 2}\n"):   # b"" is no file
         _rc, _out = _pins_run(None, _raw=_raw)

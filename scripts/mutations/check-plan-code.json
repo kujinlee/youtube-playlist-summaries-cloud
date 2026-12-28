@@ -6032,5 +6032,17 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["        if problems:\n            print(\"the counts", "        if False:\n            print(\"the counts"]],
     "expect": "⭐ #1041: --anchors with a manifest it refuses says that the counts were NOT COMPARED, and gives none"
+  },
+  {
+    "name": "backlog #1041 r1: a pin of 0 without a manifest is not reported",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if target not in counts:   # asked apart", "        if target not in counts and want == 0:\n            continue\n        if target not in counts:   # asked apart"]],
+    "expect": ["#1041: a pin of 0 without a manifest is a drift, and a pin of 0 beside a manifest that holds nothing is not", "⭐ #1041: --anchors refuses a pin without a manifest when the pin is 0 too"]
+  },
+  {
+    "name": "backlog #1041 r1: a manifest that holds nothing is taken for one that is missing",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if target not in counts:   # asked", "        if not counts.get(target):   # asked"]],
+    "expect": "#1041: a pin of 0 without a manifest is a drift, and a pin of 0 beside a manifest that holds nothing is not"
   }
 ]
