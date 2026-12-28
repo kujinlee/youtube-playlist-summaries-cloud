@@ -1489,7 +1489,7 @@ expected-because: standard for a hosted multi-tenant service.
             for _case in cases:
                 _report_case(*_case, _own)
         return _said.getvalue().splitlines(), _own
-    check("explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one its `[FAIL]` line",
+    check("explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one the line it always did",
           _reported(("two boats", 2, 2), ("three boats", 2, 3)),
           (["  ok     two boats", "  [FAIL] three boats: got 2 want 3"], [True, False]))
 

@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 403 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 404 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2834,6 +2834,7 @@ WAVE3_COMPONENTS = ("skill-explain-topic", "contract-explainer-delivery", "expla
 # The scripts each cut edits (the plan's cuts table), and the two whose tray cases may move between them (P7 (a), (d)).
 WAVE3_CUTS = {"J": ("scripts/gen-features-page.py", "scripts/explainer-serve.py", "scripts/regen-pages.py"),
               "K": ("scripts/gen-features-page.py", "scripts/brief-compose.py", "scripts/gen-backlog-page.py"),
+              "L": ("scripts/check-features.py",),
               "M": ("scripts/page_markup.py", "scripts/gen-features-page.py")}
 W3_TRAY_PAIR = ("scripts/brief-compose.py", "scripts/gen-backlog-page.py")
 # P6 (g): every piece of its own text a first page may show, as `own_words` reads it: without the project's names and
@@ -4404,16 +4405,15 @@ WAVE3_TARGETS: list = [
                           ("page", FEATURES_GEN))),
 ]
 # The targets of wave 3 that no change has met yet, WRITTEN OUT. The change that meets one moves it to the list below.
-W3_NOT_YET_REQUIRED = {"w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step", "w3-anchors-suite-world",
-                       "w3-features-suite-world", "w3-page-suite-world", "w3-anchors-suite-here",
-                       "w3-features-suite-here", "w3-page-suite-here"}
+W3_NOT_YET_REQUIRED = {"w3-anchors-suite-world", "w3-features-suite-world", "w3-page-suite-world",
+                       "w3-anchors-suite-here", "w3-features-suite-here", "w3-page-suite-here"}
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
 # holds every target of wave 3 but `W3_NOT_YET_REQUIRED`; one that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
                   "w3-home-page-unchanged", "w3-template-shipped", "w3-root-settings", "w3-page-under-project-root",
                   "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
                   "w3-own-words", "w3-keeps-tray-page", "w3-links-present-only", "w3-held-words",
-                  "w3-mutations-grew")
+                  "w3-mutations-grew", "w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
@@ -8671,7 +8671,7 @@ def _self_test_wave3(case):
              lambda f=f: f(types.SimpleNamespace(src=REPO, cache={}), present=lambda src, commit: False)))
              for f in (fetch_w3_home, fetch_w3_mutations)], [("NotRun", True)] * 2)
     scripts = (*WAVE3_BASE_COUNTS, W3_INSTRUMENT)
-    cuts = {**WAVE3_CUTS, "L": (W3_CHECKERS[0],), "N": W3_CHECKERS}      # two cuts that name the checkers too
+    cuts = {**WAVE3_CUTS, "N": W3_CHECKERS}      # one cut that names both checkers too
     read = (*scripts, *W3_CHECKERS)
     grew_rule = functools.partial(w3_mutations_rule, cuts=cuts)
     grew: dict = {"new": {r: [f"explain wave 3 cut {c}: a case of {r}" for c, edits in cuts.items() if r in edits]
@@ -8709,12 +8709,14 @@ def _self_test_wave3(case):
         with tempfile.TemporaryDirectory(prefix="w3-lists-") as td:
             lists = Path(td) / "scripts" / "mutations"
             lists.mkdir(parents=True)
-            for rel in scripts:
+            for rel in read:
                 stem = Path(rel).stem
                 named = expects.get(stem.replace("-", "_"), "a case")
                 (lists / f"{stem}.json").write_text(json.dumps([{"expect": named}, {"expect": None}, {"name": "no expect"}]))
             (lists / "expected_mutations.py").write_text("EXPECTED_MUTATIONS = {}")
-            ctx = types.SimpleNamespace(src=Path(td), cache={"w3-suites": {rel: (0, "ran") for rel in WAVE3_BASE_COUNTS}})
+            ctx = types.SimpleNamespace(src=Path(td), cache={
+                "w3-suites": {rel: (0, "ran") for rel in WAVE3_BASE_COUNTS},
+                **{f"w3-suite {rel}": (0, "ran") for rel in W3_CHECKERS}})
             names = fetch_w3_mutations(ctx, present=lambda src, commit: True)["new"]
         return [names["scripts/page_markup.py"], names[two_]]
     case("explain wave 3 P7: w3-mutations-grew reads a mutation that names one case, one that names a list of them, each "
@@ -8860,12 +8862,12 @@ def _self_test_wave3(case):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
     case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and the ones not required are exactly the "
-         "nine of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
+         "six of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
          lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}), len(W3_NOT_YET_REQUIRED),
                   set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets} ^ W3_NOT_YET_REQUIRED,
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 27, 27, 9, set(), (2, True, True)))
+         ("explain-wave-3", 27, 27, 6, set(), (2, True, True)))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
@@ -8877,10 +8879,14 @@ def _self_test_wave3(case):
          "comment, or one required id dropped, the pin is red",
          lambda: (pin_red(ci, W3_2), pin_red(off(W3_2), W3_2) is None,
                   pin_red(ci.replace("w3-closure,w3-closure-generator,", "w3-closure,"), W3_2) is None), (None, False, False))
+    case("pin W3-3: a step of ci.yml runs the tree checker with `--goal-tree`; with that command only in a comment, or the "
+         "flag dropped, the pin is red",
+         lambda: (pin_red(ci, W3_3), pin_red(off(W3_3), W3_3) is None,
+                  pin_red(ci.replace(W3_3, W3_3.removesuffix(" --goal-tree")), W3_3) is None), (None, False, False))
     keyed = lambda cmd, key, after=False: re.sub(  # noqa: E731
         rf"^( *)run: {re.escape(cmd)}$",
         lambda m: f"{m[0]}\n{m[1]}{key}" if after else f"{m[1]}{key}\n{m[0]}", ci, flags=re.M)
-    case("pin W3-1 and W3-2: neither step carries a key that lets its failure pass; with `continue-on-error` or `if` among a "
+    case("pin W3-1 to W3-3: none of the steps carries a key that lets its failure pass; with `continue-on-error` or `if` among a "
          "step's own keys, before its command or after it or on its first line, the pin is red; a key of the next step, "
          "or the text in a comment, is not the step's",
          lambda: [[step_excused(ci, cmd), *(step_excused(keyed(cmd, key, after), cmd) for after in (False, True)
@@ -8888,8 +8894,8 @@ def _self_test_wave3(case):
                    step_excused(keyed(cmd, "env:\n          NOTE: x\n      - if: always()\n        name: next", True), cmd),
                    step_excused(f"    steps:\n      - if: false\n        run: {cmd}\n", cmd),
                    step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
-                  for cmd in (W3_1, W3_2)],
-         [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 2)
+                  for cmd in (W3_1, W3_2, W3_3)],
+         [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 3)
 
 
 def _w3_checker_cases(case):

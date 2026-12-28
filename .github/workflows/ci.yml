@@ -1043,7 +1043,11 @@ jobs:
         # and 240 s is one child's own limit, so one hang is still named inside the cap. No run is measured yet: 15 min
         # is a start value. Needs the full history (fetch-depth: 0 above) for WAVE3_BASE, 1a9dbced6.
         timeout-minutes: 15
-        run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-print-out,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged,w3-template-shipped,w3-root-settings,w3-page-under-project-root,w3-out-flags,w3-no-tree-refusal,w3-tray-on-first-page,w3-no-runner-refresh,w3-own-words,w3-keeps-tray-page,w3-links-present-only,w3-held-words,w3-mutations-grew
+        run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-print-out,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged,w3-template-shipped,w3-root-settings,w3-page-under-project-root,w3-out-flags,w3-no-tree-refusal,w3-tray-on-first-page,w3-no-runner-refresh,w3-own-words,w3-keeps-tray-page,w3-links-present-only,w3-held-words,w3-mutations-grew,w3-no-goal-tree,w3-checker-situations,w3-goal-tree-step
+      - name: Feature map, with both goal-tree files (W3-3)
+        # This repository keeps a goal tree. A plain run passes where neither file is there; this one refuses, so a
+        # change that deletes or moves one is caught here.
+        run: python3 scripts/check-features.py --goal-tree
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test

@@ -954,7 +954,7 @@
         "        pass\n"
       ]
     ],
-    "expect": "explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one its `[FAIL]` line"
+    "expect": "explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one the line it always did"
   },
   {
     "name": "explain wave 3 cut L: a goal tree is kept only when both files are there, so one missing file is passed over",
