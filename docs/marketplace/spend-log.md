@@ -489,3 +489,11 @@ Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`, `a2fd8c88-9b51-48
 | Task 4 r2 review, Codex | 4 | review | `explain-w3-checkers-task4-r2-codex` | 2026-12-28 02:45 | 2026-12-28 02:48 | task 4 |
 | Task 4 r3 review, Codex | 4 | review | `explain-w3-checkers-task4-r3-codex` | 2026-12-28 02:54 | 2026-12-28 02:56 | task 4 |
 | Task 4 r4 review, Claude | 4 | review | `arev-w3c-t4-r4-afafedc506ac7e60` | 2026-12-28 02:59 | 2026-12-28 03:14 | task 4 |
+| Task 5 build | 5 | build | `abuild-w3c-t5-3a5732226e9da4dc` | 2026-12-27 23:26 | 2026-12-28 00:07 | task 5 |
+| Task 5 r1 review, Claude | 5 | review | `arev-w3c-t5-r1-6ac05229aa30c9e2` | 2026-12-28 00:13 | 2026-12-28 00:36 | task 5 |
+| Task 5 r1 review, Codex | 5 | review | `explain-w3-checkers-task5-r1-codex` | 2026-12-28 00:13 | 2026-12-28 00:25 | task 5 |
+| Task 5 r2 review, Codex | 5 | review | `explain-w3-checkers-task5-r2-codex` | 2026-12-28 00:45 | 2026-12-28 00:50 | task 5 |
+| Task 5 r3 review, Codex | 5 | review | `explain-w3-checkers-task5-r3-codex` | 2026-12-28 01:00 | 2026-12-28 01:03 | task 5 |
+| Task 5 r4 review, Codex | 5 | review | `explain-w3-checkers-task5-r4-codex` | 2026-12-28 01:15 | 2026-12-28 01:18 | task 5 |
+| Task 5 r5 review, Codex | 5 | review | `explain-w3-checkers-task5-r5-codex` | 2026-12-28 01:25 | 2026-12-28 01:29 | task 5 |
+| Task 5 architecture review | 5 | review | `aarch-w3c-t5-7f6a7981af4324f8` | 2026-12-28 01:33 | 2026-12-28 01:58 | task 5 |

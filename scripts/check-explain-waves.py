@@ -2836,7 +2836,7 @@ WAVE3_CUTS = {"J": ("scripts/gen-features-page.py", "scripts/explainer-serve.py"
               "K": ("scripts/gen-features-page.py", "scripts/brief-compose.py", "scripts/gen-backlog-page.py"),
               "L": ("scripts/check-features.py",),
               "M": ("scripts/page_markup.py", "scripts/gen-features-page.py"),
-              "N": ("scripts/check-anchors.py", "scripts/check-features.py")}
+              "N": ("scripts/check-anchors.py", "scripts/check-features.py", "scripts/gen-features-page.py")}
 W3_TRAY_PAIR = ("scripts/brief-compose.py", "scripts/gen-backlog-page.py")
 # P6 (g): every piece of its own text a first page may show, as `own_words` reads it: without the project's names and
 # rows, and without numbers, so `python3` reads `python`. A person reads this list. Add a piece only when it is true on
@@ -4443,6 +4443,192 @@ W3_SUITE_LISTS: dict = {
             "when none failed and one is NOT RUN, 0 when all ran and passed",
         ),
     },
+    FEATURES_GEN: {
+        "written": 132,
+        "not_run": (
+            "every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
+            "over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node",
+            "over the REAL tree, every index line's count is the card's own open-row count, by severity",
+            "over the REAL tree, the nodes that claim no area are exactly these"),
+        "must_run": (
+            "a node's purpose is rendered",
+            "an absent node is marked",
+            "the absent reason is shown",
+            "a linked gap appears",
+            "a key in a linked row's text is not a second <a> inside the row's link",
+            "the absence count is shown",
+            "the build time is rendered",
+            "no node is rendered twice",
+            "two trunks sharing a display name keep every node",
+            "slugless trunks keep file order",
+            "the severity glyphs are derived from the backlog page's map, not a second copy",
+            "a two-tag row appears under BOTH nodes that claim its tags",
+            "both spellings of a slashed tag land under the one node that claims it, and only there",
+            "hierarchy and several tags together: an unclaimed leaf falls to its family's node",
+            "a row is listed ONCE under a node however many of its tags that node claims",
+            "the page's backlog band lists exactly the rows match_rows places, for every node",
+            "the gap summary counts OPEN rows by severity, in the backlog's severity order",
+            "the index is rendered before the first card",
+            "the index lists every node in file order, a `####` nested one list deeper than its `###`",
+            "the index line orders severities as the order it is passed says",
+            "a node's index line and card heading carry the same gap count, with gaps and without",
+            "the index line carries the node's state, as the card says it",
+            "every card is a <details>, and every one is FOLDED",
+            "every index link targets a card's id",
+            "index: today's two levels render unchanged",
+            "index: five levels nest in file order",
+            "index: an orphan level is kept",
+            "index: a trunk node is linked and carded",
+            "index: a stateless node shows no badge",
+            "index: a node claiming and inheriting no area says so",
+            "index: an inherited area still counts",
+            "the stub DOM observes a failure: a script that opens nothing leaves card a folded",
+            "the page's hash handler, RUN: a link loaded with #a opens card a and scrolls it into view",
+            "the page's hash handler, RUN: a later hash change to #b opens card b",
+            "the page's hash handler, RUN: re-clicking the CURRENT hash's link reopens a re-folded card",
+            "the page's hash handler, RUN: a hash naming a non-<details> element opens nothing",
+            "the page's hash handler, RUN: a hash naming no element, or a malformed escape, throws nothing",
+            "every node name, however odd, gets a distinct id its index link opens when RUN",
+            "a node named like a chrome control: every id on the page is unique, and its link opens its card",
+            "no chrome id carries the card-id prefix, and key_link('node') targets the card's id",
+            "every card's rendered band lists exactly the rows written out for it, by id and severity",
+            "every card's heading and index line count exactly the open rows its rendered band lists",
+            "the emitted page is in the supported HTML subset and every inline script parses",
+            "the script check reports a script that does not parse, and a page with no script",
+            "collect: runs with no registry file",
+            "collect: ADRs come from the node's adrs",
+            "collect: documents attach by the node's own slug",
+            "explain wave 3 cut N: a case about this repository's own tree is NOT RUN, named whole, in a project with "
+            "a tree of its own, and a failure in this repository when the tree is gone",
+            "explain wave 3 cut N: the case of a node's ADRs reads the ADR folder it built, so it passes in a project "
+            "whose docs hold none",
+            "explain wave 3 cut N: a case's own project is read inside its block and nowhere else: the root, the docs "
+            "and the backlog are put back after it, when the block raises too",
+            "explain wave 3 cut N: the suite's exit code is 0 when every case ran and passed, 4 when some were NOT "
+            "RUN, 1 when one failed, 2 when none ran, and its last line counts the cases that ran",
+            "primary: one tag",
+            "primary: the first tag's claimant",
+            "primary: epic wins over tags",
+            "G7: a shared row adds nothing to its second node",
+            "G7: a parent counts distinct rows",
+            "G7: a row shared into a subtree adds nothing to its parent",
+            "G7: primary counts sum to the distinct open rows",
+            "G7: a double count refuses the build",
+            "tally: each cell sums its trunk's primary open gaps at that severity",
+            "tally: a row outside the four severities gets its own column",
+            "tally: the no-mark column says what it is",
+            "tally: two sections of one name keep two rows and two ids",
+            "map: every `##` heading is a trunk, a deeper one is not, trailing space dropped",
+            "tally: an empty trunk keeps a row of 0s linking its section",
+            "order: the gap label comes before the state badge",
+            "tally refusal: a trunk row off by one at one severity is refused",
+            "tally refusal: a row pointing nowhere, or a section with no row, is refused",
+            "tally refusal: the total row is held to the cards and to the distinct open rows",
+            "ids: goal-<slug> with the old ids kept",
+            "ids: a former slug lands on its node",
+            "links: each heading links the other two views",
+            "ids: no two nodes share an id",
+            "backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept",
+            "a feature's open gaps are the rows that are not done",
+            "backlog #768 r1 XH1: an empty backlog RAISES in open_rows_by_node — never a silent zero",
+            "backlog #768 r1 XH1: a backlog with no Items table RAISES in open_rows_by_node — never a silent zero",
+            "backlog #768 r1 XH1: a garbled backlog RAISES in open_rows_by_node — never a silent zero",
+            "backlog #768 r1 XH1: a backlog with an unread open row beside a read one RAISES in open_rows_by_node — "
+            "never a silent zero",
+            "backlog #768 r1 CM1: a no-area node is None (not counted) in open_rows_by_node exactly where its card "
+            "says NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes",
+            "⛔ backlog #886: an ask on the features page never reaches the composer — its fragment names "
+            "gen-features-page.py as its generator — while the same fragment without the mark is recomposed as before",
+            "explain wave 3 cut J: with EXPLAINER_SERVE_ROOT set, the page is written under it, with its tray and the "
+            "tree's node, and nothing is made under the home folder",
+            "explain wave 3 cut J: --print-out answers as the backlog generator does in each of the nine settings of "
+            "EXPLAINER_SERVE_ROOT — the path with the file name exchanged, or the same refusal — and makes nothing",
+            "explain wave 3 cut J: the nine-settings comparison refuses a path from another root",
+            "explain wave 3 cut J: the nine-settings comparison refuses a run that made a folder",
+            "explain wave 3 cut J: --print-out names the page under the root when it is set, and under the home "
+            "folder when it is not; nothing is made",
+            "explain wave 3 cut J: --out and --fragment-only write where they are told and nothing in the root, and "
+            "--fragment-only never asks for the root, so a missing one does not stop it",
+            "explain wave 3 cut J: with EXPLAINER_SERVE_ROOT unset the page goes where it always did, "
+            "<HOME>/explainers/features.html, and is the page a run told that path writes",
+            "explain wave 3 cut J: the project's own docs/explainers, missing, is made once the page has rendered; a "
+            "build refused before that makes nothing",
+            "explain wave 3 cut J: a relative EXPLAINER_SERVE_ROOT is the caller's folder for the composer too, so "
+            "the page lands where the run says and not in the generator's own project",
+            "explain wave 3 cut J: a page whose wiring check fails is not written, and the missing docs/explainers is "
+            "not made",
+            "explain wave 3 cut J: a box runs a script as its case left it, though the edit kept the file's size and "
+            "time",
+            "explain wave 3 cut J: importing the generator under a root that names a file raises nothing — the root "
+            "is read when it runs, and no fixed DEFAULT_OUT is left",
+            "explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one "
+            "command that copies its template; that command run, the page builds",
+            "explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as "
+            "printed from a subfolder of a project whose path holds a space, and the page builds",
+            "explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, "
+            "and its fragment is kept beside it",
+            "explain wave 3 cut K: with no page there and no tray to lift, the page is written without one and says so",
+            "explain wave 3 cut K: a page without a tray is replaced by a newer one without a tray, which says so",
+            "explain wave 3 cut K: a page that has its tray is kept, byte for byte, when no tray can be lifted: "
+            "FAILED and why, exit 1",
+            "explain wave 3 cut K: a composer that writes a page without a tray and fails does not cost a page its "
+            "tray, though the seed page and another page with a tray are there",
+            "explain wave 3 cut K: a composer that passes and writes nothing does not cost a page its tray, though "
+            "the seed page and another page with a tray are there",
+            "explain wave 3 cut K: a composer that passes and writes a page without a tray does not cost a page its "
+            "tray, though the seed page and another page with a tray are there",
+            "explain wave 3 cut K: each of two projects' pages shows every node and open row of its own, nothing of "
+            "the other's, and none of the node names listed here from the project the generator was written in",
+            "backlog #1091: the page built from the untouched shipped template has one trunk, its example's: the "
+            "template's own instructions are not drawn as a group of features",
+            "explain wave 3 cut K: the page speaks of its refresh hook only where the settings name it and its script "
+            "is there; everywhere else it gives its build time and the command. No page names a checker or the "
+            "self-test",
+            "explain wave 3 cut K: the shipped feature map passes check-features.py beside the shipped backlog",
+            "explain wave 3 cut K: a build ends as the backlog generator's does in each of the nine settings of "
+            "EXPLAINER_SERVE_ROOT — the same folder, exit code, refusal and folders made",
+            "explain wave 3 cut K: the nine-settings build comparison accepts a true twin, and refuses a page in "
+            "another folder",
+            "explain wave 3 cut K: the nine-settings build comparison refuses one folder more",
+            "explain wave 3 cut K: a relative root, used from a subfolder that holds an older page, has that page "
+            "rebuilt with its tray",
+            "explain wave 3 cut K: with docs/explainers a symlink and --out elsewhere, both generators write the page "
+            "without its tray and exit 0",
+            "explain wave 3 cut K: a rename that fails, the fragment's or the page's, leaves the old page with its "
+            "tray and no private folder: FAILED, exit 1; the private folder was in the page's own folder",
+            "explain wave 3 cut K: every rename is made under a lock on the page's folder, the fragment's, the page's "
+            "and that of a page without its tray; where no lock can be taken nothing is renamed: FAILED, exit 1",
+            "explain wave 3 cut K: a page with its tray that another run puts there during the build is kept when "
+            "this build has no tray: FAILED, exit 1",
+            "explain wave 3 cut K: a page that is not UTF-8 was not seen to have no tray, so it is kept, byte for "
+            "byte, when no tray can be lifted",
+            "explain wave 3 cut K: an output folder that cannot be made, a file standing there, ends in one FAILED "
+            "line and exit 1",
+            "explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog "
+            "generator, and in --fragment-only; the path a run names is the one it wrote",
+            "explain wave 3 cut K: with no composer, one that raises on import, or one without seed_retry, a first "
+            "page is written without its tray, exit 0; the last two name the exception",
+            "explain wave 3 cut K: a page that has its tray is kept when the composer is absent, and when it raises "
+            "on import: the generator reads the page itself",
+            "explain wave 3 cut K: an output folder missing two levels deep is made, whether the root setting, the "
+            "home folder or --out names it; the fragment takes the page's own name",
+            "explain wave 3 cut K: with a new output folder, a composer that raises leaves only the page without its "
+            "tray, and a rename that fails leaves nothing: the private folder goes either way",
+            "explain wave 3 cut K: this file's copy of the tray markers is the composer's, and a page is read as "
+            "having its tray only with all of them; an output that is there and cannot be read counts as having it",
+            "explain wave 3 cut M: the first page in an empty root links to none of the backlog, goals and goal tree "
+            "pages; each node heading shows the words goals and goal-tree, each open row its text, and no row is "
+            "called missing",
+            "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly "
+            "those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a "
+            "file that is no page among them, or is not printed when there is no rest",
+            "explain wave 3 cut M: no page holds a link to nowhere, `None` or empty",
+            "explain wave 3 cut M: with the page root unset and the three pages in the owner's folder, the page's "
+            "links are all of the links written out here",
+            "explain wave 3 cut M: --out and --fragment-only link to all three pages, each right after a build in the "
+            "same process that linked to none",
+            "explain wave 3 cut M: in one process each build links by its own root, and after each, one that raised "
+            "too, key_link gives every link to the other scripts that call it")},
 }
 
 
@@ -4646,7 +4832,8 @@ WAVE3_TARGETS: list = [
                           ("page", FEATURES_GEN))),
 ]
 # The targets of wave 3 that no change has met yet, WRITTEN OUT. The change that meets one moves it to the list below.
-W3_NOT_YET_REQUIRED = {"w3-page-suite-world", "w3-page-suite-here"}
+# Empty: every target is met and required. A new target starts here.
+W3_NOT_YET_REQUIRED: set = set()
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
 # holds every target of wave 3 but `W3_NOT_YET_REQUIRED`; one that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
@@ -4655,7 +4842,7 @@ WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suit
                   "w3-own-words", "w3-keeps-tray-page", "w3-links-present-only", "w3-held-words",
                   "w3-mutations-grew", "w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step",
                   "w3-anchors-suite-world", "w3-anchors-suite-here", "w3-features-suite-world",
-                  "w3-features-suite-here")
+                  "w3-features-suite-here", "w3-page-suite-world", "w3-page-suite-here")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
@@ -9103,13 +9290,13 @@ def _self_test_wave3(case):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
-    case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and the ones not required are exactly the "
-         "two of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
+    case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and every one of them is "
+         "required, so W3_NOT_YET_REQUIRED is empty; an unknown --require id is rc 2 naming it, and nothing runs",
          lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}), len(W3_NOT_YET_REQUIRED),
                   set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets} ^ W3_NOT_YET_REQUIRED,
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 27, 27, 2, set(), (2, True, True)))
+         ("explain-wave-3", 27, 27, 0, set(), (2, True, True)))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
