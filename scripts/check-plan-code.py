@@ -8403,10 +8403,11 @@ def _self_test_body() -> int:
          len(diagnostic_tail("S" * 5000, "")), 400)
 
     # ── backlog #1090: the failing cases of a red suite, printed ahead of its tail ──
+    # ⚠ No `: got ` in the text: it is printed as this case's value, and `parse_fail_names` cuts at the LAST one.
     case("⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is",
-         failing_cases("  [FAIL] a: got 1\n[ok] b\nFAIL: c\n  row 2: FAIL — d\nFAILED — e\nFAILS IF f\nsee [FAIL] g\n"
+         failing_cases("  [FAIL] a: 1\n[ok] b\nFAIL: c\n  row 2: FAIL — d\nFAILED — e\nFAILS IF f\nsee [FAIL] g\n"
                        "[DRIFT] the docstring declares 3 cases; the suite ran 4\n", "✗ h\n    ❌ i\n"),
-         "the suite printed 7 failure line(s):\n      > [FAIL] a: got 1\n      > FAIL: c\n      > row 2: FAIL — d\n"
+         "the suite printed 7 failure line(s):\n      > [FAIL] a: 1\n      > FAIL: c\n      > row 2: FAIL — d\n"
          "      > FAILED — e\n      > [DRIFT] the docstring declares 3 cases; the suite ran 4\n      > ✗ h\n      > ❌ i\n    its last output:\n    ")
     case("#1090: a suite that printed no failure line adds nothing to its tail", failing_cases("[ok] a\n3/3 passed\n", "Traceback\n"), "")
     case("#1090: under a seed the first stderr line carries the seed's label, and its failure is still found",
