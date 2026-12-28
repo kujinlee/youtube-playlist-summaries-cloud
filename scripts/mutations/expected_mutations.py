@@ -111,7 +111,9 @@ EXPECTED_MUTATIONS = {
     # explain-w2-t9 r1 fold: 14 -> 16. A depends key judged by isdigit, a depends root read as a row by isdigit (+2,
     # r1 CX-M2); the Task 9 entry RE-BOUND from the DATA path to read_data returning the generator's literals (r1 CL-L3).
     # explain-w2-t9 r2 fold: 16 -> 17. run_main lets a raise inside main escape again (+1, r2 CL2-M1).
-    "scripts/check-anchors.py": 17,
+    # explain wave 3 checkers Task 3 (cut N): 17 -> 21. The passed line, the exit code, and the one case NOT RUN in a new
+    # project: run there as a plain case, or named in part (+4).
+    "scripts/check-anchors.py": 21,
     "scripts/check-arch-findings.py": 5,
     # ⟳ 2026-09-22, the third warning class: 8 -> 22. THREE of the eight are not about the new
     # branch's rules at all but about it being WIRED and LABELLED — `run_decide` ceasing to count
@@ -2078,7 +2080,9 @@ EXPECTED_MUTATIONS = {
     # (the ` ·` separator, or a `<date> "` head); six variants of `_PRIORITY_ATTEMPT`, each killed by a named table row.
     # ⟳ 2026-12-20, explain wave 2 Task 7 (cut E): 79 -> 81 — two mutants moved from the generator's manifest with
     # its node_slugs: settled_slugs accepting former slugs, and main's no-node CANNOT RUN removed.
-    "scripts/check-features.py": 81,
+    # ⟳ 2026-12-27, explain wave 3 checkers Task 2 (cut L): 81 -> 96 — fourteen on a run with no goal tree (when one is
+    # kept, the two skipped reads, what each run says, `--goal-tree`), one on the line for a passed case; 1 re-anchored.
+    "scripts/check-features.py": 96,
     # ⟳ 2026-09-07. Second of PR #247's four. Its `--self-test` printed `❌ {label}` — no
     # `[FAIL] ` prefix and no `: got ` — so all six mutations first reported CRASH with zero
     # parseable failure lines, indistinguishable from no coverage. Contract (1) was fixed

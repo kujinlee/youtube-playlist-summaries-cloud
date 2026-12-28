@@ -2,7 +2,7 @@
 """Every living spec and plan declares the GOAL it belongs to, by a name that survives renames.
 
     python3 scripts/check-anchors.py             # audit the repo
-    python3 scripts/check-anchors.py --self-test # 38 cases against synthetic trees
+    python3 scripts/check-anchors.py --self-test # 40 cases against synthetic trees
 
 WHY THIS EXISTS
 ---------------
@@ -376,6 +376,39 @@ def _tree(tmp: pathlib.Path, files: dict[str, str],
     return docs
 
 
+def _report_case(label: str, ok: bool, got, want, tally: list) -> None:
+    """One case of the suite: whether it passed goes into `tally`, and its line is printed.
+    ⛔ `[FAIL] {label}: got … want …` IS A CONTRACT with check-plan-code.py, which attributes a killed mutation from
+    lines STARTING WITH "[FAIL] " via `.strip()[7:].rsplit(": got ", 1)[0]`. A `✗` is invisible to it, so every
+    mutation aimed here would redden the suite UNATTRIBUTABLY."""
+    tally.append(ok)
+    print(f"  ok     {label}" if ok else f"  [FAIL] {label}: got {got!r} want {want!r}")
+
+
+def _end_suite(tally: list, not_run: int) -> int:
+    """Print the total of the cases that RAN; the suite's exit code, with `not_run` cases that did not."""
+    import fixture_git
+    print(f"\n{sum(tally)}/{len(tally)} self-test cases passed")
+    return fixture_git.suite_rc(sum(tally), len(tally), not_run)
+
+
+SHIPPED_CASE = "G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends"
+
+
+def _shipped_case(root: pathlib.Path, data: pathlib.Path, check_eq, not_run) -> None:
+    """The one case whose point is this repository's own data file: NOT RUN in any other project, which is one that holds
+    no `fixture_git.SOURCE_MARKER`; that file alone decides, not the data file."""
+    import fixture_git
+    if not fixture_git.is_source_repository(root):
+        not_run(SHIPPED_CASE, f"{root.name} is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
+        return
+    try:
+        got = data.relative_to(root).as_posix(), sorted(read_data(data))
+    except Exception as e:  # noqa: BLE001 — a raise is this case's `got`, never the suite's end (r2 CL2-M1: any raise)
+        got = f"RAISED {type(e).__name__}: {e}"
+    check_eq(SHIPPED_CASE, got, ("docs/backlog-page.json", ["depends", "roots"]))
+
+
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
@@ -384,23 +417,36 @@ def self_test() -> int:
 
 
 def _self_test_body() -> int:
-    cases = failures = 0
+    import fixture_git
+    tally: list[bool] = []
 
     def report(label: str, ok: bool, got, want) -> None:
-        nonlocal cases, failures
-        cases += 1
-        # ⛔ `[FAIL] {label}: got … want …` IS A CONTRACT with check-plan-code.py, which
-        # attributes a killed mutation from lines STARTING WITH "[FAIL] " via
-        # `.strip()[7:].rsplit(": got ", 1)[0]`. A `✗` is invisible to it, so every
-        # mutation aimed here would redden the suite UNATTRIBUTABLY.
-        print(f"  ✓ {label}" if ok else f"  [FAIL] {label}: got {got!r} want {want!r}")
-        failures += 0 if ok else 1
+        _report_case(label, ok, got, want, tally)
 
     def check(label: str, got: list[str], want: bool, needle: str = "") -> None:
         report(label, (len(got) > 0) == want and (not needle or any(needle in g for g in got)), got, want)
 
     def check_eq(label: str, got, want) -> None:
         report(label, got == want, got, want)
+
+    def reported(cases, not_run):
+        """What a suite of these cases prints, the tally it keeps and its exit code: none of it this suite's. Each line is
+        cut at `: got `: in this case's own failure line, the harness would read the last one as the end of the name."""
+        import contextlib
+        import io
+        out, own = io.StringIO(), []
+        with contextlib.redirect_stdout(out):
+            for label, got, want in cases:
+                _report_case(label, got == want, got, want, own)
+            rc = _end_suite(own, not_run)
+        return [line.split(": got ") for line in out.getvalue().splitlines()], own, rc
+    check_eq("explain wave 3 cut N: a passed case prints `  ok     <name>`, a failed one the line it always did, and a suite "
+             "with a case NOT RUN and none failed exits 4",
+             [reported([("two boats", 2, 2), ("three boats", 2, 3)], 1), reported([("a net", "n", "n")], 1),
+              reported([("a net", "n", "n")], 0)],
+             [([["  ok     two boats"], ["  [FAIL] three boats", "2 want 3"], [""], ["1/2 self-test cases passed"]], [True, False], 1),
+              ([["  ok     a net"], [""], ["1/1 self-test cases passed"]], [True], 4),
+              ([["  ok     a net"], [""], ["1/1 self-test cases passed"]], [True], 0)])
 
     N = _nodes()
     # backlog #731: ONE tokenizer. `parse_header` is strict (well-formed, first ten lines);
@@ -646,20 +692,32 @@ def _self_test_body() -> int:
                  "suite's end", raise_in_main(),
                  ("RAISED AttributeError: module 'gen_backlog_page' has no attribute 'ROOTS'",
                   "RAISED AttributeError: module 'gen_backlog_page' has no attribute 'ROOTS'"))
-    def _shipped():
-        try:
-            return DATA.relative_to(ROOT).as_posix(), sorted(read_data(DATA))
-        except Exception as e:  # noqa: BLE001 — a raise is this case's `got`, never the suite's end (r2 CL2-M1: any raise)
-            return f"RAISED {type(e).__name__}: {e}"
-    check_eq("G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends",
-             _shipped(), ("docs/backlog-page.json", ["depends", "roots"]))
+
+    def shipped_in(name: str, *files: str) -> tuple:
+        """In a project named `name` that holds `files`: (the case's name and whether it passed, if it ran), and (the name
+        said to be NOT RUN and whether the reason names the project, if it did not)."""
+        ran, skipped = [], []
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td) / name
+            for rel in files:
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text('{"roots": {}, "depends": {}}')
+            _shipped_case(root, root / "docs" / "backlog-page.json", lambda label, got, want: ran.append((label, got == want)),
+                          lambda label, why: skipped.append((label, f"{name} is not this repository" in why)))
+        return ran, skipped
+    _marker, _file = fixture_git.SOURCE_MARKER, "docs/backlog-page.json"
+    _g3 = "G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends"
+    check_eq("explain wave 3 cut N: outside this repository the case on the shipped data file is NOT RUN, by its whole name, with "
+             "a data file there or without; in this repository it runs, and fails when the file is gone",
+             [shipped_in("harbour"), shipped_in("orchard", _file), shipped_in("here", _marker, _file), shipped_in("bare", _marker)],
+             [([], [(_g3, True)]), ([], [(_g3, True)]), ([(_g3, True)], []), ([(_g3, False)], [])])
+    _shipped_case(ROOT, DATA, check_eq, fixture_git.not_run)
     _src = pathlib.Path(__file__).read_text()
     _body = _src[:_src.index("\ndef self_test()")] + _src[_src.index("\ndef main()"):]
     check_eq("behaviour 9: outside the suite nothing names gen-backlog-page or a literal parser — G3 needs no generator",
              ("gen-backlog-page" in _body, "ROOTS_KEY" in _body, "DEPENDS_ROOT" in _body), (False, False, False))
 
-    print(f"\n{cases - failures}/{cases} self-test cases passed")
-    return 1 if failures else 0
+    return _end_suite(tally, fixture_git.report_not_run())
 
 
 def main() -> int:
