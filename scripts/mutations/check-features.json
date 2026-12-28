@@ -1274,5 +1274,16 @@
       ]
     ],
     "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "a new trunk keeps the open branch of the one before, so its first node hangs under another trunk's",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "branch = []; under_trunk = True; continue",
+        "under_trunk = True; continue"
+      ]
+    ],
+    "expect": "grammar: a new trunk starts without the parents of the one before"
   }
 ]
