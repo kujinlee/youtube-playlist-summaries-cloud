@@ -2,7 +2,7 @@
 
 ```yaml
 round: 2
-fixes_nontrivial: true
+fixes_nontrivial: false
 subject: w3-small-1088
 halves:
   codex: ran
