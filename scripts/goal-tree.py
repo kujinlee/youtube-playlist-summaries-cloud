@@ -8,7 +8,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1125 cases
+    python3 scripts/goal-tree.py --self-test                 # 1126 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -15858,6 +15858,15 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "only PR #61 did; the one that names PR #61 is the other way round",
              [[_late1096(_s1096(t, w=_w1096(merged_rows=[(f"c{n}", n, f"x (#{n})")]))) for n in (60, 61)]
               for t in ("work on PR #60", "work on PR #61")], [[[], [["PR #61"]]], [[["PR #60"]], []]])
+        _two1096 = (_s1096("PR #60 · x", "PR #61 · x"), "2026-12-25 14:00"), (_s1096("PR #62 · x", "restart", w=_w1096(
+            errors={"gh": "gh: down"})), "2026-12-26 09:01")
+        case("backlog #1096 r1: the stale facts are data — the late merges, the age only over the limit, and why some merges "
+             "may be missing — at two plans and two clocks",
+             [(lambda f: ([m[0] for m in f["merges"]], f["late"], f["age"], f["unread"]))(plan_stale(sn, sn["agenda"], at))
+              for sn, at in _two1096],
+             [([62], ["PR #62 (merged 12-25 13:00)"], None, None),
+              ([61, 60], ["PR #61 (merged 12-25 12:00)", "PR #60 (merged 12-25 11:00)"], 1441,
+               "the merges after this plan was set: gh: down")])
         case("⭐ backlog #1096 r1: a merge subject's list of rows is read whole — by comma, space, slash, `and` or `&`, with "
              "the word backlog again or without; the first four are the subjects of PR #746, PR #742, PR #735 and PR #725",
              [_subject_rows(s) for s in (
@@ -15946,13 +15955,13 @@ def _self_test_cases(st, *, outside: dict) -> None:
                      "(Refresh does not clear this)."] for x in ("24 h 01 m", "49 h 05 m")]])
         def _zoned1096(zone):
             """Both clock changes read in `zone`; the zone this run had is put back."""
+            spring, autumn = (dict(_old1096["agenda"], at=at) for at in ("2026-03-07 12:00", "2026-10-31 12:00"))
             was = os.environ.get("TZ")
             os.environ["TZ"] = zone
             time.tzset()
             try:
-                return [(plan_minutes(ag, now), plan_overage(ag, now) is not None) for ag, now in (
-                    (dict(_old1096["agenda"], at="2026-03-07 12:00"), "2026-03-08 12:01"),
-                    (dict(_old1096["agenda"], at="2026-10-31 12:00"), "2026-11-01 12:00"))]
+                return [(plan_minutes(spring, "2026-03-08 12:01"), plan_overage(spring, "2026-03-08 12:01") is not None),
+                        (plan_minutes(autumn, "2026-11-01 12:00"), plan_overage(autumn, "2026-11-01 12:00") is not None)]
             finally:
                 os.environ.pop("TZ")
                 if was is not None:
