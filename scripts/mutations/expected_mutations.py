@@ -2643,7 +2643,8 @@ EXPECTED_MUTATIONS = {
     # creates it — the brake on the sweep's own growth, and its own growth is the first row it records.
     # 19 -> 40 in the r1 fold: per-target asymmetric pricing, the merge base and each CANNOT RUN branch get a mutant.
     # 40 -> 44 in the r3 fold: the kept mutations' price rise and fixed-cost rise, each clamp and the count factor.
-    "scripts/check-sweep-growth.py": 44,
+    # 44 -> 45, 2026-12-28, backlog #1098: a manifest nested too deep to read is named.
+    "scripts/check-sweep-growth.py": 45,
     "scripts/check-surface-recall.py": 21,
     # ⟳⟳ 2026-09-30, round 3 H1: 91 -> 94. `unanswerable_if_armed` and its two boundaries —
     # `prepared_prompt` and `do_arm` — because #202 fixed the conjunction on `--fire` and left it
