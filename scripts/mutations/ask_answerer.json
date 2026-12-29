@@ -103,11 +103,14 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "    except subprocess.TimeoutExpired:\n        _kill_group(p)\n",
-        "    except subprocess.TimeoutExpired:\n"
+        "        killed = True\n        _kill_group(p)\n",
+        "        killed = True\n"
       ]
     ],
-    "expect": "run: past the per-question time limit it is KILLED, and that is a failure with the limit named"
+    "expect": [
+      "run: past the per-question time limit it is KILLED, and that is a failure with the limit named",
+      "r1: a killed run is never free — usage printed before the kill is counted; a run that reported none counts as the ASSUMED amount, the spend line says so, and the token cap then refuses"
+    ]
   },
   {
     "name": "the KIND line no longer decides: an instruction is treated as a question",
@@ -979,7 +982,8 @@
       "backlog #1116 K8: two names that differ in letter case, one name twice, a name that is not UTF-8: each file holds its own bytes, and what the disk cannot hold is counted",
       "backlog #1116 K8: the stamp says how many files the disk could not hold",
       "backlog #1116 K10: a commit git cannot list: the question fails with the reason, and no run is started or counted",
-      "backlog #1116 K10: a file git no longer holds: the question fails with the reason, and no run is started or counted"
+      "backlog #1116 K10: a file git no longer holds: the question fails with the reason, and no run is started or counted",
+      "backlog #1116: a tracked .Claude/settings.json, in capitals, is not copied"
     ]
   },
   {
@@ -1198,7 +1202,10 @@
         "if False:"
       ]
     ],
-    "expect": "backlog #1116 K12: a folder at the ledger's name is left out, and the copy is made"
+    "expect": [
+      "backlog #1116 K12: a folder at the ledger's name is left out, and the copy is made",
+      "backlog #1116 K12: a FIFO at the ledger's name is left out, and nothing waits for its writer"
+    ]
   },
   {
     "name": "backlog #1116: a temporary folder a rule takes for a pattern is used",
@@ -1418,7 +1425,6 @@
     "expect": [
       "the run works in the served folder, by its real path, and is allowed the clean copy and no more",
       "backlog #1116 K9: 5,000 untracked files in a repository whose path holds `*`: no rule names that path, and the command line does not grow",
-      "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's",
       "backlog #1116 K14: an untracked page in a served folder inside the repository: the run works in that folder, and no rule refuses it"
     ]
   },
