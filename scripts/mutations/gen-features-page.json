@@ -1381,12 +1381,23 @@
   "expect": "explain wave 3 cut K: an output folder that cannot be made, a file standing there, ends in one FAILED line and exit 1"
  },
  {
-  "name": "explain wave 3 cut K: a ~ in --out or --fragment-only is a folder of that name",
+  "name": "explain wave 3 cut K: a ~ in --out is a folder of that name",
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "    return pathlib.Path(os.path.expanduser(text))\n",
-    "    return pathlib.Path(text)\n"
+    "\"--out\", type=page_chrome.home_path",
+    "\"--out\", type=pathlib.Path"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog generator, and in --fragment-only; the path a run names is the one it wrote"
+ },
+ {
+  "name": "explain wave 3 cut K: a ~ in --fragment-only is a folder of that name",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "\"--fragment-only\", type=page_chrome.home_path",
+    "\"--fragment-only\", type=pathlib.Path"
    ]
   ],
   "expect": "explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog generator, and in --fragment-only; the path a run names is the one it wrote"

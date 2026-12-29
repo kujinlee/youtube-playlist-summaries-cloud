@@ -419,7 +419,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    for target in sorted(set(counts) - set(EXPECTED_MUTATIONS)):",
+        "    for target in sorted(set(counts) - set(pins)):",
         "    for target in sorted(set())[:0]:"
       ]
     ],
@@ -1714,7 +1714,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    return sum(EXPECTED_MUTATIONS[target] for target in EXPECTED_MUTATIONS)",
+        "    return sum(pins[target] for target in pins)",
         "    return 2980"
       ]
     ],
@@ -1725,8 +1725,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "for target in EXPECTED_MUTATIONS)",
-        "for target in sorted(EXPECTED_MUTATIONS)[1:])"
+        "for target in pins)",
+        "for target in sorted(pins)[1:])"
       ]
     ],
     "expect": "a drifted pin reports the DERIVED total, so a merge never types one"
@@ -5990,5 +5990,59 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["\\[DRIFT\\]|", ""]],
     "expect": "⭐ #1090: every form the real suites print a failure in is found, at any indent, and no other line is"
+  },
+  {
+    "name": "backlog #1041: --anchors no longer compares the counts",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        bad += pin_drift(manifest_counts(muts), pins)\n", "        pass\n"]],
+    "expect": ["⭐ #1041: --anchors refuses a pin above and a pin below its manifest's count, naming that pair and both numbers", "⭐ #1041: --anchors refuses a manifest without a pin, one of two or all of them", "⭐ #1041: --anchors refuses a pin without a manifest"]
+  },
+  {
+    "name": "backlog #1041: --anchors compares ROOT's manifests with this script's own pins",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["pin_drift(manifest_counts(muts), pins)", "pin_drift(manifest_counts(muts))"]],
+    "expect": "#1041: --anchors passes counts that equal their pins, and its all-clear line says they were compared"
+  },
+  {
+    "name": "backlog #1041: pins that are empty are replaced by this process's own",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    pins = EXPECTED_MUTATIONS if pins is None else pins\n    drift = []", "    pins = pins or EXPECTED_MUTATIONS\n    drift = []"]],
+    "expect": ["⭐ #1041: --anchors refuses a manifest without a pin, one of two or all of them", "#1041: pins that are handed in replace this process's own, an empty set too, in the lines and in the total"]
+  },
+  {
+    "name": "backlog #1041: the total line gives the total of this process's own pins",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["declare {declared_total(pins)}", "declare {declared_total()}"]],
+    "expect": ["⭐ #1041: --anchors names EVERY pair that differs, when the two differences cancel out too", "#1041: pins that are handed in replace this process's own, an empty set too, in the lines and in the total"]
+  },
+  {
+    "name": "backlog #1041: --anchors goes on without the pins it cannot read",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if why_no_pins is not None:\n        print(", "    if False:\n        print("]],
+    "expect": "⭐ #1041: --anchors over a pin file that is missing or cannot be read -> rc 2, CANNOT RUN, never the all-clear"
+  },
+  {
+    "name": "backlog #1041: --anchors compares the counts of a set that holds a refused manifest",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if not problems:\n        bad += pin", "    if True:\n        bad += pin"]],
+    "expect": "⭐ #1041: --anchors with a manifest it refuses says that the counts were NOT COMPARED, and gives none"
+  },
+  {
+    "name": "backlog #1041: --anchors does not say that the counts were not compared",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if problems:\n            print(\"the counts", "        if False:\n            print(\"the counts"]],
+    "expect": "⭐ #1041: --anchors with a manifest it refuses says that the counts were NOT COMPARED, and gives none"
+  },
+  {
+    "name": "backlog #1041 r1: a pin of 0 without a manifest is not reported",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if target not in counts:   # asked apart", "        if target not in counts and want == 0:\n            continue\n        if target not in counts:   # asked apart"]],
+    "expect": ["#1041: a pin of 0 without a manifest is a drift, and a pin of 0 beside a manifest that holds nothing is not", "⭐ #1041: --anchors refuses a pin without a manifest when the pin is 0 too"]
+  },
+  {
+    "name": "backlog #1041 r1: a manifest that holds nothing is taken for one that is missing",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if target not in counts:   # asked", "        if not counts.get(target):   # asked"]],
+    "expect": "#1041: a pin of 0 without a manifest is a drift, and a pin of 0 beside a manifest that holds nothing is not"
   }
 ]

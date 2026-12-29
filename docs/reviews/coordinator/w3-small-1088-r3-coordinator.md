@@ -17,6 +17,8 @@ findings:
     summary: "Round 1 counts twelve keys where the code makes eleven; round 2 says every reason ends in text that varies, and only the one after exit 3 does."
 ```
 
+REVIEW GAP: codex — alternation
+
 Claude read `94abbb593`: CONVERGED, one Minor, about the wording of the two earlier rulings and not the code.
 
 **CL-1, right; corrected here and the filed rulings stay as written.** The matching has eleven keys on the real tree, since the

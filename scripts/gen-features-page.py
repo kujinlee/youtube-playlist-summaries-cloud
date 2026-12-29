@@ -3328,11 +3328,6 @@ def _self_test_body() -> int:
     return _tally(cases - failures, cases, fixture_git.report_not_run())
 
 
-def _home_path(text: str) -> pathlib.Path:
-    """A path given to an option. A shell leaves the `~` of `--out=~/x.html` as it is, so it is expanded here."""
-    return pathlib.Path(os.path.expanduser(text))
-
-
 def _copy_command(template: str, wanted: pathlib.Path) -> str:
     """The one line that puts `template` at `wanted`, making its folder when that is missing. It works from any folder:
     the paths are whole, and quoted for the shell."""
@@ -3343,11 +3338,11 @@ def _copy_command(template: str, wanted: pathlib.Path) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=_home_path,
+    ap.add_argument("--out", type=page_chrome.home_path,
                     help="write the page here (default: features.html under the page root)")
     ap.add_argument("--print-out", action="store_true",
                     help="print the path a run would write, and build nothing")
-    ap.add_argument("--fragment-only", type=_home_path,
+    ap.add_argument("--fragment-only", type=page_chrome.home_path,
                     help="write the bare fragment here and skip composing the tray")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()

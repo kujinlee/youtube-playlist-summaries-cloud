@@ -8,7 +8,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1126 cases
+    python3 scripts/goal-tree.py --self-test                 # 1127 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -6582,7 +6582,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     ap.add_argument("--snapshot", action="store_true", help="derive the states and log them if changed")
     ap.add_argument("--page", action="store_true", help="render the page from the log")
     ap.add_argument("--print", dest="print_", action="store_true", help="print the tree as text")
-    ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
+    ap.add_argument("--out", type=page_chrome.home_path, default=DEFAULT_OUT)
     ap.add_argument("--record-agenda", type=pathlib.Path, metavar="FILE",
                     help="record FILE as the current agenda, replacing the current one (backlog #499); FILE states "
                          "`window: <prose>` and `until: YYYY-MM-DD HH:MM`, the local minute it ends (backlog #997)")
@@ -14951,6 +14951,20 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ([0, 0], 1, True))
         case("--print prints the tree it just derived", 'GOAL 1 · alpha-one (2026-10-26 09:51)' in said, True)
         case("main wrote the page", out.is_file() and "<h1>Goal tree</h1>" in out.read_text(), True)
+        _home1092, _was1092 = r / "home-1092", (os.environ.get("HOME"), os.getcwd())
+        (_home1092 / "cwd").mkdir(parents=True)
+        os.environ["HOME"] = str(_home1092)
+        os.chdir(_home1092 / "cwd")                 # an unexpanded `~` makes a folder of that name here
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                _rc1092 = main(["--page", "--out=~/tree.html"], root=r, run=run, now="2026-10-28 09:06")
+        finally:
+            os.chdir(_was1092[1])
+            os.environ.pop("HOME") if _was1092[0] is None else os.environ.update(HOME=_was1092[0])
+        case("backlog #1092: a ~ that no shell expanded is the home folder in --out: the page is written there, and no "
+             "folder named ~ is made where the command ran",
+             (_rc1092, (_home1092 / "tree.html").is_file(), [p.name for p in (_home1092 / "cwd").iterdir()]),
+             (0, True, []))
 
         # ── the agenda (backlog #499) ───────────────────────────────────────────────────────────
         # restored below: later cases count this log. ⛔ Read only if THERE — a mutant that moves the log must

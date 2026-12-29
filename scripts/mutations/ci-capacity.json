@@ -6486,5 +6486,31 @@
     "expect": [
       "T2 row 4: ONE deadline for every call: each is given the seconds left of it, and none starts once it has passed"
     ]
+  },
+  {
+    "name": "backlog #1099: only the child is killed past the deadline, not its process group",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):",
+        "for kill in (p.kill,):"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: the sleeping grandchild is dead afterwards"
+    ]
+  },
+  {
+    "name": "backlog #1099: a call's child shares the caller's process group",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " start_new_session=True, cwd=cwd,",
+        " cwd=cwd,"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: the sleeping grandchild is dead afterwards"
+    ]
   }
 ]

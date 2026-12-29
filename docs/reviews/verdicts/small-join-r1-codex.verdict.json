@@ -1,0 +1,37 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3234 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-29T01:03:53Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6064cf0874f97174a077c5e45c6371486952c98c",
+  "intrusions": [],
+  "loosening_answers": {
+    "060b3c7155ec": "not a loosening",
+    "222a1486e685": "not a loosening",
+    "588e4ca11d7d": "not a loosening",
+    "620dba0e241b": "not a loosening",
+    "69bb9b43288f": "not a loosening",
+    "77ca75160044": "not a loosening",
+    "832446ea4226": "not a loosening",
+    "9fe4cc7cc438": "not a loosening",
+    "b94adf4be057": "not a loosening",
+    "bca085434491": "not a loosening",
+    "c9aa6f55f14d": "not a loosening",
+    "d8b1d0da6a69": "not a loosening",
+    "e4382b2b5dd5": "not a loosening",
+    "fc4650763c08": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-small-join-r1-codex.txt",
+  "reason": "3234 chars",
+  "refused": false,
+  "review": "small-join-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-29T00:42:08Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/small-join"
+}

@@ -1040,9 +1040,9 @@ jobs:
         # compared by its self-test. It holds every target of wave 3; a target added
         # later exits 1 when it reads MET outside the list (the ratchet), and is only printed while it is red.
         # The cap is on the WHOLE step: 1.25 x T + 240 s, rounded up, where T is the longest measured run of this step
-        # and 240 s is one child's own limit, so one hang is still named inside the cap. No run is measured yet: 15 min
-        # is a start value. Needs the full history (fetch-depth: 0 above) for WAVE3_BASE, 1a9dbced6.
-        timeout-minutes: 15
+        # and 240 s is one child's own limit, so one hang is still named inside the cap. T = 168 s (run 52384255572,
+        # PR #817), so 450 s -> 8 min. Needs the full history (fetch-depth: 0 above) for WAVE3_BASE, 1a9dbced6.
+        timeout-minutes: 8
         run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-print-out,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged,w3-template-shipped,w3-root-settings,w3-page-under-project-root,w3-out-flags,w3-no-tree-refusal,w3-tray-on-first-page,w3-no-runner-refresh,w3-own-words,w3-keeps-tray-page,w3-links-present-only,w3-held-words,w3-mutations-grew,w3-no-goal-tree,w3-checker-situations,w3-goal-tree-step,w3-anchors-suite-world,w3-anchors-suite-here,w3-features-suite-world,w3-features-suite-here,w3-page-suite-world,w3-page-suite-here
       - name: Feature map, with both goal-tree files (W3-3)
         # This repository keeps a goal tree. A plain run passes where neither file is there; this one refuses, so a
@@ -1163,7 +1163,8 @@ jobs:
       # backlog #790 (W-1): every mutation anchor in every manifest resolves exactly once, on EVERY push —
       # the sweep sees an unbound anchor only for the manifests it selects, and master pushes sweep none.
       # Seconds; no suite runs. FAILS IF an anchor matches 0 or 2+ times, a target or a replacement text hardcodes
-      # a home path (backlog #1065), or no manifest is read.
+      # a home path (backlog #1065), a manifest's count differs from its pin (backlog #1041), or no manifest or no
+      # pin file is read.
       - name: check-plan-code anchors (every manifest)
         run: python3 scripts/check-plan-code.py --anchors
       # backlog #438: the local battery runner. CI runs every gate as its own step, so the runner

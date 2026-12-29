@@ -3,8 +3,8 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors and home paths, no suite run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 777 cases
+    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, count and home paths, no suite run (#790)
+    python3 scripts/check-plan-code.py --self-test          # 788 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2935,16 +2935,21 @@ def home_escape_problems(muts: list[dict], read) -> list[str]:
 
 def anchors_main(root: pathlib.Path) -> int:
     """`--anchors [ROOT]` (backlog #790): `anchor_problems` over EVERY manifest under ROOT, then the sweep's
-    home-path rule, `home_escape_problems`, over the same targets and replacement texts (backlog #1065).
+    home-path rule, `home_escape_problems`, over the same targets and replacement texts (backlog #1065), and its
+    count rule, `pin_drift`, over ROOT's own pins (backlog #1041).
 
     No control run, no suite, no local-duration refusal — so it costs seconds and can sit in the fold
     gate list and in `.githooks/pre-push`, where `--mutate` (which reaches the same pass only after staging a
     tree) cannot. One line per unresolved anchor, prefixed by its manifest, and one per home path, naming its
-    target or its mutation; rc 0 every anchor resolves exactly once and no home path is hardcoded, rc 1 otherwise
-    (or a manifest `load_manifests` refuses, or a target cannot be read or decoded), rc 2 CANNOT RUN: no manifest
-    directory, no manifest in it, or one that cannot be read. A resolve over nothing is never a pass.
+    target or its mutation, and one per count that differs from its pin; rc 0 every anchor resolves exactly once, no
+    home path is hardcoded and every count equals its pin, rc 1 otherwise (or a manifest `load_manifests` refuses, or
+    a target cannot be read or decoded), rc 2 CANNOT RUN: no manifest directory, no manifest in it, or one that cannot
+    be read, or pins that cannot be read. A resolve over nothing is never a pass.
 
-    What it does NOT check: that `expect` names a real case, and the counts against `EXPECTED_MUTATIONS` — the per-script sweep does.
+    The counts are compared only when `load_manifests` refuses nothing, as in the sweep: a refused manifest would
+    count as an empty one. Then a line says that they were not compared.
+
+    What it does NOT check: that `expect` names a real case — the per-script sweep does.
     """
     d = root / MANIFEST_DIR
     if not d.is_dir():
@@ -2953,6 +2958,10 @@ def anchors_main(root: pathlib.Path) -> int:
     files = sorted(d.glob("*.json"))
     if not files:
         print(f"CANNOT RUN — no manifests found in {d}. A resolve over nothing is not a pass.", file=sys.stderr)
+        return 2
+    pins, why_no_pins = read_pins(root / PINS_FILE)
+    if why_no_pins is not None:
+        print(f"CANNOT RUN — {why_no_pins}. NOTHING WAS RESOLVED.", file=sys.stderr)
         return 2
     try:
         muts, problems = load_manifests(root)
@@ -2984,12 +2993,16 @@ def anchors_main(root: pathlib.Path) -> int:
     bad += home_escape_problems(muts, _read)
     bad += [f"{pathlib.Path(t).stem}.json: target {t} cannot be read ({why}), so its anchors were NOT resolved and "
             f"its home paths were NOT CHECKED — the mutation harness refuses it too" for t, why in sorted(unreadable.items())]
+    if not problems:
+        bad += pin_drift(manifest_counts(muts), pins)
     if bad:
         print("\n".join(bad))
+        if problems:
+            print("the counts were NOT COMPARED with their pins, because a manifest above was refused")
         print(f"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)")
         return 1
-    print(f"anchors: every mutation anchor resolves exactly once, and no home path is hardcoded — {len(files)} manifests, "
-          f"{len(muts)} entries read under {root}")
+    print(f"anchors: every mutation anchor resolves exactly once, no home path is hardcoded, and every manifest's count "
+          f"equals its pin — {len(files)} manifests, {len(muts)} entries read under {root}")
     return 0
 
 
@@ -3197,38 +3210,45 @@ def manifest_counts(muts: list) -> dict:
     return counts
 
 
-def declared_total() -> int:
-    """The mutation total — DERIVED from the per-file pins, never typed (backlog #359).
+def declared_total(pins: "dict | None" = None) -> int:
+    """The mutation total of `pins`, by default this process's own — DERIVED from the per-file pins, never typed (backlog #359).
 
     A typed total was edited by 41 of 43 merged commits to this file from 2026-10-17, so every
     pair of open PRs that added a mutation anywhere conflicted on it. The sum can only move when
     a pin moves, so it carries nothing the pins do not.
     """
-    return sum(EXPECTED_MUTATIONS[target] for target in EXPECTED_MUTATIONS)
+    pins = EXPECTED_MUTATIONS if pins is None else pins
+    return sum(pins[target] for target in pins)
 
 
-def pin_drift(counts: dict) -> list[str]:
-    """PURE over `EXPECTED_MUTATIONS`. Every manifest whose entry count differs from its pin, and
-    every manifest with no pin — the ONE rule, read by the sweep and by the cheap self-test alike.
+def pin_drift(counts: dict, pins: "dict | None" = None) -> list[str]:
+    """PURE over `pins`, by default `EXPECTED_MUTATIONS`. Every manifest whose entry count differs from its
+    pin, every pin with no manifest and every manifest with no pin — the ONE rule, read by the sweep, by `--anchors` (with the pins of
+    the root it was given, backlog #1041) and by the cheap self-test alike.
 
     Per file, in both directions: a TOTAL cannot see one manifest gain what another loses. When
     anything drifts, one line stating both derived totals follows the per-file lines, so a merge
     never types one. (`mutate_delivered` may append home-escape findings after it.)
     """
+    pins = EXPECTED_MUTATIONS if pins is None else pins
     drift = []
-    for target, want in sorted(EXPECTED_MUTATIONS.items()):
-        got = counts.get(target, 0)
+    for target, want in sorted(pins.items()):
+        if target not in counts:   # asked apart from the count: a pin of 0 without a manifest is a drift too
+            drift.append(f"{target}: no manifest, but its pin in {PINS_FILE} declares {want} mutation(s) — add the "
+                         f"manifest, or remove the pin and say why in the message")
+            continue
+        got = counts[target]
         if got != want:
             drift.append(f"{target}: manifest holds {got} mutation(s), expected {want}. "
                          f"Coverage cannot change silently — if this is deliberate, change "
                          f"its pin in {PINS_FILE} in the SAME commit and "
                          f"say why in the message")
-    for target in sorted(set(counts) - set(EXPECTED_MUTATIONS)):
+    for target in sorted(set(counts) - set(pins)):
         drift.append(f"{target}: {counts[target]} mutation(s) but no declared count — add it "
                      f"to EXPECTED_MUTATIONS in {PINS_FILE} so its coverage cannot shrink unnoticed")
     if drift:
         drift.append(f"in all: the manifests hold {sum(counts.values())} mutation(s) and the pins "
-                     f"declare {declared_total()} — the total is derived from the per-file pins, "
+                     f"declare {declared_total(pins)} — the total is derived from the per-file pins, "
                      f"so change a pin, never a total")
     return drift
 
@@ -11207,6 +11227,16 @@ def _self_test_body() -> int:
              ["scripts/a.py", "scripts/b.py"])
         case("pins that match their manifests report nothing, not even a total",
              pin_drift({"scripts/a.py": 3, "scripts/b.py": 4}), [])
+        # `a` holds 3 here, as this process's own pin says; each set of pins handed in says otherwise, or nothing.
+        case("#1041: pins that are handed in replace this process's own, an empty set too, in the lines and in the total",
+             [[len(_d), [_l.split(":")[0] for _l in _d[:1]], [_l.split(" — ")[0] for _l in _d[-1:]]] for _d in
+              (pin_drift({"scripts/a.py": 3}, _p) for _p in ({"scripts/a.py": 5}, {}))] + [declared_total({"scripts/a.py": 5}), declared_total({})],
+             [[2, ["scripts/a.py"], ["in all: the manifests hold 3 mutation(s) and the pins declare 5"]],
+              [2, ["scripts/a.py"], ["in all: the manifests hold 3 mutation(s) and the pins declare 0"]], 5, 0])
+        case("#1041: a pin of 0 without a manifest is a drift, and a pin of 0 beside a manifest that holds nothing is not",
+             [_l.split(" — ")[0] for _l in pin_drift({"scripts/a.py": 0}, {"scripts/a.py": 0, "scripts/b.py": 0})],
+             [f"scripts/b.py: no manifest, but its pin in {PINS_FILE} declares 0 mutation(s)",
+              "in all: the manifests hold 0 mutation(s) and the pins declare 0"])
     finally:
         EXPECTED_MUTATIONS.clear(); EXPECTED_MUTATIONS.update(_saved_t)
 
@@ -11398,9 +11428,12 @@ def _self_test_body() -> int:
             _rc = _go()
         return _rc, _o.getvalue() + _e.getvalue()
 
-    def _anchors_world(_td, _scripts, _manifests):
+    def _anchors_world(_td, _scripts, _manifests, _pins=None):
+        """A root with these scripts and manifests, and the pins `_pins`, or pins that match the manifests."""
         _r = pathlib.Path(_td) / "r"
         (_r / MANIFEST_DIR).mkdir(parents=True)
+        _pins = manifest_counts(sum(_manifests.values(), [])) if _pins is None else _pins
+        (_r / PINS_FILE).write_text(f"{PINS_NAME} = {_pins!r}\n", encoding="utf-8")
         for _stem, _text in _scripts.items():
             (_r / "scripts" / f"{_stem}.py").write_text(_text, encoding="utf-8")
         for _stem, _entries in _manifests.items():
@@ -11533,6 +11566,66 @@ def _self_test_body() -> int:
     case("⭐ #1065 r1 CL-4: ...and so is one only in the replacement text of a LATER manifest's last entry",
          (_rc, "mutation 'an, last entry': a hardcoded absolute home path" in _out, "am returns two" in _out,
           "an returns two" in _out), (1, True, False, False))
+
+    # ── backlog #1041: `--anchors` compares ROOT's manifests with ROOT's own pins, by the sweep's rule (`pin_drift`) ──
+    # Every anchor in these worlds resolves unless a case says otherwise. `am` holds one entry and `an` two.
+    def _pins_run(_pins, _find="return 1", _raw=None, _extra=None):
+        with tempfile.TemporaryDirectory() as _td:
+            _r = _anchors_world(
+                _td, {"am": "def f():\n    return 1\n", "an": "def g():\n    return 1\n"},
+                {"am": _anc_entry("am", "am returns two", _find),
+                 "an": _anc_entry("an", "an returns two", "return 1") + _anc_entry("an", "an, no g", "def g()"),
+                 **(_extra or {})}, _pins)
+            if _raw is not None:
+                (_r / PINS_FILE).unlink()
+            if _raw:
+                (_r / PINS_FILE).write_bytes(_raw)
+            return _anchors_run(lambda: main(["--anchors", str(_r)]))
+
+    def _drift_lines(_pins, **_kw):
+        """The exit code, and each line about a count up to its first full stop or dash."""
+        _rc, _out = _pins_run(_pins, **_kw)
+        return _rc, [re.split(r"[.] | — ", _l)[0] for _l in _out.splitlines() if "mutation(s)" in _l]
+    _am, _an = "scripts/am.py", "scripts/an.py"
+    case("⭐ #1041: --anchors refuses a pin above and a pin below its manifest's count, naming that pair and both numbers",
+         [_drift_lines({_am: 7, _an: 2}), _drift_lines({_am: 1, _an: 1})],
+         [(1, [f"{_am}: manifest holds 1 mutation(s), expected 7",
+               "in all: the manifests hold 3 mutation(s) and the pins declare 9"]),
+          (1, [f"{_an}: manifest holds 2 mutation(s), expected 1",
+               "in all: the manifests hold 3 mutation(s) and the pins declare 2"])])
+    case("⭐ #1041: --anchors names EVERY pair that differs, when the two differences cancel out too",
+         _drift_lines({_am: 2, _an: 1}),
+         (1, [f"{_am}: manifest holds 1 mutation(s), expected 2", f"{_an}: manifest holds 2 mutation(s), expected 1",
+              "in all: the manifests hold 3 mutation(s) and the pins declare 3"]))
+    case("⭐ #1041: --anchors refuses a manifest without a pin, one of two or all of them",
+         [_drift_lines({_an: 2}), _drift_lines({})],
+         [(1, [f"{_am}: 1 mutation(s) but no declared count",
+               "in all: the manifests hold 3 mutation(s) and the pins declare 2"]),
+          (1, [f"{_am}: 1 mutation(s) but no declared count", f"{_an}: 2 mutation(s) but no declared count",
+               "in all: the manifests hold 3 mutation(s) and the pins declare 0"])])
+    case("⭐ #1041: --anchors refuses a pin without a manifest",
+         _drift_lines({_am: 1, _an: 2, "scripts/gone.py": 4}),
+         (1, [f"scripts/gone.py: no manifest, but its pin in {PINS_FILE} declares 4 mutation(s)",
+              "in all: the manifests hold 3 mutation(s) and the pins declare 7"]))
+    case("⭐ #1041: --anchors refuses a pin without a manifest when the pin is 0 too",
+         _drift_lines({_am: 1, _an: 2, "scripts/gone.py": 0}),
+         (1, [f"scripts/gone.py: no manifest, but its pin in {PINS_FILE} declares 0 mutation(s)",
+              "in all: the manifests hold 3 mutation(s) and the pins declare 3"]))
+    _got = []
+    for _raw in (b"", b"\xff\n", b"PINS = {}\n", b"EXPECTED_MUTATIONS = {'a': 1, 'a': 2}\n"):   # b"" is no file
+        _rc, _out = _pins_run(None, _raw=_raw)
+        _got.append((_rc, "CANNOT RUN" in _out, "the pins could not be read" in _out, "resolves exactly once" in _out))
+    case("⭐ #1041: --anchors over a pin file that is missing or cannot be read -> rc 2, CANNOT RUN, never the all-clear",
+         _got, [(2, True, True, False)] * 4)
+    _rc, _out = _pins_run({_am: 7, _an: 2}, _find="return 9")
+    case("#1041: --anchors reports a wrong count and an anchor that resolves nowhere in one run",
+         (_rc, "expected 7" in _out, "am returns two" in _out), (1, True, True))
+    _rc, _out = _pins_run({_am: 7, _an: 2}, _extra={"gone": _anc_entry("gone", "gone returns two", "return 1")})
+    case("⭐ #1041: --anchors with a manifest it refuses says that the counts were NOT COMPARED, and gives none",
+         (_rc, "gone.py does not exist" in _out, "NOT COMPARED" in _out, "expected 7" in _out), (1, True, True, False))
+    _rc, _out = _pins_run(None)
+    case("#1041: --anchors passes counts that equal their pins, and its all-clear line says they were compared",
+         (_rc, "every manifest's count equals its pin" in _out, "NOT COMPARED" in _out), (0, True, False))
 
     # backlog #1098: an entry the loader refuses is one problem LINE, and a later entry's home path is still printed.
     def _odd(_edits):
@@ -11821,8 +11914,7 @@ def _self_test_body() -> int:
         _r = _hook_world(_td, "return 1")
         case("#790 r1 X-M3: the REAL hook over a repo whose every anchor resolves once lets the push go (rc 0)",
              _hook790(_r)[0], 0)
-        (_r / MANIFEST_DIR / "am.json").unlink()
-        (_r / MANIFEST_DIR).rmdir()
+        shutil.rmtree(_r / MANIFEST_DIR)
         _rc, _out = _hook790(_r)
         case("⛔ #790 r1 X-H2: the REAL hook over this repository's feature with NO scripts/mutations/ REFUSES, never "
              "steps aside", (_rc != 0, "CANNOT RUN" in _out, "REFUSED" in _out), (True, True, True))
@@ -12000,9 +12092,9 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
     # declaration; this loop and the mode check in `main` are its only two readers.
     ap.add_argument("--anchors", metavar="ROOT", nargs="?", const=".",
                     help="Resolve every mutation anchor in ROOT/scripts/mutations (default ROOT: .), look for a "
-                         "hardcoded home path in every target and replacement text, and run no suite: rc 0 every "
-                         "anchor resolves once and no home path is hardcoded, 1 otherwise, 2 CANNOT RUN "
-                         "(backlog #790, backlog #1065).")
+                         "hardcoded home path in every target and replacement text, compare every manifest's count "
+                         "with its pin, and run no suite: rc 0 all three hold, 1 otherwise, 2 CANNOT RUN "
+                         "(backlog #790, backlog #1065, backlog #1041).")
     ap.add_argument("--only", metavar="SCRIPT", action="append",
                     help="With --mutate: run only the mutations targeting SCRIPT, written as the "
                          "manifest's `file` (e.g. scripts/check-x.py; repeatable). "
