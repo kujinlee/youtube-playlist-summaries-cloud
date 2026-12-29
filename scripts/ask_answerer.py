@@ -2627,7 +2627,7 @@ sys.exit(mode.get("rc", 0))
             slow_pid.write_text("0")
             gone_by.clear()
             timer, clock = real_timer, real_clock
-            if why == "more than 60 s":        # only a row that runs out the 60 s: a stall of 1 s would end any other
+            if why == "more than 60 s":        # only a row that runs out the 60 s: a stall of 1 s would end four of the others
                 timer, clock = soon, lambda: real_clock() + sum(gone_by)
             with mock.patch.dict(os.environ, {"PATH": on_path or os.environ["PATH"]}), \
                     mock.patch.object(os, "open", opener), mock.patch.object(threading, "Timer", timer), \
