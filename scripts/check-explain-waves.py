@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 433 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 434 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -374,10 +374,21 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     return rc, text
 
 
+def _still_answers(port) -> bool:
+    """Whether `port` still answers once a server judged gone by `ps` has had 5 s to let go of it. On Linux a dying
+    process can lose its argv, which reads as "gone", before its sockets close (backlog #1064)."""
+    deadline = time.monotonic() + 5.0
+    while socket_answers(port):
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def end_claimed(claim, port: int, root="") -> str:
     """The one teardown (§3.1): the server `claim` names — read by the server's own `read_claim` — ended by its own
     `end_server` (its group, each signal sent only on an "alive" observation, and waited for), then `port` looked at
-    as a REPORTER, never a way to find what to end. '' when nothing is left; else why. No claim and a silent port is a
+    as a REPORTER, never a way to find what to end; a claimed server that is gone has 5 s to let go of it. '' when nothing is left; else why. No claim and a silent port is a
     start that forked nothing: ''. A claim whose stamp no longer matches is a reused pid: "gone", nobody signalled."""
     s = _serve()
     try:
@@ -388,7 +399,7 @@ def end_claimed(claim, port: int, root="") -> str:
         found, left = s.end_server(s.Server(*got, str(root), port), None)
         if left != "gone":
             return f"the claimed server pid {got[0]} is still {left} after its group was ended"
-    if socket_answers(port):
+    if (_still_answers if got else socket_answers)(port):
         return f"port {port} still answers " + ("after its claimed server ended" if got else
                                                 "and no claim names what holds it")
     return ""
@@ -6231,17 +6242,6 @@ def _gone_soon(pid, wait=10.0) -> bool:
     return not _pid_alive(pid)
 
 
-def _still_answers(port) -> bool:
-    """Whether `port` still answers once a server judged gone by `ps` has had 5 s to let go of it. On Linux a dying
-    process can lose its argv, which reads as "gone", before its sockets close (backlog #1064)."""
-    deadline = time.monotonic() + 5.0
-    while socket_answers(port):
-        if time.monotonic() >= deadline:
-            return True
-        time.sleep(0.05)
-    return False
-
-
 def _stop_if_up(tree, port, wait=10.0) -> bool:
     """`--stop` the server `tree` started if `port` still answers, for a case whose own end of it did not happen
     (backlog #1023). True when the port is silent."""
@@ -10578,6 +10578,28 @@ def _claim_cases(case):
                       end_claimed(bad, free_port()).startswith("the claim could not be read (backlog #863: the claim"),
                       stale()),
              ("", True, True, ("", True)))
+
+        def let_go_late():
+            """A claim whose server is gone, and its port held 0.4 s longer: what the teardown says, and whether the
+            port did answer when it began."""
+            claim = d / "gone.claim"
+            p = subprocess.Popen([sys.executable, "-c", ""])
+            p.wait()
+            claim.write_text(json.dumps({"pid": p.pid, "token": "t" * 32, "stamp": "Mon Jan  1 00:00:00 2001  x"}))
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            port = s.getsockname()[1]
+            held = socket_answers(port)
+            timer = threading.Timer(0.4, s.close)
+            timer.start()
+            try:
+                return held, end_claimed(claim, port)
+            finally:
+                timer.join()
+        case("step 6 / backlog #1064: a port that a claimed server lets go of a moment "
+             "after it is gone is not said",
+             let_go_late, (True, ""))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

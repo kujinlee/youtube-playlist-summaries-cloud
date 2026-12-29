@@ -2319,7 +2319,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    if socket_answers(port):\n        return f\"port {port} still answers \"",
+        "    if (_still_answers if got else socket_answers)(port):\n        return f\"port {port} still answers \"",
         "    if False:\n        return f\"port {port} still answers \""
       ]
     ],
@@ -4370,5 +4370,16 @@
       ]
     ],
     "expect": "backlog #1107: a part that ends early is exit 2, and its temp folder is removed"
+  },
+  {
+    "name": "backlog #1064 / #1107: the teardown looks once at the port of a claimed server that is gone, so a dying server that has not let go of it yet is said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if (_still_answers if got else socket_answers)(port):",
+        "    if socket_answers(port):"
+      ]
+    ],
+    "expect": "step 6 / backlog #1064: a port that a claimed server lets go of a moment after it is gone is not said"
   }
 ]
