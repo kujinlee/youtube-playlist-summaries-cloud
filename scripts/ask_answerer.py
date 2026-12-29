@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 181 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 190 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -24,8 +24,8 @@ record of, in file order, one at a time — never a decision card's click (`is_d
   2. runs ONE `claude -p` with the slim start-up backlog #625 measured (`headless_argv`). Its only tool is
      Read. It cannot edit, run a command, push, merge, open an issue or reach the network. It may read
      the served folder and a clean copy of HEAD's commit (`clean_copy`, backlog #1116): only what git holds, as git
-     holds it, so neither an uncommitted change nor an untracked file is there. A secret's file name (`NEVER_READ`) is
-     not copied, and is refused in the served folder too. No copy, no run. The copy is removed after the run.
+     holds it, and the untracked `.claude/inflight.jsonl` as it is on disk; no other uncommitted change or untracked file
+     is there. A secret's file name (`NEVER_READ`) is not copied, and is refused in the served folder too. No copy, no run. The copy is removed after the run.
   3. THIS SCRIPT, never the model, writes the answer: the escaped text goes into the page's fragment under
      the heading the question came from, the page is recomposed by `brief-compose.py` into a temp folder, and
      the two files replace `<stem>.fragment.html` and `<stem>.html`. Nothing else in the tree is written
@@ -479,21 +479,27 @@ def run_headless(prompt: str, caps: Caps, *, binary: str, model: str, cwd: pathl
                              stderr=subprocess.PIPE, text=True, cwd=str(cwd), start_new_session=True)
     except OSError as exc:
         return Run(False, "", f"the claude binary could not be started ({binary!r}): {exc}", 0, 0, "", 0.0)
+    killed = False
     try:
         out, err = p.communicate(prompt, timeout=caps.timeout_s)
     except subprocess.TimeoutExpired:
+        killed = True
         _kill_group(p)
         try:                                   # what it printed BEFORE the kill may hold its usage: count it
             out, err = p.communicate(timeout=5)
         except Exception:  # noqa: BLE001 — nothing readable came back; the run is then unmeasured, below
             out, err = "", ""
-        part = parse_result(out or "", -9, err or "")
-        return Run(False, "", f"the headless run was killed after {caps.timeout_s} s (the per-question limit)",
-                   part.tokens, part.turns, part.model, part.cost_usd, unmeasured=part.unmeasured)
     except BaseException:
         _kill_group(p)
         raise
-    return parse_result(out, p.returncode, err)
+    # the copy's path goes out HERE, before `parse_result` cuts a reason: a cut inside the path would leave a part of it
+    temp = tempfile.gettempdir()
+    run = parse_result(without_copy(out or "", copy, temp), -9 if killed else p.returncode,
+                       without_copy(err or "", copy, temp))
+    if killed:
+        return Run(False, "", f"the headless run was killed after {caps.timeout_s} s (the per-question limit)",
+                   run.tokens, run.turns, run.model, run.cost_usd, unmeasured=run.unmeasured)
+    return run
 
 
 def _kill_group(p: subprocess.Popen) -> None:
@@ -517,6 +523,7 @@ def parse_reply(text: str) -> tuple[str, str]:
 def build_prompt(q: Question, source: str, facts: dict, when: str, copy: str) -> str:
     """PURE. The whole prompt. The reader's words sit inside one tagged block and are named as data."""
     commits = "\n".join(f"  {c}" for c in facts.get("log") or []) or "  (git could not be read)"
+    refused = ", ".join(f"`{name.removesuffix('/**')}`" for name in NEVER_READ)
     return f"""You are the Ask answerer for a locally served explainer page. A reader typed ONE question into
 the page. Answer it.
 
@@ -527,8 +534,9 @@ RULES
 - Read the page first: {source}
   The repository's files are a copy of commit {facts.get("sha", "unknown")} at {copy}. Uncommitted changes are not in
   it. Give Read the full path. In your answer name a file by its path BELOW that folder, never the folder.
-  Not there, and refused: secret file names (`.env*`, `*.pem`, `*.key`), `.git`, `.remember` and all of `.claude` but
-  its `inflight.jsonl`. Say so if the answer needed one.
+  Not in the copy: links, submodules and all of `.claude` but `inflight.jsonl`, which is as it is on disk.
+  Not in the copy, and refused in every other folder too: {refused}.
+  Say so if the answer needed one.
   Read other files in the repository only when the answer needs them. Read narrow ranges; a large file is costly.
 - Answer what was asked, concretely, in at most about 200 words. Name the files you read. If you cannot find
   the answer, say exactly what you looked for and did not find. Never guess and never invent a number.
@@ -650,8 +658,11 @@ def _write_commit(repo: pathlib.Path, commit: str, copy: str, deadline: float) -
 
 
 def _write_inflight(repo: pathlib.Path, copy: str) -> None:
-    """The one file git does not track that the prompt names. As it is on disk; a link at its name is not followed."""
+    """The one file git does not track that the prompt names. As it is on disk; a link at its name, or at `.claude`,
+    is not followed."""
     name = ".claude/inflight.jsonl"
+    if os.path.islink(repo / ".claude"):
+        return
     try:
         fd = os.open(repo / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as exc:
@@ -667,8 +678,10 @@ def _write_inflight(repo: pathlib.Path, copy: str) -> None:
 
 def clean_copy(repo: pathlib.Path, commit: str, limit_s: float) -> tuple[pathlib.Path, int]:
     """A new folder with the files of `commit` and the in-flight ledger, for ONE run: (the folder, how many files this
-    disk could not hold). What git does not track is not in it, so no rule has to name it. The whole of it, writing
-    included, has `limit_s`. Whatever goes wrong is a `_Failure`: there is no other way to start a run."""
+    disk could not hold). Nothing else that git does not track is in it, so no rule has to name it. A copy that took more
+    than `limit_s`, writing included, is refused. Git is ended then, and the copy stops at the next file it has not handed
+    over. ⚠ BOUND: the limit does not cut short ONE disk operation that blocks (the ledger's read is one), nor a child of
+    git that holds its output open. Whatever goes wrong is a `_Failure`: there is no other way to start a run."""
     deadline = time.monotonic() + limit_s
     try:
         if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
@@ -691,7 +704,9 @@ def clean_copy(repo: pathlib.Path, commit: str, limit_s: float) -> tuple[pathlib
 
 def remove_copies() -> None:
     """Remove this process's clean copy, and each one a killed answerer left. Only a real folder of this user, with a
-    name `clean_copy` gives, whose process is this one or gone: another running answerer's stays."""
+    name `clean_copy` gives, whose process is this one or gone: another running answerer's stays. ⚠ BOUND: the name and the
+    process id in it are all it goes by. Any folder of this user so named is removed, and a killed answerer's copy stays
+    while its id is in use again, or when TMPDIR has changed."""
     try:
         entries = list(os.scandir(os.path.realpath(tempfile.gettempdir())))
     except OSError:
@@ -707,9 +722,10 @@ def remove_copies() -> None:
 
 def without_copy(text: str, copy: str, temp: str) -> str:
     """PURE. `text` with the clean copy's path taken out, so that a file is named as the repository names it. The copy
-    is spelled by its real path, through `temp` (the temporary folder as given), or without macOS's `/private`."""
+    is spelled by its real path, through `temp` (the temporary folder as given), or without macOS's `/private`. A longer name that begins with it is
+    another file's, and stays; a full stop belongs to the name only when a letter or digit follows it."""
     for path in sorted({copy, f"{temp}/{os.path.basename(copy)}", copy.removeprefix("/private")}, key=len, reverse=True):
-        text = text.replace(path + "/", "").replace(path, "the repository")
+        text = re.sub(re.escape(path) + r"(/|(?![\w-]|\.\w))", lambda m: "" if m[1] else "the repository", text)
     return text
 
 
@@ -1041,17 +1057,17 @@ def answer_one(root: pathlib.Path, q: Question, caps: Caps, deps: Deps) -> str:
                 shutil.rmtree(fetched.parent, ignore_errors=True)
             remove_copies()
         tokens, unknown = run.tokens, run.unmeasured
-        said = without_copy(run.text if run.ok else run.reason, str(copy), tempfile.gettempdir())
         if not run.ok:
-            raise _Failure(said)
-        kind, answer = parse_reply(said)
+            raise _Failure(run.reason)
+        kind, answer = parse_reply(run.text)
         if not answer:
             raise _Failure("the headless run returned a KIND line and no answer")
         passed_on = kind == "instruction"
         used = "usage NOT reported" if run.unmeasured else f"{run.tokens:,} tokens"
         missing = f" ⚠ {left_out} of the commit's files could not be copied to this disk." if left_out else ""
-        stamp = (f"Read at commit {facts['sha']} ({facts.get('branch', 'unknown')}), {when}; uncommitted changes were not "
-                 f"read.{missing} Headless {run.model or deps.model}, Read tool only: {run.turns} turns, {used}, "
+        stamp = (f"Repository files read at commit {facts['sha']} ({facts.get('branch', 'unknown')}), {when}, without "
+                 "uncommitted changes; the served folder and the in-flight ledger as they were on disk."
+                 f"{missing} Headless {run.model or deps.model}, Read tool only: {run.turns} turns, {used}, "
                  f"${run.cost_usd:.2f}. It changed nothing but this page."
                  + (f" ⚠ {run.denied} of its file reads were REFUSED, so it may have answered without them."
                     if run.denied else ""))
@@ -1687,8 +1703,9 @@ copy = (json.loads(sys.argv[sys.argv.index("--settings") + 1])["permissions"]["a
 with open(here / "calls.jsonl", "a") as fh:
     fh.write(json.dumps({{"argv": sys.argv[1:], "stdin": prompt, "pid": os.getpid(), "cwd": os.getcwd(),
                          "copy": copy, "copy_there": os.path.isdir(copy)}}) + "\\n")
-mode["stdout"] = mode.get("stdout", "").replace("@COPY@", copy).replace(
-    "@LINK@", str(here.parent / "tmp-link" / os.path.basename(copy)))
+for said in ("stdout", "stderr"):
+    mode[said] = mode.get(said, "").replace("@COPY@", copy).replace(
+        "@LINK@", str(here.parent / "tmp-link" / os.path.basename(copy)))
 if mode.get("early"):
     sys.stdout.write(mode.get("stdout", ""))
     sys.stdout.flush()
@@ -1979,6 +1996,12 @@ sys.exit(mode.get("rc", 0))
                                     "gathered by the watcher at 2026-11-14 10:00:00", "HEAD: unknown on unknown",
                                     "(git could not be read)", "copy of commit unknown at /t/two.", "why & how?")],
               [True] * 6 + [False])
+        check("backlog #1116: the prompt says what is not in the copy, what of that is refused everywhere, and that the ledger is "
+              "as it is on disk",
+              [s in prompt for s in (
+                  "Not in the copy: links, submodules and all of `.claude` but `inflight.jsonl`, which is as it is on disk.",
+                  "Not in the copy, and refused in every other folder too: `.env*`, `*.pem`, `*.key`, `.git`, `.serve.*`, `.temp`, "
+                  "`.remember`.")], [True, True])
 
         # ── the answer, as markup ───────────────────────────────────────────────────────────────────────────
         check("render: paragraphs, bullets, bold, code and a fenced block",
@@ -2066,8 +2089,11 @@ sys.exit(mode.get("rc", 0))
               "nothing but white space is `Brief`",
               _asked958[2:], ["a\u00a0b \u00a0c", "a b", "Brief", "Brief"])
         check("answered: the stamp names the commit read, the model, the turns and the tokens",
-              [s in frag_after for s in (f"Read at commit {SHA} (master)", "uncommitted changes were not read", "claude-sonnet-5-5", "2 turns",
-                                         "31,687 tokens", "not the main session")], [True] * 6)
+              [s in frag_after for s in (f"Repository files read at commit {SHA} (master)", "claude-sonnet-5-5", "2 turns",
+                                         "31,687 tokens", "not the main session")], [True] * 5)
+        check("backlog #1116: the stamp says what is without uncommitted changes, and what was read as it was on disk",
+              ", without uncommitted changes; the served folder and the in-flight ledger as they were on disk. Headless" in frag_after,
+              True)
         check("isolation: nothing is written but the fragment, the page and the .ask state folder",
               (sorted(k for k in after if after[k] != before.get(k) and not k.startswith(".ask/")),
                sorted(k for k in before if k not in after), sorted(k for k in after if k.startswith(".ask/")),
@@ -2506,16 +2532,28 @@ sys.exit(mode.get("rc", 0))
         case("backlog #1116 K7: a tree that names `..`, `../../x` and `/abs`: nothing is written outside the copy",
              lambda: (copied(strange, bad)[0], [str(p) for p in (temp / "up", td / "sideways", td / "absolute") if p.exists()]),
              ({"good.txt": b"good\n"}, []))
+        capital = handmade(strange, [("40000", ".Claude", "settings.json"), ("100644", "good.txt", "good\n")])
+        case("backlog #1116: a tracked .Claude/settings.json, in capitals, is not copied",
+             lambda: copied(strange, capital)[0], {"good.txt": b"good\n"})
         twice = handmade(strange, [("100644", "Same.txt", "first\n"), ("100644", "same.txt", "second\n"),
                                    ("100644", "twin", "one\n"), ("100644", "twin", "two\n"),
                                    ("100644", "caf\udce9", "latin\n")])
 
+        try:                                   # can THIS disk hold the name? Linux can, APFS cannot
+            (temp / "caf\udce9").touch()
+            (temp / "caf\udce9").unlink()
+            holds = True
+        except OSError:
+            holds = False
+
         def letter_case() -> tuple[object, ...]:
             got, out = copied(strange, twice)
-            return (got.get("twin"), len(got) + out, {b"first\n", b"second\n"} >= {
-                v for n, v in got.items() if n.lower() == "same.txt"}, "Same.txt" in got or "same.txt" in got)
+            same = [v for n, v in got.items() if n.lower() == "same.txt"]
+            return (got.get("twin"), {b"first\n", b"second\n"} >= set(same), got.get("caf\udce9"),
+                    out - (2 - len(same)) - 1)     # left out besides one of the twins and a second Same.txt
         case("backlog #1116 K8: two names that differ in letter case, one name twice, a name that is not UTF-8: each file "
-             "holds its own bytes, and what the disk cannot hold is counted", letter_case, (b"one\n", 5, True, True))
+             "holds its own bytes, and what the disk cannot hold is counted", letter_case,
+             (b"one\n", True, b"latin\n" if holds else None, 0 if holds else 1))
 
         say(OK_REPLY)
         r = mk()
@@ -2687,7 +2725,25 @@ sys.exit(mode.get("rc", 0))
         (TINY / ".claude" / "inflight.jsonl").mkdir()
         case("backlog #1116 K12: a folder at the ledger's name is left out, and the copy is made",
              lambda: sorted(copied(TINY)[0]), ["docs/a.md"])
+        (TINY / ".claude" / "inflight.jsonl").rmdir()
+        os.mkfifo(TINY / ".claude" / "inflight.jsonl")
+        late: list[int] = []                   # a writer after 10 s ends an open that waits for one: the suite cannot hang
+        writer = threading.Timer(10, lambda: late.append(os.open(TINY / ".claude" / "inflight.jsonl", os.O_RDWR | os.O_NONBLOCK)))
+        writer.start()
+        case("backlog #1116 K12: a FIFO at the ledger's name is left out, and nothing waits for its writer",
+             lambda: (sorted(copied(TINY)[0]), late), (["docs/a.md"], []))
+        writer.cancel()
+        writer.join()
+        for fd in late:
+            os.close(fd)
         shutil.rmtree(TINY / ".claude")
+        (outside / "claude").mkdir()
+        (outside / "claude" / "inflight.jsonl").write_text("outside\n")
+        (TINY / ".claude").symlink_to(outside / "claude")
+        case("backlog #1116 K12: a link at .claude itself is not followed, and the ledger is left out",
+             lambda: sorted(copied(TINY)[0]), ["docs/a.md"])
+        (TINY / ".claude").unlink()
+        shutil.rmtree(outside / "claude")
 
         r = mk()
         q = ask(r, "which file?")
@@ -2701,12 +2757,30 @@ sys.exit(mode.get("rc", 0))
               [without_copy("/private/var/t/ask-copy-1-a/x.py", "/private/var/t/ask-copy-1-a", "/elsewhere"),
                without_copy("in /var/u/ask-copy-2-b", "/private/var/u/ask-copy-2-b", "/nowhere")],
               ["x.py", "in the repository"])
+        check("backlog #1116 K13: a longer name that begins with the copy's stays as it is",
+              [without_copy(f"See /t/ask-copy-1-a{more}.", "/t/ask-copy-1-a", "/t") for more in ("-other/x", "2/x", "_b", ".bak")],
+              [f"See /t/ask-copy-1-a{more}." for more in ("-other/x", "2/x", "_b", ".bak")])
+        check("backlog #1116 K13: the copy's path before a full stop, a quote, a backtick or a line's end is taken out",
+              [without_copy(f"See /t/ask-copy-1-a{more}", "/t/ask-copy-1-a", "/t") for more in (
+                  ". Then", ".", '"', "`", "\\n", "\n", "")],
+              [f"See the repository{more}" for more in (". Then", ".", '"', "`", "\\n", "\n", "")])
         say(result("half a look at @COPY@/a.py", is_error=True))
         r = mk()
         q = ask(r, "a run that fails")
         answer_one(r, q, CAPS, DEPS)
         check("backlog #1116 K13: nor does the reason of a run that failed",
               "ask-copy" in str(state(r, q.id).get("reason")), False)
+        for label, limit, begins, reply in (
+                ("a failed result", 200, "the headless run ended as 'success' (exit 1): ",
+                 lambda text: say(result(text, is_error=True), rc=1)),
+                ("no result", 300, "the headless run printed no result (exit 1): ", lambda text: say("", rc=1, stderr=text))):
+            before = "x" * (limit - 11) + " "      # so the cut falls ten characters into the path
+            reply(before + "@COPY@/scripts/a.py")
+            r = mk()
+            q = ask(r, label)
+            answer_one(r, q, CAPS, DEPS)
+            check(f"backlog #1116 K13: {label}: the copy's path is taken out before the reason is cut, so no part of it stays",
+                  state(r, q.id).get("reason"), begins + before + "scripts/a.")
         say(OK_REPLY)
 
         served = TINY / "docs" / "explainers"

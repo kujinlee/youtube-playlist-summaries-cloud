@@ -466,8 +466,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "part.tokens, part.turns, part.model, part.cost_usd, unmeasured=part.unmeasured)",
-        "0, 0, \"\", 0.0, unmeasured=part.unmeasured)"
+        "run.tokens, run.turns, run.model, run.cost_usd, unmeasured=run.unmeasured)",
+        "0, 0, \"\", 0.0, unmeasured=run.unmeasured)"
       ]
     ],
     "expect": "r1: a killed run is never free — usage printed before the kill is counted; a run that reported none counts as the ASSUMED amount, the spend line says so, and the token cap then refuses"
@@ -1074,7 +1074,10 @@
         "        and True\n"
       ]
     ],
-    "expect": "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is"
+    "expect": [
+      "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is",
+      "backlog #1116: a tracked .Claude/settings.json, in capitals, is not copied"
+    ]
   },
   {
     "name": "backlog #1116: a name the disk already holds is written over",
@@ -1349,22 +1352,26 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "parse_reply(said)",
-        "parse_reply(run.text)"
+        "parse_result(without_copy(out or \"\", copy, temp)",
+        "parse_result((out or \"\")"
       ]
     ],
-    "expect": "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's"
+    "expect": [
+      "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's",
+      "backlog #1116 K13: nor does the reason of a run that failed",
+      "backlog #1116 K13: a failed result: the copy's path is taken out before the reason is cut, so no part of it stays"
+    ]
   },
   {
-    "name": "backlog #1116: the reason of a failed run shows the copy's path",
+    "name": "backlog #1116: what a run printed as its error shows the copy's path",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "raise _Failure(said)",
-        "raise _Failure(run.reason)"
+        "                       without_copy(err or \"\", copy, temp))",
+        "                       err or \"\")"
       ]
     ],
-    "expect": "backlog #1116 K13: nor does the reason of a run that failed"
+    "expect": "backlog #1116 K13: no result: the copy's path is taken out before the reason is cut, so no part of it stays"
   },
   {
     "name": "backlog #1116: the copy's path without /private is left in the answer",
@@ -1414,5 +1421,74 @@
       "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's",
       "backlog #1116 K14: an untracked page in a served folder inside the repository: the run works in that folder, and no rule refuses it"
     ]
+  },
+  {
+    "name": "backlog #1116: a .Claude folder in capitals is copied",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "and parts[0].casefold() != \".claude\"",
+        "and parts[0] != \".claude\""
+      ]
+    ],
+    "expect": "backlog #1116: a tracked .Claude/settings.json, in capitals, is not copied"
+  },
+  {
+    "name": "backlog #1116: a link at .claude itself is followed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if os.path.islink(repo / \".claude\"):",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #1116 K12: a link at .claude itself is not followed, and the ledger is left out"
+  },
+  {
+    "name": "backlog #1116: a FIFO at the ledger's name is waited for",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "os.O_NOFOLLOW | os.O_NONBLOCK)",
+        "os.O_NOFOLLOW)"
+      ]
+    ],
+    "expect": "backlog #1116 K12: a FIFO at the ledger's name is left out, and nothing waits for its writer"
+  },
+  {
+    "name": "backlog #1116: a longer name that begins with the copy's is changed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "r\"(/|(?![\\w-]|\\.\\w))\"",
+        "r\"(/|)\""
+      ]
+    ],
+    "expect": "backlog #1116 K13: a longer name that begins with the copy's stays as it is"
+  },
+  {
+    "name": "backlog #1116: the copy's path before a full stop is left in the answer",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "(?![\\w-]|\\.\\w)",
+        "(?![\\w.-])"
+      ]
+    ],
+    "expect": [
+      "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's",
+      "backlog #1116 K13: the copy's path before a full stop, a quote, a backtick or a line's end is taken out"
+    ]
+  },
+  {
+    "name": "backlog #1116: the stamp does not say what was read as it was on disk",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "changes; the served folder and the in-flight ledger as they were on disk.\"",
+        "changes.\""
+      ]
+    ],
+    "expect": "backlog #1116: the stamp says what is without uncommitted changes, and what was read as it was on disk"
   }
 ]
