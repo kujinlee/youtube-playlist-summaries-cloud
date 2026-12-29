@@ -6,6 +6,8 @@
 # ⚠ IT RUNS AFTER EVERY TOOL CALL. With no mark at all it is a file test: no Python, no fork. So the main checkout is found
 # here by reading `.git` and `commondir`. That is only a filter; Python asks git, by the one rule, before it acts. When this
 # reading finds no answer, Python is started, so an odd checkout costs time and never the warning.
+# MEASURED 2026-12-28 on a loaded Mac, median of 20 runs. No mark: 14.5 ms with the launcher in a main checkout, 25.6 ms in a
+# linked worktree; without the launcher 6.5 and 9.8 ms, where bash alone takes 6.2. Another agent's live mark: 345 ms.
 # ⛔ ALWAYS EXIT 0. Only the JSON answer goes to stdout; a failure goes to stderr.
 root="${BASH_SOURCE[0]%/*}/../.."
 common=
