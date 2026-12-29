@@ -342,8 +342,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    for part in (*SESSIONS_REL.split(\"/\"), session_id):",
-        "    for part in SESSIONS_REL.split(\"/\"):"
+        "(*SESSIONS_REL.split(\"/\"), session_id, *agent_parts(agent))",
+        "(*SESSIONS_REL.split(\"/\"), *agent_parts(agent))"
       ]
     ],
     "expect": [
@@ -563,8 +563,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "            text, why = run_child(\"--print-child\", payload, root, left(aux_timeout),",
-        "            text, why = run_child(\"--print-child\", payload, root, aux_timeout,"
+        "run_child(\"--print-child\", payload, home, left(aux_timeout),",
+        "run_child(\"--print-child\", payload, home, aux_timeout,"
       ]
     ],
     "expect": [
@@ -654,7 +654,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        L.append(digest(snap_text, f\"{SESSIONS_REL}/{session_id}/snapshot.md\"))",
+        "        L.append(digest(snap_text, f\"{folder}/snapshot.md\"))",
         "        pass"
       ]
     ],
@@ -667,7 +667,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "L.append(digest(snap_text, f\"{SESSIONS_REL}/{session_id}/snapshot.md\"))",
+        "L.append(digest(snap_text, f\"{folder}/snapshot.md\"))",
         "L.append(_strip_keys(snap_text).strip())"
       ]
     ],
@@ -1336,6 +1336,214 @@
     ],
     "expect": [
       "#1026 r3 CL-5: a comment after that job's `steps:` is no part of it, split or not; a VALUE there is refused"
+    ]
+  },
+  {
+    "name": "#1105: the place falls back to the current folder when git cannot name the main checkout",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    return (None, f\"the main checkout could not be found ({clean(why, 200)})\") if why else (home, None)",
+        "    return (root, None) if why else (home, None)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a main checkout that cannot be found is NOT CAPTURED with git's reason, and NOTHING is written in the current folder"
+    ]
+  },
+  {
+    "name": "#1105: the snapshot is written in the checkout the hook runs in",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "open_session_dir(home, sid, create=True, agent=agent)",
+        "open_session_dir(root, sid, create=True, agent=agent)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a snapshot taken in one linked worktree is written in the MAIN checkout only, and a print run in ANOTHER worktree shows it"
+    ]
+  },
+  {
+    "name": "#1105: every agent of a session shares one folder",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    return (AGENTS, agent) if agent else ()",
+        "    return ()"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a subagent's capture goes to a folder of its own, and the main agent, that subagent and another one are each shown only their own"
+    ]
+  },
+  {
+    "name": "#1105: a malformed agent_id is read as the main agent",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return None, f\"UNVERIFIED — the agent_id is not {SESSION_ID.pattern}\"",
+        "        return None, None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: an agent_id that is not a plain name is refused, NOT CAPTURED and nothing written, never read as the main agent; a blank one IS the main agent"
+    ]
+  },
+  {
+    "name": "#1105: the previous whole capture is deleted, not kept",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        ".get(\"whole\") is True:\n            os.replace(",
+        ".get(\"whole\") is None:\n            os.replace("
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a capture that FAILED, once or twice, does not hide the earlier whole one: both are shown, the failure first, the older one with its own time and the failure's"
+    ]
+  },
+  {
+    "name": "#1105: a capture that failed calls itself whole",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"written\": stamp_now, \"session\": receipt[\"session\"]}",
+        "\"written\": stamp_now, \"session\": receipt[\"session\"], \"whole\": True}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a capture that FAILED, once or twice, does not hide the earlier whole one: both are shown, the failure first, the older one with its own time and the failure's"
+    ]
+  },
+  {
+    "name": "#1105: an earlier whole capture is shown at any age",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if not 0 <= age < STALE_AFTER:\n        return [",
+        "    if age < 0:\n        return ["
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: the earlier whole capture is held to STALE_AFTER by its OWN time, and the print says so"
+    ]
+  },
+  {
+    "name": "#1105: an earlier whole capture is shown beside a newer whole one",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if not matched:\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": [
+      "#1105: a later WHOLE capture is shown alone, with no earlier one beside it"
+    ]
+  },
+  {
+    "name": "#1105: the capture child is not handed the main checkout, so git is asked twice",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "child=child, main=home)",
+        "child=child)"
+      ]
+    ],
+    "expect": [
+      "#1105: the main checkout found by the hook is HANDED to the capture child, which does not ask git a second time"
+    ]
+  },
+  {
+    "name": "#1106: a manual compaction leaves a mark too",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if payload.get(\"trigger\") == \"auto\" else None",
+        "if True else None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: an AUTOMATIC compaction leaves a mark in the main checkout, a manual one leaves none"
+    ]
+  },
+  {
+    "name": "#1106: a told mark is not removed, so every later call tells again",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "                os.unlink(name, dir_fd=dfd)\n            except FileNotFoundError:\n                continue",
+        "                pass\n            except FileNotFoundError:\n                continue"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: the next tool call tells the agent ONCE, since when, and names the main checkout's handoff file; the mark is gone"
+    ]
+  },
+  {
+    "name": "#1106: an agent takes any live mark, not only its own",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            if live and name != own:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a subagent, or another session, neither receives the main agent's warning nor clears its mark; a subagent is told of its OWN, and not to touch the main agent's handoff file"
+    ]
+  },
+  {
+    "name": "#1106: a restore leaves the mark, and the agent is told after the switch",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            _, stuck = take_mark(home, sid, agent, now)",
+        "            stuck = None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a restore clears its own agent's mark, so nothing is told after it"
+    ]
+  },
+  {
+    "name": "#1106: a mark never goes stale",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "0 <= now - at < STALE_AFTER",
+        "0 <= now - at"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a mark at STALE_AFTER is cleared SILENTLY, and another agent's live one is left alone"
+    ]
+  },
+  {
+    "name": "#1106: a mark that could not be written is not said",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        if unmarked:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a mark that cannot be written is SAID in the snapshot, which is still taken, and it reaches the print"
+    ]
+  },
+  {
+    "name": "#1106: the answer after a FAILED call names the wrong event",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    name = event if event in (\"PostToolUse\", \"PostToolUseFailure\") else \"PostToolUse\"",
+        "    name = \"PostToolUse\""
+      ]
+    ],
+    "expect": [
+      "#1106: a payload too large to read says nothing and KEEPS the mark; the next call, a FAILED one, is told under its own event name"
     ]
   }
 ]
