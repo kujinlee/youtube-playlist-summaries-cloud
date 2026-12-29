@@ -1,0 +1,35 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 7364 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-29T11:00:45Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4e7b066d67c6d9545e55e258928f0481a0ead199",
+  "intrusions": [],
+  "loosening_answers": {
+    "07ae49352b79": "not a loosening",
+    "10edeca3ff16": "not a loosening",
+    "273fc6277072": "not a loosening",
+    "558aa643978d": "not a loosening",
+    "5d21e41be14b": "not a loosening",
+    "6327afb197dc": "not a loosening",
+    "8adb31a1da91": "finding",
+    "973de92271a9": "not a loosening",
+    "a0a2e96636bf": "not a loosening",
+    "ae3cc216ed01": "not a loosening",
+    "b7459e2a4dd0": "not a loosening",
+    "bb38527b09a1": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-ask-scope-r1-codex.txt",
+  "reason": "7364 chars",
+  "refused": false,
+  "review": "ask-scope-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-29T10:58:46Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ask-scope"
+}
