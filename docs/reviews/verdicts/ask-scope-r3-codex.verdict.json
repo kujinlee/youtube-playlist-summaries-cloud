@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 8382 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-29T12:09:50Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d5f2d3ce929f67b13236208cf76e8da7a0465c24",
+  "intrusions": [],
+  "loosening_answers": {
+    "8adb31a1da91": "not a loosening",
+    "b7459e2a4dd0": "not a loosening",
+    "bb38527b09a1": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-ask-scope-r3-codex.txt",
+  "reason": "8382 chars",
+  "refused": false,
+  "review": "ask-scope-r3-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-29T12:04:52Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ask-scope"
+}

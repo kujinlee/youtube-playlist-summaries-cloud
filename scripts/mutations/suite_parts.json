@@ -446,6 +446,10 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
+        "END_S = 5.0 ",
+        "END_S = 0.2 "
+      ],
+      [
         "            proc.wait(timeout=max(0.1, end - time.monotonic()))\n",
         "            pass\n"
       ]

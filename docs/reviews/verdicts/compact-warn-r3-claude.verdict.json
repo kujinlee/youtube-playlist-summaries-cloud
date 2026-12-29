@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/compact-warn-r3-claude.md": "100644 bc072dc77c052ca5ab4281afcf79ddb5d3534c16"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "20b53950ffc2c4a8231a4becab8b7eaf4bbabb8b",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9670 chars, names 20b53950ffc2",
+  "refused": false,
+  "review": "compact-warn-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/compact-warn",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

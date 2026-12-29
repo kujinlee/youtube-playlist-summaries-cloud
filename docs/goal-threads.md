@@ -114,6 +114,7 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #612 · a declared wait whose date has passed is flagged, not shown as a reason
 - fix · backlog #689 · a tree leaf whose row is ✅ in its Status cell reads done, not queued, when no merge subject names it
 - fix · backlog #471, PR #752 · the plan for a backlog status word every row carries (four closed values), with the rows its rule cannot settle kept in a pending set the owner answers at their own pace
+- fix · backlog #1116 · the Ask answerer cannot open secret files: it reads a clean copy of the commit
 ## GOAL hooks-and-session-continuity
 > 2026-10-28 04:03 "let's pause currently running works and finish the safety guards for auto compaction"
 > 2026-10-28 04:12 "when auto-compaction-guard is fully built, continue the works and test the effectiveness of the guard"
@@ -231,6 +232,9 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #811, PR #723 · CI capacity gate S1b: one shared ci-heavy concurrency group, fork PRs kept out, a re-run line for a cancelled head
 - fix · PR #735 · land-1210d: batch-ci redesign lows (backlog #836 and backlog #837), goal-tree Running-now and quiet lines (backlog #816 and backlog #902), re-check rounds outside the cap (backlog #924), explain-suite cost (backlog #929), lows (backlog #917 and backlog #918)
 - fix · backlog #933, PR #738 · batch-ci clean-up: worktree removal asks git first, a clean-up error never replaces the first failure, every reservation released
+- side · backlog #1087 · documents-only pull requests no longer pay for a near-full mutation sweep (backlog #1097)
+- side · backlog #1094 · the full mutation sweep fits its time limit again: 132 shards instead of 120
+- side · backlog #1107 · the slowest self-test runs in four parts at once
 
 ## GOAL product
 > 2026-11-02 09:05 "Our main thrust was comprehensibility suite and publishing them as public tool (as plugin) and development speed enhancement. After these, original youtube playlist product at 3rd priority"
@@ -258,4 +262,6 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1047 · explain plugin wave 3, the feature-tree checkers: planned and reviewed, built after the page
 - side · backlog #1082 · self-tests that depended on how fast the machine is (backlog #1095)
 - side · backlog #1091 · small page fixes: a stray feature group on a new project's first page, and a stray folder (backlog #1085)
+- side · backlog #1088 · two explain wave 3 targets accept only what their names say
+- side · backlog #1106 · the agent is told when a compaction begins, and its snapshot has one place (backlog #1105)
 - side · backlog #1115 · explain plugin wave 4, the goal tree: the design spec
