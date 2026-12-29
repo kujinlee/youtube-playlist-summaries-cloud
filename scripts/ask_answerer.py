@@ -2584,7 +2584,11 @@ sys.exit(mode.get("rc", 0))
 
         empty = world(td / "empty", {})
         lost = handmade(strange, [("100644", "gone.txt", "gone\n")], drop=True)
-        real_open = os.open
+        real_open, real_timer, real_clock, gone_by = os.open, threading.Timer, time.monotonic, []
+
+        def soon(wait: float, act: Callable[[], None]) -> threading.Timer:
+            """The limit's timer, 60 times as fast; the clock says that the whole wait has gone by."""
+            return real_timer(wait / 60, lambda: (gone_by.append(wait), act()))
 
         def opens(act: Callable[[], None]) -> Callable[..., int]:
             """`os.open` that does `act` first for a file of the copy, and for no other."""
@@ -2604,9 +2608,9 @@ sys.exit(mode.get("rc", 0))
                 ("git gone after the commit was named", "No such file", 60, DEPS, str(td / "no-such-path"), real_open),
                 ("git slow to list the files", "more than 0.3 s", 0.3, DEPS,
                  git_that("slow-list", f"case \"$*\" in *ls-tree*) {slow} ;; esac"), real_open),
-                ("git slow to hand over the files", "more than 1 s", 1, DEPS,
+                ("git slow to hand over the files", "more than 60 s", 60, DEPS,
                  git_that("slow-files", f"case \"$*\" in *cat-file*) {slow} ;; esac"), real_open),
-                ("a disk slow to take the files", "more than 1 s", 1, DEPS, None, opens(lambda: time.sleep(1.1))),
+                ("a disk slow to take the files", "more than 60 s", 60, DEPS, None, opens(lambda: gone_by.append(60))),
                 ("a git that ends with an error after the last file", "ended with code 3", 60, DEPS,
                  git_that("ends-badly", f"case \"$*\" in *cat-file*) {REAL_GIT} \"$@\"; exit 3 ;; esac"), real_open),
                 ("a git that stops in the middle of a file", "all of docs/a.md", 60, DEPS,
@@ -2621,7 +2625,10 @@ sys.exit(mode.get("rc", 0))
             q = ask(r, label)
             n0, t0 = len(calls()), time.monotonic()
             slow_pid.write_text("0")
-            with mock.patch.dict(os.environ, {"PATH": on_path or os.environ["PATH"]}), mock.patch.object(os, "open", opener):
+            gone_by.clear()
+            with mock.patch.dict(os.environ, {"PATH": on_path or os.environ["PATH"]}), \
+                    mock.patch.object(os, "open", opener), mock.patch.object(threading, "Timer", soon), \
+                    mock.patch.object(time, "monotonic", lambda: real_clock() + sum(gone_by)):
                 status = answer_one(r, q, CAPS, deps._replace(copy_limit_s=limit))
             said = str(state(r, q.id).get("reason"))
             check(f"backlog #1116 K10: {label}: the question fails with the reason, and no run is started or counted",
