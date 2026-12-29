@@ -2492,7 +2492,7 @@ retraction is kept beside the reasoning it replaces.
         `docs/superpowers/plans/2026-12-26-explain-plugin-wave-3-checkers.md`, Tasks 1–7) — accepted by a second run of
         `check-explain-waves.py --wave 3 --acceptance` at `979b6418f` (`docs/marketplace/wave-3-acceptance.md`, read by an
         agent and not by the owner). Build pull requests: PR #814 (Task 1), PR #816 (Tasks 2 and 3), PR #817 (Tasks 4 to
-        6); the record and this tick are in Task 7's own, PR #NNN. Agent minutes were 1.29 (cuts) and 2.37 (component
+        6); the record and this tick are in PR #819. Agent minutes were 1.29 (cuts) and 2.37 (component
         work) of the price, a lower bound (`docs/marketplace/spend-log.md`).
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
