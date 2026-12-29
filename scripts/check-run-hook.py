@@ -68,6 +68,8 @@ THEIR OWN checkout as the project, so they still reach git's main-checkout answe
 `.git` file in the project and a prefix of a registered path run the project's copy (R1-CL-M1/L1), a registered but
 unreadable worktree its own; a git that cannot list keeps master's behaviour with one warning, never a skipped gate
 (R1-CX-H1/H2: three fake gits). Mutants n2–n4e replaced the string-compare ones.
+⟳ backlog #1106 r1: the four compaction hooks run from CLAUDE_PROJECT_DIR when it is absolute (compaction_cases, and one
+end-to-end run of the real hooks from a worktree older than them). Mutants cw1–cw3 and one for each name.
 ⟳ r2 fold: a registered path holding `\001worktree <rogue>\001` no longer forges a field (R2-CX-H1: fields read
 NUL-delimited and compared whole); an unset or relative project runs the walked checkout's own copy with a warning,
 as master did, never NOT RUN (R2-CX-H2: a registered worktree whose gate exits 2); an exported project's usage hook
@@ -111,7 +113,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 266 cases
+    python3 scripts/check-run-hook.py --self-test  # 282 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -456,6 +458,8 @@ def build(x: Path, launcher: Path) -> World:
     # Backlog #811 Task 5 (P17, row 24): a ci-capacity hook in the MAIN checkout only, never committed, so no linked
     # worktree holds it: the worktree's checkout lacks the gate, as an older branch's does.
     put(main / ".claude/hooks" / CI_PROBE, PROBE)
+    for n in COMPACTION:                                    # backlog #1106: in main only, so an older worktree lacks them
+        put(main / ".claude/hooks" / n, PROBE)
     # Backlog #811 Task 5 r1 fold (CX-B1): a scratch repository that holds its OWN ci-capacity hook. A session whose
     # cwd is in it must never run that file (it would be its own main checkout under the walk).
     # r1 fold CX-B1: CLAUDE_PROJECT_DIR may be a LINKED worktree (a session started in one), whose own launcher runs.
@@ -1056,6 +1060,7 @@ def cases(w: World) -> list[Case]:
         *foreign_cases(w),
         *real_name_cases(w),
         *ci_capacity_cases(w),
+        *compaction_cases(w),
         Case("U6 a NON-usage hook in the same worktree still runs the WORKTREE's copy", p["wtrel"] / "scripts", PROBE_RC,
              ran(p["wtrel"])),
         Case("refused name `../x.sh` (exit 2, nothing runs)", m / "scripts", 2, NOT_RAN, args=["../x.sh"]),
@@ -1115,6 +1120,60 @@ def ci_capacity_cases(w: World) -> list[Case]:
                  want_calls=("clean",) * 2),
             Case(CI3OWN, w.paths["vend"], 0, w.hook(w.paths["vend"], CI_PROBE), args=[CI_PROBE],
                  extra={"PROBE_EXIT": "0"}, project=str(w.paths["vend"]), want_calls=("clean",) * 3)]
+
+
+# Backlog #1106, review round 1 (CL-1): the hooks that run from the PROJECT folder. An independent copy of the launcher's list.
+COMPACTION = ("compaction-warn.sh", "precompact-snapshot.sh", "compaction-boundary.sh", "compaction-print.sh")
+
+
+def cw_ran(name: str) -> str:
+    return f"⭐ #1106: {name} from an old worktree that lacks it runs the PROJECT's copy, with no git call"
+
+
+CWREL = "#1106: a compaction hook with a RELATIVE project keeps the walk, with its warning"
+CWUNSET = "#1106: a compaction hook with the project UNSET keeps the walk, with its warning"
+CWNONE = "#1106: a compaction hook the project lacks is NOT RUN"
+
+
+def compaction_cases(w: World) -> list[Case]:
+    """Backlog #1106: registration and file come from one tree, the project's. W4 is the control: any other hook in the same
+    old worktree still runs the worktree's own copy."""
+    return [*(Case(cw_ran(n), w.paths["wt"], PROBE_RC, w.hook(w.main, n), args=[n], want_calls=()) for n in COMPACTION),
+            Case(CWREL, w.main, PROBE_RC, w.hook(w.main, COMPACTION[0]), args=[COMPACTION[0]], project=".",
+                 want_err=WARN_NOPROJ, want_err_lines=2),
+            Case(CWUNSET, w.main, PROBE_RC, w.hook(w.main, COMPACTION[1]), args=[COMPACTION[1]], project=None,
+                 want_err=WARN_NOPROJ, want_err_lines=2),
+            Case(CWNONE, w.main, 1, NOT_RAN, args=[COMPACTION[0]], project=str(w.paths["wtnew"]),
+                 want_err="run-hook: NOT RUN")]
+
+
+def compaction_end_to_end(x: Path, launcher: str) -> tuple:
+    """The REAL hooks and scripts in a project folder, and a worktree made before any of them: an automatic compaction, the
+    next tool call and the restore, each through the registered command from inside that worktree."""
+    main, old, no_gh = x / "e2e", x / "e2e-old", x / "e2e-bin"
+    main.mkdir(parents=True)
+    git(main, "init", "-q")
+    put(main / ".claude/hooks/probe.sh", PROBE)
+    git(main, "add", ".claude/hooks/probe.sh")
+    git(main, "commit", "-q", "-m", "before the compaction hooks")
+    git(main, "worktree", "add", "-q", "-b", "older", str(old))
+    for f in [*(REPO_ROOT / ".claude/hooks").glob("*.sh"), *(REPO_ROOT / "scripts").glob("*.py")]:
+        put(main / f.relative_to(REPO_ROOT), f.read_text())
+    put(main / LAUNCHER_REL, launcher)
+    put(no_gh / "gh", "#!/bin/sh\nexit 1\n")   # the capture asks for the open PRs: nothing leaves this machine
+    env = {"PATH": f"{no_gh}{os.pathsep}{base_env()['PATH']}"}
+
+    def hook(name: str, **payload) -> Result:
+        return launch(old, str(main), [name], env, x / "e2e-out", stdin=json.dumps(
+            {"session_id": "S-e2e", "cwd": str(old), **payload}))
+    began = hook("precompact-snapshot.sh", trigger="auto")
+    told = hook("compaction-warn.sh", hook_event_name="PostToolUse")
+    shown = hook("compaction-print.sh", source="compact")
+    own = launch(old, str(main), ["probe.sh"], {}, x / "e2e-own")
+    snap = main / ".remember/compaction/S-e2e/snapshot.md"
+    return ((began.rc, told.rc, shown.rc), "COMPACTION HAS BEGUN" in (told.out or ""),
+            snap.is_file() and f"the session works in the worktree {old.resolve()}" in snap.read_text(),
+            (old / ".remember").exists(), "PRE-COMPACTION SNAPSHOT" in (shown.out or ""), own.ran)
 
 
 def r3_cases(w: World) -> list[Case]:
@@ -1687,6 +1746,14 @@ MUTANTS = [
            'case $name in usage-pace-*) usage_not_run "cannot read the cwd', 'case $name in *) usage_not_run "c',
            (GONE_PLAIN,)),
     # r1 X3 (Codex): special-casing ONE real name, as Codex's disposable copy did for usage-pace-wake.sh.
+    # Backlog #1106: the compaction hooks' own arm.
+    Mutant("cw1 the compaction arm is gone (NOT RUN in an older worktree)", 'if [ -n "$proj_only" ]; then', "if false; then",
+           tuple(map(cw_ran, COMPACTION))),
+    Mutant("cw2 a relative or unset project takes the compaction arm", "in /*) proj_only=1;; esac;;",
+           "in *) proj_only=1;; esac;;", (CWREL, CWUNSET)),
+    Mutant("cw3 the compaction arm covers EVERY hook", "case $name in compaction-warn.sh|", "case $name in *|compaction-warn.sh|",
+           ("W4 pre-launcher worktree outside main, at its root: its OWN hook",)),
+    *(Mutant(f"cw-{n} is not on the list", n, f"none-{n}", (cw_ran(n),)) for n in COMPACTION),
     *(Mutant(f"r-{n} the {n} hook alone runs the worktree's copy", 'hook="$root/.claude/hooks/$name"\n',
              f'case $name in {n}) root=$dir;; esac\nhook="$root/.claude/hooks/$name"\n', (real_ran(n),))
       for n in REAL_USAGE),
@@ -2001,6 +2068,13 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
                  "not-an-absolute-path warning that the set project above does not print",
                  (unset.rc, unset.ran, WARN_NOPROJ in unset.err, WARN_NOPROJ in kept.err),
                  (PROBE_RC, w.hook(w.main), True, False)))
+    rows.append(("⭐ #1106: from a real worktree older than the compaction hooks: the snapshot, the warning and the restore all "
+                 "run, the capture lands in the PROJECT folder and describes that worktree, and another hook runs the "
+                 "worktree's own copy", compaction_end_to_end(x / "ends", launcher.read_text()),
+                 ((0, 0, 0), True, True, False, True, str((x / "ends/e2e-old/.claude/hooks/probe.sh").resolve()))))
+    rows.append(("#1106: the control: the same world with the launcher's compaction arm taken out runs none of the three",
+                 compaction_end_to_end(x / "ends0", launcher.read_text().replace('if [ -n "$proj_only" ]; then', "if false; then")),
+                 ((1, 1, 1), False, False, False, False, str((x / "ends0/e2e-old/.claude/hooks/probe.sh").resolve()))))
     real = (w.main / LAUNCHER_REL).read_text()
     if red_names(results):
         rows.append(("the control is green, so the mutants mean something", "RED", "green"))

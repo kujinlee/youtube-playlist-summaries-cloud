@@ -6,7 +6,7 @@
 
 The summary is lossy (backlog #361). At the SessionStart after a compaction, a hook prints this session's NEWEST
 CAPTURE (`.remember/compaction/<session_id>/snapshot.md` in the MAIN checkout; a subagent's under `agents/<agent_id>/`),
-taken by the PreCompact hook. If that capture failed, an earlier whole one is shown below it, with its own time. The
+taken by the PreCompact hook. If that capture failed, an earlier whole one is shown below it, with its own time, if it is under 30 minutes old. The
 hook does not judge the summary (that audit is deferred, backlog #391), and it cannot tell one compaction from another
 inside a session.
 - **Read it first**, before acting on the summary. Any line carrying **NOT CAPTURED** means that part was not captured.

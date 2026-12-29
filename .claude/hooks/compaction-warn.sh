@@ -3,11 +3,17 @@
 # begun, so it can update the handoff file before the switch (backlog #1106). `compaction-state.py --snapshot` leaves the
 # mark, in `.remember/compaction/.marks/` of the MAIN checkout; `--warn` tells its owner and removes it.
 #
-# ⚠ IT RUNS AFTER EVERY TOOL CALL. With no mark at all it is a file test: no Python, no fork. So the main checkout is found
-# here by reading `.git` and `commondir`. That is only a filter; Python asks git, by the one rule, before it acts. When this
-# reading finds no answer, Python is started, so an odd checkout costs time and never the warning.
-# MEASURED 2026-12-28 on a loaded Mac, median of 20 runs. No mark: 14.5 ms with the launcher in a main checkout, 25.6 ms in a
-# linked worktree; without the launcher 6.5 and 9.8 ms, where bash alone takes 6.2. Another agent's live mark: 345 ms.
+# ⚠ IT RUNS AFTER EVERY TOOL CALL, so Python starts only when this shell cannot rule the caller out:
+#   - with no mark at all it is a file test, no fork. The main checkout is found here by reading `.git` and `commondir`. That is
+#     only a filter; Python asks git, by the one rule, before it acts. When this reading finds no answer, Python is started, so
+#     an odd checkout costs time and never the warning;
+#   - with marks, a mark `<session>[.<agent>]` can be the caller's only if BOTH its ids are in the payload. The ids are written
+#     raw into the name, and `compaction-state.py` accepts only [A-Za-z0-9_-], so an id in the payload reads the same unless a
+#     JSON escape spells one of its characters (`\u002d` to `\u007a`). Such an escape, or a payload that does not end in `}` (cut,
+#     or not read within 2 s), proves nothing, and Python starts. The payload reaches it unchanged.
+#   A session's id is in its subagents' payloads too, so the main agent's mark starts Python for them, for at most 30 minutes.
+# MEASURED 12-28 on the project's Mac through the launcher, a 2 kB payload, median of 15: no mark 12 ms, another session's 13 ms,
+# another agent's 14 ms, the agent's own 208 ms. Before this filter, any mark cost every call 193 ms.
 # ⛔ ALWAYS EXIT 0. Only the JSON answer goes to stdout; a failure goes to stderr.
 root="${BASH_SOURCE[0]%/*}/../.."
 common=
@@ -20,9 +26,30 @@ elif [ -f "$root/.git" ] && IFS= read -r line < "$root/.git"; then
     case "$line" in /*) common="$line" ;; *) common="$gitdir/$line" ;; esac
   fi
 fi
-if [ -n "$common" ] && [ -d "$common" ]; then
-  set -- "$common"/../.remember/compaction/.marks/*
-  [ -e "$1" ] || exit 0
+warn() {
+  python3 "$root/scripts/compaction-state.py" --warn || echo "compaction-state --warn: CANNOT RUN, exited $?" >&2
+}
+if [ -z "$common" ] || [ ! -d "$common" ]; then
+  warn
+  exit 0
 fi
-python3 "$root/scripts/compaction-state.py" --warn || echo "compaction-state --warn: CANNOT RUN, exited $?" >&2
+set --
+for m in "$common"/../.remember/compaction/.marks/*; do
+  [ -e "$m" ] || [ -L "$m" ] || continue
+  set -- "$@" "${m##*/}"
+done
+[ $# -gt 0 ] || exit 0
+IFS= read -r -d '' -t 2 payload
+start=
+case $payload in
+  *'\u00'[2-7]*|'') start=1 ;;
+  *'}'|*'}'$'\n') ;;
+  *) start=1 ;;
+esac
+for n; do
+  case $payload in *"${n%%.*}"*) ;; *) continue ;; esac
+  case $payload in *"${n##*.}"*) start=1 ;; esac
+done
+[ -n "$start" ] || exit 0
+printf '%s' "$payload" | warn
 exit 0
