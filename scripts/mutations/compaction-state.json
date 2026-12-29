@@ -1545,5 +1545,18 @@
     "expect": [
       "#1106: a payload too large to read says nothing and KEEPS the mark; the next call, a FAILED one, is told under its own event name"
     ]
+  },
+  {
+    "name": "#1105: another session's whole capture is shown",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        " or k.get(\"session\") != session_id or not isinstance(at, (int, float)):",
+        " or not isinstance(at, (int, float)):"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: the earlier whole capture must be THIS session's own; it is named by the folder it was read from"
+    ]
   }
 ]

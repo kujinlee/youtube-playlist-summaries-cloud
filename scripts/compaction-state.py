@@ -119,7 +119,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
-    python3 scripts/compaction-state.py --self-test  # 169 cases
+    python3 scripts/compaction-state.py --self-test  # 172 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -2044,7 +2044,7 @@ def _self_test_body() -> int:
             with redirect_stdout(pb):
                 main(["--print"], **at(ab), stdin_text=json.dumps({"session_id": "B"}), now=6003.0)
             with redirect_stdout(pa):
-                main(["--print"], **at(ab), stdin_text=json.dumps({"session_id": "A"}), now=6003.0)
+                main(["--print"], root=ab, place=ab, stdin_text=json.dumps({"session_id": "A"}), now=6003.0)
         case("⭐ Codex's r2 A/B interleaving: each session's print shows ITS OWN capture, never the other's",
              ("trigger auto · session B" in pb.getvalue(), "session A" in pb.getvalue(),
               "trigger manual · session A" in pa.getvalue(), "session B" in pa.getvalue()), (True, False, True, False))
@@ -2490,6 +2490,25 @@ def _self_test_body() -> int:
             hook("--snapshot", wa, "S-cmd", 20000.0, trigger="manual")
         finally:
             globals()["run_capture"] = real_run_capture
+        direct = root / "direct"
+        direct.mkdir()
+        for who in (None, "a1"):
+            fd_, _ = open_session_dir(direct, "S-d", create=True, agent=who)
+            os.close(fd_)
+        case("#1105: `open_session_dir` makes the session's folder, and an agent's inside it",
+             sorted(str(d_.relative_to(direct / SESSIONS_REL)) for d_ in (direct / SESSIONS_REL).rglob("*")),
+             ["S-d", "S-d/agents", "S-d/agents/a1"])
+
+        def beside_failure(session):
+            old = snapshot({"session_id": session}, None, root, fake_run(), 1000.0, transcript_ok, asks_ok, nonce="N0")
+            return render_print(None, "snapshot.md does not exist", 1200.0, dict(R, epoch=1100.0), None, "sess-1",
+                                earlier=(old, None), folder="/M/place")
+        case("⭐ #1105: the earlier whole capture must be THIS session's own; it is named by the folder it was read from",
+             [("EARLIER WHOLE CAPTURE, taken at" in o, "full: /M/place/whole.md" in o, "not a whole capture's of this session" in o)
+              for o in map(beside_failure, ("sess-1", "sess-2"))], [(True, True, False), (False, False, True)])
+        case("#1105: the main checkout handed to `snapshot` is the one whose ledger is read, though git would name another",
+             [f"MAIN checkout, {m_}/.claude/inflight.jsonl" in snapshot({}, None, root, fake_run(), 1000.0, transcript_ok, asks_ok, main=m_)
+              for m_ in (direct, direct / "S2")], [True, True])
         case("#1105: the main checkout found by the hook is HANDED to the capture child, which does not ask git a second time",
              [c[c.index("--main") + 1] if "--main" in c else None for c in cmds], [str(one.resolve())])
 
