@@ -121,5 +121,5 @@ EOF
       "make the input a JSON object in text that python3 can read, with a tool_input that is an object" ;;
   *)
     cannot_tell "python3, which reads the call for the hook, is missing, failed or gave an unknown answer" \
-      "make python3 on the PATH run again (python3 -c 'import json' in this folder shows whether it does)" ;;
+      "make python3 on the PATH run again (in this folder, python3 -c 'import json' must exit 0 and print nothing)" ;;
 esac
