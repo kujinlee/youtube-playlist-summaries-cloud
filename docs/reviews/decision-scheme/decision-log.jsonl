@@ -765,3 +765,4 @@
 {"subject": "waves-speed", "unit": "_still_answers", "route": "accrete", "rounds_so_far": 3, "prediction": "one function and one case; the next round finds nothing in it"}
 {"subject": "waves-speed", "unit": "_still_answers", "route": "redesign", "rounds_so_far": 4, "prediction": "the timed case is gone, and round 5 finds no fault in the thread or the accept; if it does, the case is deleted"}
 {"subject": "spec-explain-wave-4", "unit": "done items, facts and cuts of the wave 4 spec", "route": "accrete", "rounds_so_far": 1, "prediction": "Written 12-29 before round 2 (Codex alone). Bet: no Blocker; at most two Majors, in the new or changed done items or in the new price of question 1."}
+{"subject": "spec-explain-wave-4", "unit": "observations of P4, P8, P9 and the table of question 1", "route": "accrete", "rounds_so_far": 2, "prediction": "Written 12-29 before round 3 (Claude alone). Bet: no Blocker and at most one Major, in the new P8 observation."}
