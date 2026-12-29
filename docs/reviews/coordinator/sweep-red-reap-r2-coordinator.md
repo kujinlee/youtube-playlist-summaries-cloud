@@ -2,7 +2,7 @@
 
 ```yaml
 round: 2
-fixes_nontrivial: true
+fixes_nontrivial: false
 subject: sweep-red-reap
 halves:
   codex: ran
@@ -32,3 +32,6 @@ Codex did not check the logs of PR #817, on which the price of 57 s rests, and s
 FOLD: coordinator — the finding names its fix, and the change is two figures in two notes of `scripts/sweep-costs.json`
 
 Thrashing or prose floor? Prose floor: two rounds, each on figures in the same two notes, no code, no price. The figures now agree with two independent scripts.
+
+**Header corrected after round 3, 12-29.** `fixes_nontrivial` said true, because the coordinator's helper script sets it for every fixed finding.
+`docs/review-method.md` calls a fix non-trivial when it is more than a reworded line. This one is two digits in two notes, and round 3 has read it and recomputed both.
