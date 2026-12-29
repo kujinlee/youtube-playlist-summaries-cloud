@@ -862,8 +862,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        ", \".temp/**\")",
-        ")"
+        "\".temp/**\", ",
+        ""
       ]
     ],
     "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
@@ -884,8 +884,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "if name != \".claude/\" and re",
-        "if re"
+        "[], {\".claude\"}\n",
+        "[], set()\n"
       ]
     ],
     "expect": "backlog #1116: the run may read the top of HEAD and the in-flight ledger, never the rest of .claude"
@@ -895,7 +895,7 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        " and re.fullmatch(r\"[A-Za-z0-9._-]+/?\", name)]",
+        " and _LITERAL.fullmatch(name)]",
         "]"
       ]
     ],
@@ -906,8 +906,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "reads=readable(facts))",
-        "reads=())"
+        "reads=readable(facts, str(root.resolve())))",
+        "reads=Reads((), readable(facts, str(root.resolve())).deny))"
       ]
     ],
     "expect": "the run works in the served folder, by its real path, and is allowed the repository's own list and no more"
@@ -917,11 +917,11 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "if not kind.startswith(\"120000\")]",
+        " if not kind.startswith(\"120000\")]",
         "]"
       ]
     ],
-    "expect": "backlog #1116: the facts list the top of HEAD — no untracked file, no symbolic link; no repository lists nothing"
+    "expect": "backlog #1116: the facts list the top of HEAD, each name unchanged: no untracked file, no symbolic link"
   },
   {
     "name": "backlog #1116: the page is named through the served folder's symbolic link",
@@ -944,5 +944,225 @@
       ]
     ],
     "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: the notes and logs of working sessions are no longer refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        ", \".remember/**\")",
+        ")"
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: the list of refused paths does not reach the rules",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "for path in reads.deny]",
+        "for path in ()]"
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: only the last untracked entry is refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            deny.append(rule(name))",
+        "            deny[:] = [rule(name)]"
+      ]
+    ],
+    "expect": "backlog #1116: what git does not track in an allowed folder is refused, wherever the served folder is"
+  },
+  {
+    "name": "backlog #1116: an untracked file in the served folder is refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if top(name) not in tops or path.startswith(f\"{served}/\"):",
+        "if top(name) not in tops or path == f\"{served}/\":"
+      ]
+    ],
+    "expect": "backlog #1116: nothing in the served folder is refused for being untracked; a folder that only begins like it is"
+  },
+  {
+    "name": "backlog #1116: a folder that only begins like the served folder is taken for it",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "path.startswith(f\"{served}/\")",
+        "path.startswith(served)"
+      ]
+    ],
+    "expect": "backlog #1116: nothing in the served folder is refused for being untracked; a folder that only begins like it is"
+  },
+  {
+    "name": "backlog #1116: a folder above the served folder is refused, and the pages with it",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        " and not f\"{served}/\".startswith(path):",
+        ":"
+      ]
+    ],
+    "expect": "backlog #1116: an untracked folder that holds the served folder cannot be refused, so its top folder is not allowed"
+  },
+  {
+    "name": "backlog #1116: an untracked name no rule can say is written as a rule all the same",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if _LITERAL.fullmatch(name) and not",
+        "if not"
+      ]
+    ],
+    "expect": "backlog #1116: an untracked name that no rule can say literally: its top folder is not allowed"
+  },
+  {
+    "name": "backlog #1116: an untracked name no rule can say is dropped, and its top folder stays allowed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            shut.add(top(name))",
+        "            shut.update([top(name)] if _LITERAL.fullmatch(name) else [])"
+      ]
+    ],
+    "expect": "backlog #1116: an untracked name that no rule can say literally: its top folder is not allowed"
+  },
+  {
+    "name": "backlog #1116: a name that ends in a space is written as a rule",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "/-]+(?<! )\")",
+        "/-]+\")"
+      ]
+    ],
+    "expect": "backlog #1116: an untracked name that no rule can say literally: its top folder is not allowed"
+  },
+  {
+    "name": "backlog #1116: names are compared by letter case",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "name.split(\"/\")[0].casefold()",
+        "name.split(\"/\")[0]"
+      ]
+    ],
+    "expect": "backlog #1116: an entry of HEAD that git no longer tracks is refused, as another kind or in other letter case too"
+  },
+  {
+    "name": "backlog #1116: git's names are trimmed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "return r.stdout if r.returncode == 0 else None",
+        "return r.stdout.rstrip(\" \\0\") if r.returncode == 0 else None"
+      ]
+    ],
+    "expect": "backlog #1116: the facts list the top of HEAD, each name unchanged: no untracked file, no symbolic link"
+  },
+  {
+    "name": "backlog #1116: ignored files are not listed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "\"--others\", \"--directory\"",
+        "\"--others\", \"--exclude-standard\", \"--directory\""
+      ]
+    ],
+    "expect": "backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too"
+  },
+  {
+    "name": "backlog #1116: a submodule is not listed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if e.startswith(\"160000\")]",
+        "if e.startswith(\"no mode\")]"
+      ]
+    ],
+    "expect": "backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too"
+  },
+  {
+    "name": "backlog #1116: the repository is named through a symbolic link",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "{\"repo\": str(repo.resolve())",
+        "{\"repo\": str(repo)"
+      ]
+    ],
+    "expect": "backlog #1116: the facts name the repository by its real path"
+  },
+  {
+    "name": "backlog #1116: a list git could not give is an empty one",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "return None if out is None else [e for e in out",
+        "return [e for e in (out or \"\")"
+      ]
+    ],
+    "expect": "backlog #1116: git that cannot list is None, never an empty list"
+  },
+  {
+    "name": "backlog #1116: a run starts with no list of the top of HEAD",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if facts[\"tree\"] is None or facts",
+        "if facts"
+      ]
+    ],
+    "expect": "backlog #1116: no run without a list of the repository, nor when its path holds a pattern character"
+  },
+  {
+    "name": "backlog #1116: a run starts with no list of the untracked files",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        " or facts[\"untracked\"] is None:",
+        ":"
+      ]
+    ],
+    "expect": "backlog #1116: no run without a list of the repository, nor when its path holds a pattern character"
+  },
+  {
+    "name": "backlog #1116: a repository path that holds a pattern character is not noticed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if _PATTERN.search(facts[\"repo\"]):",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #1116: no run without a list of the repository, nor when its path holds a pattern character"
+  },
+  {
+    "name": "backlog #1116: the reason no run may start is not asked for",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if why := no_run(facts):",
+        "if why := \"\":"
+      ]
+    ],
+    "expect": "backlog #1116: a repository git cannot list: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: the rules are told the served folder through its symbolic link",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "readable(facts, str(root.resolve()))",
+        "readable(facts, str(root))"
+      ]
+    ],
+    "expect": "backlog #1116: an untracked page is not refused: the rules are told which folder is served"
   }
 ]

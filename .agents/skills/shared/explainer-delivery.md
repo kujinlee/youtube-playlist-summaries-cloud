@@ -554,8 +554,10 @@ per question. **It is OFF unless someone starts it**, and with it off everything
   lock. ⛔ **While the answerer runs, a session answers a question only after `--claim ID` exits 0.** Without
   the claim both may answer it.
 - **It answers; it never acts.** The run's only tool is Read, and its command line lists what it may read:
-  the served folder and what the repository tracks, never a `.env*` file, a key, `.git` or most of `.claude`. The script, not the model, writes the escaped
-  answer into the fragment and recomposes the page. An instruction or a decision is passed to the inbox, and
+  the served folder and the files git tracks. Refused, even there: `.env*`, `*.pem`, `*.key`, `.git`, `.serve.*`,
+  `.temp` and `.remember`; refused too: other files git does not track, submodules, and `.claude` but for
+  `inflight.jsonl`. When git cannot list the repository there is no run, and the page says why. The script, not the
+  model, writes the escaped answer into the fragment and recomposes the page. An instruction or a decision is passed to the inbox, and
   the page says it was passed on and not acted on.
 - **A question with no answer never looks answered.** The server adds an *Ask* panel to the page from the
   same ledger: being answered, **NOT ANSWERED** with the reason and the retry command, or the answer itself
