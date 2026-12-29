@@ -36,7 +36,9 @@ need 2,000 agents that ended that way with no warned agent between them.
 
 **CX4-2: filed as backlog #1114**, with the redesign that ends the class: a file of its own for each capture, as for each mark.
 `put_snapshot` had a finding caused by a fix in round 3 (CL3-2) and has one again. No third repair is made to it here; the row says
-that the next change to it is that redesign. The architecture review in this branch read the marks, not this function.
+that the next change to it is that redesign. The review of the marks
+(`architecture-review-2026-12-28-compaction-mark.md`) did not read this function; the one convened after this ruling did
+(`architecture-review-2026-12-28-compaction-capture.md`): KEEP.
 
 **Loosening answers given as a finding, each read by hand:**
 - `748fc131db87`: false. The line builds the world of the self-test's own cases; it does not precompile. The launcher that does is used
