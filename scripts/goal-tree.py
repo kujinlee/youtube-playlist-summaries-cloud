@@ -4471,8 +4471,8 @@ def agenda_gap(snap: dict, path: pathlib.Path) -> str | None:
     is (backlog #1044). `main` stores it on the snapshot it replays, as `agenda_gap`; no logged snapshot carries one.
 
     Judged by the agenda's stored identity, its (id, at), never by a clock: two recorded in one minute differ by id.
-    `newer` is said only where the log shows it: the snapshot found no agenda recorded, or holds an earlier one of this
-    log. Any other snapshot (from before agendas, its agenda not read, or not in this log) is told what the newest is.
+    `newer` is said only where the log shows it: the snapshot holds an earlier agenda of this log. Any other snapshot
+    (none recorded, from before agendas, its agenda not read, or not in this log) is told what the newest is.
     A log that cannot be read is said, whatever the error: it never takes the print or the page down. A log that holds
     no agenda, or is missing, is said too, unless the snapshot holds none either."""
     kind, ag = snap_agenda(snap)
@@ -4485,7 +4485,7 @@ def agenda_gap(snap: dict, path: pathlib.Path) -> str | None:
     mine = (ag["id"], ag["at"]) if kind == "ok" else None
     if mine == held[-1]:
         return None
-    which = "a newer agenda" if kind == "none" or mine in held else "the newest agenda"
+    which = "a newer agenda" if mine in held else "the newest agenda"
     return f"{which} was recorded {_SS.clean(held[-1][1], 40)}, and this snapshot does not hold it"
 
 
@@ -4915,8 +4915,9 @@ def _now_text(x: dict) -> str:
 
 def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
     """PURE (backlog #509). The digest as (kind, text) lines, for --print: now, focus, age, stale. `now` is the RENDER
-    clock the hand marks are aged at (r1 CX-4); absent, the snapshot's own `at`."""
-    d, out = agenda_digest(snap, ag), []
+    clock the hand marks are aged at (r1 CX-4); absent, the snapshot's own `at`. Over an `agenda_gap` the stale and the
+    done line keep their facts and advise nothing: the next agenda may be recorded already (backlog #1044 r1 CL-1)."""
+    d, out, gap = agenda_digest(snap, ag), [], snap.get("agenda_gap")
     stale = plan_stale(snap, ag, now or snap.get("at"))
     late, old = stale["late"], stale["age"]
     loose = d["undeclared"]
@@ -4945,13 +4946,13 @@ def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
                if late else [])
         if old is not None:
             why.append(f"{'it' if why else 'this plan'} was set {_h_m(old)} ago, more than {PLAN_MAX_MINUTES // 60} h")
-        out.append(("stale", f"⚠ STALE — {'; '.join(why)}; the coordinator re-records the agenda "
-                             "(Refresh does not clear this)."))
+        out.append(("stale", f"⚠ STALE — {'; '.join(why)}" + ("." if gap else "; the coordinator re-records the agenda "
+                             "(Refresh does not clear this).")))
     if d["done"]:
         # r1 CL-1: a step ticked by hand is counted done too — how many is said, marked
         k = sum(1 for st in ag["steps"] if (free_step_hand(st) or {}).get("ticked"))   # r2 CX-1: old snapshots too
         out.append(("stale", "⚠ every step is done" + (f" ({k} of them ticked by hand · {NOT_VERIFIED})" if k else "")
-                             + " — the plan is finished. Record the next one."))
+                             + ("." if gap else " — the plan is finished. Record the next one.")))
     return out
 
 
@@ -17061,7 +17062,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                  (_one1032, {"held": None}), (_one1032, {"edit": _older1044}), (_one1032, {"held": "not json\n"}),
                  (_again1044, {}))],
              [["AGENDA — none recorded when this snapshot was taken",
-               f"  ⚠ {_new1044.replace('2026-12-18 02:30', '2026-12-17 20:00')}. {_how1044}"],
+               f"  ⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
               ["AGENDA — not captured in this snapshot", f"  ⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
               ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl line 1 is not an agenda record (Expecting value: line 1 column 1 "
                "(char 0))", f"  ⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
@@ -17070,7 +17071,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              [_t20(lambda: _replay1044(_one1032, **kw))[4][:2] for kw in ({"held": None}, {"edit": _older1044},
                                                                        {"held": "not json\n"})],
              [["AGENDA — none recorded when this snapshot was taken",
-               f"⚠ {_new1044.replace('2026-12-18 02:30', '2026-12-17 20:00')}. {_how1044}"],
+               f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
               ["AGENDA — not captured in this snapshot", f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
               ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl line 1 is not an agenda record (Expecting value: line 1 column 1 "
                "(char 0))", f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"]])
@@ -17088,6 +17089,18 @@ def _self_test_cases(st, *, outside: dict) -> None:
                  _t20(lambda: _replay1044(_one1032 + json.dumps({"kind": "tick", "at": "2026-12-18 02:40", "of": 1, "step": 1}) + "\n")),
                  _t20(lambda: _replay1044(None, held=None)))],
              [(["AGENDA — EXPIRED 2026-12-18 02:00 — no current agenda (set 2026-12-17 20:00 · w1)"], False)] * 2 + [(["AGENDA — none recorded"], False)])
+        _ended1044 = lambda sn: dict(sn, agenda=dict(sn["agenda"], merges={"rows": [[61, "2026-12-18 00:30", []]]}, steps=[
+            dict(st, state="merged", detail="ticked by hand (2026-12-18 00:40)") for st in sn["agenda"]["steps"]]))
+        _advice1044 = lambda log: [[ln.strip() for ln in g if re.match(r"\s*⚠ (STALE|every step)", ln)] for g in
+                                   _t20(lambda: _replay1044(log, edit=_ended1044))[2::2]]
+        _facts1044 = ("⚠ STALE — PR #61 (merged 12-18 00:30) merged after this plan was set, and no step names it",
+                      f"⚠ every step is done (1 of them ticked by hand · {NOT_VERIFIED})")
+        case("⭐ backlog #1044 r1 CL-1: a finished, stale plan over a newer agenda keeps both facts and advises recording none, in "
+             "text and page; with nothing newer both remedies are there",
+             [_advice1044(lg) for lg in (_two1032, _one1032)],
+             [[[f"{f}." for f in _facts1044]] * 2,
+              [[f"{_facts1044[0]}; the coordinator re-records the agenda (Refresh does not clear this).",
+                f"{_facts1044[1]} — the plan is finished. Record the next one."]] * 2])
         # backlog #1109: a shell leaves the ~ of `--opt=~/file` as it is
         _home1109, _was1109 = r / "home1109", os.environ.get("HOME")
         _home1109.mkdir()

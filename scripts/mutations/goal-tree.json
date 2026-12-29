@@ -6075,8 +6075,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"(Refresh does not clear this).\"))",
-        "\"Re-record it.\"))"
+        "\"(Refresh does not clear this).\")))",
+        "\"Re-record it.\")))"
       ]
     ],
     "expect": [
@@ -14935,7 +14935,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if kind == \"none\" or mine in held else \"the newest agenda\"",
+        "if mine in held else \"the newest agenda\"",
         "if True else \"the newest agenda\""
       ]
     ],
@@ -14975,15 +14975,15 @@
     "expect": "⛔ backlog #1044: with nothing newer the replay is as before: the snapshot's own agenda, one ticked since, and no agenda with no log"
   },
   {
-    "name": "backlog #1044: `none recorded` is not dated to the snapshot",
+    "name": "backlog #1044 r1 CL-1: over a newer agenda the STALE line says to record one",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if kind == \"none\" and snap.get(\"agenda_gap\") else \"\")",
-        "if False else \"\")"
+        "{'; '.join(why)}\" + (\".\" if gap else",
+        "{'; '.join(why)}\" + (\".\" if False else"
       ]
     ],
-    "expect": "⛔ backlog #1044: a snapshot with no agenda, one from before agendas, one whose agenda was not read, and one whose agenda the log does not hold each say the log's newest is not in it, and claim `newer` only where the log shows it"
+    "expect": "⭐ backlog #1044 r1 CL-1: a finished, stale plan over a newer agenda keeps both facts and advises recording none, in text and page; with nothing newer both remedies are there"
   },
   {
     "name": "backlog #1044: the page is silent under a heading that holds no agenda",
@@ -14997,15 +14997,15 @@
     "expect": "⛔ backlog #1044: the page says it under each of those headings too"
   },
   {
-    "name": "backlog #1044: the page is silent under an agenda that was not read",
+    "name": "backlog #1044 r1 CL-1: over a newer agenda the done line says to record the next one",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "{html.escape(lines[0])}</h2>{gap}'\n",
-        "{html.escape(lines[0])}</h2>'\n"
+        "+ (\".\" if gap else \" — the plan is finished.",
+        "+ (\".\" if False else \" — the plan is finished."
       ]
     ],
-    "expect": "⛔ backlog #1044: the page says it under each of those headings too"
+    "expect": "⭐ backlog #1044 r1 CL-1: a finished, stale plan over a newer agenda keeps both facts and advises recording none, in text and page; with nothing newer both remedies are there"
   },
   {
     "name": "backlog #1109: a ~ in --record-agenda is taken as a folder name",
