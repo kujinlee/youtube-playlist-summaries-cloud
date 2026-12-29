@@ -76,12 +76,15 @@ a restore reads, a WHOLE text under that name is copied to `whole.md` (`set_asid
 
 THE MARK (backlog #1106). PreCompact fires when the summary starts being PREPARED; on 12-28 the switch came 1 to 17 minutes
 later, and the agent worked on without knowing. So `--snapshot` with trigger `auto` (which runs only when
-`check-compaction-boundary.py` allows the compaction) leaves `.remember/compaction/.marks/<session_id>[.<agent_id>]`, before
-the capture, and a mark that cannot be written is said in the snapshot. The agent's next tool call takes it and tells, as
-`additionalContext`. Told at most once for each mark: the claim, a rename, comes before the read, so a mark left meanwhile is
-another file and is told next. A restore removes its own agent's mark. A mark STALE_AFTER old, dated in the future or
-unreadable is removed by the next call that starts Python: an agent's own mark, a restore, or a later automatic compaction.
-  ⚠ BOUNDS: an agent that makes no tool call before the switch is not told. A process killed between the claim and its answer
+`check-compaction-boundary.py` allows the compaction) leaves `.remember/compaction/.marks/<session_id>[.<agent_id>]+<random>`,
+before the capture, and a mark that cannot be written is said in the snapshot. EVERY MARK IS A FILE OF ITS OWN: none replaces
+another, and whoever removes one removes the very file it read, so a mark left meanwhile stays and is told next. The agent's
+next tool call removes all of its own marks and tells once, as `additionalContext`, with the time of the newest it removed.
+A restore removes its own agent's marks: every one it finds, for the compactions they announced are over. A mark STALE_AFTER
+old, dated in the future (over CLOCK_SLACK) or unreadable is removed by the next call that starts Python: an agent's own mark, a
+restore, or a later automatic compaction. One of the older form, with no `+<random>`, is read and removed like any other.
+  ⚠ BOUNDS: an agent that makes no tool call before the switch is not told. Of two calls of one agent at once, the one whose
+unlink succeeds tells; if two marks lay there, each call can take one, and both tell. A process killed between unlink and answer
 loses that one warning. The hook starts Python for a mark unless it can PROVE it is another agent's (its ids are not in the
 payload), so the main agent's mark starts it for that session's subagents too, for at most 30 minutes. A payload over MAX_STDIN
 (a huge tool result), or one the hook cannot read in 2 s, is not read, so the mark waits for the next call.
@@ -125,7 +128,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
-    python3 scripts/compaction-state.py --self-test  # 191 cases
+    python3 scripts/compaction-state.py --self-test  # 198 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -156,7 +159,9 @@ STARTED = time.monotonic()   # r4 X4-1: HOOK_DEADLINE is measured from here, the
 SESSIONS_REL = ".remember/compaction"          # r2 REDESIGN (B): <session_id>/{receipt.json,snapshot.md,whole.md} in it
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 AGENTS = "agents"      # backlog #1105: a subagent's folder is <SESSIONS_REL>/<session_id>/agents/<agent_id>/
-MARKS = ".marks"       # backlog #1106: <SESSIONS_REL>/.marks/<session_id>[.<agent_id>] — a dot, so it is no session's name
+MARKS = ".marks"       # backlog #1106: <SESSIONS_REL>/.marks/<session_id>[.<agent_id>]+<random> — a dot, so it is no session's name
+OWNER_END = "+"        # ends the owner part of a mark's name; no id can hold it (SESSION_ID), nor the "." between the two
+CLOCK_SLACK = 60       # seconds a mark may be ahead of a hook's `now`, read when that hook BEGAN; each ends within 15 s
 HANDOFF_REL = ".remember/remember.md"
 PLACE_TIMEOUT = 5.0    # seconds for the parent's one question to git: where the main checkout is
 DIGEST_WHOLE = ("## Pending OWNER decisions", "## The owner's recent words")   # sections whose body the print shows whole
@@ -728,18 +733,19 @@ def new_receipt(dfd: int, session_id: str, now: float, agent: str | None = None)
 
 # ─── the mark of a compaction that has begun (backlog #1106) ────────────────────────────────────
 
-def mark_name(session_id: str, agent: str | None) -> str:
+def mark_owner(session_id: str, agent: str | None) -> str:
     return f"{session_id}.{agent}" if agent else session_id
 
 
 def leave_mark(home: Path, session_id: str, agent: str | None, now: float) -> str | None:
-    """None, or why the mark could not be written. The caller puts that in the snapshot."""
+    """None, or why the mark could not be written. The caller puts that in the snapshot. A new file each time: no other mark is
+    replaced, so whoever removes the one it read removes no other."""
     dfd, why = open_dir(home, (*SESSIONS_REL.split("/"), MARKS), create=True)
     if dfd is None:
         return why
     try:
-        write_in(dfd, mark_name(session_id, agent), json.dumps({"epoch": now}) + "\n")
-        sweep(dfd, now)   # here too: the shell filter starts no Python for a mark that is another agent's
+        write_in(dfd, f"{mark_owner(session_id, agent)}{OWNER_END}{os.urandom(8).hex()}", json.dumps({"epoch": now}) + "\n")
+        remove_marks(dfd, now)   # here too: the shell filter starts no Python for a mark that is another agent's
     except OSError as exc:
         return f"the mark cannot be written ({exc.strerror or exc})"
     finally:
@@ -747,66 +753,52 @@ def leave_mark(home: Path, session_id: str, agent: str | None, now: float) -> st
     return None
 
 
-def claim_mark(dfd: int, name: str, now: float) -> tuple[str, float | None]:
-    """Take the mark `name` out of the others' sight by RENAMING it, then read what was taken: (the claimed file's name, its
-    time if it is live). Of two calls at once one gets it, the other a FileNotFoundError; a mark left after the rename is
-    another file. The caller removes the claimed file."""
-    claim = f".{name}.{os.getpid()}.{os.urandom(4).hex()}"
-    os.replace(name, claim, src_dir_fd=dfd, dst_dir_fd=dfd)
-    return claim, live_since(dfd, claim, now)
-
-
 def live_since(dfd: int, name: str, now: float) -> float | None:
-    """The time a mark gives, or None when it is not live: STALE_AFTER old, dated in the future, or unreadable."""
+    """The time a mark gives, or None when it is not live: STALE_AFTER old, dated over CLOCK_SLACK ahead, or unreadable."""
     try:
         at = json.loads(read_in(dfd, name)[0] or "").get("epoch")
     except (ValueError, AttributeError):
         return None
-    return at if isinstance(at, (int, float)) and 0 <= now - at < STALE_AFTER else None
+    return at if isinstance(at, (int, float)) and -CLOCK_SLACK <= now - at < STALE_AFTER else None
 
 
-def sweep(dfd: int, now: float) -> str | None:
-    """Remove every mark that is not live, whoever left it, and every temporary or claimed file (a dot name) that is
-    STALE_AFTER old, whose process died. None, or why something could not be removed."""
+def remove_marks(dfd: int, now: float, mine: str | None = None) -> tuple[float | None, str | None]:
+    """Remove every mark of the owner `mine`, every mark that is not live, whoever left it, and every temporary file (a dot
+    name) that is STALE_AFTER old, whose process died. (The time of the newest live mark of `mine` that THIS call removed, or
+    None; None, or why something could not be removed.)"""
+    began = why = None
     try:
-        for name in os.listdir(dfd):
-            try:
-                if name.startswith("."):   # a young one is in use by another hook
-                    if now - os.stat(name, dir_fd=dfd, follow_symlinks=False).st_mtime >= STALE_AFTER:
-                        os.unlink(name, dir_fd=dfd)
-                    continue
-                if live_since(dfd, name, now) is not None:
-                    continue
-                claim, at = claim_mark(dfd, name, now)
-                if at is not None:   # its agent left a new one between the read and the claim: give it back
-                    try:
-                        os.link(claim, name, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)
-                    except FileExistsError:   # and yet a newer one
-                        pass
-                os.unlink(claim, dir_fd=dfd)
-            except FileNotFoundError:   # another call took it
-                continue
+        names = os.listdir(dfd)
     except OSError as exc:
-        return f"the mark cannot be removed ({exc.strerror or exc})"
-    return None
+        return None, f"the marks cannot be listed ({exc.strerror or exc})"
+    for name in names:
+        try:
+            if name.startswith("."):   # a young one is in use by another hook
+                at, keep = None, now - os.stat(name, dir_fd=dfd, follow_symlinks=False).st_mtime < STALE_AFTER
+            else:
+                at = live_since(dfd, name, now)
+                keep = at is not None and name.partition(OWNER_END)[0] != mine
+            if keep:
+                continue
+            os.unlink(name, dir_fd=dfd)
+        except FileNotFoundError:   # another call took it
+            continue
+        except OSError as exc:
+            why = f"the mark cannot be removed ({exc.strerror or exc})"
+            continue
+        if at is not None:
+            began = at if began is None else max(began, at)
+    return began, why
 
 
 def take_mark(home: Path, session_id: str, agent: str | None, now: float) -> tuple[float | None, str | None]:
-    """(when this agent's compaction began, None) if it left a live mark, else (None, why or None). Then the dead marks go.
-    ⚠ A process killed between the claim and its answer loses that ONE warning; the claimed file is swept later."""
+    """(when this agent's newest compaction began, None) if it left a live mark, else (None, why or None). Its marks and the
+    dead ones are gone then. What is lost when: THE MARK, in the module's docstring."""
     dfd, why = open_dir(home, (*SESSIONS_REL.split("/"), MARKS), create=False)
     if dfd is None:
         return None, None if "does not exist" in why else why
-    began = None
     try:
-        try:
-            claim, began = claim_mark(dfd, mark_name(session_id, agent), now)
-            os.unlink(claim, dir_fd=dfd)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            return began, f"the mark cannot be removed ({exc.strerror or exc})"
-        return began, sweep(dfd, now)
+        return remove_marks(dfd, now, mark_owner(session_id, agent))
     finally:
         os.close(dfd)
 
@@ -2591,7 +2583,8 @@ def _self_test_body() -> int:
         marks = one / SESSIONS_REL / ".marks"
 
         def left_marks():
-            return sorted(p.name for p in marks.iterdir()) if marks.is_dir() else []
+            """Whose marks are there: each name without the part that makes it a file of its own."""
+            return sorted(p.name.partition("+")[0] for p in marks.iterdir()) if marks.is_dir() else []
 
         def told(out_):
             """(the event named, the text) of a PostToolUse answer; None when nothing at all was printed."""
@@ -2715,29 +2708,122 @@ def _self_test_body() -> int:
         case("⭐ #1106 r1: another agent's STALE mark replaced by a fresh one between the read and the removal: the fresh one "
              "stays, and its owner is told", (left_marks(), bool(told(hook("--warn", one, "S-oth", fresh + 2)))), (["S-oth"], True))
 
-        # The same, and its owner leaves a THIRD one after the claim. Then: a dead mark another call takes first.
-        def after_claim(real, *a_):
-            got = real(*a_)
-            leave_mark(one, "S-oth", None, fresh + 5)
-            return got
-        clear_marks()
-        leave_mark(one, "S-oth", None, 20000.0)
-        _, newer_err = swapped("claim_mark", lambda real, d_, name, now_: (after_claim if name == "S-oth" else lambda r_, *a_: r_(*a_))(
-            real, d_, name, now_), lambda: swapped("read_in", at_read(20000.0, ("S-oth", None, fresh)),
-                                                   lambda: hook2("--warn", one, "S-me", fresh + 1)))
-        newest = json.loads((marks / "S-oth").read_text())["epoch"]
-        clear_marks()
-        for n in ("S-d1", "S-d2"):
-            leave_mark(one, n, None, 20000.0)
-            (marks / n).write_text("")
+        def stepped(n, act, go, armed=lambda: True):
+            """Run `go()`, calling `act()` before its `n`-th and every later change of a file in the captures' folders, counted
+            once `armed()`. An `act` that raises KeyboardInterrupt is a process killed there. Whether it got that far."""
+            steps, real = [0], {f_: getattr(os, f_) for f_ in ("open", "link", "replace", "unlink")}
 
-        def beaten(real, d_, name, now_):
-            if name.startswith("S-d"):
-                (marks / name).unlink()
-            return real(d_, name, now_)
-        _, beaten_err = swapped("claim_mark", beaten, lambda: hook2("--warn", one, "S-me", 20000.0))
-        case("#1106 r1: giving a mark back never replaces a newer one, and a dead mark another call took first is no failure",
-             (newest, newer_err, left_marks(), beaten_err), (fresh + 5, "", [], ""))
+            def step(f_):
+                def do(*a_, **k_):
+                    inside = k_.get("dir_fd") is not None or k_.get("src_dir_fd") is not None
+                    if inside and (f_ != "open" or a_[1] & os.O_CREAT) and armed():
+                        steps[0] += 1
+                        if steps[0] >= n:
+                            act()
+                    return real[f_](*a_, **k_)
+                return do
+            for f_ in real:
+                setattr(os, f_, step(f_))
+            try:
+                go()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                for f_, was in real.items():
+                    setattr(os, f_, was)
+            return steps[0] >= n
+
+        def die():   # a dead process takes no later step either, a clean-up included
+            raise KeyboardInterrupt
+
+        def during_cleanup(n, killed):
+            """Another agent's call has read S-oth's old mark, and S-oth leaves a fresh one. Before the call's `n`-th step after
+            that, S-oth makes a tool call, or the cleaning process is killed. (what S-oth is told then, and later; got that far)"""
+            clear_marks()
+            leave_mark(one, "S-oth", None, 20000.0)
+            left, heard = [], []
+
+            def reader(real, dfd_, name, *a_):
+                got = real(dfd_, name, *a_)
+                if not left and "20000.0" in (got[0] or ""):
+                    left.append("being left")
+                    leave_mark(one, "S-oth", None, fresh)
+                    left.append("left")
+                return got
+
+            def owner_calls():
+                if not heard:
+                    heard.append("calling")
+                    heard[0] = bool(told(hook("--warn", one, "S-oth", fresh + 2)))
+            got_there = stepped(n, die if killed else owner_calls, lambda: swapped(
+                "read_in", reader, lambda: hook("--warn", one, "S-me", fresh + 1)), lambda: len(left) == 2)
+            return heard, bool(told(hook("--warn", one, "S-oth", fresh + 3))), got_there
+
+        def each_step(run):
+            """`run(n)` for n = 1, 2, ... up to the first that says (its last value) that the step was not reached: that one is
+            the undisturbed run, and it is kept."""
+            out_ = []
+            while len(out_) < 60 and (not out_ or out_[-1][-1]):
+                out_.append(run(len(out_) + 1))
+            return [r_[:-1] for r_ in out_]
+        by_owner, by_kill = (each_step(lambda n: during_cleanup(n, k)) for k in (False, True))
+        case("⭐ #1106 r2: a fresh mark left after another agent's cleanup read the old one is told to its owner AT ONCE, before "
+             "whichever later step of the cleanup the owner calls",
+             (len(by_owner) > 1, [x for x in by_owner[:-1] if x != ([True], False)], by_owner[-1]), (True, [], ([], True)))
+        case("⭐ #1106 r2: a cleanup killed before ANY of its later steps does not take that fresh mark from its owner",
+             (len(by_kill) > 1, [x for x in by_kill if x != ([], True)]), (True, []))
+
+        def both_call(n):
+            """Two calls of one agent at once: the second before the `n`-th step of the first."""
+            clear_marks()
+            leave_mark(one, "S-both", None, 20000.0)
+            outs = []
+
+            def second_call():
+                if not outs:
+                    outs.append(None)
+                    outs[0] = hook2("--warn", one, "S-both", 20002.0)
+            got_there = stepped(n, second_call, lambda: outs.append(hook2("--warn", one, "S-both", 20001.0)))
+            return sum(bool(o_[0]) for o_ in outs), "".join(o_[1] for o_ in outs), left_marks(), got_there
+        at_once = each_step(both_call)
+        case("⭐ #1106 r2: of two calls of one agent at once exactly ONE tells, and the mark the other took is no failure",
+             (len(at_once) > 1, [x for x in at_once if x != (1, "", [])]), (True, []))
+        clear_marks()
+        for at_, whose in ((20000.0, ("S-two", None)), (20120.0, ("S-two", None)), (20060.0, ("S-two", None)),
+                           (20300.0, ("S-two", "aq1")), (20300.0, ("S-two-b", None))):
+            leave_mark(one, *whose, at_)
+        (marks / "S-two").write_text(json.dumps({"epoch": 20030.0}))   # the older form: one name for each agent
+        (marks / "S-gone").write_text(json.dumps({"epoch": 20300.0 - STALE_AFTER}))
+        before_two = left_marks()
+        two = [told(hook("--warn", one, "S-two", 20300.0 + k)) for k in (0, 1)]
+        case("⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's, one of the older form too, and tells once, "
+             "with the time of the newest; the marks of a subagent and of a session whose id begins the same stay",
+             (before_two, f"since {time.strftime('%H:%M', time.localtime(20120.0))}" in (two[0] or ("", ""))[1], two[1], left_marks()),
+             (["S-gone"] + ["S-two"] * 4 + ["S-two-b", "S-two.aq1"], True, None, ["S-two-b", "S-two.aq1"]))
+        clear_marks()
+        leave_mark(one, "S-two", None, 20000.0)
+        (marks / "A-folder").mkdir()   # listed first below, and `unlink` refuses it
+        real_list = os.listdir
+
+        def no_list(_):
+            raise OSError(5, "Input/output error")
+        try:
+            os.listdir = lambda d_: sorted(real_list(d_))
+            beside = hook2("--warn", one, "S-two", 20001.0)
+            os.listdir = no_list
+            unlisted = hook2("--warn", one, "S-two", 20001.0)
+        finally:
+            os.listdir = real_list
+        case("#1106 r2: a mark that cannot be removed does not keep the next one from being told; marks that cannot be listed are "
+             "said, and that is no crash",
+             (bool(told(beside[0])), "the mark cannot be removed" in beside[1], unlisted[0], "the marks cannot be listed" in unlisted[1]),
+             (True, True, "", True))
+        clear_marks()
+        leave_mark(one, "S-late", None, 20005.0)
+        hook("--warn", one, "S-me", 20000.0)
+        case("⭐ #1106 r2: a mark left while a hook that began a few seconds EARLIER was running is live for that hook: another "
+             "agent's does not remove it, its owner's tells", (left_marks(), bool(told(hook("--warn", one, "S-late", 20000.0)))),
+             (["S-late"], True))
         clear_marks()
         (marks / "S-future").write_text(json.dumps({"epoch": 20100.0}))
         (marks / "S-empty").write_text("")
@@ -2756,7 +2842,7 @@ def _self_test_body() -> int:
         hook("--snapshot", one, "S-next", fresh, child=dies, trigger="auto")
         case("#1106 r1: a compaction that leaves its own mark removes the dead ones, so they do not wait for a call that starts "
              "Python; another project's marks are not its own to remove",
-             (left_marks(), os.listdir(elsewhere / marks.relative_to(one))), (["S-next"], ["S-dead.a1"]))
+             (left_marks(), len(os.listdir(elsewhere / marks.relative_to(one)))), (["S-next"], 1))
         clear_marks()
         hook("--snapshot", one, "S-stuck", 20000.0, trigger="auto")
         os.chmod(marks, 0o500)
@@ -2788,27 +2874,8 @@ def _self_test_body() -> int:
             """The restore's text after a hook whose process dies at its `n`-th step, and whether it got that far."""
             shutil.rmtree(kill_dir)
             shutil.copytree(good_state, kill_dir)
-            steps, real = [0], {f_: getattr(os, f_) for f_ in ("open", "link", "replace", "unlink")}
-
-            def step(f_):
-                def do(*a_, **k_):
-                    inside = k_.get("dir_fd") is not None or k_.get("src_dir_fd") is not None
-                    if inside and (f_ != "open" or a_[1] & os.O_CREAT):
-                        steps[0] += 1
-                        if steps[0] >= n:   # a dead process takes no later step either, a clean-up included
-                            raise KeyboardInterrupt
-                    return real[f_](*a_, **k_)
-                return do
-            for f_ in real:
-                setattr(os, f_, step(f_))
-            try:
-                hook("--snapshot", one, "S-kill", 20100.0, child=dies, trigger="auto")
-            except KeyboardInterrupt:
-                pass
-            finally:
-                for f_, was in real.items():
-                    setattr(os, f_, was)
-            return "trigger manual" in hook("--print", one, "S-kill", 20110.0), steps[0] >= n
+            reached = stepped(n, die, lambda: hook("--snapshot", one, "S-kill", 20100.0, child=dies, trigger="auto"))
+            return "trigger manual" in hook("--print", one, "S-kill", 20110.0), reached
         lost_at, n = [], 1
         while n < 60:
             shown_, reached = killed_at(n)
@@ -2883,15 +2950,18 @@ def _self_test_body() -> int:
                     if (here.parent / sub / n).exists():
                         shutil.copy(here.parent / sub / n, w / sub / n)
 
-        def warn_hook(w, payload_):
+        hook_err = [""]
+
+        def warn_hook(w, payload_):   # /bin/bash: on the project's Mac that is 3.2, the oldest one the hook must run under
             rec.unlink(missing_ok=True)
-            r_ = subprocess.run(["bash", str(w / ".claude" / "hooks" / "compaction-warn.sh")], input=payload_, cwd=w,
+            r_ = subprocess.run(["/bin/bash", str(w / ".claude" / "hooks" / "compaction-warn.sh")], input=payload_, cwd=w,
                                 capture_output=True, text=True, timeout=60, env={**os.environ, "PATH": f"{rec_bin}:{os.environ['PATH']}"})
+            hook_err[0] = r_.stderr
             return r_.returncode, rec.exists(), r_.stdout
         quiet_runs = [warn_hook(w, json.dumps({"session_id": "S-sh"})) for w in (one, wa)]
         marks.mkdir(parents=True)
         empty_dir = warn_hook(wa, "{}")
-        (marks / "S-sh").write_text(json.dumps({"epoch": time.time()}))
+        leave_mark(one, "S-sh", None, time.time())
         loud = warn_hook(wa, json.dumps({"session_id": "S-sh"}))
         # Each clause of the shell filter, weakened in a copy of the hook, must change what the runs above saw. (The
         # mutation harness mutates a script with its own self-test, never a hook, so the weakenings are made here.)
@@ -2906,7 +2976,7 @@ def _self_test_body() -> int:
             hook_file.write_text(whole_hook.replace(old, new) if old else whole_hook, encoding="utf-8")
             clear_marks()
             for n_ in names:
-                (marks / n_).write_text(json.dumps({"epoch": time.time()}))
+                leave_mark(one, *(n_.split(".") + [None])[:2], time.time())
             for n_ in dangling:
                 (marks / n_).symlink_to("nowhere")
             try:
@@ -2924,7 +2994,7 @@ def _self_test_body() -> int:
              ((False, False), (True, False), (False, False)))
         clear_marks()
         rest = [subprocess.run(["bash", "-c", '"$0"; cat', str(hook_file)], input=me, capture_output=True, text=True, timeout=30).stdout]
-        (marks / "S-other").write_text(json.dumps({"epoch": time.time()}))
+        leave_mark(one, "S-other", None, time.time())
         rest.append(subprocess.run(["bash", "-c", '"$0"; cat', str(hook_file)], input=me, capture_output=True, text=True, timeout=30).stdout)
         case("#1106 r1: with no mark the hook does not even read the payload", rest, [me, ""])
         case("⭐ #1106 r1: the hook looks at EVERY mark: one that cannot be read, listed first, does not hide the agent's own after "
@@ -2935,6 +3005,18 @@ def _self_test_body() -> int:
              [filtered(*x) for x in ((["S-other"], me), (["S-sh.aq2"], sub_me), (["S-sh.aq1"], me), (["S-sh"], me),
                                      (["S-other", "S-sh.aq1"], sub_me), (["S-sh"], sub_me))],
              [(False, False), (False, False), (False, False), (True, True), (True, True), (True, False)])
+        long_me, whose = json.dumps({"session_id": "S-sh2"}), '  n="${n%%+*}"'
+        case("⭐ #1106 r2: the hook reads the ids without the part that makes each mark a file of its own; a mark of a session whose id "
+             "is LONGER than the caller's starts no Python, one whose id begins the caller's does and is not told",
+             [filtered(["S-sh"], me, whose, "  :"), filtered(["S-sh2"], me), filtered(["S-sh"], long_me)],
+             [(False, False), (False, False), (True, False)])
+        nul, nul_line = me + "\0garbage", 'if IFS= read -r -d \'\' -t 2 payload; then'
+        nul_runs = []
+        for x in ((), (nul_line, "IFS= read -r -d '' -t 2 payload\nif false; then")):
+            nul_runs.append((filtered(["S-sh"], nul, *x), hook_err[0].count("\n"), "NUL" in hook_err[0], left_marks()))
+        case("⭐ #1106 r2: a payload with a NUL byte is not acted on: no Python, nothing on stdout, one line on stderr, the mark "
+             "stays; without that clause what stands before the NUL uses the mark up",
+             nul_runs, [((False, False), 1, True, ["S-sh"]), ((True, True), 0, False, [])])
         escaped, partial = '{"session_id":"\\u0053-sh"}', '{"session_id":'
         case("⭐ #1106 r1: Python starts when the hook cannot PROVE the mark is another's: an id written with a JSON escape, a "
              "payload that is not complete; each clause weakened, it does not",

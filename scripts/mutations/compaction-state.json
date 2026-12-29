@@ -1473,8 +1473,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "            os.unlink(claim, dir_fd=dfd)\n        except FileNotFoundError:\n            pass",
-        "            os.replace(claim, mark_name(session_id, agent), src_dir_fd=dfd, dst_dir_fd=dfd)\n        except FileNotFoundError:\n            pass"
+        "            os.unlink(name, dir_fd=dfd)\n        except FileNotFoundError:",
+        "            if name.partition(OWNER_END)[0] != mine:\n                os.unlink(name, dir_fd=dfd)\n        except FileNotFoundError:"
       ]
     ],
     "expect": [
@@ -1486,8 +1486,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "claim_mark(dfd, mark_name(session_id, agent), now)",
-        "claim_mark(dfd, mark_name(session_id, None), now)"
+        "remove_marks(dfd, now, mark_owner(session_id, agent))",
+        "remove_marks(dfd, now, mark_owner(session_id, None))"
       ]
     ],
     "expect": [
@@ -1512,8 +1512,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "0 <= now - at < STALE_AFTER",
-        "0 <= now - at"
+        "<= now - at < STALE_AFTER",
+        "<= now - at"
       ]
     ],
     "expect": [
@@ -1677,68 +1677,16 @@
     ]
   },
   {
-    "name": "#1106 r1: the mark is read before it is claimed, so one left between is lost",
+    "name": "#1106 r2: a mark another call took first is a failure",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    os.replace(name, claim, src_dir_fd=dfd, dst_dir_fd=dfd)\n    return claim, live_since(dfd, claim, now)",
-        "    at = live_since(dfd, name, now)\n    os.replace(name, claim, src_dir_fd=dfd, dst_dir_fd=dfd)\n    return claim, at"
+        "        except FileNotFoundError:   # another call took it\n            continue",
+        "        except NotImplementedError:   # another call took it\n            continue"
       ]
     ],
     "expect": [
-      "⭐ #1106 r1: a mark left BETWEEN the read and the removal survives, and is told at the next call"
-    ]
-  },
-  {
-    "name": "#1106 r1: a fresh mark claimed by the sweep is not given back",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "                if at is not None:   # its agent",
-        "                if False:   # its agent"
-      ]
-    ],
-    "expect": [
-      "⭐ #1106 r1: another agent's STALE mark replaced by a fresh one between the read and the removal: the fresh one stays, and its owner is told"
-    ]
-  },
-  {
-    "name": "#1106 r1: a mark given back replaces a newer one",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "os.link(claim, name, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)",
-        "os.replace(claim, name, src_dir_fd=dfd, dst_dir_fd=dfd)"
-      ]
-    ],
-    "expect": [
-      "#1106 r1: giving a mark back never replaces a newer one, and a dead mark another call took first is no failure"
-    ]
-  },
-  {
-    "name": "#1106 r1: a newer mark at the give-back is a failure",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "                    except FileExistsError:   # and yet",
-        "                    except NotImplementedError:   # and yet"
-      ]
-    ],
-    "expect": [
-      "#1106 r1: giving a mark back never replaces a newer one, and a dead mark another call took first is no failure"
-    ]
-  },
-  {
-    "name": "#1106 r1: a dead mark another call took first is a failure",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "            except FileNotFoundError:   # another call took it",
-        "            except NotImplementedError:   # another call took it"
-      ]
-    ],
-    "expect": [
-      "#1106 r1: giving a mark back never replaces a newer one, and a dead mark another call took first is no failure"
+      "⭐ #1106 r2: of two calls of one agent at once exactly ONE tells, and the mark the other took is no failure"
     ]
   },
   {
@@ -1746,8 +1694,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    return at if isinstance(at, (int, float)) and 0 <= now - at < STALE_AFTER else None",
-        "    return at if isinstance(at, (int, float)) and now - at < STALE_AFTER else None"
+        "-CLOCK_SLACK <= now - at < STALE_AFTER",
+        "now - at < STALE_AFTER"
       ]
     ],
     "expect": [
@@ -1772,8 +1720,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "st_mtime >= STALE_AFTER:",
-        "st_mtime >= 0:"
+        "st_mtime < STALE_AFTER",
+        "st_mtime < 0"
       ]
     ],
     "expect": [
@@ -1781,12 +1729,12 @@
     ]
   },
   {
-    "name": "#1106 r1: a temporary or claimed file of a dead process stays for ever",
+    "name": "#1106 r1: a temporary file of a dead process stays for ever",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "                        os.unlink(name, dir_fd=dfd)\n                    continue",
-        "                        pass\n                    continue"
+        "at, keep = None, now - os.stat(name, dir_fd=dfd, follow_symlinks=False).st_mtime < STALE_AFTER",
+        "at, keep = None, True"
       ]
     ],
     "expect": [
@@ -1798,7 +1746,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        sweep(dfd, now)   # here too",
+        "        remove_marks(dfd, now)   # here too",
         "        pass   # here too"
       ]
     ],
@@ -1843,6 +1791,97 @@
     ],
     "expect": [
       "⭐ #1106 r1: under --warn a failure goes to stderr and stdout stays empty (a payload too deep to parse, a step that raises)"
+    ]
+  },
+  {
+    "name": "#1106 r2: a mark has the one name of its owner again, so a new one is replaced and removed with the old",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{OWNER_END}{os.urandom(8).hex()}",
+        "{OWNER_END}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: a fresh mark left after another agent's cleanup read the old one is told to its owner AT ONCE, before whichever later step of the cleanup the owner calls"
+    ]
+  },
+  {
+    "name": "#1106 r2: a mark another call took first is told a second time",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            continue\n        except OSError as exc:\n            why =",
+        "            pass\n        except OSError as exc:\n            why ="
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: of two calls of one agent at once exactly ONE tells, and the mark the other took is no failure"
+    ]
+  },
+  {
+    "name": "#1106 r2: the oldest of an agent's marks gives the time",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "max(began, at)",
+        "min(began, at)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's, one of the older form too, and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
+    ]
+  },
+  {
+    "name": "#1106 r2: a session takes the marks of every owner whose id begins with its own",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "keep = at is not None and name.partition(OWNER_END)[0] != mine",
+        "keep = at is not None and not name.startswith(mine or \"+\")"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's, one of the older form too, and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
+    ]
+  },
+  {
+    "name": "#1106 r2: a mark a few seconds ahead of the hook's clock is dead",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "-CLOCK_SLACK <= now - at",
+        "0 <= now - at"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: a mark left while a hook that began a few seconds EARLIER was running is live for that hook: another agent's does not remove it, its owner's tells"
+    ]
+  },
+  {
+    "name": "#1106 r2: one mark that cannot be removed ends the walk",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "({exc.strerror or exc})\"\n            continue",
+        "({exc.strerror or exc})\"\n            break"
+      ]
+    ],
+    "expect": [
+      "#1106 r2: a mark that cannot be removed does not keep the next one from being told; marks that cannot be listed are said, and that is no crash"
+    ]
+  },
+  {
+    "name": "#1106 r2: a folder of marks that cannot be listed is not said",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return None, f\"the marks cannot be listed ({exc.strerror or exc})\"",
+        "        return None, None"
+      ]
+    ],
+    "expect": [
+      "#1106 r2: a mark that cannot be removed does not keep the next one from being told; marks that cannot be listed are said, and that is no crash"
     ]
   }
 ]
