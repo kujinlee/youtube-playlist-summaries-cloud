@@ -416,7 +416,7 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                                "wave_tree.src"),
     # backlog #625 (2026-11-13): the Ask answerer, pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source: 85 keys; two are EXEMPT as table loops, every other one is varied.
-    # ⟳ 2026-12-29 backlog #1116: 117, re-DERIVED: the run reads a clean copy (`clean_copy`, `without_copy`, `*.copy`).
+    # ⟳ 2026-12-29 backlog #1116: 118, re-DERIVED: the run reads a clean copy (`clean_copy`, `without_copy`, `*.copy`).
     "ask_answerer.py": ("acknowledge_death.root", "answer_block.body_html", "answer_block.passed_on",
                         "answer_block.qid", "answer_block.question", "answer_block.stamp", "answer_block.when",
                         "answer_one.caps", "answer_one.deps", "answer_one.q", "answer_one.root",
@@ -432,7 +432,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                         "panel_html.now", "panel_html.rel", "panel_html.root", "panel_lines.body",
                         "panel_lines.died", "panel_lines.items", "panel_lines.now", "panel_lines.running",
                         "panel_rev.rel", "panel_rev.root", "parse_questions.text", "parse_reply.text",
-                        "parse_result.rc", "parse_result.stderr", "parse_result.stdout", "pending.root",
+                        "parse_result.clean", "parse_result.rc", "parse_result.stderr", "parse_result.stdout",
+                        "pending.root",
                         "pid_alive.pid", "read_inbox.root", "read_ledger.root", "read_questions.root",
                         "read_settings.copy", "regenerated_by.fragment", "regenerated_head.generator",
                         "regenerated_head.title", "regenerated_mark.generator", "render_answer.text",

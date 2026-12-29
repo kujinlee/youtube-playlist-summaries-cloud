@@ -1359,14 +1359,16 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "parse_result(without_copy(out or \"\", copy, temp)",
-        "parse_result((out or \"\")"
+        "    text = clean(d[\"result\"]) if",
+        "    text = d[\"result\"] if"
       ]
     ],
     "expect": [
+      "result: `clean` changes the text of an answer, and none is given means as it came",
       "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's",
       "backlog #1116 K13: nor does the reason of a run that failed",
-      "backlog #1116 K13: a failed result: the copy's path is taken out before the reason is cut, so no part of it stays"
+      "backlog #1116 K13: a failed result: the copy's path is taken out before the reason is cut, so no part of it stays",
+      "backlog #1116 K13: the copy's path written with JSON escapes is taken out of an answer and of a failed reason"
     ]
   },
   {
@@ -1374,8 +1376,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "                       without_copy(err or \"\", copy, temp))",
-        "                       err or \"\")"
+        "clean(stderr.strip() or stdout.strip())[:300]",
+        "(stderr.strip() or stdout.strip())[:300]"
       ]
     ],
     "expect": "backlog #1116 K13: no result: the copy's path is taken out before the reason is cut, so no part of it stays"
@@ -1470,7 +1472,10 @@
         "r\"(/|)\""
       ]
     ],
-    "expect": "backlog #1116 K13: a longer name that begins with the copy's stays as it is"
+    "expect": [
+      "backlog #1116 K13: a longer name that begins with the copy's stays as it is",
+      "backlog #1116 K13: the copy's path and then an escaped digit is a longer name, and stays"
+    ]
   },
   {
     "name": "backlog #1116: the copy's path before a full stop is left in the answer",
@@ -1496,5 +1501,49 @@
       ]
     ],
     "expect": "backlog #1116: the stamp says what is without uncommitted changes, and what was read as it was on disk"
+  },
+  {
+    "name": "backlog #1116: the copy's path is taken out before the output is parsed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "parse_result(out or \"\", -9",
+        "parse_result(without_copy(out or \"\", copy, temp), -9"
+      ]
+    ],
+    "expect": [
+      "backlog #1116 K13: the copy's path, a slash and then a result object is no result and is unmeasured, also when the run is killed",
+      "backlog #1116 K13: the copy's path and then an escaped digit is a longer name, and stays"
+    ]
+  },
+  {
+    "name": "backlog #1116: what a run without a result printed is cut before the copy's path is taken out",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "clean(stderr.strip() or stdout.strip())[:300]",
+        "clean((stderr.strip() or stdout.strip())[:300])"
+      ]
+    ],
+    "expect": "backlog #1116 K13: no result: the copy's path is taken out before the reason is cut, so no part of it stays"
+  },
+  {
+    "name": "backlog #1116: a failed result's text is cut before the copy's path is taken out",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "    text = clean(d[\"result\"]) if",
+        "    text = d[\"result\"] if"
+      ],
+      [
+        "{text.strip()[:200]}",
+        "{clean(text.strip()[:200])}"
+      ],
+      [
+        "Run(True, text, \"\"",
+        "Run(True, clean(text), \"\""
+      ]
+    ],
+    "expect": "backlog #1116 K13: a failed result: the copy's path is taken out before the reason is cut, so no part of it stays"
   }
 ]

@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 190 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 194 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -435,15 +435,16 @@ def headless_argv(binary: str, caps: Caps, model: str, copy: str) -> list[str]:
             "--settings", read_settings(copy)]
 
 
-def parse_result(stdout: str, rc: int, stderr: str = "") -> Run:
+def parse_result(stdout: str, rc: int, stderr: str = "", clean: Callable[[str], str] = lambda text: text) -> Run:
     """PURE. `claude -p --output-format json`'s one result object -> Run. Anything but a `success` result
-    carrying text is a FAILURE that names what came back; tokens are counted either way."""
+    carrying text is a FAILURE that names what came back; tokens are counted either way. The output is parsed as it
+    came; `clean` then changes the text it said, before a reason is cut: a cut could leave a part of a path."""
     try:
         d = json.loads(stdout)
     except json.JSONDecodeError:
         d = None
     if not isinstance(d, dict) or d.get("type") != "result":
-        said = (stderr.strip() or stdout.strip())[:300] or "nothing"
+        said = clean(stderr.strip() or stdout.strip())[:300] or "nothing"
         return Run(False, "", f"the headless run printed no result (exit {rc}): {said}", 0, 0, "", 0.0,
                    unmeasured=True)
     usage = d.get("usage") if isinstance(d.get("usage"), dict) else {}
@@ -454,7 +455,7 @@ def parse_result(stdout: str, rc: int, stderr: str = "") -> Run:
     used = d.get("modelUsage") if isinstance(d.get("modelUsage"), dict) else {}
     model = ", ".join(sorted(str(k) for k in used)) or ""
     cost = d.get("total_cost_usd") if isinstance(d.get("total_cost_usd"), (int, float)) else 0.0
-    text = d.get("result") if isinstance(d.get("result"), str) else ""
+    text = clean(d["result"]) if isinstance(d.get("result"), str) else ""
     denied = len(d["permission_denials"]) if isinstance(d.get("permission_denials"), list) else 0
     if d.get("is_error") or d.get("subtype") != "success":
         why = f"the headless run ended as {str(d.get('subtype'))[:60]!r} (exit {rc})"
@@ -492,10 +493,9 @@ def run_headless(prompt: str, caps: Caps, *, binary: str, model: str, cwd: pathl
     except BaseException:
         _kill_group(p)
         raise
-    # the copy's path goes out HERE, before `parse_result` cuts a reason: a cut inside the path would leave a part of it
     temp = tempfile.gettempdir()
-    run = parse_result(without_copy(out or "", copy, temp), -9 if killed else p.returncode,
-                       without_copy(err or "", copy, temp))
+    run = parse_result(out or "", -9 if killed else p.returncode, err or "",
+                       lambda text: without_copy(text, copy, temp))
     if killed:
         return Run(False, "", f"the headless run was killed after {caps.timeout_s} s (the per-question limit)",
                    run.tokens, run.turns, run.model, run.cost_usd, unmeasured=run.unmeasured)
@@ -722,8 +722,9 @@ def remove_copies() -> None:
 
 def without_copy(text: str, copy: str, temp: str) -> str:
     """PURE. `text` with the clean copy's path taken out, so that a file is named as the repository names it. The copy
-    is spelled by its real path, through `temp` (the temporary folder as given), or without macOS's `/private`. A longer name that begins with it is
-    another file's, and stays; a full stop belongs to the name only when a letter or digit follows it."""
+    is spelled by its real path, through `temp` (the temporary folder as given), or without macOS's `/private`. A longer
+    name that begins with it is another file's, and stays. These go on a name: a letter, a digit, `_`, `-`, and a full stop
+    before a letter, a digit or `_`. Before any other character, `~` and `:` too, the path is taken out."""
     for path in sorted({copy, f"{temp}/{os.path.basename(copy)}", copy.removeprefix("/private")}, key=len, reverse=True):
         text = re.sub(re.escape(path) + r"(/|(?![\w-]|\.\w))", lambda m: "" if m[1] else "the repository", text)
     return text
@@ -1933,6 +1934,9 @@ sys.exit(mode.get("rc", 0))
                (False, "the headless run printed no result (exit 0):", 0),
                (False, "the headless run printed no result (exit 0):", 0),
                (False, "the headless run printed no result (exit 0):", 0)])
+        check("result: `clean` changes the text of an answer, and none is given means as it came",
+              [parse_result(result("Ab cd"), 0).text] + [parse_result(result("Ab cd"), 0, clean=f).text for f in (str.upper, str.title)],
+              ["Ab cd", "AB CD", "Ab Cd"])
         check("reply: the KIND line decides, is never part of the answer, and a missing one means a question",
               [parse_reply(t) for t in ("KIND: instruction\n\nMerge PR 5.", "KIND: question\nBecause.",
                                         "kind:  Instruction \nDo it.", "Because KIND: instruction is a label.",
@@ -2546,14 +2550,14 @@ sys.exit(mode.get("rc", 0))
         except OSError:
             holds = False
 
-        def letter_case() -> tuple[object, ...]:
-            got, out = copied(strange, twice)
-            same = [v for n, v in got.items() if n.lower() == "same.txt"]
-            return (got.get("twin"), {b"first\n", b"second\n"} >= set(same), got.get("caf\udce9"),
-                    out - (2 - len(same)) - 1)     # left out besides one of the twins and a second Same.txt
+        (temp / "Same.txt").touch()            # and does it tell the two letter cases apart?
+        tells = not (temp / "same.txt").exists()
+        (temp / "Same.txt").unlink()
+        kept = {"Same.txt": b"first\n", "twin": b"one\n", **({"same.txt": b"second\n"} if tells else {}),
+                **({"caf\udce9": b"latin\n"} if holds else {})}
         case("backlog #1116 K8: two names that differ in letter case, one name twice, a name that is not UTF-8: each file "
-             "holds its own bytes, and what the disk cannot hold is counted", letter_case,
-             (b"one\n", True, b"latin\n" if holds else None, 0 if holds else 1))
+             "holds its own bytes, and what the disk cannot hold is counted", lambda: copied(strange, twice),
+             (kept, 5 - len(kept)))
 
         say(OK_REPLY)
         r = mk()
@@ -2727,11 +2731,15 @@ sys.exit(mode.get("rc", 0))
              lambda: sorted(copied(TINY)[0]), ["docs/a.md"])
         (TINY / ".claude" / "inflight.jsonl").rmdir()
         os.mkfifo(TINY / ".claude" / "inflight.jsonl")
-        late: list[int] = []                   # a writer after 10 s ends an open that waits for one: the suite cannot hang
-        writer = threading.Timer(10, lambda: late.append(os.open(TINY / ".claude" / "inflight.jsonl", os.O_RDWR | os.O_NONBLOCK)))
+        came, late = threading.Event(), []     # a writer after 10 s ends an open that waits for one: the suite cannot hang
+
+        def comes() -> None:
+            came.set()                         # BEFORE the open, which is what lets a waiting reader go on
+            late.append(os.open(TINY / ".claude" / "inflight.jsonl", os.O_RDWR | os.O_NONBLOCK))
+        writer = threading.Timer(10, comes)
         writer.start()
         case("backlog #1116 K12: a FIFO at the ledger's name is left out, and nothing waits for its writer",
-             lambda: (sorted(copied(TINY)[0]), late), (["docs/a.md"], []))
+             lambda: (sorted(copied(TINY)[0]), came.is_set()), (["docs/a.md"], False))
         writer.cancel()
         writer.join()
         for fd in late:
@@ -2781,6 +2789,27 @@ sys.exit(mode.get("rc", 0))
             answer_one(r, q, CAPS, DEPS)
             check(f"backlog #1116 K13: {label}: the copy's path is taken out before the reason is cut, so no part of it stays",
                   state(r, q.id).get("reason"), begins + before + "scripts/a.")
+
+        def printed(stdout: str, caps: Caps = CAPS, **how: object) -> Run:
+            say(stdout, **how)
+            return run_headless("p", caps, binary=str(fake), model="sonnet", cwd=td, copy="/t/ask-copy-1-a")
+
+        def both_ways(path: str) -> list[Run]:
+            """An answer and a failed run that name `path`, which is written in the JSON as it is given."""
+            return [printed(result("See PATH", **over).replace("PATH", path)) for over in ({}, {"is_error": True})]
+        check("backlog #1116 K13: the copy's path, a slash and then a result object is no result and is unmeasured, also when "
+              "the run is killed",
+              [(x.ok, x.tokens, x.unmeasured, x.reason[:43]) for x in (
+                  printed("@COPY@/" + OK_REPLY), printed("@COPY@/" + OK_REPLY, Caps(timeout_s=1), sleep=30, early=True))],
+              [(False, 0, True, "the headless run printed no result (exit 0)"),
+               (False, 0, True, "the headless run was killed after 1 s (the ")])
+        check("backlog #1116 K13: the copy's path written with JSON escapes is taken out of an answer and of a failed reason",
+              [(x.text, x.reason) for path in (r"\/t\/ask-copy-1-a\/a.py", r"/t/\u0061sk-copy-1-a/a.py") for x in both_ways(path)],
+              [("See a.py", ""), ("", "the headless run ended as 'success' (exit 0): See a.py")] * 2)
+        check("backlog #1116 K13: the copy's path and then an escaped digit is a longer name, and stays",
+              [(x.text, x.reason) for x in both_ways(r"/t/ask-copy-1-a\u0032/a.py")],
+              [("See /t/ask-copy-1-a2/a.py", ""),
+               ("", "the headless run ended as 'success' (exit 0): See /t/ask-copy-1-a2/a.py")])
         say(OK_REPLY)
 
         served = TINY / "docs" / "explainers"
