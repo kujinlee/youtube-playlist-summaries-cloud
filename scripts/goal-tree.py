@@ -17067,15 +17067,19 @@ def _self_test_cases(st, *, outside: dict) -> None:
                "(char 0))", f"  ⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
               ["AGENDA — EXPIRED 2026-12-18 02:00 (set 2026-12-17 20:00 · w1)", f"  ⚠ {_other1044('2026-12-16 09:00')}. {_how1044}"]])
         case("⛔ backlog #1044: the page says it under each of those headings too",
-             [_t20(lambda: _replay1044(_one1032, **kw))[4] for kw in ({"held": None}, {"edit": _older1044})],
+             [_t20(lambda: _replay1044(_one1032, **kw))[4][:2] for kw in ({"held": None}, {"edit": _older1044},
+                                                                       {"held": "not json\n"})],
              [["AGENDA — none recorded when this snapshot was taken",
                f"⚠ {_new1044.replace('2026-12-18 02:30', '2026-12-17 20:00')}. {_how1044}"],
-              ["AGENDA — not captured in this snapshot", f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"]])
+              ["AGENDA — not captured in this snapshot", f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
+              ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl line 1 is not an agenda record (Expecting value: line 1 column 1 "
+               "(char 0))", f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"]])
         _deep1044 = "[" * 200000 + "\n"      # json gives up on it with a RecursionError, which is no ValueError
         _torn1044 = [_t20(lambda: _replay1044(lg)) for lg in ("not json\n", _deep1044, None, "")]
         case("⛔ backlog #1044: an agenda log that is malformed, unreadable, absent or empty takes neither the print nor the page "
              "down, and each says it was not read or holds none, so a newer agenda may exist",
-             [(g[0], g[2][:1], re.sub(r" \(.*?\)+,", ",", g[2][1]), g[4][2] == g[2][1].strip()) for g in _torn1044],
+             [_t20(lambda g=g: (g[0], g[2][:1], re.sub(r" \(.*?\)+,", ",", g[2][1]), g[4][2] == g[2][1].strip()))
+              for g in _torn1044],
              [((0, 0), ["AGENDA — EXPIRED 2026-12-18 02:00 (set 2026-12-17 20:00 · w1)"], f"  ⚠ {w}, so a newer agenda may exist. "
                + _how1044, True) for w in ["the agenda log was NOT READ"] * 2 + ["the agenda log is missing or holds no agenda"] * 2])
         case("⛔ backlog #1044: with nothing newer the replay is as before: the snapshot's own agenda, one ticked since, and no "
