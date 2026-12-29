@@ -4557,6 +4557,7 @@ def _task2_cases(case) -> None:
     """Task 2: reading GitHub, and CANNOT RUN. Every `gh` answer comes from a fake `run`; one real child."""
     import os
     import tempfile
+    import select
     import threading
     import time
 
@@ -4624,45 +4625,48 @@ def _task2_cases(case) -> None:
     got = attempt(lambda: gh_prs(fake({"prs": FileNotFoundError(2, "No such file", "gh")})))
     case("T2 row 4: gh missing for the pull-request list is CannotRun", raised_cannot(got), True)
     with tempfile.TemporaryDirectory() as d:
-        pidfile, real, began = Path(d) / "pid", subprocess.Popen, []
+        # The child and the grandchild it forks each write one byte to `up`, keep it open, and wait for end-of-file on
+        # `life`. This process holds the only other end of each: end-of-file on `up` says both are dead, and when
+        # `life` closes, here or because this process died, both end. So there is no pid to find, poll or kill.
+        two = ("import os, select, sys\nos.fork()\nos.write(int(sys.argv[2]), b'u')\n"
+               "select.select([int(sys.argv[1])], [], [], 300)\n")
+        real, began, (life_r, life_w), (up_r, up_w) = subprocess.Popen, [], os.pipe(), os.pipe()
+        mine = [life_r, up_w, life_w, up_r]
+
+        def shut(*fds):
+            for fd in [f for f in fds if f in mine]:
+                mine.remove(fd)
+                os.close(fd)
+
+        def up(secs):
+            """The next byte of `up`, b"" at its end-of-file, None when `secs` pass first."""
+            return os.read(up_r, 1) if select.select([up_r], [], [], secs)[0] else None
 
         class Started(real):
-            """The real child, given its seconds once the grandchild's pid is written, however slowly `sh` starts."""
-            def communicate(self, input=None, timeout=None):
-                until = time.monotonic() + 60
-                while not began and time.monotonic() < until and not (pidfile.exists() and pidfile.read_text().strip()):
-                    time.sleep(0.02)
-                began.append(time.monotonic())
-                return super().communicate(input, timeout)
+            """The real child, given its seconds once it and its grandchild have written, however slowly they start."""
+            def __init__(self, *args, **kw):
+                try:
+                    super().__init__(*args, pass_fds=(life_r, up_w), **kw)
+                finally:
+                    shut(life_r, up_w)                          # or this process would keep `up` open itself
 
-        def alive(p):
-            try:
-                os.kill(p, 0)
-            except ProcessLookupError:
-                return False
-            except PermissionError:
-                return True
-            return True
+            def communicate(self, input=None, timeout=None):
+                if not began:
+                    began.extend([up(60) == b"u" and up(60) == b"u", time.monotonic()])
+                return super().communicate(input, timeout)
         subprocess.Popen = Started
         try:
-            got = attempt(lambda: deadline_run(1)(["sh", "-c", f"sleep 300 & echo $! > {pidfile}; wait"]))
+            got = attempt(lambda: deadline_run(1)([sys.executable, "-c", two, str(life_r), str(up_w)]))
+            took = time.monotonic() - began[1] if began else None
+            dead = up(60) == b""                                # BEFORE `life` closes; far less than their 300 s
         finally:
-            # Before any case reports, and whatever the call raised: a failing case may end the run.
             subprocess.Popen = real
-            took = time.monotonic() - began[0] if began else None
-            text = pidfile.read_text().strip() if pidfile.exists() else ""
-            pid = int(text) if text else None
-            end = time.monotonic() + 60                         # far less than the 300 s it would sleep
-            while pid is not None and alive(pid) and time.monotonic() < end:
-                time.sleep(0.05)                                # a killed grandchild is reaped by init
-            left = pid is not None and alive(pid)
-            if left:
-                os.kill(pid, signal.SIGKILL)                    # never leave the case's own grandchild behind
+            shut(*list(mine))                                   # `life` closes: whatever the gate left ends now
         case("T2 row 4: a real child past a 1-second deadline is CannotRun",
              raised_cannot(got, "deadline"), True)
         case("T2 row 4: the deadline returned within a few seconds, not the child's 300",
              took is not None and took < 5, True)
-        case("T2 row 4: the sleeping grandchild is dead afterwards", pid is not None and not left, True)
+        case("T2 row 4: the sleeping grandchild is dead afterwards", (began[:1], dead), ([True], True))
         case("T2 row 4: a real child within the deadline answers (rc, stdout, stderr)",
              attempt(lambda: deadline_run(5)(["sh", "-c", "echo out; echo err >&2; exit 3"])), (3, "out\n", "err\n"))
         case("T2 row 4: a missing executable through the real runner is CannotRun",

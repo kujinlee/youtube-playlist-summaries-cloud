@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shared chrome for the generated pages: theme control, generated-at stamp, refresh.
 
-    python3 scripts/page_chrome.py --self-test          # 243 cases
+    python3 scripts/page_chrome.py --self-test          # 244 cases
 
 Backlog #76 and #77. Before this module, five generated pages each styled
 `prefers-color-scheme` and **none had a control**, so every page followed the OS and
@@ -1282,6 +1282,12 @@ def place_bar(markup: str, bar: str) -> str:
     if gt < 0:
         return bar + "\n" + markup
     return markup[:gt + 1] + "\n" + bar + markup[gt + 1:]
+
+
+def home_path(text: str) -> pathlib.Path:
+    """The path given to an option of a page generator, a leading `~` being the home folder: a shell leaves the one in
+    `--out=~/x.html` as it is."""
+    return pathlib.Path(os.path.expanduser(text))
 
 
 def provenance(now: str, root: pathlib.Path) -> str:
@@ -2837,6 +2843,16 @@ console.log(JSON.stringify(REP));
                 return True
             return False
         case("a colour that is not hex is refused, never measured", _not_hex("red"), True)
+
+        def _homes(home: str) -> list[str]:
+            saved = os.environ.get("HOME")
+            os.environ["HOME"] = home
+            try:
+                return [str(p) for p in (home_path("~/a.html"), home_path("/b/~/c.html"), home_path("d.html"))]
+            finally:
+                os.environ.pop("HOME") if saved is None else os.environ.update(HOME=saved)
+        case("home_path: a leading ~ is the home folder of the moment, and any other path stays as given",
+             [_homes("/h1"), _homes("/h2")], [[f"/h{n}/a.html", "/b/~/c.html", "d.html"] for n in (1, 2)])
 
 
     _ran_to_end("the suite runs to completion without raising", _body)

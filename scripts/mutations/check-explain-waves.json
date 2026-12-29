@@ -3974,5 +3974,71 @@
       ]
     ],
     "expect": "explain wave 3: a source that only repeats a port already handed out ends these runs' port finder in NotRun after 20 tries, and the next run can ask"
+  },
+  {
+    "name": "backlog #1088: one new mutation counts for every cut whose cases it names",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                if entry not in holder or give(holder[entry], tried):\n",
+        "                if True:\n"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-mutations-grew counts one new mutation for one cut: NOT MET, naming the cut and the script, when one names the cases of two cuts and an unrelated one makes up the growth, or when three cuts share two; MET when a mutation of each cut's own can be found, whichever comes first in the list"
+  },
+  {
+    "name": "backlog #1088: a mutation given to one cut is never taken back for another",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " or give(holder[entry], tried):",
+        ":"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-mutations-grew counts one new mutation for one cut: NOT MET, naming the cut and the script, when one names the cases of two cuts and an unrelated one makes up the growth, or when three cuts share two; MET when a mutation of each cut's own can be found, whichever comes first in the list"
+  },
+  {
+    "name": "backlog #1088: each case name counts as a mutation of its own",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[expect_names([m]) for m in now if json.dumps(m, sort_keys=True) not in old]",
+        "[[n] for n in expect_names(m for m in now if json.dumps(m, sort_keys=True) not in old)]"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-mutations-grew reads a mutation that names one case, one that names a list of them, each of the list a name of its own, and one that names none; without the base commit it reads none of them"
+  },
+  {
+    "name": "backlog #1088: a kept page needs no reason from a composer that exits 3",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(3, True, \"brief-compose.py exited 3:\")",
+        "(3, True, \"\")"
+      ]
+    ],
+    "expect": "explain wave 3 P8: w3-keeps-tray-page, a composer that exits 3 needs its exit code as the reason: NOT MET, naming the outcome, when the page is kept for another reason"
+  },
+  {
+    "name": "backlog #1088: a kept page needs no reason from a composer that writes no page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(0, False, \"brief-compose.py exited 0 and wrote no page\")",
+        "(0, False, \"\")"
+      ]
+    ],
+    "expect": "explain wave 3 P8: w3-keeps-tray-page, a composer that writes no page needs the missing page as the reason: NOT MET, naming the outcome, when the page is kept for another reason"
+  },
+  {
+    "name": "backlog #1088: a kept page needs no reason from a composer that writes a page without the tray",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(0, True, \"brief-compose.py exited 0 and wrote a page without the Ask tray\")",
+        "(0, True, \"\")"
+      ]
+    ],
+    "expect": "explain wave 3 P8: w3-keeps-tray-page, a composer that writes a page without the tray needs that as the reason: NOT MET, naming the outcome, when the page is kept for another reason"
   }
 ]

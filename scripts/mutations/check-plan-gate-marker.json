@@ -1428,5 +1428,136 @@
     "expect": [
       "an execution skill is refused for an unfinished plan"
     ]
+  },
+  {
+    "name": "backlog #1049: input that is not JSON is let through",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"    d = None\\n\", \"    d = {}\\n\", False)",
+        "    (_BLOCK, \"    d = None\\n\", \"    d = {}\\n\", True)"
+      ]
+    ],
+    "expect": [
+      "input that is not JSON is refused, with the reason and what to do"
+    ]
+  },
+  {
+    "name": "backlog #1049: JSON that is not an object is not told apart from a broken python3",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"if isinstance(d, dict) else None\", \"if isinstance(d, dict) else {}\", False)",
+        "    (_BLOCK, \"if isinstance(d, dict) else None\", \"if isinstance(d, dict) else {}\", True)"
+      ]
+    ],
+    "expect": [
+      "input that is JSON and not an object is refused the same way"
+    ]
+  },
+  {
+    "name": "backlog #1049: a tool_input that is a list or a text is read all the same",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"if not isinstance(ti, dict):\", \"if ti is None:\", False)",
+        "    (_BLOCK, \"if not isinstance(ti, dict):\", \"if ti is None:\", True)"
+      ]
+    ],
+    "expect": [
+      "a tool_input that is not an object is refused the same way, whatever words it holds"
+    ]
+  },
+  {
+    "name": "backlog #1049: a call without a tool_input is refused as unreadable",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, 'd.get(\"tool_input\", {})', 'd.get(\"tool_input\")', False)",
+        "    (_BLOCK, 'd.get(\"tool_input\", {})', 'd.get(\"tool_input\")', True)"
+      ]
+    ],
+    "expect": [
+      "a call without a tool_input is judged as one that says nothing"
+    ]
+  },
+  {
+    "name": "backlog #1049: a python3 that is missing or fails lets the call through",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, '|| VERDICT=\"\"', '|| VERDICT=\"ALLOW\"', False)",
+        "    (_BLOCK, '|| VERDICT=\"\"', '|| VERDICT=\"ALLOW\"', True)"
+      ]
+    ],
+    "expect": [
+      "a python3 that is missing is refused, with the reason and what to do",
+      "a python3 that fails is refused, whatever it printed first"
+    ]
+  },
+  {
+    "name": "backlog #1049: what a failed python3 printed first still counts",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, ' || VERDICT=\"\"', \"\", False)",
+        "    (_BLOCK, ' || VERDICT=\"\"', \"\", True)"
+      ]
+    ],
+    "expect": [
+      "a python3 that fails is refused, whatever it printed first"
+    ]
+  },
+  {
+    "name": "backlog #1049: an answer the hook does not know lets the call through",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"\\n  *)\\n\", \"\\n  *) exit 0 ;;\\n  NEVER)\\n\", False)",
+        "    (_BLOCK, \"\\n  *)\\n\", \"\\n  *) exit 0 ;;\\n  NEVER)\\n\", True)"
+      ]
+    ],
+    "expect": [
+      "an answer of python3 that the hook does not know is refused, and is not repeated"
+    ]
+  },
+  {
+    "name": "backlog #1049: any answer that starts with BLOCK: is taken as known",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"BLOCK:skill|BLOCK:agent)\", \"BLOCK:*)\", False)",
+        "    (_BLOCK, \"BLOCK:skill|BLOCK:agent)\", \"BLOCK:*)\", True)"
+      ]
+    ],
+    "expect": [
+      "an answer of python3 that the hook does not know is refused, and is not repeated"
+    ]
+  },
+  {
+    "name": "backlog #1049: a call the hook cannot judge is reported and let through",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"  exit 2\\n}\", \"  exit 0\\n}\", False)",
+        "    (_BLOCK, \"  exit 2\\n}\", \"  exit 0\\n}\", True)"
+      ]
+    ],
+    "expect": [
+      "input that is not JSON is refused, with the reason and what to do"
+    ]
+  },
+  {
+    "name": "backlog #1049: what python3 writes to stderr is shown",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \" 2>/dev/null) ||\", \") ||\", False)",
+        "    (_BLOCK, \" 2>/dev/null) ||\", \") ||\", True)"
+      ]
+    ],
+    "expect": [
+      "a python3 that fails is refused, whatever it printed first"
+    ]
   }
 ]

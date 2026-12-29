@@ -589,5 +589,27 @@
     "expect": [
       "r2 CL2-L1: a planted gbp.ROOTS, gbp . DEPENDS or gen.read_text(encoding=...) turns behaviour 9's scan red"
     ]
+  },
+  {
+    "name": "backlog #1092: a ~ in --out is a folder of that name",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--out\", type=page_chrome.home_path",
+        "\"--out\", type=pathlib.Path"
+      ]
+    ],
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, and the run names it there"
+  },
+  {
+    "name": "backlog #1092: a ~ in --fragment-only is a folder of that name",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--fragment-only\", type=page_chrome.home_path",
+        "\"--fragment-only\", type=pathlib.Path"
+      ]
+    ],
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, and the run names it there"
   }
 ]

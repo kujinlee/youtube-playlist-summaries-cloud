@@ -169,7 +169,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 384 cases
+    python3 scripts/check-stalled-work.py --self-test  # 385 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -2413,6 +2413,12 @@ def _self_test_body() -> int:
     check("⭐ #647: a thread merged after the plan was set that NO step names is the stale subject, read off "
           "goal-tree's own stale facts", lambda: agenda_stale(AG_SNAP, GT, AG_NOW).get("subject"), "backlog #40 (merged 11-04 10:00)")
     check("⭐ #647: the SAME merge, named by a step, is not stale — no subject", lambda: agenda_stale(AG_NAMED, GT, AG_NOW).get("subject"), None)
+    AG_TWO = dict(AG_SNAP, goals=[dict(AG_SNAP["goals"][0], threads=[
+        *AG_SNAP["goals"][0]["threads"],
+        {"key": "fix · backlog #41", "state": "merged", "refs": [["backlog", 41]], "merged_at": "2026-11-04 11:00", "parked": False}])])
+    check("#1103: two merges that no step names are both in the note",
+          lambda: agenda_item({"kind": "agenda"} | agenda_stale(AG_TWO, GT, AG_NOW)).text,
+          "backlog #40 (merged 11-04 10:00), backlog #41 (merged 11-04 11:00) merged after the plan was set; re-plan it")
     AG_DONE = dict(AG_SNAP, agenda=dict(AG_SNAP["agenda"], steps=[
         {"n": 1, "when": "today", "text": "backlog #40 · b", "detail": "d", "state": "merged", "refs": [["backlog", 40]]}]))
     check("⛔ #1096 r2: a plan whose every step is done, and whose one merge a step names, gives the note no fact: no late merge, and no age past 24 h",

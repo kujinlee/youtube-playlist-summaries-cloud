@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto-compact and the handoff: what survives a full window, and what to improve</title>
+<meta name="page-type" content="topic">
+<meta name="subject" content="concept">
+
+
+<style>
+:root{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+    /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+}
+/* The two explicit palettes the theme control needs. DERIVED from the bare `:root` and the
+   `prefers-color-scheme` block above by `scripts/`-side extraction, not retyped: a second copy of
+   a token list is a copy that drifts (this repository's most-measured defect, 17 instances).
+   Without these, `page_chrome.missing_palettes(fragment + theme_control())` returns
+   `['light','dark']` and `brief-compose.py:766` withholds BOTH controls — deliberately, because a
+   toggle over undeclared tokens is a button that changes an attribute nothing styles. */
+:root[data-theme="light"]{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+:root[data-theme="dark"]{--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-text-size-adjust:100%}
+.wrap{max-width:860px;margin:0 auto;padding:40px 22px 120px}
+h1{font-size:30px;line-height:1.2;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:21px;margin:46px 0 12px;padding-top:16px;border-top:1px solid var(--rule);
+  position:relative;letter-spacing:-.01em}
+h3{font-size:16.5px;margin:28px 0 8px;position:relative;color:var(--fg)}
+p{margin:12px 0}
+a{color:var(--link)}
+.reading{font-size:15px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-left:3px solid var(--accent);border-radius:4px;padding:12px 14px;margin:18px 0}
+.horizon{font-size:13px;color:var(--fg3);margin:0 0 18px}
+.lede{font-size:17.5px;line-height:1.55;color:var(--fg2)}
+.howto{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px 16px;
+  margin:22px 0;font-size:13.5px;color:var(--fg2)}
+.howto b{color:var(--fg)}
+.howto code{font-size:12.5px}
+.howto ol{margin:8px 0 0 18px;padding:0}
+.howto li{margin:4px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:14px 0}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--fg3);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+code{background:var(--code);padding:1.5px 5px;border-radius:3px;font-size:13.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:5px;padding:12px 14px;
+  overflow-x:auto;margin:14px 0;white-space:pre}
+pre code{background:none;padding:0;font-size:12.5px;line-height:1.5;white-space:pre}
+blockquote{margin:16px 0;padding:10px 16px;border-left:3px solid var(--accent2);
+  background:var(--panel);color:var(--fg2);font-size:15.5px}
+blockquote p{margin:4px 0}
+.k{border-radius:5px;padding:12px 15px;margin:16px 0;font-size:15px;border:1px solid}
+.k.red{background:var(--redbg);border-color:var(--red);color:var(--fg)}
+.k.green{background:var(--greenbg);border-color:var(--verified-br);color:var(--fg)}
+.k.warn{background:var(--amberbg);border-color:var(--amber);color:var(--fg)}
+.k b{color:var(--fg)}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:15px}
+.big td:first-child{font-weight:600}
+ul,ol{margin:12px 0 12px 22px;padding:0}
+li{margin:5px 0}
+.tag{display:inline-block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;
+  padding:2px 7px;border-radius:3px;border:1px solid var(--rule);color:var(--fg3);
+  background:var(--panel);vertical-align:middle;margin-left:6px}
+.tag.m{color:var(--verified);border-color:var(--verified-br)}
+.tag.i{color:var(--amber);border-color:var(--amber)}
+hr{border:0;border-top:1px solid var(--rule);margin:40px 0}
+.toc{font-size:14px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-radius:6px;padding:12px 16px;margin:22px 0}
+.toc ol{margin:6px 0 0 20px}
+.toc a{text-decoration:none}
+.toc a:hover{text-decoration:underline}
+.fig{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:16px;margin:18px 0}
+.fig figcaption{font-size:13px;color:var(--fg3);margin-top:10px}
+@media (max-width:560px){
+  .wrap{padding:26px 16px 110px} h1{font-size:25px} h2{font-size:19px} body{font-size:15.5px}
+}
+.fig svg{display:block;max-width:100%;height:auto}
+.bad{color:var(--red)} .warn{color:var(--amber)}
+.rev{border:1px solid var(--rule);border-radius:7px;background:var(--panel);padding:4px 18px 14px;margin:20px 0}
+.rev h3{margin-top:14px}
+.chip{display:inline-block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;
+  border-radius:10px;border:1px solid var(--amber);color:var(--amber);margin-left:8px;vertical-align:middle}
+.chip.set{border-color:var(--verified-br);color:var(--verified)}
+.chip.ret{border-color:var(--red);color:var(--red)}
+.rev dl{margin:8px 0;display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:15px}
+.rev dt{color:var(--fg3);font-weight:600}
+.rev dd{margin:0}
+.ans{margin-top:12px;border:1px dashed var(--rule);border-radius:5px;padding:9px 12px;
+  color:var(--fg3);font-size:14.5px;background:var(--bg)}
+.ans b{color:var(--fg2)}
+@media (max-width:560px){ .rev dl{grid-template-columns:1fr} }
+.d-box{fill:var(--panel);stroke:var(--rule);stroke-width:1.5}
+.d-acc{fill:var(--panel);stroke:var(--accent);stroke-width:2}
+.d-ok{fill:var(--greenbg);stroke:var(--verified-br);stroke-width:1.5}
+.d-idle{fill:var(--amberbg);stroke:var(--amber);stroke-width:1.5}
+.d-t{fill:var(--fg);font:13px -apple-system,Segoe UI,sans-serif}
+.d-s{fill:var(--fg3);font:11.5px -apple-system,Segoe UI,sans-serif}
+.d-l{stroke:var(--fg3);stroke-width:1.5;fill:none}
+.d-idle{fill:var(--panel);stroke:var(--fg3);stroke-width:1.3}
+.d-warn{fill:var(--amberbg);stroke:var(--amber);stroke-width:1.3}
+.d-hot{stroke:var(--red);stroke-width:2}
+.rec{border:1px solid var(--accent);border-left-width:4px;border-radius:6px;background:var(--panel);padding:4px 18px 12px;margin:18px 0}
+.rec h3{margin-top:12px}
+:where(.ex-column){max-width:860px;margin-left:auto;margin-right:auto}
+.ex-column{max-width:860px;margin:0 auto;padding:40px 22px 120px}
+
+  :root { --verified: var(--good, #2f7d63); --verified-br: var(--good, #2f7d63);
+          --fg3: var(--ink-faint, #7a8695); --fg2: var(--ink-soft, #4a5563);
+          --fg: var(--ink, #151b23); --bg2: var(--card, #fff); }
+  html { --rule: #d3d9e2; --bg: #ffffff; --good: #2f7d63; --defect: #a3323c;
+         --structure: #33607a; --structure-br: #33607a; --structure-bg: #eaf0f4;
+         /* The two tokens the text-style scheme SPENDS. On `html` for the same reason
+            `--rule` is: specificity 0,0,1 loses to a page's own `:root` (0,1,0), and SHIM
+            is concatenated AFTER the fragment, so anything declared at equal specificity
+            here would silently beat every page that styles itself. MEASURED 2026-10-06:
+            6 of the 21 recomposable pages declare no `--accent` and 8 declare no `--em`,
+            so without this the scheme resolves to nothing on a third of them and the
+            switcher becomes a control that changes an attribute nothing styles.
+            `--accent` DELIBERATELY FOLLOWS `--structure` rather than naming a colour:
+            `--structure` already has a light and a dark value, so accent parity is a
+            consequence rather than a second thing to keep in sync. `--em` has no existing
+            source and therefore needs an explicit pair -- see the dark block. */
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
+  /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
+     that placement is the whole point. Putting it in the OS-dark block made the compose
+     fail immediately and correctly: a media query contributes NO specificity, so a page
+     whose light palette does not declare `--em` would keep the DARK value when the reader
+     toggles to light — the HALF-LIVE toggle that measured 1.03:1 on 2026-09-08. Only 13 of
+     the 21 recomposable pages declare `--em` at all, so that was the common case, not the
+     corner. Keyed on `[data-theme]` the two halves beat the media block in both
+     directions and no page is required to declare anything. */
+  :root[data-theme="light"] { --em: #2d4a7c; }
+  :root[data-theme="dark"]  { --em: #9db8e8; }
+  /* Older names the CIRCULATING tray still reads. They are part of its de-facto contract, not any
+     one page's invention — every recent fragment has been re-declaring them privately to get past
+     assert_shimmed, which is the shim under-covering rather than the pages being wrong. Aliased to
+     the canonical name so there is still ONE source per concept. */
+  :root { --ink-3: var(--ink-faint, #7a8695); --line: var(--rule, #d3d9e2);
+          --structural: var(--structure, #33607a);
+          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  /* Dark defaults for a fragment that declares NO palette. On `html` (specificity 0,0,1) so any
+     fragment `:root` (0,1,0) still wins in both directions. A fragment that declares a LIGHT-only
+     palette in `:root` overrides this and stays light — it asked for that; the shim only supplies
+     what nobody supplied.
+     ⚠ THAT IS TRUE PER TOKEN AND A TRAP PER PALETTE (backlog #105). A media query adds ZERO
+     specificity, so each fragment token beats this rule unconditionally and each undeclared one
+     falls through to it. Declare SOME tokens under [data-theme="light"] and the toggle goes
+     half-live: declared tokens follow it, the rest stay pinned to the OS — measured 2026-09-08 at
+     1.03:1 body contrast, dark on dark. A palette is declared WHOLE or NOT AT ALL; none leaves the
+     page dark and readable. Enforcement is backlog #102's; compose already refuses the half-live
+     toggle (PR #283). */
+  @media (prefers-color-scheme: dark) {
+    html { --rule: #38353f; --bg: #16151a; --card: #1d1c22; --ink: #eceaf0;
+           --ink-soft: #c8c5cf; --ink-faint: #928e9c; --good: #6fcf9a; --defect: #f0937c;
+           --structure: #82b4ee; --structure-br: #2b4666; --structure-bg: #131f2e; }
+  }
+  /* PAINT THE PAGE. Nothing did, and `--bg` above was therefore decoration: a fragment that did
+     not set its own body background composed to the browser default white with black text, while
+     its cards were correctly dark. MEASURED 2026-08-24.
+     `:where()` contributes ZERO specificity, which is the whole reason this is safe to add — SHIM
+     is concatenated AFTER the fragment's CSS, so a normal `body{…}` rule here would override every
+     page that already paints itself. This one is always losable. */
+  :where(html, body) { background: var(--bg); color: var(--fg); }
+  /* GIVE HEADINGS A POSITIONING CONTEXT, or the heading ask-path silently dies.
+     The tray appends an ABSOLUTELY positioned `.askbtn` to every heading. With no positioned
+     ancestor it resolves against the initial containing block, so EVERY heading button lands on
+     the same point in the top-right corner, stacked, with only the last one clickable.
+     MEASURED 2026-08-27 across ~/explainers: 29 of the 33 pages carrying a tray had NO positioning
+     context on headings. On one page: 10 buttons, 4 distinct positions, all 7 h2s at top:14
+     left:1560 — 6 unreachable. The 3 that worked did so by accident, sitting inside an unrelated
+     `position:relative` list item.
+     ⚠ WHY IT SURVIVED EVERY "I drove both question paths" CHECK: those checks call
+     `heading.querySelector('.askbtn').click()`, which fires the handler no matter where the button
+     is painted or what is stacked on top of it. That tests the HANDLER, never the AFFORDANCE. The
+     check that finds it is a hit test — `document.elementFromPoint(centre)` must return the button
+     itself. The selection path was never affected: its floater is `position:fixed` with explicit
+     coordinates, which is why the channel looked alive throughout.
+     `:where()` keeps this at ZERO specificity, so any fragment that positions its own headings
+     still wins — the shim only supplies what nobody supplied. */
+  :where(h1, h2, h3, h4) { position: relative; }
+
+/* ---- Ask tray, extracted verbatim ---- */
+#modechip{font-size:.8em;padding:.1rem .45rem;border-radius:99px;
+            border:1px solid var(--rule,#8884);white-space:nowrap}
+#modechip{font-family:var(--mono);font-size:.7rem;padding:.1em .45em;border-radius:99px;border:1px solid var(--rule);color:var(--fg3)}
+.askbtn{position:absolute;font-family:var(--sans);font-size:.66rem;padding:.1rem .42rem;
+  border:1px solid var(--rule);border-radius:20px;background:var(--bg2);color:var(--fg3);cursor:pointer}
+.askbtn:hover{color:var(--structure);border-color:var(--structure)}
+#tray{position:fixed;left:0;right:0;bottom:0;background:var(--bg2);border-top:2px solid var(--structure);
+  padding:.85rem 1rem;transform:translateY(105%);transition:transform .16s;z-index:50;
+  font-family:var(--sans);box-shadow:0 -6px 24px rgba(0,0,0,.13)}
+#tray.on{transform:translateY(0)}
+#tray .in{max-width:53rem;margin:0 auto}
+#qt{font-size:.78rem;color:var(--fg3);margin-bottom:.4rem;line-height:1.4}
+#qbox{width:100%;font-family:var(--sans);font-size:.9rem;padding:.5rem .6rem;border-radius:6px;
+  border:1px solid var(--rule);background:var(--bg);color:var(--fg);resize:vertical;min-height:3.1rem}
+#sentnote{font-size:.78rem;color:var(--verified)}
+#sentnote.err{color:var(--defect)}
+#modechip{font-family:var(--sans);font-size:.68rem;padding:.1rem .45rem;border:1px solid var(--rule);
+  border-radius:20px;margin-left:.4rem;white-space:nowrap}
+/* ---- end Ask tray ---- */
+.chrome{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.82rem;color:var(--ink-soft,currentColor);padding-block:.45rem}.chrome-pinned{position:fixed;top:0;left:0;right:0;z-index:1;background:var(--bg,Canvas);padding-inline:1rem;border-top:1px solid var(--rule,transparent)}:root{scroll-padding-top:var(--chrome-h,0)}@media print{.chrome-pinned{position:static}.chrome-slot{min-height:0!important}}.chrome-btn{display:inline-flex;align-items:center;gap:.35rem;font:inherit;color:inherit;background:transparent;border:1px solid var(--rule,currentColor);border-radius:.4rem;padding:.2rem .55rem;cursor:pointer}.chrome-btn:hover{color:var(--ink,inherit)}.chrome-btn:focus-visible{outline:2px solid var(--structural,currentColor);outline-offset:2px}.chrome-when{margin-inline-start:auto}.chrome-say{min-height:1em}@media (prefers-reduced-motion:reduce){.chrome-btn{transition:none}}:root{--head:var(--accent);--prose:var(--fg2);--emph:var(--em)}:root[data-scheme="1"]{--head:var(--fg);--prose:var(--fg);--emph:var(--fg)}:root[data-scheme="2"]{--head:var(--accent);--prose:var(--fg2);--emph:var(--fg)}.ex-body{color:var(--prose)}.ex-body h1,.ex-body h2,.ex-body h3,.ex-body h4{color:var(--head)}.ex-body strong,.ex-body b{color:var(--emph)}.schemer{display:inline-flex;align-items:center;gap:.3em}.schemer .lbl{color:var(--ink-soft,inherit)}.schemer button{background:none;border:1px solid transparent;border-radius:1em;padding:0 .55em;cursor:pointer;color:inherit;font:inherit}.schemer button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+</style>
+</head>
+<body>
+
+<div class="ex-column">
+
+<div class="wrap ex-body">
+
+<h1>Auto-compact and the handoff: what survives a full window, and what to improve</h1>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-28 11:10 · 57fb8e7e3 · uncommitted changes</time></span></div></div>
+<p class="horizon">As of 2026-12-28 11:10 PST. Numbers come from one session: 12-27 20:33 to 12-28 11:01, 32 automatic compactions.</p>
+
+<div class="reading"><b>The reading I chose:</b> how a long session here survives auto-compact, who must keep the handoff current and when, and what to improve.</div>
+
+<div class="k green"><b>The short answer.</b> I get no warning before a compaction, so a handoff prepared "near the end" is prepared too late or never. Today the only safe rule is to update it at every state change. But a warning is possible: Claude Code starts preparing the summary minutes before the switch and runs one of our hooks at that moment. Nothing passes that on to me. <b>Passing it on is the first thing to build.</b></div>
+
+<div class="howto">
+<b>This page can answer back.</b> <span id="modechip">● live — Send works</span><br>
+Stable address: <code>http://127.0.0.1:7391/latest</code> always points at the newest page. This page: <code>http://127.0.0.1:7391/2026-12-28-topic-auto-compact-and-handoff.html</code>
+<ol>
+<li><b>To ask:</b> hover a heading or select a sentence → <b>ask</b> → type → <b>Send</b>. Then say <i>"read my questions"</i> in the session.</li>
+<li><b>If the address does not load:</b> run <code>python3 scripts/explainer-serve.py</code>. It is safe to run twice, and a reboot stops it. If it says another program holds the port, it stopped nothing: free that port or choose another.</li>
+<li>A <code>file://</code> copy still reads fine; it only loses <b>Send</b>.</li>
+</ol>
+</div>
+
+<div class="toc"><b>Contents</b>
+<ol>
+<li><a href="#cycle">What happens in one cycle</a></li>
+<li><a href="#before">Before the switch: who writes what</a></li>
+<li><a href="#after">After the switch: what I read, and what I must verify</a></li>
+<li><a href="#fails">Where it fails today</a></li>
+<li><a href="#ctx">How to read ctx:NN%</a></li>
+<li><a href="#enh">Enhancements, ranked</a></li>
+<li><a href="#evidence">Measured versus inferred</a></li>
+</ol></div>
+
+<h2 id="cycle">1. What happens in one cycle</h2>
+<p>A compaction replaces the older conversation with a summary and keeps the newest messages word for word. The instructions, memory index and tool lists are then loaded again. So the window never goes back to zero: it restarts about half full.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 760 290" role="img" aria-label="One context cycle: starts near 104,000 tokens, summary prepared near 151,000, switch near 168,000, of a 200,000 window">
+<text class="d-t" x="20" y="24">One cycle, in tokens of a 200,000 window</text>
+<rect class="d-idle" x="20" y="60" width="720" height="54" rx="5"/>
+<rect class="d-acc" x="20" y="60" width="256" height="54"/>
+<rect class="d-ok" x="276" y="60" width="119" height="54"/>
+<rect class="d-warn" x="395" y="60" width="229" height="54"/>
+<text class="d-t" x="148" y="84" text-anchor="middle">fixed load</text>
+<text class="d-s" x="148" y="102" text-anchor="middle">about 71,000</text>
+<text class="d-t" x="335" y="84" text-anchor="middle">summary + kept</text>
+<text class="d-s" x="335" y="102" text-anchor="middle">about 33,000</text>
+<text class="d-t" x="479" y="84" text-anchor="middle">new work</text>
+<text class="d-s" x="479" y="102" text-anchor="middle">about 63,000</text>
+<text class="d-s" x="682" y="92" text-anchor="middle">never used</text>
+<line class="d-l" x1="395" y1="114" x2="395" y2="150"/>
+<text class="d-t" x="395" y="168" text-anchor="middle">start</text>
+<text class="d-s" x="395" y="185" text-anchor="middle">102,000–112,000</text>
+<line class="d-hot" x1="563" y1="50" x2="563" y2="205"/>
+<text class="d-t" x="556" y="224" text-anchor="end">⚑ summary is prepared</text>
+<text class="d-s" x="556" y="241" text-anchor="end">about 151,000 · our hook runs HERE</text>
+<line class="d-hot" x1="624" y1="50" x2="624" y2="205"/>
+<text class="d-t" x="620" y="224">switch</text>
+<text class="d-s" x="620" y="241">165,000–173,000</text>
+<text class="d-s" x="740" y="276" text-anchor="end">between the two red lines I keep working, usually for 1 to 17 minutes</text>
+</svg>
+<figcaption>Middle values over 32 compactions. The time from one switch to the next was 19 minutes in the middle case, from 4 to 94.</figcaption>
+</figure>
+
+<p>The switch itself is almost instant, because the summary was written earlier. Claude Code marks these compactions <code>precomputed: true</code>.</p>
+
+<h2 id="before">2. Before the switch: who writes what</h2>
+
+<figure class="fig">
+<svg viewBox="0 0 760 430" role="img" aria-label="Timeline of one compaction: what writes before, what happens at the switch, what the new window reads">
+<defs><marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--fg3)"/></marker></defs>
+<text class="d-t" x="125" y="22" text-anchor="middle">BEFORE · any time</text>
+<text class="d-t" x="365" y="22" text-anchor="middle">PREPARING · minutes before</text>
+<text class="d-t" x="630" y="22" text-anchor="middle">AFTER · I read</text>
+<line class="d-hot" x1="497" y1="34" x2="497" y2="420"/>
+<text class="d-s" x="491" y="418" text-anchor="end">the switch</text>
+
+<rect class="d-warn" x="15" y="45" width="220" height="62" rx="6"/>
+<text class="d-t" x="25" y="68">Handoff file</text>
+<text class="d-s" x="25" y="88">I write it: plan, reasons, next</text>
+<line class="d-l" x1="235" y1="76" x2="512" y2="76" marker-end="url(#m1)"/>
+<rect class="d-warn" x="516" y="45" width="230" height="62" rx="6"/>
+<text class="d-t" x="526" y="68">Handoff, printed whole</text>
+<text class="d-s" x="526" y="88">as fresh as my last update</text>
+
+<rect class="d-warn" x="255" y="130" width="220" height="62" rx="6"/>
+<text class="d-t" x="265" y="153">Snapshot</text>
+<text class="d-s" x="265" y="173">hook: PRs, ledger, your words</text>
+<line class="d-l" x1="475" y1="161" x2="512" y2="161" marker-end="url(#m1)"/>
+<rect class="d-warn" x="516" y="130" width="230" height="62" rx="6"/>
+<text class="d-t" x="526" y="153">Newest capture, printed</text>
+<text class="d-s" x="526" y="173">minutes old, or the wrong one</text>
+
+<rect class="d-idle" x="255" y="215" width="220" height="62" rx="6"/>
+<text class="d-t" x="265" y="238">Summary</text>
+<text class="d-s" x="265" y="258">a model writes it; details drop</text>
+<line class="d-l" x1="475" y1="246" x2="512" y2="246" marker-end="url(#m1)"/>
+<rect class="d-idle" x="516" y="215" width="230" height="62" rx="6"/>
+<text class="d-t" x="526" y="238">Summary + newest messages</text>
+<text class="d-s" x="526" y="258">about 33,000 tokens</text>
+
+<rect class="d-ok" x="15" y="310" width="460" height="72" rx="6"/>
+<text class="d-t" x="25" y="335">git · GitHub · in-flight ledger</text>
+<text class="d-s" x="25" y="356">kept outside the window; no compaction touches them</text>
+<line class="d-l" x1="475" y1="346" x2="512" y2="346" marker-end="url(#m1)"/>
+<rect class="d-ok" x="516" y="310" width="230" height="72" rx="6"/>
+<text class="d-t" x="526" y="335">IN FLIGHT, read live</text>
+<text class="d-s" x="526" y="356">fresh at the switch</text>
+</svg>
+<figcaption>Green is read live at the switch. Amber can be stale.</figcaption>
+</figure>
+
+<div class="scroll"><table>
+<tr><th>What</th><th>Who writes it</th><th>When</th><th>What it is best for</th></tr>
+<tr><td><b>Handoff file</b></td><td>me, by hand</td><td>whenever I remember</td><td>why, what comes next, traps, which checks are owed</td></tr>
+<tr><td><b>Snapshot</b></td><td>a hook</td><td>when the summary starts being prepared</td><td>your own recent words, and decisions waiting on you</td></tr>
+<tr><td><b>Summary</b></td><td>a model</td><td>from the same moment</td><td>the thread of the conversation</td></tr>
+<tr><td><b>Ledger</b></td><td>me, by hand</td><td>when work starts or ends</td><td>what is running and when it counts as done</td></tr>
+</table></div>
+<p><b>So keeping the handoff current is my job, and the time is each state change:</b> a push, a merge, a review result, an agent started or finished, a decision of yours. No check enforces it.</p>
+
+<h2 id="after">3. After the switch: what I read, and what I must verify</h2>
+<div class="scroll"><table>
+<tr><th>Order of trust</th><th>What I read</th><th>How far to trust it</th></tr>
+<tr><td>1</td><td>The IN FLIGHT print</td><td><b>High.</b> <code>session-state.sh</code> asks GitHub at the switch. Its ledger lines are still hand-written.</td></tr>
+<tr><td>2</td><td>The handoff</td><td><b>For plans and reasons.</b> Check its date first, then every PR and commit it names.</td></tr>
+<tr><td>3</td><td>The snapshot</td><td><b>For your words.</b> Check the time it was taken; its PR state may have moved.</td></tr>
+<tr><td>4</td><td>The summary</td><td><b>For the thread only.</b> Never as proof that something is done.</td></tr>
+</table></div>
+
+<h2 id="fails">4. Where it fails today</h2>
+<div class="scroll"><table>
+<tr><th>Fault</th><th>What happened</th><th>Cause</th></tr>
+<tr><td><b>The handoff went stale</b></td><td>When you asked at 10:50 on 12-28 it was about 14 hours old. I find no handoff write in this session before 10:51, and 30 compactions had already passed.</td><td>It depends on my memory; nothing reminds me.</td></tr>
+<tr><td><b>The snapshot is early</b></td><td>It was usually taken 1 to 17 minutes before the switch, so anything that landed in between is missing.</td><td>The hook runs when preparing starts, not at the switch.</td></tr>
+<tr><td><b>The wrong snapshot is shown</b></td><td>10:52 switch: the 10:41 capture was printed while a 10:42 one lay in another worktree. 11:01 switch: "NO CAPTURE" was printed while a 10:57 one existed.</td><td>Writer and reader both use the checkout of the <b>current folder</b>. This session's captures lay in ten checkouts.</td></tr>
+<tr><td><b>An agent overwrites my snapshot</b></td><td>Seen once: the fork that built this page compacted at 11:04, and its capture landed under the main session's id.</td><td>The folder is named by session only, and a fork shares the id.</td></tr>
+</table></div>
+<p>The cause of the third fault, in <code>scripts/compaction-state.py</code>:</p>
+<pre><code>113  REPO_ROOT = Path(__file__).resolve().parent.parent
+115  SESSIONS_REL = ".remember/compaction"</code></pre>
+<p>And <code>run-hook.sh</code> starts that script "from THE CHECKOUT THE SESSION IS WORKING IN". When I move to another worktree, both the writing and the reading move with me.</p>
+
+<h2 id="ctx">5. How to read ctx:NN%</h2>
+<p>You saw "169,504 to 34,053" and then ctx:66%. Both were right, but they count different things.</p>
+<div class="scroll"><table>
+<tr><th>Number</th><th>What it counts</th></tr>
+<tr><td><code>169,504</code> before</td><td><b>Everything:</b> fixed load plus conversation</td></tr>
+<tr><td><code>34,053</code> after</td><td><b>Only</b> the summary and the kept messages, with no fixed load</td></tr>
+<tr><td><code>107,072</code>, the first request after</td><td>Everything again: 54% of 200,000. This is the fair comparison.</td></tr>
+<tr><td><code>131,463</code>, about 45 seconds later</td><td>66%: new work had already filled part of the room</td></tr>
+</table></div>
+<p>So the real drop was from 85% to 54%.</p>
+<div class="k warn"><b>A rule of thumb for this setting:</b> about 52% is a fresh window, about 75% means the summary is being prepared, and about 84% is the switch. The "3% until auto-compact" message appears to count down to the switch, not to 100%.</div>
+
+<h2 id="enh">6. Enhancements, ranked</h2>
+
+<div class="rec">
+<h3>★ Do first: give me the warning that already exists</h3>
+<p><b>How:</b> when preparing starts, our PreCompact hook also leaves a small mark. The next hook that runs after a tool call sees the mark and tells me: <i>"a compaction is coming; update the handoff now."</i> The mark is cleared once the handoff file is newer than it.</p>
+<p><b>Why it can work:</b> Claude Code's documentation says text added by a hook after a tool call is read "on the next model request". In all 32 compactions I made at least 2 tool calls after preparing began, 7 in the middle case. Counting only from the <i>last</i> preparation signal before each switch, 31 of 32 still had at least 2.</p>
+<p><b>Why it comes first:</b> the handoff is the only file that holds plans and reasons, and it relies on my memory. Most of the rest can be read again from git and GitHub.</p>
+<p><b>It has failed if:</b> a compaction happens with tool calls after the mark, and the handoff is still older than the mark. That is one line to log per compaction.</p>
+</div>
+
+<figure class="fig">
+<svg viewBox="0 0 760 210" role="img" aria-label="Today the preparing signal stops at the snapshot; proposed, a mark leads to a reminder and a fresh handoff before the switch">
+<defs><marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--fg3)"/></marker></defs>
+<text class="d-t" x="15" y="42">Today</text>
+<rect class="d-idle" x="100" y="15" width="140" height="44" rx="6"/><text class="d-t" x="170" y="42" text-anchor="middle">preparing starts</text>
+<line class="d-l" x1="240" y1="37" x2="268" y2="37" marker-end="url(#m2)"/>
+<rect class="d-idle" x="272" y="15" width="120" height="44" rx="6"/><text class="d-t" x="332" y="42" text-anchor="middle">snapshot</text>
+<text class="d-s" x="408" y="42">nobody tells me</text>
+<line class="d-l" x1="520" y1="37" x2="622" y2="37" stroke-dasharray="5 4" marker-end="url(#m2)"/>
+<rect class="d-warn" x="626" y="15" width="124" height="44" rx="6"/><text class="d-t" x="688" y="42" text-anchor="middle">old handoff</text>
+<line class="d-l" x1="15" y1="86" x2="745" y2="86"/>
+<text class="d-t" x="15" y="142">Proposed</text>
+<rect class="d-idle" x="100" y="115" width="140" height="44" rx="6"/><text class="d-t" x="170" y="142" text-anchor="middle">preparing starts</text>
+<line class="d-l" x1="240" y1="137" x2="268" y2="137" marker-end="url(#m2)"/>
+<rect class="d-acc" x="272" y="115" width="120" height="44" rx="6"/><text class="d-t" x="332" y="142" text-anchor="middle">+ mark</text>
+<line class="d-l" x1="392" y1="137" x2="420" y2="137" marker-end="url(#m2)"/>
+<rect class="d-acc" x="424" y="115" width="174" height="44" rx="6"/><text class="d-t" x="511" y="142" text-anchor="middle">"update it now"</text>
+<line class="d-l" x1="598" y1="137" x2="622" y2="137" marker-end="url(#m2)"/>
+<rect class="d-ok" x="626" y="115" width="124" height="44" rx="6"/><text class="d-t" x="688" y="142" text-anchor="middle">fresh handoff</text>
+<text class="d-s" x="511" y="180" text-anchor="middle">after my next tool call</text>
+</svg>
+<figcaption>The two steps in the middle of the lower row are new. The signal on the left already exists.</figcaption>
+</figure>
+
+<div class="scroll"><table>
+<tr><th>Rank</th><th>Enhancement</th><th>What it fixes</th><th>Cost</th><th>Kind</th><th>Backlog row</th></tr>
+<tr><td>1</td><td><b>Pass the warning on</b></td><td>stale handoff</td><td>small: one mark, one hook</td><td>structural</td><td>none found</td></tr>
+<tr><td>2</td><td><b>One snapshot place</b> in the main checkout, one file per agent, with the state read again at the switch</td><td>wrong, early and overwritten snapshots</td><td>small to medium</td><td>structural</td><td><a href="/backlog-table#i396">backlog #396</a>, open. It covers the age only; the wrong folder and the overwrite are new.</td></tr>
+<tr><td>3</td><td><b>Tell the summary what must survive</b>: open PRs, running jobs, waiting decisions</td><td>details the summary drops</td><td>very small: the hook's printed text already becomes the summary's instructions</td><td>structural</td><td>no open row; <a href="/backlog-table#i361">backlog #361</a> built the snapshot and is done</td></tr>
+<tr><td>4</td><td><b>Print the handoff's age</b> next to the last merge or push</td><td>trusting an old handoff</td><td>very small</td><td>safety net for rank 1</td><td>none found</td></tr>
+<tr><td>5</td><td><b>Fill the ledger automatically</b> when a job starts</td><td>jobs nobody recorded</td><td>medium</td><td>structural</td><td><a href="/backlog-table#i366">backlog #366</a>. The live IN FLIGHT print, <a href="/backlog-table#i362">backlog #362</a>, is done.</td></tr>
+<tr><td>6</td><td><b>Shorter tool output</b>, more reading in agents</td><td>how often it happens: tool output is about 74% of the conversation text</td><td>ongoing habit</td><td>transitional</td><td><a href="/backlog-table#i457">backlog #457</a>, done: a hook guards large reads by agents. No open row for the main session found.</td></tr>
+<tr><td>7</td><td><b>Shrink the fixed load</b></td><td>the same: 10,000 tokens less gives about 16% more room per cycle</td><td>medium; risks losing rules</td><td>structural</td><td><a href="/backlog-table#i460">backlog #460</a>, for hook text only</td></tr>
+</table></div>
+
+<p><b>Considered and not recommended:</b></p>
+<ul>
+<li><b>A threshold read from the status line.</b> Rank 1 uses a signal Claude Code already sends at about 75%. A second one would only have to be kept in step.</li>
+<li><b>Delaying the compaction while work runs.</b> <a href="/backlog-table#i440">backlog #440</a> built this, but at a 200,000 window it has no room: all 75 of this session's log rows say <code>no-headroom</code>. It needs a smaller compaction window, which means more compactions.</li>
+<li><b>Checking the summary afterwards.</b> <a href="/backlog-table#i391">backlog #391</a> is parked; matching a number in free text to a PR or a row proved unreliable.</li>
+</ul>
+
+<h3>Where the fixed load goes</h3>
+<div class="scroll"><table>
+<tr><th>Part, as reloaded at the 11:01 switch</th><th>Characters</th></tr>
+<tr><td>Instruction files and memory index (the index alone is 23,603 bytes)</td><td class="num">61,591</td></tr>
+<tr><td>Skill list</td><td class="num">33,484</td></tr>
+<tr><td>Start-up hook prints, six together</td><td class="num">23,884</td></tr>
+<tr><td>Agent list</td><td class="num">12,812</td></tr>
+<tr><td>Names of tools loaded on demand</td><td class="num">12,455</td></tr>
+<tr><td>Notes from connected servers</td><td class="num">7,530</td></tr>
+</table></div>
+<p>Together that is about 152,000 characters, or very roughly 38,000 tokens at 4 characters each. A further 24,381 tokens are read from the cache on every fresh start. I take those to be the system text and tool definitions.</p>
+
+<h2 id="evidence">7. Measured versus inferred</h2>
+<div class="scroll"><table>
+<tr><th>Claim</th><th>Status</th><th>Source</th></tr>
+<tr><td>32 compactions; sizes before and after; first request after each</td><td><span class="tag m">measured</span></td><td>this session's transcript</td></tr>
+<tr><td>Preparing starts near 151,000 tokens, usually 1 to 17 minutes before the switch</td><td><span class="tag m">measured</span></td><td><code>.claude/compaction-boundary.log</code>, rows of 140,000 tokens or more. Some cycles have several rows, and some rows may belong to agents. From the first row the longest gap is 62 minutes; from the last row, 16.6.</td></tr>
+<tr><td>Tool calls between preparing and switch</td><td><span class="tag m">measured</span></td><td>log and transcript together</td></tr>
+<tr><td>Snapshots split by checkout</td><td><span class="tag m">measured</span></td><td>the code above, plus ten folders on disk</td></tr>
+<tr><td>Text from a hook after a tool call is read on the next request; the PreCompact hook's printed text becomes the summary's instructions</td><td><span class="tag m">documented</span></td><td>Claude Code hooks page, read 12-28. The second was also seen in a real summary request.</td></tr>
+<tr><td>No handoff write before 10:51</td><td><span class="tag m">measured</span></td><td>tool calls that name the file; a script that writes it without naming it would be missed</td></tr>
+<tr><td>Fixed load of about 71,000 tokens</td><td><span class="tag i">inferred</span></td><td>first request minus the size after; it varies by a few thousand</td></tr>
+<tr><td>A fork's compaction overwrites the main snapshot</td><td><span class="tag i">seen once</span></td><td>the 11:04 capture</td></tr>
+<tr><td>What "3% until auto-compact" counts from</td><td><span class="tag i">inferred</span></td><td>the switch comes near 84% of the window</td></tr>
+<tr><td>I will act on the reminder in time</td><td><span class="tag i">not tested</span></td><td>the failure test in section 6 would show it</td></tr>
+<tr><td>The summary obeys "must survive" lines</td><td><span class="tag i">not tested</span></td><td>no trial yet</td></tr>
+<tr><td>Other sessions behave like this one</td><td><span class="tag i">not tested</span></td><td>another model or window size moves every number here</td></tr>
+</table></div>
+
+</div>
+</div>
+
+<script>/*yps-chrome-v1*/(function(){var K='yps-theme',A='data-theme',R=document.documentElement;function cur(){return R.getAttribute(A)||(window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');}try{var s=localStorage.getItem(K);if(s==='dark'||s==='light')R.setAttribute(A,s);}catch(e){}var b=document.getElementById('chrome-theme');if(b){b.setAttribute('aria-pressed',String(cur()==='dark'));b.addEventListener('click',function(){var n=cur()==='dark'?'light':'dark';R.setAttribute(A,n);b.setAttribute('aria-pressed',String(n==='dark'));try{localStorage.setItem(K,n);}catch(e){}});}var TK='explainer-scheme',TA='data-scheme',TD='3';var box=document.getElementById('schemer');if(box){function sset(s){if(s===TD){R.removeAttribute(TA);try{localStorage.removeItem(TK);}catch(e){}}else{R.setAttribute(TA,s);try{localStorage.setItem(TK,s);}catch(e){}}var bs=box.querySelectorAll('button[data-s]');for(var i=0;i<bs.length;i++){var on=bs[i].getAttribute('data-s')===s;bs[i].className=on?'on':'';bs[i].setAttribute('aria-pressed',String(on));}}box.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button[data-s]'):null;if(b)sset(b.getAttribute('data-s'));});var sv=null;try{sv=localStorage.getItem(TK);}catch(e){}sset(sv==='1'||sv==='2'?sv:TD);}var r=document.getElementById('chrome-refresh'),say=document.getElementById('chrome-refresh-say');function tell(m){if(say){say.textContent=m;say.setAttribute('data-refresh',m);}}if(r){r.addEventListener('click',function(){if(location.protocol==='file:'){tell('opened as a file \u2014 no server to rebuild it; run the generator');return;}r.disabled=true;tell('rebuilding\u2026');fetch('/regenerate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page:r.getAttribute('data-page')})}).then(function(x){if(!x.ok)return x.text().then(function(t){throw new Error(t);});return x.json();}).then(function(j){if(j&&j.warning){tell('rebuilt WITH A WARNING: '+j.warning);return;}location.reload();}).catch(function(e){r.disabled=false;tell('could not rebuild: '+e.message);});});}var bars=document.querySelectorAll('.chrome-slot .chrome');var slot=null,bar=null;for(var bi=0;bi<bars.length;bi++){if(bars[bi].querySelector('#chrome-theme,#schemer')){bar=bars[bi];slot=bar.closest('.chrome-slot');break;}}if(!bar&&bars.length){bar=bars[0];slot=bar.closest('.chrome-slot');}var sch=document.getElementById('schemer');if(bar&&sch&&!bar.contains(sch))bar.appendChild(sch);if(bar&&bar.querySelector('#chrome-theme,#schemer')){var tailPx=0;var ctls=bar.querySelectorAll('#chrome-theme,#schemer');var pin=function(on){if(bar.classList.contains('chrome-pinned')===on)return;bar.classList.toggle('chrome-pinned',on);if(!on)sync();};var io=null;var arm=function(){if(!window.IntersectionObserver)return;if(io)io.disconnect();io=new IntersectionObserver(function(es){pin(!es[0].isIntersecting);},{rootMargin:(-tailPx)+'px 0px 0px 0px'});io.observe(slot);};var sync=function(){if(bar.classList.contains('chrome-pinned'))return;var h=bar.getBoundingClientRect().height;slot.style.minHeight=h+'px';document.documentElement.style.setProperty('--chrome-h',h+'px');var sb=slot.getBoundingClientRect().bottom,m=Infinity;for(var i=0;i<ctls.length;i++){var b=ctls[i].getBoundingClientRect().bottom;if(b<m)m=b;}tailPx=(m===Infinity?0:Math.max(0,sb-m));arm();};sync();if(window.ResizeObserver){new ResizeObserver(sync).observe(bar);}else{window.addEventListener('resize',sync);}if(!window.IntersectionObserver){var fb=function(){var r=slot.getBoundingClientRect();pin(r.bottom-tailPx<=0||r.top>=(window.innerHeight||document.documentElement.clientHeight));};fb();window.addEventListener('scroll',fb);window.addEventListener('resize',fb);}}})();</script>
+<div id="tray"><div class="in">
+  <div id="qt"></div>
+  <textarea id="qbox" placeholder="Ask about this section — it goes straight to the session."></textarea>
+  <div class="trow">
+    <button id="sendbtn" type="button">Send</button>
+    <button id="closebtn" type="button">Close</button>
+    <span id="sentnote"></span>
+  </div>
+</div></div>
+<script>
+(function(){
+  "use strict";
+  var LIVE = location.protocol === 'http:' || location.protocol === 'https:';
+  var chip = document.getElementById('modechip');
+  if (chip) {
+    chip.textContent = LIVE ? '● live — Send works' : '○ local file — Send unavailable, copies instead';
+    chip.style.color = LIVE ? 'var(--verified)' : 'var(--fg3)';
+    chip.style.borderColor = LIVE ? 'var(--verified-br)' : 'var(--rule)';
+  }
+
+  var tray = document.getElementById('tray'),
+      qbox = document.getElementById('qbox'),
+      qt   = document.getElementById('qt'),
+      note = document.getElementById('sentnote'),
+      sendbtn = document.getElementById('sendbtn'),
+      closebtn = document.getElementById('closebtn');
+  var ctxSection = '', ctxQuote = '';
+
+  if (!LIVE) { sendbtn.textContent = 'Copy'; }
+
+  // The ask button is a CHILD of the heading, so textContent swallows its label — measured during
+  // verification: a question arrived tagged "…had never workedask". Read the heading without it.
+  function headingText(h){
+    var out = '';
+    Array.prototype.forEach.call(h.childNodes, function(n){
+      if (n.nodeType === 1 && n.classList && n.classList.contains('askbtn')) return;
+      out += n.textContent;
+    });
+    return out.trim();
+  }
+
+  function nearestHeading(node){
+    var el = node && node.nodeType === 3 ? node.parentNode : node;
+    while (el && el !== document.body){
+      var p = el.previousElementSibling;
+      while (p){
+        if (/^H[1-4]$/.test(p.tagName)) return headingText(p);
+        p = p.previousElementSibling;
+      }
+      el = el.parentNode;
+    }
+    return '';
+  }
+
+  function openTray(section, quote){
+    ctxSection = section || '(no section)';
+    ctxQuote = quote || '';
+    qt.innerHTML = '<b>' + escapeHtml(ctxSection) + '</b>' +
+      (ctxQuote ? ' — “' + escapeHtml(ctxQuote.slice(0,180)) + (ctxQuote.length>180?'…':'') + '”'
+                : ' — nothing highlighted');
+    note.textContent = ''; note.className = '';
+    tray.classList.add('on');
+    qbox.focus();
+  }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  // Hover-a-heading → ask button
+  Array.prototype.forEach.call(document.querySelectorAll('h2, h3'), function(h){
+    var b = document.createElement('button');
+    b.className = 'askbtn'; b.type = 'button'; b.textContent = 'ask';
+    b.style.right = '0'; b.style.top = '.85rem'; b.style.opacity = '0';
+    b.style.transition = 'opacity .12s';
+    h.appendChild(b);
+    h.addEventListener('mouseenter', function(){ b.style.opacity = '1'; });
+    h.addEventListener('mouseleave', function(){ b.style.opacity = '0'; });
+    b.addEventListener('focus', function(){ b.style.opacity = '1'; });
+    b.addEventListener('click', function(e){
+      e.preventDefault();
+      openTray(headingText(h), '');
+    });
+  });
+
+  // Selection → floating ask button
+  var floater = null;
+  document.addEventListener('mouseup', function(){
+    setTimeout(function(){
+      var sel = window.getSelection();
+      if (floater) { floater.remove(); floater = null; }
+      if (!sel || sel.isCollapsed) return;
+      var text = sel.toString().trim();
+      if (text.length < 3) return;
+      var r = sel.getRangeAt(0).getBoundingClientRect();
+      floater = document.createElement('button');
+      floater.className = 'askbtn'; floater.type = 'button'; floater.textContent = 'ask';
+      floater.style.position = 'fixed';
+      floater.style.left = Math.max(8, Math.min(window.innerWidth - 70, r.left)) + 'px';
+      floater.style.top  = Math.max(8, r.top - 30) + 'px';
+      var section = nearestHeading(sel.anchorNode);
+      floater.addEventListener('mousedown', function(e){ e.preventDefault(); });
+      floater.addEventListener('click', function(){
+        openTray(section, text);
+        if (floater) { floater.remove(); floater = null; }
+      });
+      document.body.appendChild(floater);
+    }, 10);
+  });
+
+  function compose(){
+    // The exact shape the session's monitor parses: section line, quote line, question line.
+    return '**' + ctxSection + '**\n' +
+           '   > ' + (ctxQuote ? ctxQuote.replace(/\s+/g,' ').slice(0,400) : '(nothing highlighted)') + '\n' +
+           '   Q: ' + qbox.value.trim();
+  }
+
+  function send(){
+    var q = qbox.value.trim();
+    if (!q) { note.className = 'err'; note.textContent = 'Type a question first.'; return; }
+    var body = compose();
+    if (!LIVE){
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(body).then(function(){
+          note.className = ''; note.textContent = 'Copied to clipboard — paste it into the session.';
+        }, function(){
+          note.className = 'err'; note.textContent = 'Could not copy. Select the text manually.';
+        });
+      } else {
+        note.className = 'err'; note.textContent = 'No clipboard here — copy your question manually.';
+      }
+      return;
+    }
+    sendbtn.disabled = true;
+    note.className = ''; note.textContent = 'Sending…';
+    fetch('/questions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ doc: location.pathname.replace(/^\//,'') || 'latest', text: body })
+    }).then(function(r){
+      sendbtn.disabled = false;
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      note.className = '';
+      note.textContent = '✓ Sent. The session is watching questions.md — if nothing comes back, say “read my questions”.';
+      qbox.value = '';
+    }).catch(function(e){
+      sendbtn.disabled = false;
+      note.className = 'err';
+      note.textContent = 'Send failed (' + e.message + '). Is the server still running? python3 scripts/explainer-serve.py';
+    });
+  }
+
+  sendbtn.addEventListener('click', send);
+  closebtn.addEventListener('click', function(){ tray.classList.remove('on'); });
+  qbox.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); send(); }
+    if (e.key === 'Escape') tray.classList.remove('on');
+  });
+})();
+</script>
+</body>
+</html>
