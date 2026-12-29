@@ -2126,10 +2126,10 @@ def _self_test_body() -> int:
                              if name in ln]
                     runs.append((rc, named, sorted(p.name for p in home.iterdir())))
             finally:
-                os.chdir(cwd)
                 g.update(saved)
                 sys.argv, page_markup.REPO, page_markup.ROWS = kept[0], kept[2], kept[3]
                 os.environ.pop("HOME") if kept[1] is None else os.environ.update(HOME=kept[1])
+                os.chdir(cwd)                       # last: it can fail, and the rest is given back by then
         return runs
     eq("backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is "
        "written there, and the run names it there", _try_(_at_home),
