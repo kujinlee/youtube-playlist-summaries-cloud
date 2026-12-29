@@ -1,0 +1,22 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2456 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-29T18:59:48Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "09361eed82481179afe112ac5bc91ba86ef90a0a",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-sweep-red-reap-r2-codex.txt",
+  "reason": "2456 chars",
+  "refused": false,
+  "review": "sweep-red-reap-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-29T18:58:08Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-red-reap"
+}
