@@ -321,7 +321,7 @@
       ]
     ],
     "expect": [
-      "⭐ the receipt is written FIRST and the old snapshot DELETED: a capture that then dies leaves only CANNOT RUN"
+      "⭐ the receipt is written FIRST: a capture that then dies leaves CANNOT RUN under `snapshot.md`, never the old text"
     ]
   },
   {
@@ -342,8 +342,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    for part in (*SESSIONS_REL.split(\"/\"), session_id):",
-        "    for part in SESSIONS_REL.split(\"/\"):"
+        "(*SESSIONS_REL.split(\"/\"), session_id, *agent_parts(agent))",
+        "(*SESSIONS_REL.split(\"/\"), *agent_parts(agent))"
       ]
     ],
     "expect": [
@@ -381,7 +381,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "                write_in(dfd, \"snapshot.md\", f\"# {NC} — CANNOT RUN — {why}\\n\")",
+        "                put_snapshot(dfd, f\"# {NC} — CANNOT RUN — {why}\\n\")",
         "                pass"
       ]
     ],
@@ -563,8 +563,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "            text, why = run_child(\"--print-child\", payload, root, left(aux_timeout),",
-        "            text, why = run_child(\"--print-child\", payload, root, aux_timeout,"
+        "run_child(\"--print-child\", payload, home, left(aux_timeout),",
+        "run_child(\"--print-child\", payload, home, aux_timeout,"
       ]
     ],
     "expect": [
@@ -654,7 +654,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        L.append(digest(snap_text, f\"{SESSIONS_REL}/{session_id}/snapshot.md\"))",
+        "        L.append(digest(snap_text, f\"{folder}/snapshot.md\"))",
         "        pass"
       ]
     ],
@@ -667,7 +667,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "L.append(digest(snap_text, f\"{SESSIONS_REL}/{session_id}/snapshot.md\"))",
+        "L.append(digest(snap_text, f\"{folder}/snapshot.md\"))",
         "L.append(_strip_keys(snap_text).strip())"
       ]
     ],
@@ -1018,8 +1018,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "run_child(\"--capture\", payload, root, left(capture_timeout),",
-        "run_child(\"--capture\", payload, root, left(aux_timeout),"
+        "run_child(\"--capture\", payload, where, left(capture_timeout),",
+        "run_child(\"--capture\", payload, where, left(aux_timeout),"
       ]
     ],
     "expect": [
@@ -1336,6 +1336,578 @@
     ],
     "expect": [
       "#1026 r3 CL-5: a comment after that job's `steps:` is no part of it, split or not; a VALUE there is refused"
+    ]
+  },
+  {
+    "name": "#1105: the place falls back to the current folder when git cannot name the main checkout",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    return (None, f\"the main checkout could not be found ({clean(why, 200)})\") if why else (home, None)",
+        "    return (root, None) if why else (home, None)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a main checkout that cannot be found is NOT CAPTURED with git's reason, and NOTHING is written in the current folder"
+    ]
+  },
+  {
+    "name": "#1105: the snapshot is written in the checkout the hook runs in",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "open_session_dir(home, sid, create=True, agent=agent)",
+        "open_session_dir(root, sid, create=True, agent=agent)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a snapshot taken in one linked worktree is written in the MAIN checkout only, and a print run in ANOTHER worktree shows it"
+    ]
+  },
+  {
+    "name": "#1105: every agent of a session shares one folder",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    return (AGENTS, agent) if agent else ()",
+        "    return ()"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a subagent's capture goes to a folder of its own, and the main agent, that subagent and another one are each shown only their own"
+    ]
+  },
+  {
+    "name": "#1105: a malformed agent_id is read as the main agent",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return None, f\"UNVERIFIED — the agent_id is not {SESSION_ID.pattern}\"",
+        "        return None, None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: an agent_id that is not a plain name is refused, NOT CAPTURED and nothing written, never read as the main agent; a blank one IS the main agent"
+    ]
+  },
+  {
+    "name": "#1105: the previous whole capture is deleted, not kept",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        ".get(\"whole\") is True:\n        write_in(",
+        ".get(\"whole\") is None:\n        write_in("
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a capture that FAILED, once or twice, does not hide the earlier whole one: both are shown, the failure first, the older one with its own time and the failure's"
+    ]
+  },
+  {
+    "name": "#1105: a capture that failed calls itself whole",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"written\": stamp_now, \"session\": receipt[\"session\"]}",
+        "\"written\": stamp_now, \"session\": receipt[\"session\"], \"whole\": True}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a capture that FAILED, once or twice, does not hide the earlier whole one: both are shown, the failure first, the older one with its own time and the failure's"
+    ]
+  },
+  {
+    "name": "#1105: an earlier whole capture is shown at any age",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if not 0 <= age < STALE_AFTER:\n        return [",
+        "    if age < 0:\n        return ["
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: the earlier whole capture is held to STALE_AFTER by its OWN time, and the print says so"
+    ]
+  },
+  {
+    "name": "#1105: an earlier whole capture is shown beside a newer whole one",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if not matched:\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": [
+      "#1105: a later WHOLE capture is shown alone, with no earlier one beside it"
+    ]
+  },
+  {
+    "name": "#1105: the capture child is not handed the main checkout, so git is asked twice",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "child=child, main=home)",
+        "child=child)"
+      ]
+    ],
+    "expect": [
+      "#1105: the main checkout found by the hook is HANDED to the capture child, which does not ask git a second time"
+    ]
+  },
+  {
+    "name": "#1106: a manual compaction leaves a mark too",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if payload.get(\"trigger\") == \"auto\" else None",
+        "if True else None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: an AUTOMATIC compaction leaves a mark in the main checkout, a manual one leaves none"
+    ]
+  },
+  {
+    "name": "#1106: a told mark is not removed, so every later call tells again",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            os.unlink(name, dir_fd=dfd)\n        except FileNotFoundError:",
+        "            if name.partition(OWNER_END)[0] != mine:\n                os.unlink(name, dir_fd=dfd)\n        except FileNotFoundError:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: the next tool call tells the agent ONCE, since when, and names the main checkout's handoff file; the mark is gone"
+    ]
+  },
+  {
+    "name": "#1106: a subagent takes the main agent's mark, not its own",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "remove_marks(dfd, now, mark_owner(session_id, agent))",
+        "remove_marks(dfd, now, mark_owner(session_id, None))"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a subagent, or another session, neither receives the main agent's warning nor clears its mark; a subagent is told of its OWN, and not to touch the main agent's handoff file"
+    ]
+  },
+  {
+    "name": "#1106: a restore leaves the mark, and the agent is told after the switch",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            _, stuck = take_mark(home, sid, agent, now)",
+        "            stuck = None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a restore clears its own agent's mark, so nothing is told after it"
+    ]
+  },
+  {
+    "name": "#1106: a mark never goes stale",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "<= now - at < STALE_AFTER",
+        "<= now - at"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a mark at STALE_AFTER is cleared SILENTLY, and another agent's live one is left alone"
+    ]
+  },
+  {
+    "name": "#1106: a mark that could not be written is not said",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        if unmarked:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106: a mark that cannot be written is SAID in the snapshot, which is still taken, and it reaches the print"
+    ]
+  },
+  {
+    "name": "#1106: the answer after a FAILED call names the wrong event",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    name = event if event in (\"PostToolUse\", \"PostToolUseFailure\") else \"PostToolUse\"",
+        "    name = \"PostToolUse\""
+      ]
+    ],
+    "expect": [
+      "#1106: a payload too large to read says nothing and KEEPS the mark; the next call, a FAILED one, is told under its own event name"
+    ]
+  },
+  {
+    "name": "#1105: another session's whole capture is shown",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        " or k.get(\"session\") != session_id or not isinstance(at, (int, float)):",
+        " or not isinstance(at, (int, float)):"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: the earlier whole capture must be THIS session's own; it is named by the folder it was read from"
+    ]
+  },
+  {
+    "name": "#1105 r1: the capture describes the project folder, not the session's checkout",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    where, lost = works_in(payload, root)",
+        "    where, lost = root, None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r1: run from the project folder, the snapshot describes the checkout the payload's `cwd` is in; a cwd in the project folder, in no repository or in another one describes the project folder"
+    ]
+  },
+  {
+    "name": "#1105 r1: a checkout that could not be worked out is not said",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        if lost:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "#1105 r1: a session's checkout that cannot be worked out is SAID in the snapshot, which describes the project folder; a payload with no `cwd` has nothing to say"
+    ]
+  },
+  {
+    "name": "#1105 r1: a payload with no cwd is reported as a failure",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if not isinstance(cwd, str):\n        return root, None",
+        "    if False:\n        return root, None"
+      ]
+    ],
+    "expect": [
+      "#1105 r1: a session's checkout that cannot be worked out is SAID in the snapshot, which describes the project folder; a payload with no `cwd` has nothing to say"
+    ]
+  },
+  {
+    "name": "#1105 r1: what replaces a whole capture does not set it aside first",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    set_aside(dfd)\n    vouched =",
+        "    vouched ="
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r1: of two captures at once, the one that FAILS last does not destroy the whole one the other wrote, whichever began first"
+    ]
+  },
+  {
+    "name": "#1105 r1: a capture that is not whole is set aside over the whole one",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if old is not None and (_keys(old) or {}).get(\"whole\") is True:",
+        "if old is not None:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105: a capture that FAILED, once or twice, does not hide the earlier whole one: both are shown, the failure first, the older one with its own time and the failure's"
+    ]
+  },
+  {
+    "name": "#1105 r1: the restore does not look for a whole capture under snapshot.md",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "                set_aside(dfd)   # a hook killed",
+        "                pass   # a hook killed"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r1: a hook killed before ANY of its steps leaves the earlier whole capture where the restore finds it"
+    ]
+  },
+  {
+    "name": "#1105 r1: the failure text is written over a whole capture",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "                put_snapshot(dfd, f\"# {NC}",
+        "                write_in(dfd, \"snapshot.md\", f\"# {NC}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r1: a receipt that cannot be written does not destroy the earlier whole capture: both the failure and that capture are shown"
+    ]
+  },
+  {
+    "name": "#1105 r1: a whole capture that could not be set aside is not said",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        if kept:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "#1105 r1: an earlier whole capture that the restore cannot set aside is SAID, with the reason, and stays where it was"
+    ]
+  },
+  {
+    "name": "#1105 r1: the heading says the later capture FAILED, whatever the reason",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "is not shown whole, for the reason above.",
+        "FAILED."
+      ]
+    ],
+    "expect": [
+      "#1105 r1: beside a capture that is not shown for another reason (its nonce), the heading names no FAILURE; it points at the reason above it"
+    ]
+  },
+  {
+    "name": "#1106 r2: a mark another call took first is a failure",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        except FileNotFoundError:   # another call took it\n            continue",
+        "        except NotImplementedError:   # another call took it\n            continue"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: a second call of one agent that runs between two steps of the first: ONE tells, and the mark the other took is no failure"
+    ]
+  },
+  {
+    "name": "#1106 r1: a mark dated in the future is live",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "-CLOCK_SLACK <= now - at < STALE_AFTER",
+        "now - at < STALE_AFTER"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
+    ]
+  },
+  {
+    "name": "#1106 r1: another agent's unreadable mark is live",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "deep nesting\n        return None\n",
+        "deep nesting\n        return now\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
+    ]
+  },
+  {
+    "name": "#1106 r1: a temporary file another hook is writing is removed",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "st_mtime < STALE_AFTER",
+        "st_mtime < 0"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
+    ]
+  },
+  {
+    "name": "#1106 r1: a temporary file of a dead process stays for ever",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "at, keep = None, now - os.stat(name, dir_fd=dfd, follow_symlinks=False).st_mtime < STALE_AFTER",
+        "at, keep = None, True"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
+    ]
+  },
+  {
+    "name": "#1106 r1: the restore does not say that a mark could not be removed",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            if stuck:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: a mark that cannot be removed is SAID by the restore, and by --warn on stderr only, with no warning told"
+    ]
+  },
+  {
+    "name": "#1106 r1: --warn does not say on stderr why nothing was told",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            if why:\n                print(f\"compaction-state --warn:",
+        "            if False:\n                print(f\"compaction-state --warn:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: a mark that cannot be removed is SAID by the restore, and by --warn on stderr only, with no warning told"
+    ]
+  },
+  {
+    "name": "#1106 r1: a failure under --warn is printed on stdout",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "file=sys.stderr if args.warn else sys.stdout)",
+        "file=sys.stdout)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: under --warn a failure goes to stderr and stdout stays empty (a payload too deep to parse, a step that raises)"
+    ]
+  },
+  {
+    "name": "#1106 r2: a mark has the one name of its owner again, so a new one is replaced and removed with the old",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{OWNER_END}{os.urandom(8).hex()}",
+        "{OWNER_END}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: a fresh mark left after another agent's cleanup read the old one is told to its owner AT ONCE, before whichever later step of the cleanup the owner calls"
+    ]
+  },
+  {
+    "name": "#1106 r2: a mark another call took first is told a second time",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "            continue\n        except OSError as exc:\n            why =",
+        "            pass\n        except OSError as exc:\n            why ="
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: a second call of one agent that runs between two steps of the first: ONE tells, and the mark the other took is no failure"
+    ]
+  },
+  {
+    "name": "#1106 r2: the oldest of an agent's marks gives the time",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "max(began, at)",
+        "min(began, at)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
+    ]
+  },
+  {
+    "name": "#1106 r2: a session takes the marks of every owner whose id begins with its own",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "keep = at is not None and name.partition(OWNER_END)[0] != mine",
+        "keep = at is not None and not name.startswith(mine or \"+\")"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
+    ]
+  },
+  {
+    "name": "#1106 r2: a mark a few seconds ahead of the hook's clock is dead",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "-CLOCK_SLACK <= now - at",
+        "0 <= now - at"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r2: a mark left while a hook that began a few seconds EARLIER was running is live for that hook: another agent's does not remove it, its owner's tells"
+    ]
+  },
+  {
+    "name": "#1106 r2: one mark that cannot be removed ends the walk",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "({exc.strerror or exc})\"\n            continue",
+        "({exc.strerror or exc})\"\n            break"
+      ]
+    ],
+    "expect": [
+      "#1106 r2: a mark that cannot be removed does not keep the next one from being told; marks that cannot be listed are said, and that is no crash"
+    ]
+  },
+  {
+    "name": "#1106 r2: a folder of marks that cannot be listed is not said",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return None, f\"the marks cannot be listed ({exc.strerror or exc})\"",
+        "        return None, None"
+      ]
+    ],
+    "expect": [
+      "#1106 r2: a mark that cannot be removed does not keep the next one from being told; marks that cannot be listed are said, and that is no crash"
+    ]
+  },
+  {
+    "name": "#1105 r3: a capture that began earlier replaces the newer whole one",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return False\n    write_in(dfd, \"snapshot.md\", text)",
+        "        pass\n    write_in(dfd, \"snapshot.md\", text)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r3: of two whole captures at once, the one that began LATER is shown as the newest though the other ends last, whose hook does not say it was written; one that failed gives way to the other's whole one"
+    ]
+  },
+  {
+    "name": "#1105 r3: a capture that was dropped is said to be written",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{'written to' if written else",
+        "{'written to' if True else"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r3: of two whole captures at once, the one that began LATER is shown as the newest though the other ends last, whose hook does not say it was written; one that failed gives way to the other's whole one"
+    ]
+  },
+  {
+    "name": "#1106 r3: a mark with a huge number or deep nesting stops every hook",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "(ValueError, AttributeError, OverflowError, RecursionError)",
+        "(ValueError, AttributeError)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
     ]
   }
 ]

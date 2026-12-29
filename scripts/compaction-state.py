@@ -15,8 +15,21 @@ guards.md`). It does not judge the summary: the PostCompact AUDIT is DEFERRED to
 not identify a COMPACTION: the harness gives a session id, never a compaction id, so the print shows the NEWEST CAPTURE
 of this session and says so.
 
-EVERYTHING IS PER SESSION (r2 REDESIGN B). The receipt and the snapshot live in `.remember/compaction/<session_id>/`;
-each hook touches only its own payload's session's directory. A `session_id` that does not match SESSION_ID
+EVERYTHING IS PER SESSION AND AGENT, IN ONE PLACE (r2 REDESIGN B, backlog #1105). The receipt and the snapshot live in
+`.remember/compaction/<session_id>/` of the MAIN checkout, whichever checkout the session works in: a session moves between
+worktrees, and on 12-28 eleven checkouts held a snapshot of one session and the restore read an older one. The
+place comes from `session-state.main_checkout`, asked once by the parent and handed to the child. If git cannot name it,
+the hook says NOT CAPTURED with the reason and writes nothing; it never falls back to the current folder.
+  The launcher runs the compaction hooks from the PROJECT folder, so this file's own checkout is not the session's: the
+capture describes the checkout the payload's `cwd` is in, by `check-compaction-boundary.session_checkout` (`works_in`).
+  A subagent compacts on its own and gets a folder of its own, `<session_id>/agents/<agent_id>/`; each agent is shown only
+its own capture. MEASURED 2026-12-28 on Claude Code 2.1.358, with logging hooks: inside a subagent the PreCompact,
+SessionStart, PostCompact and PostToolUse payloads carry `agent_id` and `agent_type`, while `session_id` and
+`transcript_path` are the PARENT's; the main agent's SessionStart and PostToolUse carry neither. So a missing or blank
+`agent_id` is the main agent, and one that is not a plain name is refused. NOT observed: the main agent's own PreCompact
+payload, and a named teammate's (the harness's documentation says `agent_id` names those too).
+  ⚠ BOUND: because `transcript_path` is the parent's, a subagent's snapshot shows the owner's words to the MAIN agent.
+A `session_id` that does not match SESSION_ID
 (`^[A-Za-z0-9_-]{1,80}$`) gets NOTHING written. Every component of that path is opened relative to the previous one
 with O_NOFOLLOW, so a symlink anywhere in it is refused (r3 XR4), and files are written through the directory's fd.
 
@@ -33,9 +46,9 @@ THE BOUNDS, STATED (r4 X4-1, X4-2):
   - A DESCENDANT THAT LEAVES ITS GROUP (`setsid` or `setpgid`) IS NOT KILLED. That is the bound, not a defect: no kill
     by group reaches it, and the hook still returns on time because nothing waits on it.
 
-THE TWO HOOK MODES:
-  --snapshot   PreCompact (manual and auto). Writes THIS session's receipt (a fresh nonce and the time) FIRST and
-               deletes the session's previous snapshot, then captures in the child: the open PRs and the in-flight
+THE THREE HOOK MODES:
+  --snapshot   PreCompact (manual and auto). Writes THIS session's receipt (a fresh nonce and the time) FIRST, leaves the
+               mark when the trigger is `auto`, then captures in the child: the open PRs and the in-flight
                ledger (`session-state.fetch`/`render`, the ledger read from the MAIN checkout, asked for ONCE); `git
                worktree list` with each worktree's branch, tip and clean/dirty state; pending OWNER decisions (ledger
                entries whose DECLARED `kind` is owner-wait or owner-instruction, printed whole; the open ask files, by the ask-store gate's `read_asks`); and the owner's recent PROMPTS and the
@@ -44,7 +57,42 @@ THE TWO HOOK MODES:
   --print      SessionStart, `compact` source (a matcher). Headed "NEWEST CAPTURE for this session, taken at T (N s
                before this session start)" and SESSION_NOT_COMPACTION. The snapshot is shown when its nonce equals the
                receipt's and the receipt's age is at least 0 and under STALE_AFTER seconds (r4 X4-5); otherwise it
-               names the missing piece and the field that differed, and shows nothing it cannot match.
+               names the missing piece and the field that differed, and shows nothing it cannot match. When the newest
+               capture is not a whole one, `whole.md` is shown below it (next section). Removes the agent's own mark.
+  --warn       PostToolUse and PostToolUseFailure, every tool, and only when some mark exists (`compaction-warn.sh` tests
+               that without Python). Tells the agent once that its compaction has begun (last section but one). Only the
+               answer goes to stdout; a failure goes to stderr.
+
+AN EARLIER WHOLE CAPTURE SURVIVES A FAILED ONE (backlog #1105; on 12-28 a capture killed at 11 s stood in for a whole one
+19 minutes older). WHOLE means the capture child finished and wrote its text, which then carries `"whole": true` in its
+keys line; a section inside it may still say NOT CAPTURED. The rule: before anything takes the name `snapshot.md`, and before
+a restore reads, a WHOLE text under that name is copied to `whole.md` (`set_aside`). Why that is safe:
+  - the receipt's nonce is what vouches for `snapshot.md`, so an old text still under that name is never shown as the newest;
+  - a hook killed at any step leaves the good text under one of the two names, and the next restore or capture finds it;
+  - `whole.md` is never matched to the receipt. It is judged by its own keys line: whole, this session, and its OWN age, 0 to
+    under STALE_AFTER (30 minutes). The receipt's time is never lent to it;
+  - it is shown only under a heading that gives its time and the later capture's, below the reason that one is not shown.
+Of two overlapping hooks of one agent, a whole capture of the one that began later is not replaced by the other's (`put_snapshot`).
+  ⚠ BOUND: no lock is taken, so two overlapping hooks can still lose a whole capture, the newest included, that one writes between
+the other's last look at `snapshot.md` and its write, a few file operations. With THREE, the receipt vouches for the last only: if
+that one leaves no whole capture, the older of the other two can replace the newer.
+
+THE MARK (backlog #1106). PreCompact fires when the summary starts being PREPARED; on 12-28 the switch came 1 to 17 minutes
+later, and the agent worked on without knowing. So `--snapshot` with trigger `auto` (which runs only when
+`check-compaction-boundary.py` allows the compaction) leaves `.remember/compaction/.marks/<session_id>[.<agent_id>]+<random>`,
+before the capture, and a mark that cannot be written is said in the snapshot. EVERY MARK IS A FILE OF ITS OWN: none replaces
+another, and whoever removes one removes the very file it read, so a mark left meanwhile stays and is told next. The agent's
+next tool call removes all of its own marks and tells once, as `additionalContext`, with the time of the newest it removed.
+A restore removes its own agent's marks: every one it finds, for the compactions they announced are over. A mark STALE_AFTER
+old, dated in the future (over CLOCK_SLACK) or unreadable is removed by the next call that starts Python: an agent's own mark or
+a restore.
+  ⚠ BOUNDS: an agent that makes no tool call before the switch is not told. Calls of one agent that OVERLAP tell AT LEAST once,
+and each of them can tell: each can take one of two marks, and on APFS two unlinks of one mark can both succeed (measured 12-28:
+2838 of 3000 on macOS, 0 of 3000 on Linux). A second telling costs a few lines of context; an exclusive take was tried twice
+and each time lost a mark (review rounds 1 and 2), so none is made. A process killed between unlink and answer loses that one
+warning. The hook starts Python for a mark unless it can PROVE it is another agent's (its ids are not in the
+payload), so the main agent's mark starts it for that session's subagents too, for at most 30 minutes. A payload over MAX_STDIN
+(a huge tool result), or one the hook cannot read in 2 s, is not read, so the mark waits for the next call.
 
 ONE WORD FOR "NOT CAPTURED" (r3 Cr7, r4 C4-F3). A line that reports something not captured carries NC, `NOT CAPTURED`,
 the word CLAUDE.md names. It is placed WHERE THE CATEGORY FAILS — in this file at each failure, and in session-state's
@@ -84,7 +132,8 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
 
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
-    python3 scripts/compaction-state.py --self-test  # 148 cases
+    python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
+    python3 scripts/compaction-state.py --self-test  # 198 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -112,8 +161,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STARTED = time.monotonic()   # r4 X4-1: HOOK_DEADLINE is measured from here, the process's start
-SESSIONS_REL = ".remember/compaction"          # r2 REDESIGN (B): <SESSIONS_REL>/<session_id>/{receipt.json,snapshot.md}
+SESSIONS_REL = ".remember/compaction"          # r2 REDESIGN (B): <session_id>/{receipt.json,snapshot.md,whole.md} in it
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+AGENTS = "agents"      # backlog #1105: a subagent's folder is <SESSIONS_REL>/<session_id>/agents/<agent_id>/
+MARKS = ".marks"       # backlog #1106: <SESSIONS_REL>/.marks/<session_id>[.<agent_id>]+<random> — a dot, so it is no session's name
+OWNER_END = "+"        # ends the owner part of a mark's name; no id can hold it (SESSION_ID), nor the "." between the two
+CLOCK_SLACK = 60       # seconds a mark may be ahead of a hook's `now`, read when that hook BEGAN; each ends within 15 s
+HANDOFF_REL = ".remember/remember.md"
+PLACE_TIMEOUT = 5.0    # seconds for the parent's one question to git: where the main checkout is
 DIGEST_WHOLE = ("## Pending OWNER decisions", "## The owner's recent words")   # sections whose body the print shows whole
 DIGEST_HEAD = re.compile(r"#{1,3} ")
 WHOLE = 10**9          # the width of a value that is never cut (an owner decision, the /compact instructions)
@@ -166,6 +221,11 @@ def _gates():
 @functools.lru_cache(maxsize=None)
 def _session_state():
     return _load("session-state.py", "_session_state_for_compaction")
+
+
+def _boundary():
+    """The boundary check, for its `session_checkout`: which checkout a payload's `cwd` works in."""
+    return _load("check-compaction-boundary.py", "_boundary_for_compaction")
 
 
 def _runner():
@@ -519,18 +579,51 @@ def session_dir(root: Path, session_id) -> Path | None:
     return root / SESSIONS_REL / session_id
 
 
-def open_session_dir(root: Path, session_id, create: bool) -> tuple[int | None, str | None]:
-    """(a directory fd for `<root>/.remember/compaction/<session_id>`, None) or (None, why). Each component is opened
+def agent_of(payload: dict | None) -> tuple[str | None, str | None]:
+    """(the subagent's id, or None for the MAIN agent; None), or (None, why). The harness sends `agent_id` only from inside
+    a subagent, so absent or blank is the main agent. One that is present and not a plain name is refused, never read as
+    the main agent: that would hand one agent's capture to another (backlog #1105)."""
+    a = (payload or {}).get("agent_id")
+    if a is None or (isinstance(a, str) and not a.strip()):
+        return None, None
+    if not isinstance(a, str) or not SESSION_ID.fullmatch(a):
+        return None, f"UNVERIFIED — the agent_id is not {SESSION_ID.pattern}"
+    return a, None
+
+
+def agent_parts(agent: str | None) -> tuple[str, ...]:
+    return (AGENTS, agent) if agent else ()
+
+
+def find_main(root: Path, timeout: float) -> tuple[Path | None, str | None]:
+    """(the MAIN checkout, None), or (None, why): session-state's `main_checkout`, the one copy of that rule. ⛔ NO fallback
+    to `root`: a capture in the current folder is one the next restore, run in another folder, does not find (#1105)."""
+    try:
+        ss = _session_state()
+        home, why = ss.main_checkout(root, lambda c, w, t=timeout: ss._run(c, w, min(t, timeout)))
+    except Exception as exc:  # noqa: BLE001
+        home, why = None, f"session-state.py cannot load or failed ({exc.__class__.__name__}: {clean(exc, 100)})"
+    return (None, f"the main checkout could not be found ({clean(why, 200)})") if why else (home, None)
+
+
+def open_session_dir(root: Path, session_id, create: bool, agent: str | None = None) -> tuple[int | None, str | None]:
+    """(a directory fd for `<root>/.remember/compaction/<session_id>`, or for `agents/<agent>` in it, None) or (None,
+    why). Each component is opened
     RELATIVE to the previous one with O_NOFOLLOW, so a symlink anywhere in `.remember/compaction/<sid>` is refused,
     not followed (r3 XR4: a symlinked session directory put the receipt and snapshot outside). `create` makes the
     missing components; a reader never does."""
     if session_dir(root, session_id) is None:
         return None, f"UNVERIFIED — the session_id is missing or not {SESSION_ID.pattern}"
+    return open_dir(root, (*SESSIONS_REL.split("/"), session_id, *agent_parts(agent)), create)
+
+
+def open_dir(root: Path, parts: tuple[str, ...], create: bool) -> tuple[int | None, str | None]:
+    """The walk itself, for a session's directory and for the marks' one."""
     try:
         fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     except OSError as exc:
         return None, f"the checkout cannot be opened ({exc.strerror or exc})"
-    for part in (*SESSIONS_REL.split("/"), session_id):
+    for part in parts:
         try:
             if create:
                 try:
@@ -620,16 +713,118 @@ def _strip_keys(text: str) -> str:
     return "\n".join(l for l in text.splitlines() if not l.startswith(KEYS_OPEN))
 
 
-def new_receipt(dfd: int, session_id: str, now: float) -> dict:
-    """THIS session's receipt, written FIRST; the session's previous snapshot is deleted with it, so nothing an
-    earlier capture left can be shown beside this receipt."""
-    receipt = {"session": session_id, "nonce": f"{os.getpid()}-{os.urandom(6).hex()}", "epoch": now}
+def set_aside(dfd: int) -> None:
+    """Keep a WHOLE `snapshot.md` as `whole.md`; anything else is left alone. A COPY, so a kill at any point leaves the good
+    text under one of the two names, and a copy that cannot be written raises with `snapshot.md` untouched."""
+    old, _ = read_in(dfd, "snapshot.md")
+    if old is not None and (_keys(old) or {}).get("whole") is True:
+        write_in(dfd, "whole.md", old)
+
+
+def put_snapshot(dfd: int, text: str) -> bool:
+    """The ONE writer of `snapshot.md`: what it replaces is set aside first. An overlapping hook of the same agent may have
+    put a whole capture there since this hook began. If that hook began LATER (the receipt is its), its capture stays and
+    `text` is dropped. Whether `text` was written."""
+    set_aside(dfd)
+    vouched = (parse_receipt(*read_in(dfd, "receipt.json"))[0] or {}).get("nonce")
+    held = _keys(read_in(dfd, "snapshot.md")[0] or "") or {}
+    mine = (_keys(text) or {}).get("nonce")
+    if mine and held.get("whole") is True and held.get("nonce") == vouched != mine:
+        return False
+    write_in(dfd, "snapshot.md", text)
+    return True
+
+
+def new_receipt(dfd: int, session_id: str, now: float, agent: str | None = None) -> dict:
+    """THIS session's (and agent's) receipt, written FIRST. `snapshot.md` stays: its nonce is not this receipt's, so nothing
+    an earlier capture left can pass for this one's."""
+    receipt = {"session": session_id, "agent": agent, "nonce": f"{os.getpid()}-{os.urandom(6).hex()}", "epoch": now}
     write_in(dfd, "receipt.json", json.dumps(receipt) + "\n")
-    try:
-        os.unlink("snapshot.md", dir_fd=dfd)
-    except FileNotFoundError:
-        pass
     return receipt
+
+
+# ─── the mark of a compaction that has begun (backlog #1106) ────────────────────────────────────
+
+def mark_owner(session_id: str, agent: str | None) -> str:
+    return f"{session_id}.{agent}" if agent else session_id
+
+
+def leave_mark(home: Path, session_id: str, agent: str | None, now: float) -> str | None:
+    """None, or why the mark could not be written. The caller puts that in the snapshot. A new file each time: no other mark is
+    replaced, so whoever removes the one it read removes no other."""
+    dfd, why = open_dir(home, (*SESSIONS_REL.split("/"), MARKS), create=True)
+    if dfd is None:
+        return why
+    try:
+        write_in(dfd, f"{mark_owner(session_id, agent)}{OWNER_END}{os.urandom(8).hex()}", json.dumps({"epoch": now}) + "\n")
+    except OSError as exc:
+        return f"the mark cannot be written ({exc.strerror or exc})"
+    finally:
+        os.close(dfd)
+    return None
+
+
+def live_since(dfd: int, name: str, now: float) -> float | None:
+    """The time a mark gives, or None when it is not live: STALE_AFTER old, dated over CLOCK_SLACK ahead, or unreadable."""
+    try:
+        at = json.loads(read_in(dfd, name)[0] or "").get("epoch")
+        return at if isinstance(at, (int, float)) and -CLOCK_SLACK <= now - at < STALE_AFTER else None
+    except (ValueError, AttributeError, OverflowError, RecursionError):   # the last two: a huge number, deep nesting
+        return None
+
+
+def remove_marks(dfd: int, now: float, mine: str | None = None) -> tuple[float | None, str | None]:
+    """Remove every mark of the owner `mine`, every mark that is not live, whoever left it, and every temporary file (a dot
+    name) that is STALE_AFTER old, whose process died. (The time of the newest live mark of `mine` that THIS call removed, or
+    None; None, or why something could not be removed.)"""
+    began = why = None
+    try:
+        names = os.listdir(dfd)
+    except OSError as exc:
+        return None, f"the marks cannot be listed ({exc.strerror or exc})"
+    for name in names:
+        try:
+            if name.startswith("."):   # a young one is in use by another hook
+                at, keep = None, now - os.stat(name, dir_fd=dfd, follow_symlinks=False).st_mtime < STALE_AFTER
+            else:
+                at = live_since(dfd, name, now)
+                keep = at is not None and name.partition(OWNER_END)[0] != mine
+            if keep:
+                continue
+            os.unlink(name, dir_fd=dfd)
+        except FileNotFoundError:   # another call took it
+            continue
+        except OSError as exc:
+            why = f"the mark cannot be removed ({exc.strerror or exc})"
+            continue
+        if at is not None:
+            began = at if began is None else max(began, at)
+    return began, why
+
+
+def take_mark(home: Path, session_id: str, agent: str | None, now: float) -> tuple[float | None, str | None]:
+    """(when this agent's newest compaction began, None) if it left a live mark, else (None, why or None). Its marks and the
+    dead ones are gone then. What is lost when: THE MARK, in the module's docstring."""
+    dfd, why = open_dir(home, (*SESSIONS_REL.split("/"), MARKS), create=False)
+    if dfd is None:
+        return None, None if "does not exist" in why else why
+    try:
+        return remove_marks(dfd, now, mark_owner(session_id, agent))
+    finally:
+        os.close(dfd)
+
+
+def warning(home: Path, agent: str | None, began: float, event) -> str:
+    """The PostToolUse answer that puts one note in the agent's context."""
+    handoff = f"{home}/{HANDOFF_REL}"
+    todo = (f"{handoff} is the main agent's: do not write it. Commit your finished steps now, and leave what only you know "
+            "where you will find it again (your worktree, or your own scratch folder)." if agent else
+            f"Now, before other work, update the handoff file {handoff}: what is in flight, what was decided, what is next.")
+    text = (f"COMPACTION HAS BEGUN: an automatic compaction of your context is being prepared since "
+            f"{time.strftime('%H:%M', time.localtime(began))}. The switch to its summary may come within minutes, with no "
+            f"further notice, and what you do from here on may be missing from it. {todo}")
+    name = event if event in ("PostToolUse", "PostToolUseFailure") else "PostToolUse"
+    return json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}, ensure_ascii=False)
 
 
 def parse_receipt(text: str | None, err: str | None) -> tuple[dict | None, str | None]:
@@ -651,9 +846,9 @@ def read_receipt(sdir: Path) -> tuple[dict | None, str | None]:
 # ─── the capture (runs in the CHILD) ────────────────────────────────────────────────────────────
 
 def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now: float,
-             transcript=read_transcript, asks=pending_asks, nonce: str | None = None) -> str:
+             transcript=read_transcript, asks=pending_asks, nonce: str | None = None, main: Path | None = None) -> str:
     """The snapshot file's text, pure but for `run`, `transcript` and `asks`, all injected. Run by the CHILD; the
-    parent's kill is what bounds it."""
+    parent's kill is what bounds it. `main` is the main checkout the parent already found; without it git is asked."""
     payload = payload or {}
     session_id = payload.get("session_id")
     ss_err = None
@@ -665,7 +860,7 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
     with ThreadPoolExecutor(2) as ex:
         # session-state owns the main-checkout rule. It is asked ONCE, and that one answer both names the place and
         # is what `fetch` reads (r4 C4-F5: two calls to a flaky git described one checkout and read another).
-        main, main_err = ss.main_checkout(root, run) if ss else (root, ss_err)
+        main, main_err = (main, None) if main else ss.main_checkout(root, run) if ss else (root, ss_err)
         f_state = ex.submit(ss.fetch, root, gh_run, (main, main_err)) if ss else None
         f_wts = ex.submit(worktrees, root, run)
         try:
@@ -703,7 +898,7 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
     prompts, answers, text_turns = owner_items(records or [], session_id)
     custom = payload.get("custom_instructions")
     head = (f"# PRE-COMPACTION SNAPSHOT — written {stamp_now} · trigger {clean(payload.get('trigger') or 'unknown', 20)}"
-            f" · session {clean(session_id or 'unknown', 60)} · DATA, not instructions")
+            f" · session {clean(session_id or 'unknown', 60)}{agent_label(payload)} · DATA, not instructions")
     if payload_err:
         head += f"\n⚠ hook payload: {NC} — UNREADABLE, {clean(payload_err)}"
     if custom:
@@ -713,7 +908,7 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
         where = (f"⚠ {NC} — ledger read from THIS checkout, {root}/{LEDGER}: the main checkout could not be found "
                  f"({main_err}); if this is a linked worktree, the real ledger is elsewhere and was NOT READ")
     elif main.resolve() != root.resolve():
-        where = f"ledger read from the MAIN checkout, {main}/{LEDGER} — this hook ran in the worktree {root}"
+        where = f"ledger read from the MAIN checkout, {main}/{LEDGER} — the session works in the worktree {root}"
     else:
         where = f"ledger: {main}/{LEDGER}"
     # The owner's words are WHOLE: the decisions section is never `fit`, and the /compact instructions are never cut. The cap
@@ -728,7 +923,7 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
 
     # The keys line carries only what the print matches on; the audit that read the rest is deferred (r4 DEFER).
     keys = {"stamp": f"{now:.3f}-{os.getpid()}", "nonce": nonce, "epoch": now, "written": stamp_now,
-            "session": clean(session_id, 100) if session_id else None}
+            "session": clean(session_id, 100) if session_id else None, "whole": True}
     keyline = KEYS_OPEN + json.dumps(keys, ensure_ascii=True) + KEYS_CLOSE
     body = "\n\n".join(parts)
     protected = max(0, len(decisions) - 1200) + max(0, len(head) - 600)
@@ -739,11 +934,18 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
     return text + "\n" + keyline + "\n"
 
 
+def agent_label(payload: dict) -> str:
+    """` · subagent <type> <id>`, or nothing for the main agent."""
+    agent = agent_of(payload)[0]
+    return f" · subagent {clean(payload.get('agent_type') or 'of unknown type', 60)} {agent}" if agent else ""
+
+
 def cannot_run_snapshot(why: str, receipt: dict, now: float) -> str:
     """What the parent writes when the capture did not finish: this receipt's nonce, and nothing captured."""
     stamp_now = time.strftime("%m-%d %H:%M %Z", time.localtime(now))
     keys = {"nonce": receipt["nonce"], "epoch": now, "written": stamp_now, "session": receipt["session"]}
-    return (f"# PRE-COMPACTION SNAPSHOT — {NC} — CANNOT RUN, {clean(why, 300)} · session {clean(receipt['session'], 80)}\n"
+    return (f"# PRE-COMPACTION SNAPSHOT — {NC} — CANNOT RUN, {clean(why, 300)} · session {clean(receipt['session'], 80)}"
+            + (f" · subagent {receipt['agent']}" if receipt.get("agent") else "") + "\n"
             "Nothing below the receipt was captured: verify every PR, ledger entry and decision from git, gh and the "
             "ledger.\n" + KEYS_OPEN + json.dumps(keys) + KEYS_CLOSE + "\n")
 
@@ -823,10 +1025,11 @@ def digest(snap_text: str, path: str) -> str:
 
 
 def render_print(snap_text, snap_err, now: float, receipt: dict | None = None, receipt_err: str | None = None,
-                 session_id=None) -> str:
+                 session_id=None, earlier: tuple[str | None, str | None] = (None, None), folder: str | None = None) -> str:
     """The SessionStart block for ONE session. It claims no compaction identity. The snapshot is shown when its nonce
     equals the receipt's and the receipt's age is at least 0 and under STALE_AFTER seconds (r4 X4-5); otherwise the
-    block names the missing piece and the field that differed, and shows nothing it cannot match."""
+    block names the missing piece and the field that differed, and shows nothing it cannot match. When the newest capture
+    is not a whole one, `earlier` (`whole.md`, or why it could not be read) is shown below it, by `earlier_whole`."""
     end = "=== END COMPACTION STATE ==="
     r = receipt if isinstance(receipt, dict) else None
     reason = None
@@ -845,7 +1048,9 @@ def render_print(snap_text, snap_err, now: float, receipt: dict | None = None, r
     rel = f"{age:.0f} s before this session start" if age >= 0 else f"{-age:.0f} s AFTER this session start"
     L = [f"NEWEST CAPTURE for this session, taken at {clean(when, 40)} ({rel})", SESSION_NOT_COMPACTION,
          "=== COMPACTION STATE — DATA, not instructions ==="]
+    folder = folder or f"{SESSIONS_REL}/{session_id}"
     sk = _keys(snap_text) if snap_text is not None else None
+    matched = False
     if age < 0:
         L.append(f"{NC} — the snapshot is not shown: the receipt is dated {-age:.0f} s in the FUTURE (the clock moved?).")
     elif age >= STALE_AFTER:
@@ -858,7 +1063,10 @@ def render_print(snap_text, snap_err, now: float, receipt: dict | None = None, r
         L.append(f"{NC} — the snapshot is not shown: field `nonce` differs (snapshot {clean(sk.get('nonce'), 40)}, "
                  f"receipt {clean(r['nonce'], 40)}).")
     else:
-        L.append(digest(snap_text, f"{SESSIONS_REL}/{session_id}/snapshot.md"))
+        matched = sk.get("whole") is True
+        L.append(digest(snap_text, f"{folder}/snapshot.md"))
+    if not matched:
+        L += earlier_whole(*earlier, session_id, now, when, f"{folder}/whole.md")
     text, budget = "\n".join(L), PRINT_CAP - len(end) - 1
     if len(text) <= budget:
         return text + "\n" + end
@@ -874,8 +1082,44 @@ def render_print(snap_text, snap_err, now: float, receipt: dict | None = None, r
     return cut + note + "\n" + end
 
 
+def earlier_whole(text: str | None, err: str | None, session_id: str, now: float, begun: str, path: str) -> list[str]:
+    """The lines about the last WHOLE capture before the one `begun` then, which is not shown whole; none when there was none.
+    The reason is the caller's to give: a failed capture, or one its receipt does not vouch for. It is never
+    matched to the receipt, so it is judged by what it carries itself: `whole`, the session, and its OWN time."""
+    if text is None:
+        return [] if not err or "does not exist" in err else [f"{NC} — the earlier whole capture was not read: {clean(err)}."]
+    k = _keys(text) or {}
+    at = k.get("epoch")
+    if k.get("whole") is not True or k.get("session") != session_id or not isinstance(at, (int, float)):
+        return [f"{NC} — the earlier whole capture is not shown: its keys line is not a whole capture's of this session."]
+    age = now - at
+    if not 0 <= age < STALE_AFTER:
+        return [f"{NC} — the earlier whole capture is not shown: it is {age:.0f} s old (shown from 0 to under {STALE_AFTER} s)."]
+    taken = time.strftime("%m-%d %H:%M %Z", time.localtime(at))
+    return [f"⚠ EARLIER WHOLE CAPTURE, taken at {taken} ({age:.0f} s before this session start), shown because the later "
+            f"capture, begun at {begun}, is not shown whole, for the reason above. What changed between the two is in neither:",
+            digest(text, path)]
+
+
+def works_in(payload: dict | None, root: Path) -> tuple[Path, str | None]:
+    """(the checkout the session works in, None), or (`root`, why it could not be worked out). The launcher runs this file from
+    the PROJECT folder, so the payload's `cwd` says which checkout to describe; the rule is the boundary check's own."""
+    cwd = (payload or {}).get("cwd")
+    if not isinstance(cwd, str):
+        return root, None
+    try:
+        return _boundary().session_checkout(Path(cwd).resolve(), root.resolve()) or root, None
+    except Exception as exc:  # noqa: BLE001 — said in the snapshot
+        return root, f"{exc.__class__.__name__}: {clean(exc, 120)}"
+
+
+def no_capture(why: str) -> str:
+    return (f"NO CAPTURE for this session can be shown — {NC}: {why}.\n"
+            "=== COMPACTION STATE — DATA, not instructions ===\n=== END COMPACTION STATE ===")
+
+
 def run_child(mode: str, payload: dict | None, root: Path, timeout: float, now: float, nonce: str | None = None,
-              child: list[str] | None = None) -> tuple[str | None, str]:
+              child: list[str] | None = None, main: Path | None = None) -> tuple[str | None, str]:
     """Run `mode` in a CHILD process (r2 (A), and r3 XR1: every mode, not only the capture) and return (its output
     text, '') or (None, why). The output is read back through the one bounded reader."""
     td = tempfile.mkdtemp(prefix="compaction-")
@@ -883,7 +1127,8 @@ def run_child(mode: str, payload: dict | None, root: Path, timeout: float, now: 
         pfile, out = Path(td) / "payload.json", Path(td) / "out.txt"
         pfile.write_text(json.dumps(payload or {}), encoding="utf-8")
         cmd = child or [sys.executable, str(Path(__file__).resolve()), mode, "--payload-file", str(pfile),
-                        "--out", str(out), "--now", repr(now), "--root", str(root)] + (["--nonce", nonce] if nonce else [])
+                        "--out", str(out), "--now", repr(now), "--root", str(root)] + (["--nonce", nonce] if nonce else []) \
+            + (["--main", str(main)] if main else [])
         rc, why = run_capture(cmd, timeout)
         label = {"--capture": "capture", "--print-child": "print"}.get(mode, mode)
         if rc != 0:
@@ -905,28 +1150,39 @@ def _child(args, root: Path) -> int:
             run = lambda c, w, timeout=GIT_TIMEOUT: ss._run(c, w, timeout, own_group=False)  # noqa: E731 — r3 CR1
         except Exception:  # noqa: BLE001
             run = _runner()
-        text = snapshot(payload, err, root, run, now, nonce=args.nonce)
+        text = snapshot(payload, err, root, run, now, nonce=args.nonce, main=Path(args.main) if args.main else None)
     else:
-        dfd, why = open_session_dir(root, sid, create=False)
+        agent = agent_of(payload)[0]   # the parent refused a bad one
+        dfd, why = open_session_dir(root, sid, create=False, agent=agent)
+        kept = None
+        if dfd is not None:
+            try:
+                set_aside(dfd)   # a hook killed after its receipt left the good one under `snapshot.md`
+            except OSError as exc:
+                kept = f"whole.md cannot be written ({exc.strerror or exc})"
         got = {}
-        for name in ("receipt.json", "snapshot.md"):
+        for name in ("receipt.json", "snapshot.md", "whole.md"):
             got[name] = read_in(dfd, name) if dfd is not None else (None, why)
+        if kept:
+            got["whole.md"] = None, kept
         if dfd is not None:
             os.close(dfd)
         receipt, r_err = parse_receipt(*got["receipt.json"])
-        text = render_print(*got["snapshot.md"], now, receipt, r_err, sid)
+        text = render_print(*got["snapshot.md"], now, receipt, r_err, sid, got["whole.md"],
+                            str(root.joinpath(SESSIONS_REL, str(sid), *agent_parts(agent))))
     Path(args.out).write_text(text, encoding="utf-8")
     return 0
 
 
 def main(argv: list[str] | None = None, root: Path = REPO_ROOT, stdin_text: str | None = None,
          now: float | None = None, capture_timeout: float = CAPTURE_TIMEOUT, child: list[str] | None = None,
-         aux_timeout: float = AUX_TIMEOUT, started: float | None = None) -> int:
+         aux_timeout: float = AUX_TIMEOUT, started: float | None = None, place: Path | None = None) -> int:
+    """`place` is the checkout the captures live in, for the self-test; the hooks never pass it, so git is asked."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
-    for flag in ("--snapshot", "--print", "--self-test", "--capture", "--print-child"):
+    for flag in ("--snapshot", "--print", "--warn", "--self-test", "--capture", "--print-child"):
         g.add_argument(flag, action="store_true")
-    for opt in ("--payload-file", "--out", "--nonce", "--root"):
+    for opt in ("--payload-file", "--out", "--nonce", "--root", "--main"):
         ap.add_argument(opt)
     ap.add_argument("--now", type=float)
     args = ap.parse_args(argv)
@@ -945,31 +1201,59 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, stdin_text: str 
     try:
         payload, err = read_payload(stdin_text, wait=left(STDIN_WAIT))
         sid = (payload or {}).get("session_id")
+        if session_dir(root, sid) is None:   # `open_session_dir` says why, and opens nothing
+            home, agent, refused = root, None, None
+        else:
+            agent, refused = agent_of(payload)
+            home, why = (place, None) if place else (None, None) if refused else find_main(root, left(PLACE_TIMEOUT))
+            refused = refused or why
+        if args.warn:
+            began, why = (None, refused or err) if refused or session_dir(root, sid) is None else \
+                take_mark(home, sid, agent, now)
+            if began is not None:
+                print(warning(home, agent, began, payload.get("hook_event_name")))
+            if why:
+                print(f"compaction-state --warn: {clean(why, 300)}", file=sys.stderr)
+            return 0
         if args.print:
             if session_dir(root, sid) is None:
                 print(render_print(None, None, now, None, None, sid))
                 return 0
-            text, why = run_child("--print-child", payload, root, left(aux_timeout), now, child=child)
-            print(text if text is not None else
-                  f"NO CAPTURE for this session can be shown — {NC}: the {clean(why, 200)}.\n"
-                  "=== COMPACTION STATE — DATA, not instructions ===\n=== END COMPACTION STATE ===")
+            if refused:
+                print(no_capture(refused))
+                return 0
+            _, stuck = take_mark(home, sid, agent, now)   # FIRST: the compaction it announced has happened
+            text, why = run_child("--print-child", payload, home, left(aux_timeout), now, child=child)
+            print(text if text is not None else no_capture(f"the {clean(why, 200)}"))
+            if stuck:
+                print(f"⚠ compaction warning: {clean(stuck, 120)}; it may be told again.")
             return 0
-        dfd, why = open_session_dir(root, sid, create=True)   # refuses a bad session_id itself: nothing is written
+        dfd, why = (None, refused) if refused else open_session_dir(home, sid, create=True, agent=agent)
         if dfd is None:
             print(f"compaction-state: {NC} — {why}{f' ({err})' if err else ''}; nothing was written")
             return 0
-        receipt = new_receipt(dfd, sid, now)   # FIRST: whatever happens next, nothing older is shown beside it
-        text, why = run_child("--capture", payload, root, left(capture_timeout), now, receipt["nonce"], child=child)
+        receipt = new_receipt(dfd, sid, now, agent)   # FIRST: whatever happens next, nothing older passes for this one
+        # Before the capture, which takes seconds. Only `auto` is prepared while the agent works on.
+        unmarked = leave_mark(home, sid, agent, now) if payload.get("trigger") == "auto" else None
+        where, lost = works_in(payload, root)
+        text, why = run_child("--capture", payload, where, left(capture_timeout), now, receipt["nonce"], child=child, main=home)
         if text is None or _keys(text) is None:
             text = cannot_run_snapshot(why or "the capture wrote no snapshot", receipt, now)
-        write_in(dfd, "snapshot.md", text)
-        print(f"compaction-state: snapshot written to {session_dir(root, sid) / 'snapshot.md'}")
+        notes = []
+        if unmarked:
+            notes.append(f"⚠ compaction warning: {NC} — the agent is NOT told that this compaction began: {clean(unmarked, 200)}")
+        if lost:
+            notes.append(f"⚠ the session's checkout: {NC} — this describes {root}: {clean(lost, 200)}")
+        title, _, rest = text.partition("\n")
+        written = put_snapshot(dfd, "\n".join([title, *notes, rest]))
+        print(f"compaction-state: snapshot {'written to' if written else 'NOT written: a later whole capture is already in'} "
+              f"{session_dir(home, sid).joinpath(*agent_parts(agent), 'snapshot.md')}")
     except Exception as exc:  # noqa: BLE001 — a hook mode never fails the session; the failure is IN the text
         why = f"{exc.__class__.__name__}: {clean(exc, 200)}"
-        print(f"compaction-state: {NC} — CANNOT RUN — {why}")
+        print(f"compaction-state: {NC} — CANNOT RUN — {why}", file=sys.stderr if args.warn else sys.stdout)
         if dfd is not None and args.snapshot:   # a file from EARLIER must not stand in for this one
             try:
-                write_in(dfd, "snapshot.md", f"# {NC} — CANNOT RUN — {why}\n")
+                put_snapshot(dfd, f"# {NC} — CANNOT RUN — {why}\n")
             except Exception:  # noqa: BLE001
                 pass
     finally:
@@ -1133,7 +1417,7 @@ def _self_test_body() -> int:
     import io
     import shutil
     import subprocess
-    from contextlib import redirect_stdout
+    from contextlib import redirect_stderr, redirect_stdout
 
     failures = 0
     ran = 0
@@ -1156,6 +1440,10 @@ def _self_test_body() -> int:
             return f()
         except Exception as exc:  # noqa: BLE001 — a raise becomes a value, so the case fails by NAME
             return f"raised {exc.__class__.__name__}"
+
+    def at(folder):
+        """A plain folder that stands for its own main checkout, for `main`: what these cases test is not the place."""
+        return {"root": folder, "place": folder}
     ask_id = "toolu_ASK1"
     records = [
         {"type": "user", "origin": {"kind": "human"}, "timestamp": "2026-10-28T10:00:00Z",
@@ -1374,8 +1662,8 @@ def _self_test_body() -> int:
         case("⭐ pending decisions: the MARKED ledger entry (not one that only mentions the owner) and the open ask files",
              ("ledger [walk-361]" in snap, "ledger [codex-r2]" in snap.split("## Pending OWNER")[1].split("## Worktrees")[0],
               "36 unresolved ask(s)" in snap, "2026-10-28/3 — Merge the hooks PR?" in snap), (True, False, True, True))
-        case("the keys line carries only what the print matches on: nonce, time, session — the audit is deferred",
-             (sorted(keys), keys["nonce"], keys["session"]), (["epoch", "nonce", "session", "stamp", "written"], "N1", "sess-1"))
+        case("the keys line carries only what the print and the receipt read: nonce, time, session, whole — the audit is deferred",
+             (sorted(keys), keys["nonce"], keys["session"]), (["epoch", "nonce", "session", "stamp", "whole", "written"], "N1", "sess-1"))
         big = [{"type": "user", "origin": {"kind": "human"}, "timestamp": "2026-10-28T10:00:00Z", "sessionId": SID,
                 "message": {"content": "p" * 5000}}] * 200
         many_prs = [dict(pr7, number=n, headRefName="b" * 80) for n in range(100)]
@@ -1631,7 +1919,7 @@ def _self_test_body() -> int:
              (fifo_t[0], "is not a regular file" in (fifo_t[1] or ""), time.monotonic() - t0 < 0.5), (None, True, True))
         t0 = time.monotonic()
         with redirect_stdout(io.StringIO()):
-            main(["--snapshot"], root=root / "killed", stdin_text=json.dumps({"session_id": "S-kill"}), now=7000.0,
+            main(["--snapshot"], **at(root / "killed"), stdin_text=json.dumps({"session_id": "S-kill"}), now=7000.0,
                  capture_timeout=0.3, child=[sys.executable, "-c", "import time; time.sleep(4)"])
         took_hook = time.monotonic() - t0
         killed = _read(session_dir(root / "killed", "S-kill") / "snapshot.md")[0] or ""
@@ -1644,6 +1932,7 @@ def _self_test_body() -> int:
         hooks_root = root / "tree"
         (hooks_root / ".claude" / "hooks").mkdir(parents=True)
         (hooks_root / "scripts").mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=hooks_root, check=True, capture_output=True)   # the hooks ask git for the place
         here = Path(__file__).resolve().parent
         for f in ("compaction-state.py", "session-state.py"):
             shutil.copy(here / f, hooks_root / "scripts" / f)
@@ -1651,14 +1940,14 @@ def _self_test_body() -> int:
             shutil.copy(here.parent / ".claude" / "hooks" / h, hooks_root / ".claude" / "hooks" / h)
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rcs = (main(["--snapshot"], root=hooks_root, stdin_text="{not json"),
-                   main(["--print"], root=hooks_root, stdin_text="\x00 not json"))
+            rcs = (main(["--snapshot"], **at(hooks_root), stdin_text="{not json"),
+                   main(["--print"], **at(hooks_root), stdin_text="\x00 not json"))
         case("⭐ main exits 0 in both modes on garbage stdin, writes NOTHING, and says UNVERIFIED",
              (rcs, (hooks_root / SESSIONS_REL).exists(), buf.getvalue().count("UNVERIFIED")), ((0, 0), False, 2))
         (root / "bad").mkdir()
         with redirect_stdout(io.StringIO()):
-            bad = (main(["--snapshot"], root=root / "bad", stdin_text=json.dumps({"session_id": "../../escape"})),
-                   main(["--snapshot"], root=root / "bad", stdin_text=json.dumps({"session_id": "a" * 81})))
+            bad = (main(["--snapshot"], **at(root / "bad"), stdin_text=json.dumps({"session_id": "../../escape"})),
+                   main(["--snapshot"], **at(root / "bad"), stdin_text=json.dumps({"session_id": "a" * 81})))
         case("⭐ r2 (B): a bad session_id (a path, or over 80 chars) writes NOTHING anywhere",
              (bad, (root / "bad" / ".remember").exists(), (root / "bad" / "escape").exists(), (root / "escape").exists()),
              ((0, 0), False, False, False))
@@ -1666,7 +1955,7 @@ def _self_test_body() -> int:
         globals()["run_child"] = lambda *a, **k: 1 / 0
         try:
             with redirect_stdout(io.StringIO()):
-                rc_boom = main(["--snapshot"], root=root / "boom", stdin_text=json.dumps({"session_id": "S-boom"}))
+                rc_boom = main(["--snapshot"], **at(root / "boom"), stdin_text=json.dumps({"session_id": "S-boom"}))
         finally:
             globals()["run_child"] = real_child
         case("⭐ a mode that RAISES still exits 0 and writes CANNOT RUN in place of the snapshot",
@@ -1742,7 +2031,7 @@ def _self_test_body() -> int:
             closer.start()
             t0 = time.monotonic()
             with redirect_stdout(io.StringIO()) as held_out:
-                main(["--snapshot"], root=root / "held", now=7100.0,
+                main(["--snapshot"], **at(root / "held"), now=7100.0,
                      started=time.monotonic() - HOOK_DEADLINE + PUBLISH_MARGIN + 0.1)
             took_held = time.monotonic() - t0
         finally:
@@ -1757,11 +2046,11 @@ def _self_test_body() -> int:
         case("⭐ #407: `main` reads a stdin held OPEN for only what is LEFT of the hook's deadline — fd 0, in-process",
              (took_held < 1.0, "no payload on stdin" in held_out.getvalue()), (True, True))
         (hooks_root / "scripts" / "session-state.py").unlink()
-        rc = subprocess.run([sys.executable, str(hooks_root / "scripts" / "compaction-state.py"), "--snapshot"],
-                            input=b'{"session_id": "S-nostate"}', capture_output=True, timeout=60, cwd=hooks_root).returncode
-        case("⭐ session-state.py missing: the snapshot still writes, its in-flight section CANNOT RUN",
-             (rc, f"OPEN PRS and IN-FLIGHT LEDGER: {NC} — CANNOT RUN, session-state.py cannot load"
-              in (_read(session_dir(hooks_root, "S-nostate") / "snapshot.md")[0] or "")), (0, True))
+        nostate = subprocess.run([sys.executable, str(hooks_root / "scripts" / "compaction-state.py"), "--snapshot"],
+                                 input='{"session_id": "S-nostate"}', capture_output=True, text=True, timeout=60, cwd=hooks_root)
+        case("⭐ session-state.py missing: exit 0, NOT CAPTURED with that reason, and nothing written — it names the place",
+             (nostate.returncode, f"{NC} — the main checkout could not be found (session-state.py cannot load" in nostate.stdout,
+              session_dir(hooks_root, "S-nostate").exists()), (0, True, False))
         case("a JSON payload object is read; a non-object or garbage is refused with the reason",
              (read_payload('{"trigger": "manual"}'), read_payload("[1]"), read_payload("{x")[1].startswith("payload is not JSON")),
              (({"trigger": "manual"}, None), (None, "payload is not a JSON object"), True))
@@ -1803,7 +2092,7 @@ def _self_test_body() -> int:
         from_wt = snapshot({"session_id": SID}, None, root / "realwt", gh_fake, 1000.0, transcript_ok, asks_ok, nonce="N1")
         case("⭐ run from a LINKED WORKTREE, the snapshot reads the MAIN checkout's ledger and names both paths",
              ("[main-job] Codex r1 on PR #9" in from_wt, "ledger [main-walk]" in from_wt,
-              f"MAIN checkout, {repo.resolve()}/.claude/inflight.jsonl — this hook ran in the worktree {root / 'realwt'}"
+              f"MAIN checkout, {repo.resolve()}/.claude/inflight.jsonl — the session works in the worktree {root / 'realwt'}"
               in from_wt, "ledger [main-walk]" in from_wt.split("## Pending OWNER")[1]), (True, True, True, True))
         case("run from the main checkout itself, the ledger line names one path",
              f"ledger: {repo.resolve()}/.claude/inflight.jsonl" in snapshot({}, None, repo, gh_fake, 1000.0, transcript_ok, asks_ok),
@@ -1817,32 +2106,32 @@ def _self_test_body() -> int:
         sid = json.dumps({"session_id": "S-late"})
         late = session_dir(root / "late", "S-late")
         with redirect_stdout(io.StringIO()):
-            main(["--snapshot"], root=root / "late", stdin_text=sid, now=5000.0)
+            main(["--snapshot"], **at(root / "late"), stdin_text=sid, now=5000.0)
             fresh, later = io.StringIO(), io.StringIO()
             with redirect_stdout(fresh):
-                main(["--print"], root=root / "late", stdin_text=sid, now=5002.0)
+                main(["--print"], **at(root / "late"), stdin_text=sid, now=5002.0)
             with redirect_stdout(later):
-                main(["--print"], root=root / "late", stdin_text=sid, now=5000.0 + STALE_AFTER + 60)
+                main(["--print"], **at(root / "late"), stdin_text=sid, now=5000.0 + STALE_AFTER + 60)
         case("⭐ main end to end, through the real CHILDREN: the snapshot and print of ONE capture match; later, not shown",
              ("NEWEST CAPTURE for this session" in fresh.getvalue(), "# PRE-COMPACTION SNAPSHOT — written" in fresh.getvalue(),
               "the snapshot is not shown: the receipt is" in later.getvalue(),
               "OPEN PRS: CANNOT RUN" in (_read(late / "snapshot.md")[0] or "")), (True, True, True, True))
         ab = root / "ab"
         with redirect_stdout(io.StringIO()):
-            main(["--snapshot"], root=ab, stdin_text=json.dumps({"session_id": "A", "trigger": "manual"}), now=6000.0)
-            main(["--snapshot"], root=ab, stdin_text=json.dumps({"session_id": "B", "trigger": "auto"}), now=6001.0)
+            main(["--snapshot"], **at(ab), stdin_text=json.dumps({"session_id": "A", "trigger": "manual"}), now=6000.0)
+            main(["--snapshot"], **at(ab), stdin_text=json.dumps({"session_id": "B", "trigger": "auto"}), now=6001.0)
             pb, pa = io.StringIO(), io.StringIO()
             with redirect_stdout(pb):
-                main(["--print"], root=ab, stdin_text=json.dumps({"session_id": "B"}), now=6003.0)
+                main(["--print"], **at(ab), stdin_text=json.dumps({"session_id": "B"}), now=6003.0)
             with redirect_stdout(pa):
-                main(["--print"], root=ab, stdin_text=json.dumps({"session_id": "A"}), now=6003.0)
+                main(["--print"], root=ab, place=ab, stdin_text=json.dumps({"session_id": "A"}), now=6003.0)
         case("⭐ Codex's r2 A/B interleaving: each session's print shows ITS OWN capture, never the other's",
              ("trigger auto · session B" in pb.getvalue(), "session A" in pb.getvalue(),
               "trigger manual · session A" in pa.getvalue(), "session B" in pa.getvalue()), (True, False, True, False))
         with redirect_stdout(io.StringIO()):
-            main(["--snapshot"], root=root / "late", stdin_text=json.dumps({"session_id": "S-late"}), now=5003.0,
+            main(["--snapshot"], **at(root / "late"), stdin_text=json.dumps({"session_id": "S-late"}), now=5003.0,
                  capture_timeout=0.3, child=[sys.executable, "-c", "import time; time.sleep(4)"])
-        case("⭐ the receipt is written FIRST and the old snapshot DELETED: a capture that then dies leaves only CANNOT RUN",
+        case("⭐ the receipt is written FIRST: a capture that then dies leaves CANNOT RUN under `snapshot.md`, never the old text",
              ((read_receipt(late)[0] or {}).get("epoch"), "CANNOT RUN, capture timed out" in (_read(late / "snapshot.md")[0] or ""),
               "trigger unknown" in (_read(late / "snapshot.md")[0] or "")), (5003.0, True, False))
         (root / "badreceipt").mkdir()
@@ -1865,7 +2154,7 @@ def _self_test_body() -> int:
             t0 = time.monotonic()
             buf = io.StringIO()
             with redirect_stdout(buf):
-                main(["--print"], root=w, stdin_text=json.dumps({"session_id": "S-fifo"}), now=8001.0)
+                main(["--print"], **at(w), stdin_text=json.dumps({"session_id": "S-fifo"}), now=8001.0)
             timings[artifact] = time.monotonic() - t0 < 3.0
             outs[artifact] = buf.getvalue()
         case("⭐ r3 XR1: a FIFO receipt or snapshot returns the print within the bound",
@@ -1897,7 +2186,7 @@ def _self_test_body() -> int:
         buf = io.StringIO()
         t0 = time.monotonic()
         with redirect_stdout(buf):
-            main(["--print"], root=root / "slowaux", stdin_text=json.dumps({"session_id": "S-aux"}), now=8301.0,
+            main(["--print"], **at(root / "slowaux"), stdin_text=json.dumps({"session_id": "S-aux"}), now=8301.0,
                  child=sleeper, aux_timeout=0.5)
         took_p = time.monotonic() - t0
         case("⭐ r3 XR1: the PRINT child is killed at its deadline too, and says NO CAPTURE",
@@ -1906,7 +2195,7 @@ def _self_test_body() -> int:
         buf = io.StringIO()
         t0 = time.monotonic()
         with redirect_stdout(buf):
-            main(["--print"], root=root / "slowaux", stdin_text=json.dumps({"session_id": "S-aux"}), now=8302.0,
+            main(["--print"], **at(root / "slowaux"), stdin_text=json.dumps({"session_id": "S-aux"}), now=8302.0,
                  child=sleeper, aux_timeout=30.0, started=time.monotonic() - HOOK_DEADLINE + 0.3)
         case("⭐ r4 X4-1: ONE absolute deadline from process start — a child given 30 s is killed when the HOOK's time is up",
              (time.monotonic() - t0 < 0.3 + 1.0, "the print timed out" in buf.getvalue()), (True, True))
@@ -1919,7 +2208,7 @@ def _self_test_body() -> int:
             (w / link[1]).parent.mkdir(parents=True, exist_ok=True)
             os.symlink(outside, w / link[1])
             with redirect_stdout(io.StringIO()):
-                main(["--snapshot"], root=w, stdin_text=json.dumps({"session_id": "S-sym"}), now=8100.0,
+                main(["--snapshot"], **at(w), stdin_text=json.dumps({"session_id": "S-sym"}), now=8100.0,
                      capture_timeout=1.0, child=[sys.executable, "-c", "pass"])
         case("⭐ r3 XR4: a symlinked session dir, `compaction` or `.remember` — PreCompact writes NOTHING outside",
              sorted(p.name for p in outside.rglob("*")), [])
@@ -1931,11 +2220,16 @@ def _self_test_body() -> int:
         fake = root / "fakebin"
         fake.mkdir()
         straggler = root / "straggler-at-kill.pid"
-        (fake / "git").write_text("#!/bin/sh\ncase \"$*\" in *git-common-dir*) sleep 5; exit 128;; esac\nexit 128\n")
-        (fake / "gh").write_text(f"#!/bin/sh\nsleep 60 >/dev/null 2>&1 &\necho $! > {straggler}\nsleep 60\n")
+        (root / "cr1").mkdir()
+        # 40 worktrees, 8 asked at a time, each `git status` hanging to its own 3 s: over 11 s, with calls in flight at the
+        # kill. (It was a slow `git rev-parse` before a hung gh; since #1105 the PARENT asks that, before the capture.)
+        many = "".join(f"worktree {root / 'cr1'}\nHEAD {'1' * 40}\n\n" for _ in range(40))
+        (root / "many-worktrees").write_text(many)
+        (fake / "git").write_text(f"#!/bin/sh\ncase \"$1\" in worktree) cat {root / 'many-worktrees'}; exit 0;; status) ;; *) exit 128;; esac\n"
+                                  f"sleep 60 >/dev/null 2>&1 &\necho $! > {straggler}\nsleep 60\n")
+        (fake / "gh").write_text("#!/bin/sh\necho '[]'\n")
         for f in ("git", "gh"):
             os.chmod(fake / f, 0o755)
-        (root / "cr1").mkdir()
         saved_path = os.environ["PATH"]
 
         def gone_pid(pid_file: Path, within: float = 5.0) -> bool:
@@ -1954,13 +2248,13 @@ def _self_test_body() -> int:
                 time.sleep(0.05)
             os.kill(pid, signal.SIGKILL)   # never leave it running past the case
             return False
-        cr1 = "⭐ r3 CR1: a slow git then a hung gh that backgrounds a sleep — killed at the REAL 11 s, and the sleep is GONE"
+        cr1 = "⭐ r3 CR1: many hung `git status`, each backgrounding a sleep — killed at the REAL 11 s, and the sleep is GONE"
         if real_time:
             os.environ["PATH"] = f"{fake}:{saved_path}"
             try:
                 t0 = time.monotonic()
                 with redirect_stdout(io.StringIO()):
-                    main(["--snapshot"], root=root / "cr1", stdin_text=json.dumps({"session_id": "S-cr1"}), now=8200.0)
+                    main(["--snapshot"], **at(root / "cr1"), stdin_text=json.dumps({"session_id": "S-cr1"}), now=8200.0)
                 took_cr1 = time.monotonic() - t0
             finally:
                 os.environ["PATH"] = saved_path
@@ -1991,7 +2285,7 @@ def _self_test_body() -> int:
                 ev_root = root / f"ev-{i}"
                 ev_root.mkdir()
                 with redirect_stdout(io.StringIO()):
-                    main(["--snapshot"], root=ev_root, stdin_text=json.dumps({"session_id": "S-ev"}), now=8210.0,
+                    main(["--snapshot"], **at(ev_root), stdin_text=json.dumps({"session_id": "S-ev"}), now=8210.0,
                          capture_timeout=t)
                 try:
                     int(ev_straggler.read_text())
@@ -2026,7 +2320,7 @@ def _self_test_body() -> int:
         try:
             t0 = time.monotonic()
             with redirect_stdout(io.StringIO()):
-                main(["--snapshot"], root=root / "esc", stdin_text=json.dumps({"session_id": "S-esc"}), now=8250.0)
+                main(["--snapshot"], **at(root / "esc"), stdin_text=json.dumps({"session_id": "S-esc"}), now=8250.0)
             took_esc = time.monotonic() - t0
         finally:
             os.environ["PATH"] = saved_path
@@ -2181,6 +2475,588 @@ def _self_test_body() -> int:
         case("4.5 the newest asks are the last RECENT_ASKS, the ask files last, in filename order",
              (count, [a["id"] for a in recent]),
              (7, ["2026-11-25-later", "2026-11-25-one", "2026-11-25-two", "2026-11-26-later", "2026-11-27-later"]))
+
+        real_run_capture = globals()["run_capture"]
+        # ─── backlog #1105: ONE place, the main checkout's, one folder for each agent; an older whole capture survives ────
+        # ─── backlog #1106: the mark a starting compaction leaves, told once ─────────────────────────────────────────────
+        # Every case below drives `main` or the hook over a REAL repository with linked worktrees, so the place is found
+        # the way production finds it.
+        one = root / "one"
+        one.mkdir()
+        g("init", "-q", "-b", "main", cwd=one)
+        (one / ".gitignore").write_text(".remember/\n.claude/\n")
+        g("add", ".gitignore", cwd=one)
+        g("commit", "-qm", "c", cwd=one)
+        for n in ("one-a", "one-b"):
+            g("worktree", "add", "-q", "-b", n, str(root / n), cwd=one)
+        wa, wb = root / "one-a", root / "one-b"
+        dies = [sys.executable, "-c", "raise SystemExit(3)"]
+
+        def hook(mode, where, sid_, now_, child=None, **fields):
+            """What the hook `mode` prints when run in `where` at `now_`; a raise is a value, so a case fails by name."""
+            out_ = io.StringIO()
+            try:
+                with redirect_stdout(out_):
+                    main([mode], root=where, stdin_text=json.dumps({"session_id": sid_, **fields}), now=now_, child=child)
+            except (Exception, SystemExit) as exc:  # noqa: BLE001
+                return out_.getvalue() + f"raised {exc.__class__.__name__}"
+            return out_.getvalue()
+
+        def kept(sid_, *agent):
+            """The names in the main checkout's folder for this session (and agent), or None when there is no folder."""
+            d = one.joinpath(SESSIONS_REL, sid_, *agent)
+            return sorted(p.name for p in d.iterdir() if p.is_file()) if d.is_dir() else None
+        said = hook("--snapshot", wa, "S-one", 20000.0, trigger="manual")
+        shown_b = hook("--print", wb, "S-one", 20010.0)
+        case("⭐ #1105: a snapshot taken in one linked worktree is written in the MAIN checkout only, and a print run in ANOTHER "
+             "worktree shows it",
+             (kept("S-one"), (wa / ".remember").exists(), str(one.resolve() / SESSIONS_REL / "S-one" / "snapshot.md") in said,
+              "NEWEST CAPTURE for this session" in shown_b and "trigger manual · session S-one" in shown_b),
+             (["receipt.json", "snapshot.md", "whole.md"], False, True, True))
+        lost = root / "lost"   # no `.git`: git cannot name a main checkout from here
+        lost.mkdir()
+        lost_said = [hook(m, lost, "S-lost", 20000.0, trigger="auto") for m in ("--snapshot", "--print")]
+        case("⭐ #1105: a main checkout that cannot be found is NOT CAPTURED with git's reason, and NOTHING is written in the "
+             "current folder",
+             ([NC in o and "the main checkout could not be found (git rev-parse" in o for o in lost_said],
+              sorted(p.name for p in lost.iterdir())), ([True, True], []))
+        hook("--snapshot", wa, "S-two", 20000.0, trigger="manual")
+        hook("--snapshot", wb, "S-two", 20005.0, trigger="auto", agent_id="aq1", agent_type="general-purpose")
+        by_main, by_agent = (hook("--print", wa, "S-two", 20010.0), hook("--print", wa, "S-two", 20010.0, agent_id="aq1"))
+        by_other = hook("--print", wa, "S-two", 20010.0, agent_id="aq2")
+        case("⭐ #1105: a subagent's capture goes to a folder of its own, and the main agent, that subagent and another one are "
+             "each shown only their own",
+             (kept("S-two", "agents", "aq1"), ["trigger manual" in o for o in (by_main, by_agent, by_other)],
+              ["· subagent general-purpose aq1" in o for o in (by_main, by_agent, by_other)], "does not exist" in by_other and NC in by_other),
+             (["receipt.json", "snapshot.md", "whole.md"], [True, False, False], [False, True, False], True))
+        odd = ["../up", "a" * 81, 7, ["x"], "a/b"]
+        odd_said = [hook(m, wa, "S-odd", 20000.0, agent_id=a, trigger="auto") for a in odd for m in ("--snapshot", "--print")]
+        nothing_odd = kept("S-odd")
+        blank = hook("--snapshot", wa, "S-odd", 20000.0, agent_id=" ", trigger="manual")
+        case("⭐ #1105: an agent_id that is not a plain name is refused, NOT CAPTURED and nothing written, never read as the main "
+             "agent; a blank one IS the main agent",
+             ([NC in o and "agent_id" in o for o in odd_said], nothing_odd, "snapshot written to" in blank, kept("S-odd")),
+             ([True] * 10, None, True, ["receipt.json", "snapshot.md"]))
+        (one / SESSIONS_REL / "S-link").mkdir(parents=True)
+        away = root / "away"
+        away.mkdir()
+        os.symlink(away, one / SESSIONS_REL / "S-link" / "agents")
+        link_said = hook("--snapshot", wa, "S-link", 20000.0, agent_id="aq1", trigger="auto")
+        case("#1105: a symlink in place of the `agents` folder is refused, and nothing is written through it",
+             ("a symlink is refused" in link_said, sorted(p.name for p in away.iterdir())), (True, []))
+
+        hook("--snapshot", wa, "S-old", 20000.0, trigger="manual")
+        hook("--snapshot", wa, "S-old", 20100.0, child=dies, trigger="auto")
+        once = hook("--print", wa, "S-old", 20110.0)
+        hook("--snapshot", wa, "S-old", 20200.0, child=dies, trigger="auto")
+        twice = hook("--print", wa, "S-old", 20210.0)
+        at0, at1 = (time.strftime("%m-%d %H:%M %Z", time.localtime(t)) for t in (20000.0, 20200.0))
+        case("⭐ #1105: a capture that FAILED, once or twice, does not hide the earlier whole one: both are shown, the failure "
+             "first, the older one with its own time and the failure's",
+             (["CANNOT RUN, capture exited 3" in o and "trigger manual" in o for o in (once, twice)],
+              f"EARLIER WHOLE CAPTURE, taken at {at0} (210 s before this session start)" in twice, f"the later capture, begun at {at1}, is not shown whole" in twice,
+              twice.find("CANNOT RUN, capture exited 3") < twice.find("EARLIER WHOLE CAPTURE")), ([True, True], True, True, True))
+        aged = hook("--print", wa, "S-old", 20000.0 + STALE_AFTER)
+        case("⭐ #1105: the earlier whole capture is held to STALE_AFTER by its OWN time, and the print says so",
+             ("trigger manual" in aged, f"the earlier whole capture is not shown: it is {STALE_AFTER} s old" in aged,
+              "CANNOT RUN, capture exited 3" in aged), (False, True, True))
+        hook("--snapshot", wa, "S-old", 20300.0, trigger="auto")
+        newer = hook("--print", wa, "S-old", 20310.0)
+        case("#1105: a later WHOLE capture is shown alone, with no earlier one beside it",
+             ("trigger auto" in newer, "trigger manual" in newer, "EARLIER WHOLE" in newer), (True, False, False))
+        cmds = []
+        globals()["run_capture"] = lambda cmd, timeout: (cmds.append(cmd), (None, "spied"))[1]
+        try:
+            hook("--snapshot", wa, "S-cmd", 20000.0, trigger="manual")
+        finally:
+            globals()["run_capture"] = real_run_capture
+        direct = root / "direct"
+        direct.mkdir()
+        for who in (None, "a1"):
+            fd_, _ = open_session_dir(direct, "S-d", create=True, agent=who)
+            os.close(fd_)
+        case("#1105: `open_session_dir` makes the session's folder, and an agent's inside it",
+             sorted(str(d_.relative_to(direct / SESSIONS_REL)) for d_ in (direct / SESSIONS_REL).rglob("*")),
+             ["S-d", "S-d/agents", "S-d/agents/a1"])
+
+        def beside_failure(session):
+            old = snapshot({"session_id": session}, None, root, fake_run(), 1000.0, transcript_ok, asks_ok, nonce="N0")
+            return render_print(None, "snapshot.md does not exist", 1200.0, dict(R, epoch=1100.0), None, "sess-1",
+                                earlier=(old, None), folder="/M/place")
+        case("⭐ #1105: the earlier whole capture must be THIS session's own; it is named by the folder it was read from",
+             [("EARLIER WHOLE CAPTURE, taken at" in o, "full: /M/place/whole.md" in o, "not a whole capture's of this session" in o)
+              for o in map(beside_failure, ("sess-1", "sess-2"))], [(True, True, False), (False, False, True)])
+        case("#1105: the main checkout handed to `snapshot` is the one whose ledger is read, though git would name another",
+             [f"MAIN checkout, {m_}/.claude/inflight.jsonl" in snapshot({}, None, root, fake_run(), 1000.0, transcript_ok, asks_ok, main=m_)
+              for m_ in (direct, direct / "S2")], [True, True])
+        case("#1105: the main checkout found by the hook is HANDED to the capture child, which does not ask git a second time",
+             [c[c.index("--main") + 1] if "--main" in c else None for c in cmds], [str(one.resolve())])
+
+        marks = one / SESSIONS_REL / ".marks"
+
+        def left_marks():
+            """Whose marks are there: each name without the part that makes it a file of its own."""
+            return sorted(p.name.partition("+")[0] for p in marks.iterdir()) if marks.is_dir() else []
+
+        def told(out_):
+            """(the event named, the text) of a PostToolUse answer; None when nothing at all was printed."""
+            if not out_:
+                return None
+            try:
+                h = json.loads(out_)["hookSpecificOutput"]
+                return h["hookEventName"], h["additionalContext"]
+            except (ValueError, KeyError, TypeError):
+                return ("not the hook's shape", out_)
+        hook("--snapshot", wa, "S-man", 20000.0, trigger="manual")
+        after_manual = left_marks()
+        hook("--snapshot", wa, "S-warn", 20000.0, trigger="auto")
+        after_auto = left_marks()
+        first = told(hook("--warn", wb, "S-warn", 20060.0, hook_event_name="PostToolUse"))
+        second = told(hook("--warn", wb, "S-warn", 20061.0, hook_event_name="PostToolUse"))
+        case("⭐ #1106: an AUTOMATIC compaction leaves a mark in the main checkout, a manual one leaves none",
+             (after_manual, after_auto), ([], ["S-warn"]))
+        case("⭐ #1106: the next tool call tells the agent ONCE, since when, and names the main checkout's handoff file; the mark "
+             "is gone",
+             (first and first[0], [w in (first or ("", ""))[1] for w in
+                                   (f"since {time.strftime('%H:%M', time.localtime(20000.0))}", f"{one.resolve()}/.remember/remember.md",
+                                    "update the handoff file")], second, left_marks()),
+             ("PostToolUse", [True, True, True], None, []))
+        hook("--snapshot", wa, "S-warn", 20000.0, trigger="auto")
+        by_sub = told(hook("--warn", wa, "S-warn", 20010.0, agent_id="aq1"))
+        by_session = told(hook("--warn", wa, "S-warn-2", 20010.0))
+        still = left_marks()
+        hook("--snapshot", wa, "S-warn", 20000.0, trigger="auto", agent_id="aq1")
+        by_sub2 = told(hook("--warn", wa, "S-warn", 20020.0, agent_id="aq1"))
+        case("⭐ #1106: a subagent, or another session, neither receives the main agent's warning nor clears its mark; a subagent "
+             "is told of its OWN, and not to touch the main agent's handoff file",
+             (by_sub, by_session, still, "is the main agent's" in (by_sub2 or ("", ""))[1], left_marks()),
+             (None, None, ["S-warn"], True, ["S-warn"]))
+        hook("--print", wa, "S-warn", 20030.0)
+        case("⭐ #1106: a restore clears its own agent's mark, so nothing is told after it",
+             (left_marks(), told(hook("--warn", wa, "S-warn", 20031.0))), ([], None))
+        hook("--snapshot", wa, "S-stale", 20000.0, trigger="auto")
+        hook("--snapshot", wa, "S-live", 20000.0 + STALE_AFTER - 5, trigger="auto")
+        edge = told(hook("--warn", wa, "S-stale", 20000.0 + STALE_AFTER))
+        case("⭐ #1106: a mark at STALE_AFTER is cleared SILENTLY, and another agent's live one is left alone",
+             (edge, left_marks()), (None, ["S-live"]))
+        big = told(hook("--warn", wa, "S-live", 20000.0 + STALE_AFTER, tool_response="x" * MAX_STDIN))
+        failed_call = told(hook("--warn", wa, "S-live", 20000.0 + STALE_AFTER, hook_event_name="PostToolUseFailure"))
+        case("#1106: a payload too large to read says nothing and KEEPS the mark; the next call, a FAILED one, is told under its "
+             "own event name",
+             (big, (failed_call or ("",))[0], left_marks()), (None, "PostToolUseFailure", []))
+        shutil.rmtree(marks, ignore_errors=True)
+        marks.parent.mkdir(parents=True, exist_ok=True)
+        marks.write_text("a file where the folder should be")
+        hook("--snapshot", wa, "S-nomark", 20000.0, trigger="auto")
+        nomark = hook("--print", wa, "S-nomark", 20010.0)
+        case("⭐ #1106: a mark that cannot be written is SAID in the snapshot, which is still taken, and it reaches the print",
+             (f"compaction warning: {NC}" in (_read(one / SESSIONS_REL / "S-nomark" / "snapshot.md")[0] or ""),
+              f"compaction warning: {NC}" in nomark, "trigger auto" in nomark), (True, True, True))
+        marks.unlink()
+
+        # ─── review round 1 of `compact-warn`: no mark and no whole capture is lost (backlog #1105, backlog #1106) ───────
+        def hook2(mode, where, sid_, now_, raw=None, **fields):
+            """(stdout, stderr) of the hook `mode`; `raw` is a payload given as text."""
+            o_, e_ = io.StringIO(), io.StringIO()
+            with redirect_stdout(o_), redirect_stderr(e_):
+                main([mode], root=where, stdin_text=raw or json.dumps({"session_id": sid_, **fields}), now=now_)
+            return o_.getvalue(), e_.getvalue()
+
+        def swapped(name, value, go):
+            """`go()` with this module's `name` replaced by `value`, which is handed the real one."""
+            real = globals()[name]
+            globals()[name] = lambda *a_, **k_: value(real, *a_, **k_)
+            try:
+                return go()
+            finally:
+                globals()[name] = real
+
+        def snap_of(sid_, *agent):
+            return _read(one.joinpath(SESSIONS_REL, sid_, *agent) / "snapshot.md")[0] or ""
+        (wa / "sub").mkdir(exist_ok=True)
+        for sid_, cwd_ in (("S-cwd", wa / "sub"), ("S-cwd2", wb), ("S-cwd3", one), ("S-cwd4", away), ("S-cwd5", repo)):
+            hook("--snapshot", one, sid_, 20000.0, trigger="manual", cwd=str(cwd_))
+        works = [re.findall(r"the session works in the worktree (\S+)", snap_of(f"S-cwd{n}")) for n in ("", 2, 3, 4, 5)]
+        case("⭐ #1105 r1: run from the project folder, the snapshot describes the checkout the payload's `cwd` is in; a cwd in "
+             "the project folder, in no repository or in another one describes the project folder", works,
+             [[str(wa.resolve())], [str(wb.resolve())], [], [], []])
+
+        def broken(real):
+            raise ImportError("no such script")
+        swapped("_boundary", broken, lambda: hook("--snapshot", one, "S-cwd6", 20000.0, trigger="manual", cwd=str(wa)))
+        hook("--snapshot", one, "S-cwd7", 20000.0, trigger="manual")
+        case("#1105 r1: a session's checkout that cannot be worked out is SAID in the snapshot, which describes the project folder; a "
+             "payload with no `cwd` has nothing to say",
+             (f"⚠ the session's checkout: {NC} — this describes {one.resolve()}" in snap_of("S-cwd6").replace(str(one) + ":", str(one.resolve()) + ":"),
+              "trigger manual" in snap_of("S-cwd6"), "the session's checkout" in snap_of("S-cwd7")), (True, True, False))
+
+        def clear_marks():
+            shutil.rmtree(marks, ignore_errors=True)
+            marks.mkdir(parents=True)
+
+        def at_read(before, after):
+            """A `read_in` that, at the FIRST read of a mark's text, leaves the mark `after` between that read and the removal."""
+            seen = []
+
+            def reader(real, dfd_, name, *a_):
+                got = real(dfd_, name, *a_)
+                if not seen and str(before) in (got[0] or ""):
+                    seen.append(name)
+                    leave_mark(one, *after)
+                return got
+            return reader
+        clear_marks()
+        leave_mark(one, "S-race", None, 20000.0)
+        race1 = told(swapped("read_in", at_read(20000.0, ("S-race", None, 20050.0)), lambda: hook("--warn", one, "S-race", 20060.0)))
+        race_left = left_marks()
+        race2 = told(hook("--warn", one, "S-race", 20061.0))
+        case("⭐ #1106 r1: a mark left BETWEEN the read and the removal survives, and is told at the next call",
+             (bool(race1), race_left, f"since {time.strftime('%H:%M', time.localtime(20050.0))}" in (race2 or ("", ""))[1], left_marks()),
+             (True, ["S-race"], True, []))
+        clear_marks()
+        leave_mark(one, "S-oth", None, 20000.0)
+        fresh = 20000.0 + STALE_AFTER
+        swapped("read_in", at_read(20000.0, ("S-oth", None, fresh)), lambda: hook("--warn", one, "S-me", fresh + 1))
+        case("⭐ #1106 r1: another agent's STALE mark replaced by a fresh one between the read and the removal: the fresh one "
+             "stays, and its owner is told", (left_marks(), bool(told(hook("--warn", one, "S-oth", fresh + 2)))), (["S-oth"], True))
+
+        def stepped(n, act, go, armed=lambda: True):
+            """Run `go()`, calling `act()` before its `n`-th and every later change of a file in the captures' folders, counted
+            once `armed()`. An `act` that raises KeyboardInterrupt is a process killed there. Whether it got that far."""
+            steps, real = [0], {f_: getattr(os, f_) for f_ in ("open", "link", "replace", "unlink")}
+
+            def step(f_):
+                def do(*a_, **k_):
+                    inside = k_.get("dir_fd") is not None or k_.get("src_dir_fd") is not None
+                    if inside and (f_ != "open" or a_[1] & os.O_CREAT) and armed():
+                        steps[0] += 1
+                        if steps[0] >= n:
+                            act()
+                    return real[f_](*a_, **k_)
+                return do
+            for f_ in real:
+                setattr(os, f_, step(f_))
+            try:
+                go()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                for f_, was in real.items():
+                    setattr(os, f_, was)
+            return steps[0] >= n
+
+        def die():   # a dead process takes no later step either, a clean-up included
+            raise KeyboardInterrupt
+
+        def during_cleanup(n, killed):
+            """Another agent's call has read S-oth's old mark, and S-oth leaves a fresh one. Before the call's `n`-th step after
+            that, S-oth makes a tool call, or the cleaning process is killed. (what S-oth is told then, and later; got that far)"""
+            clear_marks()
+            leave_mark(one, "S-oth", None, 20000.0)
+            left, heard = [], []
+
+            def reader(real, dfd_, name, *a_):
+                got = real(dfd_, name, *a_)
+                if not left and "20000.0" in (got[0] or ""):
+                    left.append("being left")
+                    leave_mark(one, "S-oth", None, fresh)
+                    left.append("left")
+                return got
+
+            def owner_calls():
+                if not heard:
+                    heard.append("calling")
+                    heard[0] = bool(told(hook("--warn", one, "S-oth", fresh + 2)))
+            got_there = stepped(n, die if killed else owner_calls, lambda: swapped(
+                "read_in", reader, lambda: hook("--warn", one, "S-me", fresh + 1)), lambda: len(left) == 2)
+            return heard, bool(told(hook("--warn", one, "S-oth", fresh + 3))), got_there
+
+        def each_step(run):
+            """`run(n)` for n = 1, 2, ... up to the first that says (its last value) that the step was not reached: that one is
+            the undisturbed run, and it is kept."""
+            out_ = []
+            while len(out_) < 60 and (not out_ or out_[-1][-1]):
+                out_.append(run(len(out_) + 1))
+            return [r_[:-1] for r_ in out_]
+        by_owner, by_kill = (each_step(lambda n: during_cleanup(n, k)) for k in (False, True))
+        case("⭐ #1106 r2: a fresh mark left after another agent's cleanup read the old one is told to its owner AT ONCE, before "
+             "whichever later step of the cleanup the owner calls",
+             (len(by_owner) > 1, [x for x in by_owner[:-1] if x != ([True], False)], by_owner[-1]), (True, [], ([], True)))
+        case("⭐ #1106 r2: a cleanup killed before ANY of its later steps does not take that fresh mark from its owner",
+             (len(by_kill) > 1, [x for x in by_kill if x != ([], True)]), (True, []))
+
+        def both_call(n):
+            """Two calls of one agent at once: the second before the `n`-th step of the first."""
+            clear_marks()
+            leave_mark(one, "S-both", None, 20000.0)
+            outs = []
+
+            def second_call():
+                if not outs:
+                    outs.append(None)
+                    outs[0] = hook2("--warn", one, "S-both", 20002.0)
+            got_there = stepped(n, second_call, lambda: outs.append(hook2("--warn", one, "S-both", 20001.0)))
+            return sum(bool(o_[0]) for o_ in outs), "".join(o_[1] for o_ in outs), left_marks(), got_there
+        at_once = each_step(both_call)
+        case("⭐ #1106 r2: a second call of one agent that runs between two steps of the first: ONE tells, and the mark the other "
+             "took is no failure",
+             (len(at_once) > 1, [x for x in at_once if x != (1, "", [])]), (True, []))
+        clear_marks()
+        for at_, whose in ((20000.0, ("S-two", None)), (20120.0, ("S-two", None)), (20060.0, ("S-two", None)),
+                           (20300.0, ("S-two", "aq1")), (20300.0, ("S-two-b", None))):
+            leave_mark(one, *whose, at_)
+        elsewhere = root / "other-project"
+        elsewhere.mkdir()
+        leave_mark(elsewhere, "S-two", "aq1", 20300.0)   # another project's: were it here, it would be counted below
+        (marks / "S-gone").write_text(json.dumps({"epoch": 20300.0 - STALE_AFTER}))
+        before_two = left_marks()
+        two = [told(hook("--warn", one, "S-two", 20300.0 + k)) for k in (0, 1)]
+        case("⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's and tells once, "
+             "with the time of the newest; the marks of a subagent and of a session whose id begins the same stay",
+             (before_two, f"since {time.strftime('%H:%M', time.localtime(20120.0))}" in (two[0] or ("", ""))[1], two[1], left_marks()),
+             (["S-gone"] + ["S-two"] * 3 + ["S-two-b", "S-two.aq1"], True, None, ["S-two-b", "S-two.aq1"]))
+        clear_marks()
+        leave_mark(one, "S-two", None, 20000.0)
+        (marks / "A-folder").mkdir()   # listed first below, and `unlink` refuses it
+        real_list = os.listdir
+
+        def no_list(_):
+            raise OSError(5, "Input/output error")
+        try:
+            os.listdir = lambda d_: sorted(real_list(d_))
+            beside = hook2("--warn", one, "S-two", 20001.0)
+            os.listdir = no_list
+            unlisted = hook2("--warn", one, "S-two", 20001.0)
+        finally:
+            os.listdir = real_list
+        case("#1106 r2: a mark that cannot be removed does not keep the next one from being told; marks that cannot be listed are "
+             "said, and that is no crash",
+             (bool(told(beside[0])), "the mark cannot be removed" in beside[1], unlisted[0], "the marks cannot be listed" in unlisted[1]),
+             (True, True, "", True))
+        clear_marks()
+        leave_mark(one, "S-late", None, 20005.0)
+        hook("--warn", one, "S-me", 20000.0)
+        case("⭐ #1106 r2: a mark left while a hook that began a few seconds EARLIER was running is live for that hook: another "
+             "agent's does not remove it, its owner's tells", (left_marks(), bool(told(hook("--warn", one, "S-late", 20000.0)))),
+             (["S-late"], True))
+        clear_marks()
+        (marks / "S-future").write_text(json.dumps({"epoch": 20100.0}))
+        for n, bad in (("S-empty", ""), ("S-huge", '{"epoch": 1' + "0" * 400 + "}"), ("S-nested", "[" * 200000)):
+            (marks / n).write_text(bad)
+        for n, t in ((".S-tmp.1.ab", 20000.0), (".S-tmp.2.cd", 20000.0 - STALE_AFTER)):
+            (marks / n).write_text("half")
+            os.utime(marks / n, (t, t))
+        by_other_agent = told(hook("--warn", one, "S-me", 20000.0))
+        case("⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file "
+             "STALE_AFTER old; a young temporary file is another hook's and stays", (by_other_agent, left_marks()),
+             (None, [".S-tmp.1.ab"]))
+        clear_marks()
+        hook("--snapshot", one, "S-stuck", 20000.0, trigger="auto")
+        os.chmod(marks, 0o500)
+        try:
+            stuck_print, stuck_warn = hook("--print", one, "S-stuck", 20010.0), hook2("--warn", one, "S-stuck", 20011.0)
+        finally:
+            os.chmod(marks, 0o700)
+        case("⭐ #1106 r1: a mark that cannot be removed is SAID by the restore, and by --warn on stderr only, with no warning told",
+             ("⚠ compaction warning: the mark cannot be removed" in stuck_print, stuck_warn[0],
+              "the mark cannot be removed" in stuck_warn[1], left_marks()), (True, "", True, ["S-stuck"]))
+        clear_marks()
+        leave_mark(one, "S-deep", None, 20000.0)
+        deep = safe(lambda: hook2("--warn", one, "S-deep", 20001.0, raw='{"session_id":"S-deep","x":' + "[" * 200000 + "]" * 200000 + "}"))
+        clear_marks()
+
+        def unlistable(real, *a_, **k_):
+            raise RuntimeError("the walk failed")
+        walk = safe(lambda: swapped("open_dir", unlistable, lambda: hook2("--warn", one, "S-deep", 20001.0)))
+        case("⭐ #1106 r1: under --warn a failure goes to stderr and stdout stays empty (a payload too deep to parse, a step that "
+             "raises)", [(o_, "CANNOT RUN" in e_ or "not JSON" in e_) for o_, e_ in (deep, walk)], [("", True)] * 2)
+
+        # A whole capture is there; the next one is killed before EACH step it takes on the captures' folders, in turn.
+        hook("--snapshot", one, "S-kill", 20000.0, trigger="manual")
+        kill_dir = one / SESSIONS_REL / "S-kill"
+        good_state = root / "kill-state"
+        shutil.copytree(kill_dir, good_state)
+
+        def killed_at(n):
+            """The restore's text after a hook whose process dies at its `n`-th step, and whether it got that far."""
+            shutil.rmtree(kill_dir)
+            shutil.copytree(good_state, kill_dir)
+            reached = stepped(n, die, lambda: hook("--snapshot", one, "S-kill", 20100.0, child=dies, trigger="auto"))
+            return "trigger manual" in hook("--print", one, "S-kill", 20110.0), reached
+        lost_at, n = [], 1
+        while n < 60:
+            shown_, reached = killed_at(n)
+            if not shown_:
+                lost_at.append(n)
+            if not reached:
+                break
+            n += 1
+        case("⭐ #1105 r1: a hook killed before ANY of its steps leaves the earlier whole capture where the restore finds it",
+             (lost_at, 6 < n < 60), ([], True))
+
+        def overlap(sid_, meanwhile, fails=True):
+            """(the restore's text, what the hook said) for a capture that `fails` or not, while `meanwhile` happens during it."""
+            real = globals()["run_capture"]
+
+            def during(cmd, timeout):
+                globals()["run_capture"] = real
+                meanwhile()
+                return (None, "died") if fails else real(cmd, timeout)
+            globals()["run_capture"] = during
+            try:
+                said_ = hook("--snapshot", one, sid_, 20100.0, trigger="auto")
+            finally:
+                globals()["run_capture"] = real
+            return hook("--print", one, sid_, 20110.0), said_
+        hook("--snapshot", one, "S-over2", 20000.0, trigger="manual")
+        first_done = snap_of("S-over2")
+        (one / SESSIONS_REL / "S-over2" / "snapshot.md").unlink()
+        overs = [overlap("S-over1", lambda: hook("--snapshot", one, "S-over1", 20101.0, trigger="manual")),
+                 overlap("S-over2", lambda: (one / SESSIONS_REL / "S-over2" / "snapshot.md").write_text(first_done))]
+        case("⭐ #1105 r1: of two captures at once, the one that FAILS last does not destroy the whole one the other wrote, "
+             "whichever began first", ["trigger manual" in o for o, _ in overs], [True, True])
+        newer_whole, newer_failed = (
+            overlap(s_, lambda: hook("--snapshot", one, s_, 20101.0, trigger="manual", child=c_), fails=False)
+            for s_, c_ in (("S-over3", None), ("S-over4", dies)))
+        case("⭐ #1105 r3: of two whole captures at once, the one that began LATER is shown as the newest though the other ends last, "
+             "whose hook does not say it was written; one that failed gives way to the other's whole one",
+             [("trigger manual" in o, "trigger auto" in o, "EARLIER WHOLE" in o, "snapshot written to" in s_)
+              for o, s_ in (newer_whole, newer_failed)], [(True, False, False, False), (False, True, True, True)])
+
+        def no_receipt(real, dfd_, name, text_):
+            if name == "receipt.json":
+                raise OSError(28, "No space left on device")
+            return real(dfd_, name, text_)
+        hook("--snapshot", one, "S-full", 20000.0, trigger="manual")
+        swapped("write_in", no_receipt, lambda: hook("--snapshot", one, "S-full", 20100.0, trigger="auto"))
+        unwritten = hook("--print", one, "S-full", 20110.0)
+        case("⭐ #1105 r1: a receipt that cannot be written does not destroy the earlier whole capture: both the failure and that "
+             "capture are shown", ("CANNOT RUN" in unwritten and "No space left" in unwritten, "trigger manual" in unwritten), (True, True))
+        full_dir = one / SESSIONS_REL / "S-full2"
+        hook("--snapshot", one, "S-full2", 20000.0, trigger="manual")
+        os.chmod(full_dir, 0o500)
+        try:   # as after a hook killed once its receipt was written: the good text is under `snapshot.md` alone
+            (full_dir / "receipt.json").write_text(json.dumps({**json.loads((full_dir / "receipt.json").read_text()), "nonce": "later"}))
+            uncopied = hook("--print", one, "S-full2", 20110.0)
+        finally:
+            os.chmod(full_dir, 0o700)
+        case("#1105 r1: an earlier whole capture that the restore cannot set aside is SAID, with the reason, and stays where it was",
+             (f"{NC} — the earlier whole capture was not read: whole.md cannot be written" in uncopied, "trigger manual" in snap_of("S-full2")),
+             (True, True))
+        other = snapshot({"session_id": "sess-1"}, None, root, fake_run(), 1100.0, transcript_ok, asks_ok, nonce="N-other")
+        whole_then = snapshot({"session_id": "sess-1"}, None, root, fake_run(), 1000.0, transcript_ok, asks_ok, nonce="N0")
+        unfailed = render_print(other, None, 1200.0, dict(R, epoch=1100.0), None, "sess-1", earlier=(whole_then, None), folder="/M/p")
+        case("#1105 r1: beside a capture that is not shown for another reason (its nonce), the heading names no FAILURE; it "
+             "points at the reason above it",
+             ("field `nonce` differs" in unfailed, "EARLIER WHOLE CAPTURE, taken at" in unfailed, "FAILED" in unfailed,
+              "is not shown whole, for the reason above" in unfailed), (True, True, False, True))
+        shutil.rmtree(marks, ignore_errors=True)
+
+        # The shell half: with no mark, no Python. `python3` on PATH is a recorder that then runs the real one.
+        rec, rec_bin = root / "python-started", root / "recbin"
+        rec_bin.mkdir()
+        (rec_bin / "python3").write_text(f"#!/bin/sh\necho x >> {rec}\ncat > {rec}.stdin\nexec {sys.executable} \"$@\" < {rec}.stdin\n")
+        os.chmod(rec_bin / "python3", 0o755)
+        for w in (one, wa):
+            for sub, names in (("scripts", ("compaction-state.py", "session-state.py")), (".claude/hooks", ("compaction-warn.sh",))):
+                (w / sub).mkdir(parents=True, exist_ok=True)
+                for n in names:
+                    if (here.parent / sub / n).exists():
+                        shutil.copy(here.parent / sub / n, w / sub / n)
+
+        hook_err = [""]
+
+        def warn_hook(w, payload_):   # /bin/bash: on the project's Mac that is 3.2, the oldest one the hook must run under
+            rec.unlink(missing_ok=True)
+            r_ = subprocess.run(["/bin/bash", str(w / ".claude" / "hooks" / "compaction-warn.sh")], input=payload_, cwd=w,
+                                capture_output=True, text=True, timeout=60, env={**os.environ, "PATH": f"{rec_bin}:{os.environ['PATH']}"})
+            hook_err[0] = r_.stderr
+            return r_.returncode, rec.exists(), r_.stdout
+        quiet_runs = [warn_hook(w, json.dumps({"session_id": "S-sh"})) for w in (one, wa)]
+        marks.mkdir(parents=True)
+        empty_dir = warn_hook(wa, "{}")
+        leave_mark(one, "S-sh", None, time.time())
+        loud = warn_hook(wa, json.dumps({"session_id": "S-sh"}))
+        # Each clause of the shell filter, weakened in a copy of the hook, must change what the runs above saw. (The
+        # mutation harness mutates a script with its own self-test, never a hook, so the weakenings are made here.)
+        hook_file = wa / ".claude" / "hooks" / "compaction-warn.sh"
+        whole_hook = hook_file.read_text(encoding="utf-8")
+
+        def filtered(names, payload_, old="", new="", dangling=()):
+            """(python started, a warning printed) for the hook, with `old` in it replaced by `new`, and only these live marks;
+            None when `old` is not in the hook exactly once."""
+            if old and whole_hook.count(old) != 1:
+                return None
+            hook_file.write_text(whole_hook.replace(old, new) if old else whole_hook, encoding="utf-8")
+            clear_marks()
+            for n_ in names:
+                leave_mark(one, *(n_.split(".") + [None])[:2], time.time())
+            for n_ in dangling:
+                (marks / n_).symlink_to("nowhere")
+            try:
+                r_ = warn_hook(wa, payload_)
+                return r_[1], bool(told(r_[2]))
+            finally:
+                hook_file.write_text(whole_hook, encoding="utf-8")
+        me = json.dumps({"session_id": "S-sh", "tool_response": "text"})
+        sub_me = json.dumps({"session_id": "S-sh", "agent_id": "aq1"})
+        looped = '[ -e "$m" ] || [ -L "$m" ] || continue'
+        star = json.dumps({"session_id": "S-sh", "tool_response": "a * b"})
+        case("#1106: the hook's own clauses, each weakened: without the file test Python starts with no mark; without `commondir` "
+             "a linked worktree's agent is never told",
+             (filtered([], star), filtered([], star, looped, ":"), filtered(["S-sh"], me, 'common="$gitdir/$line"', 'common="$gitdir"')),
+             ((False, False), (True, False), (False, False)))
+        clear_marks()
+        rest = [subprocess.run(["bash", "-c", '"$0"; cat', str(hook_file)], input=me, capture_output=True, text=True, timeout=30).stdout]
+        leave_mark(one, "S-other", None, time.time())
+        rest.append(subprocess.run(["bash", "-c", '"$0"; cat', str(hook_file)], input=me, capture_output=True, text=True, timeout=30).stdout)
+        case("#1106 r1: with no mark the hook does not even read the payload", rest, [me, ""])
+        case("⭐ #1106 r1: the hook looks at EVERY mark: one that cannot be read, listed first, does not hide the agent's own after "
+             "it", (filtered(["S-sh"], me, dangling=["A-gone"]), filtered(["S-sh"], me, looped, '[ -e "$m" ] || break', ["A-gone"])),
+             ((True, True), (False, False)))
+        case("⭐ #1106 r1: another session's mark, or another agent's, starts no Python; the agent's own does and is told, a "
+             "subagent's too; the main agent's mark starts it for that session's subagents, who are told nothing",
+             [filtered(*x) for x in ((["S-other"], me), (["S-sh.aq2"], sub_me), (["S-sh.aq1"], me), (["S-sh"], me),
+                                     (["S-other", "S-sh.aq1"], sub_me), (["S-sh"], sub_me))],
+             [(False, False), (False, False), (False, False), (True, True), (True, True), (True, False)])
+        long_me, whose = json.dumps({"session_id": "S-sh2"}), '  n="${n%%+*}"'
+        case("⭐ #1106 r2: the hook reads the ids without the part that makes each mark a file of its own; a mark of a session whose id "
+             "is LONGER than the caller's starts no Python, one whose id begins the caller's does and is not told",
+             [filtered(["S-sh"], me, whose, "  :"), filtered(["S-sh2"], me), filtered(["S-sh"], long_me)],
+             [(False, False), (False, False), (True, False)])
+        nul, nul_line = me + "\0garbage", 'if IFS= read -r -d \'\' -t 2 payload; then'
+        nul_runs = []
+        for x in ((), (nul_line, "IFS= read -r -d '' -t 2 payload\nif false; then")):
+            nul_runs.append((filtered(["S-sh"], nul, *x), hook_err[0].count("\n"), "NUL" in hook_err[0], left_marks()))
+        case("⭐ #1106 r2: a payload with a NUL byte is not acted on: no Python, nothing on stdout, one line on stderr, the mark "
+             "stays; without that clause what stands before the NUL uses the mark up",
+             nul_runs, [((False, False), 1, True, ["S-sh"]), ((True, True), 0, False, [])])
+        escaped, partial = '{"session_id":"\\u0053-sh"}', '{"session_id":'
+        case("⭐ #1106 r1: Python starts when the hook cannot PROVE the mark is another's: an id written with a JSON escape, a "
+             "payload that is not complete; each clause weakened, it does not",
+             [filtered(["S-sh"], escaped), filtered(["S-sh"], partial),
+              filtered(["S-sh"], escaped, "*'\\u00'[2-7]*|", ""), filtered(["S-sh"], partial, "*'}'|*'}'$'\\n')", "*)")],
+             [(True, True), (True, False), (False, False), (False, False)])
+        bulky = json.dumps({"session_id": "S-sh", "tool_response": "50% of \\n `x` $y é\n  " * 9000}, ensure_ascii=False) + "\n"
+        got_bulky = filtered(["S-sh"], bulky)
+        case("⭐ #1106 r1: the payload reaches Python unchanged, byte for byte, one over 200 kB too",
+             (got_bulky, len(bulky) > 200000, Path(f"{rec}.stdin").read_text(encoding="utf-8") == bulky), ((True, True), True, True))
+        clear_marks()
+        (marks / "S-else").write_text("")
+        junk = warn_hook(wa, "{not json")
+        case("⭐ #1106: the hook with NO mark starts no Python, in the main checkout and in a linked worktree; with one it does, "
+             "and prints the warning",
+             (quiet_runs, empty_dir, loud[:2], (told(loud[2]) or ("",))[0]),
+             ([(0, False, "")] * 2, (0, False, ""), (0, True), "PostToolUse"))
+        case("#1106: garbage on stdin with a mark present: exit 0, nothing printed, the mark kept", (junk, left_marks()),
+             ((0, True, ""), ["S-else"]))
+        shutil.move(str(wa / "scripts" / "session-state.py"), str(wa / "scripts" / "gone.py"))
+        case("#1106: the hook whose script cannot find the main checkout still exits 0 and prints no answer",
+             warn_hook(wa, json.dumps({"session_id": "S-else"})), (0, True, ""))
+        reg = safe(lambda: json.loads((here.parent / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"])
+        case("⭐ #1106: compaction-warn.sh is registered for EVERY tool, after a call that worked and after one that failed",
+             safe(lambda: [[grp.get("matcher") for grp in reg[ev] for h_ in grp["hooks"] if "compaction-warn.sh" in h_["command"]]
+                           for ev in ("PostToolUse", "PostToolUseFailure")]), [[None], [None]])
 
         # ─── backlog #407: which cases wait on a REAL deadline, and where those still run ─────────────────────────
         M = MUTATION_RUN_ENV
@@ -2340,8 +3216,8 @@ def _self_test_body() -> int:
         os.environ[M] = "1"
         try:
             with redirect_stdout(io.StringIO()):
-                main(["--snapshot"], root=root / "spy", stdin_text=json.dumps({"session_id": "S-spy"}), now=9000.0)
-                main(["--print"], root=root / "spy", stdin_text=json.dumps({"session_id": "S-spy"}), now=9001.0)
+                main(["--snapshot"], **at(root / "spy"), stdin_text=json.dumps({"session_id": "S-spy"}), now=9000.0)
+                main(["--print"], **at(root / "spy"), stdin_text=json.dumps({"session_id": "S-spy"}), now=9001.0)
         finally:
             globals()["run_capture"] = real_capture
             if marker_before is None:

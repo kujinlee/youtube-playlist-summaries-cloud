@@ -35,6 +35,12 @@
 # The same routing serves a `ci-capacity*` hook (backlog #811 Task 5, P17): the CI capacity gate must not be bypassed by
 # an older worktree that lacks it. Its starting point is $CLAUDE_PROJECT_DIR, NEVER the cwd (Task 5 r1 fold, CX-B1). Where its main checkout cannot be named or lacks it, it is NOT RUN with exit 1 and
 # one stderr line, never backlog #513's fixed JSON and never a deny (the gate refuses nothing it did not decide).
+# A SECOND EXCEPTION (backlog #1106): the four COMPACTION hooks named in `proj_only` below run from $CLAUDE_PROJECT_DIR when it
+# is absolute, with no git call. Unset or relative: the walk, as for any other hook. Why "a worktree runs its own copy" does
+# not hold for them: the settings that register a hook, and this launcher, already come from the project folder, so
+# registration and file then come from ONE tree. A worktree made before a hook existed was NOT RUN for it after every tool
+# call, and an older copy wrote its capture where the restore no longer looks. They keep their state in the main checkout, and
+# take the folder the session works in from the payload's `cwd`, so a capture still describes that folder.
 #
 # WHY THIS SHAPE, AND NOT ONE OF THE THREE THAT LOST (PR #409 r1–r3;
 # docs/reviews/architecture-review-2026-10-26-hook-launch.md). Every lost design FELL BACK to another
@@ -56,7 +62,7 @@
 #   L1 a session LAUNCHED in a subdirectory loads no project hooks at all — harness behaviour, out of
 #      reach of any settings.json design.
 #   L2 this file always comes from the project dir, so a branch that edits it is not exercised in its
-#      own worktree until merged (its HOOKS are).
+#      own worktree until merged (its HOOKS are, but for the four compaction hooks: those too only once merged).
 #   L3 the hooks' own `$(cd "$(dirname …)/../.." && pwd)` strips a trailing newline, so in a checkout
 #      whose path ends in one the hook can read a sibling's state (backlog #375; not this file).
 #   L4 (changed by backlog #829) a stray `.git` between the cwd and the checkout root (a fixture repo, a vendored
@@ -123,7 +129,13 @@ git_clean() { git_alarmed "$clean_alarm_s" "$@"; }
 # command ran, so a scratch repository holding its own .claude/hooks/ci-capacity.sh would otherwise have that file run
 # (its main checkout is itself). The project is $CLAUDE_PROJECT_DIR, and its main checkout is resolved below; unset is
 # NOT RUN. Other hooks keep the walk, which backlog #829 qualifies below.
-if [ "${name#ci-capacity}" != "$name" ]; then
+proj_only=
+case $name in compaction-warn.sh|precompact-snapshot.sh|compaction-boundary.sh|compaction-print.sh)
+  case ${CLAUDE_PROJECT_DIR:-} in /*) proj_only=1;; esac;;
+esac
+if [ -n "$proj_only" ]; then
+  root=$CLAUDE_PROJECT_DIR
+elif [ "${name#ci-capacity}" != "$name" ]; then
   root=${CLAUDE_PROJECT_DIR:-}
   [ -n "$root" ] || usage_not_run "CLAUDE_PROJECT_DIR is unset, so the project is unknown; the cwd is never used"
   # Task 5 r2 fold (R2-CX-B1): a RELATIVE value (`.`) would be resolved against the cwd, which is the cwd routing
