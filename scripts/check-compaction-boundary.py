@@ -16,13 +16,24 @@ THE DECISION, in this order (the first that applies wins):
                        hook that blocks on its own error would wedge the session. The reason goes to the log.
     allow-ceiling      context >= the ceiling: min(1.5 x W, 90% of the model's context limit L). The hard bound: a
                        signal that never clears (a stale sentinel, a lost notification) delays compaction to here and
-                       no further. L is not readable from a hook, so it is the SMALLEST documented window that can
-                       hold W — 200k, else 1M — because Claude Code caps W at the model's window (r1, Codex 2): a
-                       W of 180k on a 1M model gets the 200k bound, which is early, never late. ⚠ The table is the
-                       documented windows, NOT MEASURED per model; the coordinator's transcript peaked at 966,673.
+                       no further. L comes from the model of the last assistant message (`native_limit`, backlog
+                       #1118): 1M for Opus 4.7 and later, Sonnet 5 and later, Fable, Haiku 5.5, and any `claude-` id
+                       ending `[1m]`. DOCUMENTED (Claude Code's model configuration page, read 2026-12-29), NOT
+                       MEASURED per model. So a W of 200k on such a model holds up to 300k, the owner's decision of 2026-11-06
+                       (backlog #537); taking L from W alone gave 180k and held nothing. ⚠ The first offer comes BEFORE
+                       W: at W 200k the main sessions' 682 auto compactions ran at 160,429-187,920 tokens (12-29).
+                       Any other id (older, undocumented, a cloud provider's spelling, `<synthetic>`, absent) keeps the
+                       older rule: the SMALLEST documented window that can hold W, 200k else 1M, which is early, never
+                       late (r1, Codex 2). `CLAUDE_CODE_DISABLE_1M_CONTEXT` makes L 200k for every model. The hook
+                       reads it from its OWN environment; that Claude Code passes it on to a hook is NOT MEASURED. Its
+                       documented value is 1; anything but empty, 0, false, no or off counts as set (the early side).
+                       A SUBAGENT's offer also keeps the older rule: its payload carries `agent_id` while
+                       `transcript_path` is the PARENT's (measured 12-28, `compaction-state.py`), so the model, `ctx`
+                       and signals read here are not its own. ⚠ BOUND: with a W whose older rule leaves headroom
+                       (300k), a subagent's offer is still judged by its parent's size and signals, as before.
                        The margin also covers the tool results after the last usage, which `ctx` does not see.
-                       When that ceiling is not above W (r3 Codex 1: a W of 190k-200k or 900k-1M has no room under 90%
-                       of L), the hook NEVER defers: every auto compaction is allowed and the log says
+                       When that ceiling is not above W (r3 Codex 1: a W of 180k-200k under a 200k L, or 900k-1M, has no room
+                       under 90% of L), the hook NEVER defers: every auto compaction is allowed and the log says
                        `ceiling_by: no-headroom`, so --summary's drop metric can exclude those rows. The ceiling is never
                        above 90% of L, whatever W is — flooring it at W (r2) put it at the hard limit.
     allow-idle         nothing has happened for >= 5 min — the newest assistant, user (tool results, prompts) or
@@ -89,7 +100,7 @@ snapshot directly. If this script dies, `.claude/hooks/compaction-boundary.sh` r
 
     python3 scripts/check-compaction-boundary.py --hook < payload.json   # what the PreCompact hook runs
     python3 scripts/check-compaction-boundary.py --summary               # verdict counts from the log
-    python3 scripts/check-compaction-boundary.py --self-test  # 107 cases
+    python3 scripts/check-compaction-boundary.py --self-test  # 115 cases
 
 EVERY FILE IS OPENED NON-BLOCKING AND MUST BE A REGULAR FILE: a FIFO at the transcript or the log hung `open()`
 past the hook's own bounds (r1 Codex 6), and the runner's timeout then allows the compaction with NO snapshot.
@@ -118,7 +129,12 @@ MAX_STDIN = 1_000_000
 STDIN_WAIT = 2.0
 SNAPSHOT_TIMEOUT = 15
 W_RANGE = (100_000, 1_000_000)
-CONTEXT_LIMITS = (200_000, 1_000_000)   # the documented windows; the smallest that holds W is the model's (above)
+CONTEXT_LIMITS = (200_000, 1_000_000)   # the documented windows; for an unknown model, the smallest that holds W
+NATIVE_1M_FROM = {"opus": (4, 7), "sonnet": (5, 0), "fable": (0, 0)}   # documented 2026-12-29: this version and later
+NATIVE_1M_ONLY = {("haiku", (5, 5))}                                   # documented for this version alone
+MODEL_RE = re.compile(r"claude-([a-z]+)-([0-9]{1,2})(?:-([0-9]{1,2}))?(?:-[0-9]{8})?")   # a date is never a minor
+SUFFIX_1M_RE = re.compile(r"claude-[a-z0-9-]+\[1m\]")
+ENV_NO_1M = "CLAUDE_CODE_DISABLE_1M_CONTEXT"
 LIMIT_SHARE = 0.9
 LAUNCHED = "Async agent launched"   # a background launch's result BEGINS so (65 of 65 measured); a report may quote it
 SPAWNED = "Spawned successfully"    # a teammate spawn BEGINS so (189 of 189 measured)
@@ -341,19 +357,38 @@ def sentinel_armed(fields: dict, session: str | None) -> bool:
     return not (armed_in and session and armed_in != session)
 
 
-def ceiling(w: int) -> tuple[int, int]:
-    """(the ceiling, the context limit L it assumed). PURE. L is the smallest documented window holding W."""
-    limit = min((n for n in CONTEXT_LIMITS if n >= w), default=CONTEXT_LIMITS[0])
+def native_limit(model, no_1m: str | None) -> int | None:
+    """The context limit of `model`, or None when no document names it. PURE. `no_1m` is `ENV_NO_1M`'s value. Whole ids
+    only: a loose match that gave 1M to a 200k model would hold it past its hard limit."""
+    if (no_1m or "").strip().lower() not in ("", "0", "false", "no", "off"):
+        return CONTEXT_LIMITS[0]
+    if not isinstance(model, str):
+        return None
+    if SUFFIX_1M_RE.fullmatch(model):
+        return CONTEXT_LIMITS[1]
+    m = MODEL_RE.fullmatch(model)
+    if not m:
+        return None
+    family, version = m.group(1), (int(m.group(2)), int(m.group(3) or 0))
+    since = NATIVE_1M_FROM.get(family)
+    return CONTEXT_LIMITS[1] if (since and version >= since) or (family, version) in NATIVE_1M_ONLY else None
+
+
+def ceiling(w: int, native: int | None = None) -> tuple[int, int]:
+    """(the ceiling, the context limit L it assumed). PURE. L is `native`, the model's own limit; when that is unknown,
+    the smallest documented window holding W."""
+    limit = native or min((n for n in CONTEXT_LIMITS if n >= w), default=CONTEXT_LIMITS[0])
     return min(int(CEILING_FACTOR * w), int(LIMIT_SHARE * limit)), limit   # never above 90% of L; <= W means no headroom (r3 Codex 1)
 
 
-def decide(trigger, w: int | None, ctx: int | None, last_at: float | None, now: float, sigs: list[str]) -> str:
-    """The verdict. PURE. A None `w`, `ctx` or `last_at` means it could not be read: fail OPEN."""
+def decide(trigger, w: int | None, ctx: int | None, last_at: float | None, now: float, sigs: list[str],
+           native: int | None = None) -> str:
+    """The verdict. PURE. `native` is the model's own limit (`native_limit`). A None `w`, `ctx` or `last_at` means it could not be read: fail OPEN."""
     if trigger != "auto":
         return "allow-manual"
     if w is None or ctx is None or last_at is None:
         return "allow-cannot-run"
-    top = ceiling(w)[0]
+    top = ceiling(w, native)[0]
     if top <= w or ctx >= top:   # no headroom above W: never defer (r3 Codex 1)
         return "allow-ceiling"
     if now - last_at >= IDLE_S:
@@ -468,11 +503,14 @@ def evaluate(payload_text: str, env: dict, home: Path, now: float) -> tuple[str,
         sentinel = read_regular((checkout or project) / ".claude/executing-plan") if (checkout or project) else None
         armed = sentinel is not None and sentinel_armed(pp.parse_sentinel(sentinel), pp.current_session(env))
         sigs = signals(scanned, now, armed)
-        top, limit = ceiling(w)
+        # a subagent's payload names its PARENT's transcript, so the model read there is not the one compacting
+        subagent = bool(str(payload.get("agent_id") or "").strip())
+        native = native_limit(None if subagent else scanned["model"], env.get(ENV_NO_1M))
+        top, limit = ceiling(w, native)
         rec.update(ctx=scanned["ctx"], w=w, ceiling=top, limit=limit,
                    ceiling_by=("no-headroom" if top <= w else "1.5W" if top == int(CEILING_FACTOR * w) else "limit"),
                    idle_s=int(now - scanned["last_at"]), signals=sigs)
-        return decide("auto", w, scanned["ctx"], scanned["last_at"], now, sigs), rec
+        return decide("auto", w, scanned["ctx"], scanned["last_at"], now, sigs, native), rec
     except Exception as exc:  # noqa: BLE001 - FAIL OPEN by design: a hook that blocks on its own error wedges the session
         rec["cannot_run"] = f"{type(exc).__name__}: {exc}"
         return "allow-cannot-run", rec
@@ -879,6 +917,30 @@ def _self_test_body() -> int:
     case("⭐ a 900k window at 999,999 tokens is past its ceiling — never deferred into the hard limit",
          decide("auto", 900_000, 999_999, T0, T0 + 1, ["plan"]), "allow-ceiling")
 
+    # ── the limit, read from the model (backlog #1118) ──
+    case("⭐ #1118: at W 200k a documented 1M model has a 300k ceiling and an older one 180k, two models in one case",
+         lambda: [ceiling(200_000, native_limit(m, None)) for m in ("claude-opus-5-6", "claude-haiku-4-5-20251001")],
+         [(300_000, 1_000_000), (180_000, 200_000)])
+    case("⭐ #1118: the documented 1M ids, a dated one and a [1m] suffix are 1M",
+         lambda: [native_limit(m, None) for m in (
+             "claude-opus-4-7", "claude-opus-5", "claude-opus-4-10", "claude-sonnet-5-6", "claude-fable-5-2",
+             "claude-haiku-5-5-20260901", "claude-sonnet-4-5[1m]")], [1_000_000] * 7)
+    case("⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match",
+         lambda: [native_limit(m, None) for m in (
+             "claude-opus-4-6", "claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-sonnet-4-5-20250929",
+             "claude-3-7-sonnet-20250219", "claude-haiku-4-5", "claude-haiku-5-4", "claude-haiku-5-6",
+             "claude-opus-5-6-preview", "my-claude-opus-5-6", "claude-opus-5-6\n", "claude-nova-5-1", "gpt-5[1m]",
+             "claude-opus-5-6[1m]x", "<synthetic>", "", None, 5)], [None] * 18)
+    case("⭐ #1118: CLAUDE_CODE_DISABLE_1M_CONTEXT makes every model 200k, whatever W; unset, empty or a false value does not",
+         lambda: ([native_limit(m, v) for m in ("claude-opus-5-6", "claude-opus-5-6[1m]", "m1", None) for v in ("1", "TRUE")],
+                  [native_limit("claude-opus-5-6", v) for v in (None, "", "0", "false", " Off ")],
+                  ceiling(300_000, native_limit("claude-opus-5-6", "1"))),
+         ([200_000] * 8, [1_000_000] * 5, (180_000, 200_000)))
+
+    case("⭐ #1118: decide judges by the model's own limit: at W 200k and 299,999 a 1M model holds, a 200k one does not",
+         lambda: [decide("auto", 200_000, 299_999, T0, T0 + 1, ["agent"], n) for n in (1_000_000, 200_000, None)],
+         ["block-agent", "allow-ceiling", "allow-ceiling"])
+
     # ── window ──
     case("the env var decides first", _try(lambda: window("250000", [("local", '{"autoCompactWindow": 300000}')], "m1")), 250000)
     case("modelSettings for THIS model beats the same file's top level",
@@ -1090,6 +1152,31 @@ def _self_test_body() -> int:
     rc, printed = _drive_main(payload, {"CLAUDE_PROJECT_DIR": str(d), "HOME": str(d)}, T0 + 30, snap)
     case("main --hook: reads the payload from stdin, prints the BLOCK decision, exits 0",
          (rc, decision(printed)), (0, "block"))
+
+    def offers(rows, env=None, **extra):
+        """Each (model, ctx) offered at W 200k with an agent running, through main(): stdin, a transcript file and the
+        scratch HOME's settings. -> [(rc, the decision or the snapshot's word, verdict, ceiling, ceiling_by)]."""
+        got = []
+        for model, ctx in rows:
+            d, payload, snap = world([asst(T0, ctx, model=model, uses=[A])], settings=None, armed=False)
+            (d / "home/.claude").mkdir(parents=True)
+            (d / "home/.claude/settings.json").write_text('{"autoCompactWindow": 200000}')
+            rc, out = _drive_main(json.dumps({**json.loads(payload), **extra}),
+                                  {"CLAUDE_PROJECT_DIR": str(d), "HOME": str(d / "home"), **(env or {})}, T0 + 30, snap)
+            rec = json.loads((d / ".claude" / LOG_NAME).read_text())
+            got.append((rc, decision(out), rec["verdict"], rec["ceiling"], rec["ceiling_by"]))
+        return got
+    HELD, FORCED = (0, "block", "block-agent", 300_000, "1.5W"), (0, "SNAPPED\n", "allow-ceiling", 300_000, "1.5W")
+    NO_ROOM = (0, "SNAPPED\n", "allow-ceiling", 180_000, "no-headroom")
+    case("⭐ #1118 main --hook: W 200k, an agent running — a 1M model is held at 299,999 and forced at exactly 300,000; "
+         "an older and an unknown model are never held",
+         lambda: offers([("claude-opus-5-6", 299_999), ("claude-opus-5-6", 300_000), ("claude-haiku-4-5-20251001", 199_000),
+                         ("m1", 199_000)]), [HELD, FORCED, NO_ROOM, NO_ROOM])
+    case("⭐ #1118 main --hook: CLAUDE_CODE_DISABLE_1M_CONTEXT in the hook's environment holds nothing on a 1M model",
+         lambda: offers([("claude-opus-5-6", 199_000)], env={ENV_NO_1M: "1"}), [NO_ROOM])
+    case("⭐ #1118 main --hook: a SUBAGENT's offer (agent_id) is not judged by its parent's model; a blank agent_id is the main agent",
+         lambda: offers([("claude-opus-5-6", 199_000)], agent_id="aq1") + offers([("claude-opus-5-6", 199_000)], agent_id=" "),
+         [NO_ROOM, HELD])
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
