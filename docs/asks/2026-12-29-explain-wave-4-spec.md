@@ -5,3 +5,7 @@ It lets a new project build the goal tree page with one command, and its three c
 - Approve with all recommended answers: Q1 B, Q2 A, Q3 A [recommended]
 - Approve with changes named in the answer
 - Do not approve yet
+
+## Answer
+Approved with all recommended answers: Q1 B, Q2 A, Q3 A. The owner answered each question and approved the whole spec on the
+walk-through page, 2026-12-29 15:03 PST, and chose the same on a selection card.

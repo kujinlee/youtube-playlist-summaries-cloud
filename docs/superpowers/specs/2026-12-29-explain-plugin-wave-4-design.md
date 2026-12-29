@@ -3,8 +3,8 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** DRAFT, review rounds 1 to 4 and two architecture reviews folded, not approved by the owner. Nothing is implemented. Open decisions are
-the three questions of §6.
+**Status:** 🟢 APPROVED by the owner 2026-12-29, with every recommended answer: Q1 B, Q2 A, Q3 A (§6). Review rounds 1 to 4 and two
+architecture reviews are folded. Nothing is implemented.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of §3, cited as `[F9]`.
 Each row carries its command. A row whose command begins READ was read in the named file and not run. A
