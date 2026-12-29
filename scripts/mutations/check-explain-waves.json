@@ -103,8 +103,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if port != LIVE_PORT and not (answers or socket_answers)(port):\n",
-        "        if not (answers or socket_answers)(port):\n"
+        "        if port != LIVE_PORT and not (answers or",
+        "        if not (answers or"
       ]
     ],
     "expect": "free_port: r1 N2 — a candidate that IS the live port is passed over for the next one"
@@ -514,8 +514,8 @@
         "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = f\"RAISED {type(e).__name__}: {e}\""
       ],
       [
-        "print(f\"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}\")",
-        "print(f\"[FAIL] {name}: got {got!r} want {want!r}\")"
+        "f\"got {_unparsed(got)} want {_unparsed(want)}\"\n",
+        "f\"got {got!r} want {want!r}\"\n"
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
@@ -2319,7 +2319,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    if socket_answers(port):\n        return f\"port {port} still answers \"",
+        "    if (_still_answers if got else socket_answers)(port):\n        return f\"port {port} still answers \"",
         "    if False:\n        return f\"port {port} still answers \""
       ]
     ],
@@ -2818,8 +2818,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "            print(f\"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}\")",
-        "            print(f\"[FAIL] {name}: got {got!r} want {want!r}\")"
+        "f\"got {_unparsed(got)} want {_unparsed(want)}\"\n",
+        "f\"got {got!r} want {want!r}\"\n"
       ]
     ],
     "expect": "a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'"
@@ -4040,5 +4040,357 @@
       ]
     ],
     "expect": "explain wave 3 P8: w3-keeps-tray-page, a composer that writes a page without the tray needs that as the reason: NOT MET, naming the outcome, when the page is kept for another reason"
+  },
+  {
+    "name": "backlog #1107: the whole run does not run its first part",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "run_parts(tuple(parts or _suite_parts()), argv_for",
+        "run_parts(tuple(parts or _suite_parts())[1:], argv_for"
+      ]
+    ],
+    "expect": "backlog #1107: every part passes: the whole run counts the cases of all of them, says nothing else, exit 0"
+  },
+  {
+    "name": "backlog #1107: the whole run prints a part's red case without its detail",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            print(f\"[FAIL] {name}: {detail}\")\n",
+        "            print(f\"[FAIL] {name}\")\n"
+      ]
+    ],
+    "expect": "backlog #1107: a case red in a part is red in the whole run, printed once with its name and detail, exit 1"
+  },
+  {
+    "name": "backlog #1107: a part whose result cannot be used does not change the exit status",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    count = len(problems) + len(outcome.problems)\n",
+        "    count = len(problems)\n"
+      ]
+    ],
+    "expect": "backlog #1107: a part that exits 0 with no summary is CANNOT RUN, exit 2, though no case was red; beside a red case it is still said, and the red case decides: exit 1"
+  },
+  {
+    "name": "backlog #1107: a part's problem hides that a case was red",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return 2 if count and rc != 1 else rc",
+        "return 2 if count else rc"
+      ]
+    ],
+    "expect": "backlog #1107: a part that exits 0 with no summary is CANNOT RUN, exit 2, though no case was red; beside a red case it is still said, and the red case decides: exit 1"
+  },
+  {
+    "name": "backlog #1107: the cases a part did not run are not in the exit status",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "suite_rc(ok, ok + fail, outcome.not_run)",
+        "suite_rc(ok, ok + fail, 0)"
+      ]
+    ],
+    "expect": "backlog #1107: cases a part did not run make the whole run exit 4, never 0"
+  },
+  {
+    "name": "backlog #1107: the deadline of a whole run is not the one it was given",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "argv_for, record, deadline_s=deadline_s,",
+        "argv_for, record, deadline_s=SELF_TEST_PART_TIMEOUT_S,"
+      ]
+    ],
+    "expect": "backlog #1107: a part still running at the deadline is cut and said, exit 2"
+  },
+  {
+    "name": "backlog #1107: a part's temp folders are outside the folder of the run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "env={**os.environ, \"TMPDIR\": str(run)}",
+        "env={**os.environ}"
+      ]
+    ],
+    "expect": "backlog #1107: a part that ends early is exit 2, and its temp folder is removed"
+  },
+  {
+    "name": "backlog #1107: a part does not say how many cases all the parts have",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        ", total=_declared_cases())",
+        ")"
+      ]
+    ],
+    "expect": "backlog #1107: a part tells the whole run every case it ran, a red one with what it got and wanted, and how many cases the docstring says all the parts have; not the runner's two probes, which are red on purpose"
+  },
+  {
+    "name": "backlog #1107: the runner's two probes are told to the whole run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if child is not None and not probing:",
+        "if child is not None:"
+      ]
+    ],
+    "expect": "backlog #1107: a part tells the whole run every case it ran, a red one with what it got and wanted, and how many cases the docstring says all the parts have; not the runner's two probes, which are red on purpose"
+  },
+  {
+    "name": "backlog #1107: a part that a raise outside any case ended still gives its summary",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    finally:\n        ephemeral_port = kernels\n    # A raise outside",
+        "    finally:\n        ephemeral_port = kernels\n        if child is not None:\n            child.finish(ok + fail, ok)\n    # A raise outside"
+      ]
+    ],
+    "expect": "backlog #1107: a part that raises outside any case tells the whole run no case for it, and gives no summary"
+  },
+  {
+    "name": "backlog #1107: a name that is no part runs nothing and passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if part != \"all\" and part not in parts:",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #1107: --part with a name that is no part is a red case, never a run of nothing that passes"
+  },
+  {
+    "name": "backlog #1107: one group of cases is in no part",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        ", lambda case: _claim_cases(case)),",
+        ",),"
+      ]
+    ],
+    "expect": "backlog #1107: the four parts hold every group of cases, each once"
+  },
+  {
+    "name": "backlog #1107: a block of ports is not held",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "self.lock.bind((\"127.0.0.1\", first))",
+        "self.lock.bind((\"127.0.0.1\", 0))"
+      ]
+    ],
+    "expect": "backlog #1107: two processes of the suite hand out different ports, a port comes round again only after the others, and one that is taken is passed over"
+  },
+  {
+    "name": "backlog #1107: a block hands out its first port again and again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for port in itertools.islice(self.ports, self.SIZE):",
+        "for port in range(self.lock.getsockname()[1] + 1, self.END):"
+      ]
+    ],
+    "expect": "backlog #1107: two processes of the suite hand out different ports, a port comes round again only after the others, and one that is taken is passed over"
+  },
+  {
+    "name": "backlog #1107: a part takes its ports from the kernel",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "kernels, ephemeral_port = ephemeral_port, PortBlock()",
+        "kernels = ephemeral_port"
+      ]
+    ],
+    "expect": "backlog #1107: a part's free ports are its own block's, not the kernel's"
+  },
+  {
+    "name": "backlog #1107: a server started from its compiled code forks a daemon without the suite's lifeline",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "os.register_at_fork(after_in_child=follow_the_suite)\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #1107: a program compiled once runs as itself (its name, file, arguments and exit status), and the child it forks holds the suite's lifeline: it ends when that is cut, and at once when there is none"
+  },
+  {
+    "name": "backlog #1107: such a daemon lives on when its suite is gone before it is forked",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except OSError:\n        os._exit(0)\nos.register_at_fork",
+        "    except OSError:\n        pass\nos.register_at_fork"
+      ]
+    ],
+    "expect": "backlog #1107: a program compiled once runs as itself (its name, file, arguments and exit status), and the child it forks holds the suite's lifeline: it ends when that is cut, and at once when there is none"
+  },
+  {
+    "name": "backlog #1107: a case name recorded twice is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if name in names:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "backlog #1107: a case name recorded twice, in one part or in two, is CANNOT RUN, exit 2, though the number of cases is right; beside a red case the red case decides: exit 1"
+  },
+  {
+    "name": "backlog #1107: a number of cases that is not the declared one is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if there != declared and not outcome.problems:",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #1107: parts that give no total are held to the one the docstring declares: one case less, or one more, is CANNOT RUN, exit 2, and the last line is no full pass"
+  },
+  {
+    "name": "backlog #1107: the last line of a run with a problem reads as a full pass",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "{ok + fail + outcome.not_run + count} self",
+        "{ok + fail + outcome.not_run} self"
+      ]
+    ],
+    "expect": "backlog #1107: parts that give no total are held to the one the docstring declares: one case less, or one more, is CANNOT RUN, exit 2, and the last line is no full pass"
+  },
+  {
+    "name": "backlog #1107: a whole run given no number holds its parts to none",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_declared_cases() if declared is None else declared, ok",
+        "ok + fail + outcome.not_run if declared is None else declared, ok"
+      ]
+    ],
+    "expect": "backlog #1107: a whole run given no number holds its parts to the docstring's own"
+  },
+  {
+    "name": "backlog #1107: free_port drops a source that is false as a truth value",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ephemeral_port if bind is None else bind)()",
+        "bind or ephemeral_port)()"
+      ]
+    ],
+    "expect": "backlog #1107: free_port asks the source it is given, also one that is false as a truth value"
+  },
+  {
+    "name": "backlog #1107: a block hands out a port that is held",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            with socket.socket() as s, contextlib.suppress(OSError):\n                s.bind((\"127.0.0.1\", port))\n                return port\n",
+        "            return port\n"
+      ]
+    ],
+    "expect": "backlog #1107: two processes of the suite hand out different ports, a port comes round again only after the others, and one that is taken is passed over"
+  },
+  {
+    "name": "backlog #1107: a part with a case that was not run ends 0",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "suite_rc(ok, ok + fail, unrun)",
+        "suite_rc(ok, ok + fail, 0)"
+      ]
+    ],
+    "expect": "backlog #1107: a part with a case that was not run ends 4, as the whole run does, never 0"
+  },
+  {
+    "name": "backlog #1107: a raise outside any case is swallowed by its part",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                    cases(case)\n    finally:\n",
+        "                    cases(case)\n    except Exception:\n        pass\n    finally:\n"
+      ]
+    ],
+    "expect": "backlog #1107: a raise outside any case ends its part with exit 1, as it ended the undivided suite, and is CANNOT RUN in the whole run: exit 2, and 1 only when a case was red"
+  },
+  {
+    "name": "backlog #1107: the last line of a whole run leaves out the cases NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "+ outcome.not_run + count}",
+        "+ count}"
+      ]
+    ],
+    "expect": "backlog #1107: cases a part did not run make the whole run exit 4, never 0"
+  },
+  {
+    "name": "backlog #1107: a whole run does not say how many cases were NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if outcome.not_run:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "backlog #1107: cases a part did not run make the whole run exit 4, never 0"
+  },
+  {
+    "name": "backlog #1107: a part's last line leaves out its cases NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "{ok + fail + unrun} self",
+        "{ok + fail} self"
+      ]
+    ],
+    "expect": "backlog #1107: a part with a case that was not run ends 4, as the whole run does, never 0"
+  },
+  {
+    "name": "backlog #1107: a part does not say how many of its cases were NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "unrun = _fixture_git().report_not_run()",
+        "unrun = len(_fixture_git().not_run_names())"
+      ]
+    ],
+    "expect": "backlog #1107: a part with a case that was not run ends 4, as the whole run does, never 0"
+  },
+  {
+    "name": "backlog #1107: the folder of the run is not removed",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        shutil.rmtree(run, ignore_errors=True)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "backlog #1107: a part that ends early is exit 2, and its temp folder is removed"
+  },
+  {
+    "name": "backlog #1064 / #1107: the teardown looks once at the port of a claimed server that is gone, so a dying server that has not let go of it yet is said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if (_still_answers if got else socket_answers)(port):",
+        "    if socket_answers(port):"
+      ]
+    ],
+    "expect": "step 6 / backlog #1064: a port that a claimed server lets go of a moment after it is gone is not said"
+  },
+  {
+    "name": "review r3 CL3-1 / #1107: any failed connection reads as a free port, so a listener that hangs with a full queue is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "timeout=0.5).close()\n        except ConnectionRefusedError:",
+        "timeout=0.5).close()\n        except OSError:"
+      ]
+    ],
+    "expect": "step 6 / backlog #1107: a port held by a listener that never accepts is still held when its queue is full"
   }
 ]

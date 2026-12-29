@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/waves-speed-r1-claude.md": "100644 5010c2f848c7ae0d053801786ae565bb8d35a936",
+    "docs/reviews/codex/waves-speed-r1-codex.md": "100644 6f3216726da2b69049064025f5b9b9f2852f8820",
+    "docs/reviews/verdicts/waves-speed-r1-codex.verdict.json": "100644 24b48350e858c8d615b0b45407f1cff354551ce9"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "5b9f72d717f89e77529a3285b893fa77959bc5c0",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7419 chars, names 5b9f72d717f8",
+  "refused": false,
+  "review": "waves-speed-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/waves-speed",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

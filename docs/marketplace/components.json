@@ -1027,7 +1027,7 @@
     },
     {
       "path": "scripts/suite_parts.py",
-      "reason": "governance: imported only by scripts/ci-capacity.py, an excluded governance script (backlog #823), never reached from a package entry-point"
+      "reason": "governance: imported only by scripts/ci-capacity.py (backlog #823) and scripts/check-explain-waves.py (backlog #1107), governance scripts that do not ship, never reached from a package entry-point"
     },
     {
       "path": "scripts/check-review-rounds.py",

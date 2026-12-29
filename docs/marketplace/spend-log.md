@@ -482,7 +482,7 @@ Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`, `a2fd8c88-9b51-48
 | Task 3 r1 review, Claude | 3 | review | `arev-w3c-t3-r1-507cfee5a40d9b1b` | 2026-12-28 00:07 | 2026-12-28 00:39 | task 3 |
 | Task 3 r1 review, Codex | 3 | review | `explain-w3-checkers-task3-r1-codex` | 2026-12-28 00:07 | 2026-12-28 00:11 | task 3 |
 | Task 3 r2 review, Codex | 3 | review | `explain-w3-checkers-task3-r2-codex` | 2026-12-28 01:19 | 2026-12-28 01:21 | task 3 |
-| Task 3 r3 review, Claude | 3 | review | `explain-w3-checkers-task3-r3-claude` | 2026-12-28 01:26 | 2026-12-28 01:54 | task 3 |
+| Task 3 r3 review, Claude | 3 | review | `arev-w3c-t3-r3-c03c1ce8c2c0e777` | 2026-12-28 01:26 | 2026-12-28 01:54 | task 3 |
 | Task 4 build | 4 | build | `abuild-w3c-t4-30993c0a095b2e49` | 2026-12-28 01:27 | 2026-12-28 02:01 | task 4 |
 | Task 4 r1 review, Claude | 4 | review | `arev-w3c-t4-r1-ace5ee8ea31c6968` | 2026-12-28 02:02 | 2026-12-28 02:20 | task 4 |
 | Task 4 r1 review, Codex | 4 | review | `explain-w3-checkers-task4-r1-codex` | 2026-12-28 02:03 | 2026-12-28 02:09 | task 4 |
@@ -507,3 +507,39 @@ Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`, `a2fd8c88-9b51-48
 | Task 6 r2 review, Codex | 6 | review | `explain-w3-checkers-task6-r2-codex` | 2026-12-28 07:03 | 2026-12-28 07:09 | task 6 |
 | Task 6 r3 review, Codex | 6 | review | `explain-w3-checkers-task6-r3-codex` | 2026-12-28 07:11 | 2026-12-28 07:14 | task 6 |
 | Task 6 r4 review, Codex | 6 | review | `explain-w3-checkers-task6-r4-codex` | 2026-12-28 07:20 | 2026-12-28 07:23 | task 6 |
+| Tasks 4 and 5 join r3 review, Codex | 4 | review | `explain-w3-checkers-join45-r3-codex` | 2026-12-28 09:05 | 2026-12-28 09:09 | tasks 4 and 5 |
+| Tasks 4 and 5 join r4 review, Claude | 4 | review | `arev-j45-r4-90dc2a8c28b0a250` | 2026-12-28 12:00 | 2026-12-28 12:15 | tasks 4 and 5 |
+
+| Row | Tasks | Runs | Measured minutes | Reconstructed minutes | Review rounds | Elapsed (labelled, not used) |
+|---|---|---|---|---|---|---|
+| Cuts L and N | 2–5 and their joins | 34 | 502.8 (34 runs) | 0 | 23 | 12-27 21:03 → 12-28 12:15 |
+| Checkers component work | 1, 6 | 15 | 355.0 (15 runs) | 0 | 8 | 12-27 16:45 → 12-28 07:23 |
+| Coordinator time, `estimated` | the plan | — | — | — | — | 286 minutes attributed; in no ratio |
+
+The minutes are the checker's, from `python3 scripts/check-spend-log.py --wave "Wave 3 (feature-tree checkers)"
+--no-descriptions --coordinator explain-w3c`: 49 run lines, 0 refusals, exit code 0. Review rounds count the two reviews
+of behaviours before a build, and the architecture review of Task 5, as one round each. Idle gaps inside a run were not
+looked for. Tokens are not recorded.
+
+**The two calibration rows of checkers plan Task 7**, beside the 2.11 the plan used:
+
+| Ratio | Measured | Priced by the plan | Result | Grade |
+|---|---|---|---|---|
+| Checkers, cuts L and N only | 502.8 min | 6.5 h = 390 min | **1.29** | `measured` |
+| Checkers, component work only | 355.0 min | 2.5 h = 150 min | **2.37** | `measured` |
+| The ratio the plan used: pooled, waves 1 and 2 | 3963.4 min | 1,875 min | 2.11 | `reconstructed` |
+
+**Read both as lower bounds**, for two reasons:
+
+- **The coordinator wrote folds itself, and they are no agent run.** Task 6's are commits `ebdbb7567` (round 1, 07:01),
+  `b7bc1af61` (round 2, 07:10) and `92cfad437` (round 3, 07:19); round 4 folded nothing. Folds of Tasks 3, 4 and 5, and
+  the two answers to red sweep shards on PR #817 (`fc4935557`, 11:36, and `3da6dcbf8`, 11:58), are the coordinator's
+  too. How long each took: not recorded.
+- **Task 7's own run is not in the rows**, because it was not over when this was written, while its 0.4 h is in the 2.5 h
+  priced.
+
+**What the rows hold and leave out.** The third join review also read the merges of backlog #1096 and backlog #1100 to
+backlog #1102, and the fourth read the two answers to the red shards; both are counted whole. The builds, folds and
+reviews of backlog #1096 and backlog #1100, which shipped in PR #817 as well, are not this plan's and have no row. Task 3's
+third review first cited its verdict file, which holds no times (28.0 minutes, `reconstructed`); it now cites its
+transcript (27.8 minutes, `measured`).
