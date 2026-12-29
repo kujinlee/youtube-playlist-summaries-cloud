@@ -5778,15 +5778,9 @@ def _compose(fragment_path: str, out: pathlib.Path, *source: str) -> subprocess.
          "--out", str(out), *source], capture_output=True, text=True)
 
 
-def _home_path(text: str) -> pathlib.Path:
-    """A path given to an option. A shell leaves the `~` of `--out=~/x.html` as it is, so it is expanded here. A copy of
-    `gen-features-page.py`'s: it is one standard library call, and no module both scripts import is about options."""
-    return pathlib.Path(os.path.expanduser(text))
-
-
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=_home_path, default=None,
+    ap.add_argument("--out", type=page_chrome.home_path, default=None,
                     help=f"where to write (default: <EXPLAINER_SERVE_ROOT, else ~/explainers>/{PAGE_NAME} — "
                          "brief-compose.py's served_root, read when this runs)")
     ap.add_argument("--print-out", action="store_true",

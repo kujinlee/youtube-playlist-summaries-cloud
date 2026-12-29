@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 117 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 118 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -2088,6 +2088,53 @@ def _self_test_body() -> int:
     eq("4.10: a page whose <title> says X is linked from its node's card by its file name, never X",
        _try_(_c410), ([(_nid("alpha"), ["/c.html"])], ["c.html"], [False], []))
 
+    def _at_home():
+        """`main` once with `--fragment-only` and once with `--out`, each a path in `~`, over a small project whose home
+        folder is its own: per run its exit code, the line naming the file, and the files in that home folder."""
+        import io
+        import os
+        g, runs = globals(), []
+        saved = {k: g[k] for k in ("ROOT", "DOCS", "DATA", "EXPLAINERS")}
+        kept, cwd = (sys.argv, os.environ.get("HOME"), page_markup.REPO, page_markup.ROWS), os.getcwd()
+        with tempfile.TemporaryDirectory() as td_:
+            top = pathlib.Path(td_)
+            docs, home = _world(td_, {}), top / "home"
+            (docs / "features.md").write_text(_tree)
+            (docs / "goal-threads.md").write_text("")
+            (docs / "backlog.md").write_text("")
+            (docs / "backlog-page.json").write_text(_json.dumps(_NO_ROOTS))
+            home.mkdir()
+            (top / "scripts").mkdir()
+            for script in ("gen-backlog-page.py", "check-goal-status.py", "check-anchors.py"):   # those `main` loads
+                (top / "scripts" / script).symlink_to(saved["ROOT"] / "scripts" / script)
+            # The composer's stand-in expands `~` itself, as brief-compose.py does.
+            (top / "scripts/brief-compose.py").write_text(
+                "import pathlib, sys\n"
+                "pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).expanduser().write_text('composed')\n")
+            g.update(ROOT=top, DOCS=docs, DATA=docs / "backlog-page.json", EXPLAINERS=docs / "explainers")
+            os.environ["HOME"] = str(home)
+            try:
+                os.chdir(top)                       # a path whose `~` is not expanded stays in this fixture
+                for option, name in (("--fragment-only", "f.html"), ("--out", "g.html")):
+                    sys.argv, said = ["gen-goals-page.py", f"{option}=~/{name}"], io.StringIO()
+                    try:
+                        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                            rc = main()
+                    except Exception as e:  # noqa: BLE001 - one run's result, so the other is still made
+                        rc = type(e).__name__
+                    named = [ln.split("  (")[0].replace(str(home), "<home>") for ln in said.getvalue().splitlines()
+                             if name in ln]
+                    runs.append((rc, named, sorted(p.name for p in home.iterdir())))
+            finally:
+                os.chdir(cwd)
+                g.update(saved)
+                sys.argv, page_markup.REPO, page_markup.ROWS = kept[0], kept[2], kept[3]
+                os.environ.pop("HOME") if kept[1] is None else os.environ.update(HOME=kept[1])
+        return runs
+    eq("backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is "
+       "written there, and the run names it there", _try_(_at_home),
+       [(0, ["wrote fragment <home>/f.html"], ["f.html"]), (0, ["wrote <home>/g.html"], ["f.html", "g.html"])])
+
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
@@ -2095,8 +2142,8 @@ def _self_test_body() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
-    ap.add_argument("--fragment-only", type=pathlib.Path,
+    ap.add_argument("--out", type=page_chrome.home_path, default=DEFAULT_OUT)
+    ap.add_argument("--fragment-only", type=page_chrome.home_path,
                     help="write the bare fragment here and skip composing the tray")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
