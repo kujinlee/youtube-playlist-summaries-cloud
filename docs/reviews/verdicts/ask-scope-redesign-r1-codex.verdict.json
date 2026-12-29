@@ -1,0 +1,35 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 10886 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-29T13:41:43Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e455d90dfae1ccfdfd9c813b6aa71431cdd02a5c",
+  "intrusions": [],
+  "loosening_answers": {
+    "1efb122a59e7": "not a loosening",
+    "22d66b7ca2dc": "not a loosening",
+    "2346b507529b": "not a loosening",
+    "333f918bbaac": "not a loosening",
+    "5aa7143e0c76": "not a loosening",
+    "83bd1b5524da": "not a loosening",
+    "8adb31a1da91": "not a loosening",
+    "b7459e2a4dd0": "not a loosening",
+    "b97b8ed86a7c": "not a loosening",
+    "bb38527b09a1": "not a loosening",
+    "be2fb7a704a7": "not a loosening",
+    "f343f2ab15e7": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-ask-scope-redesign-r1-codex.txt",
+  "reason": "10886 chars",
+  "refused": false,
+  "review": "ask-scope-redesign-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-29T13:38:50Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ask-scope"
+}
