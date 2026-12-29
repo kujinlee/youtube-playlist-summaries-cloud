@@ -3710,7 +3710,9 @@ def _self_test_body() -> int:
         # `check-docs.py`, files its suite copies by name to run the generator in a tree of its own. Lost: 0.
         # 2026-12-28 backlog #1107 (waves-speed): 488 + 1 = 489. Gained: `check-explain-waves.py` -> `suite_parts.py` (its self-test's
         # four parts). Lost: 0.
-        pinned = (489, "8ce6910bfeea4b7a")
+        # 2026-12-28 backlog #1105 (compact-warn): 489 + 1 = 490. Gained: `compaction-state.py` -> `check-compaction-boundary.py`
+        # (the capture asks its `session_checkout` which checkout the session is in). Lost: 0.
+        pinned = (490, "8de2f7fbbb4bfd54")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
