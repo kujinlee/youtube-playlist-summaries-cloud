@@ -2488,8 +2488,12 @@ retraction is kept beside the reasoning it replaces.
         given). Build pull requests: PR #805 to PR #809; the record and this tick are in Task 6's own pull request.
         Agent minutes were 0.81 (cuts) and 0.68 (component work) of the price, a lower bound
         (`docs/marketplace/spend-log.md`).
-  - [ ] **Wave 3, the feature-tree checkers** (their own plan, `2026-12-26-explain-plugin-wave-3-checkers`, seven
-        tasks) — being built since 2026-12-27: Task 1 (the targets) is done, Task 2 is next.
+  - [x] **Wave 3, the feature-tree checkers** (plan
+        `docs/superpowers/plans/2026-12-26-explain-plugin-wave-3-checkers.md`, Tasks 1–7) — accepted by a second run of
+        `check-explain-waves.py --wave 3 --acceptance` at `979b6418f` (`docs/marketplace/wave-3-acceptance.md`, read by an
+        agent and not by the owner). Build pull requests: PR #814 (Task 1), PR #816 (Tasks 2 and 3), PR #817 (Tasks 4 to
+        6); the record and this tick are in Task 7's own, PR #NNN. Agent minutes were 1.29 (cuts) and 2.37 (component
+        work) of the price, a lower bound (`docs/marketplace/spend-log.md`).
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
 - [ ] **NOT CONVERGED. One review round is DEFERRED, by the owner's decision of 2026-10-17** —
