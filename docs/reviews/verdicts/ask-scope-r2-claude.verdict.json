@@ -1,0 +1,25 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/ask-scope-r2-claude.md": "100644 56a1767089ab873e7e4bc53e308fc7c271688e3d"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b8ca13f1340c059fd3d60c21c1d7c4394f3a9a67",
+  "intrusions": [],
+  "loosening_answers": {
+    "8adb31a1da91": "not a loosening",
+    "b7459e2a4dd0": "not a loosening",
+    "bb38527b09a1": "not a loosening"
+  },
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-ask-scope-r2-claude.txt",
+  "reason": "claude half filed: 10171 chars, names b8ca13f1340c",
+  "refused": false,
+  "review": "ask-scope-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ask-scope",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

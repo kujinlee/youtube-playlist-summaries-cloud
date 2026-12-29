@@ -1,0 +1,35 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/ask-scope-redesign-r3-claude.md": "100644 99f4cd44093fa5211fbd7451ea23c63d1e35c048"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "266d5b4a053188fe146531c114e4133f77c0523b",
+  "intrusions": [],
+  "loosening_answers": {
+    "1efb122a59e7": "not a loosening",
+    "22d66b7ca2dc": "not a loosening",
+    "333f918bbaac": "not a loosening",
+    "5aa7143e0c76": "not a loosening",
+    "6e53692c3a47": "not a loosening",
+    "74fb99d99ff1": "not a loosening",
+    "8adb31a1da91": "not a loosening",
+    "a519da72b41b": "not a loosening",
+    "b7459e2a4dd0": "not a loosening",
+    "b97b8ed86a7c": "not a loosening",
+    "bb38527b09a1": "not a loosening",
+    "be2fb7a704a7": "not a loosening",
+    "f343f2ab15e7": "not a loosening"
+  },
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-asr-r3-claude.txt",
+  "reason": "claude half filed: 9179 chars, names 266d5b4a0531",
+  "refused": false,
+  "review": "ask-scope-redesign-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ask-scope",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
