@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/ask-scope-r1-claude.md": "100644 53ca1f8be41b7a757af606f8dafe914996ad854d",
+    "docs/reviews/codex/ask-scope-r1-codex.md": "100644 e66bfb1caee1ac05ccd056547d0cf568439093d4",
+    "docs/reviews/verdicts/ask-scope-r1-codex.verdict.json": "100644 e1ca10349cd46dd814554395c9f6d14b0a7aa383"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4e7b066d67c6d9545e55e258928f0481a0ead199",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-ask-scope-r1.txt",
+  "reason": "claude half filed: 7328 chars, names 4e7b066d67c6",
+  "refused": false,
+  "review": "ask-scope-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ask-scope",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
