@@ -8,7 +8,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1137 cases
+    python3 scripts/goal-tree.py --self-test                 # 1138 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
