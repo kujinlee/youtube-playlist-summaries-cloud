@@ -1009,8 +1009,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "part in (\"\", \".\", \"..\") or",
-        "part in (\".\", \"..\") or"
+        "any(part in (\"\", \".\"",
+        "any(part in (\".\""
       ]
     ],
     "expect": "backlog #1116 K7: a tree that names `..`, `../../x` and `/abs`: nothing is written outside the copy"
