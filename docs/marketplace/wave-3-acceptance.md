@@ -83,3 +83,122 @@ FOR A PERSON TO READ: the 45 pieces of its own text the page may show (P6 (g)). 
   Two of the six sources are keyword matches, and are lower bounds.
 acceptance: rc 0 — accepted: every step MET
 ```
+
+## The second run: the page and the feature-tree checkers
+
+The record of wave-3 checkers plan Task 7, steps 1 to 3. The output below was pasted by a script from the run's own
+file, never typed. The first run's record, above, is unchanged.
+
+| | |
+|---|---|
+| Command | `python3 scripts/check-explain-waves.py --wave 3 --acceptance --world <a new empty temporary folder>` |
+| Ran against | commit `979b6418f83a5a5cda62811d7e8deb858d3d976c` (master, where Tasks 4 to 6 merged as PR #817; a clean tree at that commit before and after the run) |
+| Started | 2026-12-28 16:42:58 PST (local clock, from `date`) |
+| Ended | 2026-12-28 16:45:00 PST (local clock, from `date`) |
+| Exit code | **0** — `acceptance: rc 0 — accepted: every step MET` |
+| Ran with | Node v20.18.2, Python 3.14.4, on macOS 26.5.2. Step 3's jsdom (26.1.0) came from the main checkout's `node_modules`, which Node finds above the worktree; the worktree has none of its own |
+| Read by | the coordinator's agent, a model and not a person, on 2026-12-28 at 16:45 PST. The owner has not read this run |
+
+**What it adds to the first run.** Step 6 runs the feature-tree checker in a project that has no goal tree. Steps 7 to 9
+run the three self-tests in a new project's world, where a case about this repository's own files must be named NOT RUN
+and not pass.
+
+**What this run does not show:**
+
+- **Whether the held words are true.** A script compared them with the first run's: the same 45 pieces, character for
+  character. The owner accepted those on 2026-12-27 (`docs/asks/2026-12-27-wave-3-page-words.md`); nobody read them again.
+- It ran on macOS. The other targets of the wave are CI's, and are not part of this command.
+
+### The names each self-test reported NOT RUN
+
+The output gives counts, not names. These names come from a run of the three self-tests in this run's own world,
+directly after it, at 16:46; each exited 4, its code for "none failed, some NOT RUN", with the same counts as steps 7
+to 9.
+
+- `scripts/check-anchors.py`, 1:
+  - G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends
+- `scripts/check-features.py`, 6:
+  - a decorated row inside a copy of the REAL `## Items` table fails the gate, naming it
+  - explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this repository)
+  - explain wave 3 cut N: no slug of the feature tree is another node's `f-` or `goal-` id (this repository)
+  - explain wave 3 cut N: every slug of the feature tree follows the slug grammar (this repository)
+  - explain wave 3 cut N: no name in the threads file is refused (this repository)
+  - explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so
+- `scripts/gen-features-page.py`, 4:
+  - every REAL tagged row lands under a node, and only under tags the backlog filter gives it
+  - over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node
+  - over the REAL tree, every index line's count is the card's own open-row count, by severity
+  - over the REAL tree, the nodes that claim no area are exactly these
+
+### The mutation sweep (C3 (f))
+
+CI run **52384255572**, on PR #817, ended in `success`: `mutation-sweep-complete` and all 132 sweep shards passed. It
+ran on commit `58d7a9a3505e76ca825182388add0bf2b91cf4b3`, whose tree is the merged one: `git diff` between it and
+`979b6418f` is empty. No list is shorter than at the plan's base, `14e28cef8`:
+
+| Mutation list of | At the base | At `979b6418f` |
+|---|---|---|
+| `scripts/gen-features-page.py` | 129 | 139 |
+| `scripts/check-features.py` | 81 | 112 |
+| `scripts/check-anchors.py` | 17 | 21 |
+
+### The whole output of the second run
+
+```text
+STEP 1 w3-no-tree-refusal: MET — exit 2 naming docs/features.md, and its one copy command leads to the page
+STEP 2 w3-own-words: MET — two worlds, each page only its own words and the page's
+STEP 3 w3-tray-on-first-page: MET — qbox, one POST to /questions, ✓ Sent, the marker in questions.md, once, under `## 2026-12-28 16:43:32 — features`
+STEP 4 w3-no-runner-refresh: MET — 400, `no page runner is registered`, the page unchanged, no .regen-failed
+STEP 5 w3-links-present-only: MET — five builds: each link drawn only when its page is there, and none dead
+STEP 6 w3-no-goal-tree: MET — 1 runs, the last over 4 nodes, each saying `no goal tree`
+STEP 7 w3-anchors-suite-world: MET — check-anchors.py: 39 ran, 1 NOT RUN, as written
+STEP 8 w3-features-suite-world: MET — check-features.py: 151 ran, 6 NOT RUN, as written
+STEP 9 w3-page-suite-world: MET — gen-features-page.py: 128 ran, 4 NOT RUN, as written
+FOR A PERSON TO READ: the 45 pieces of its own text the page may show (P6 (g)). Each must be true on the page of a project that has nothing yet.
+  A node marked
+  . A node says what it is
+  built
+  Built .
+  built,
+  claims no area — gaps not counted
+  Close
+  closed
+  declared absences
+  docs/features.md
+  expected-because:
+  Features
+  for
+  fragment(s)
+  gap ( ·)
+  gaps
+  gaps ( ·)
+  generated
+  goals goal-tree
+  is a row with no severity mark
+  is information, not a gap in the page.
+  Known gaps
+  nodes,
+  “Not built”
+  open in its subtree
+  python scripts/gen-features-page.py
+  Refresh
+  · Rendered by
+  scripts/gen-features-page.py
+  Send
+  shared · counted under
+  Theme
+  Total
+  Tree:
+  Trunk
+  A necessary feature that does not exist has no spec, no row and no code; a page that only rendered what exists could never show it. The one-line
+  A review attaches when its filename stem contains the node slug; a commit attaches when the slug, or two of its identifying words, appear in the subject. Neither can claim completeness — they are shown as links rather than as a count, so what matched is visible and judgeable.
+  Derived from docs/features.md · nothing here is a second copy
+  ; everything beneath it — gaps, decisions, specs, reviews, changes — is derived from declarations those fragments already carry.
+  Feature tree · each line counts the open gaps its node is primary for · select a line to open its card
+  is the only barrier to entry, and it is deliberately the only one.
+  One folded card per node of the feature tree, indexed below.
+  Open backlog rows, by trunk and severity — each row counted once, under its primary node ·
+  This page is as old as that. Build it again with
+  Two of the six sources are keyword matches, and are lower bounds.
+acceptance: rc 0 — accepted: every step MET
+```
