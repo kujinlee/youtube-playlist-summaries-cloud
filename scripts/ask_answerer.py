@@ -2626,9 +2626,12 @@ sys.exit(mode.get("rc", 0))
             n0, t0 = len(calls()), time.monotonic()
             slow_pid.write_text("0")
             gone_by.clear()
+            timer, clock = real_timer, real_clock
+            if why == "more than 60 s":        # only a row that runs out the 60 s: a stall of 1 s would end any other
+                timer, clock = soon, lambda: real_clock() + sum(gone_by)
             with mock.patch.dict(os.environ, {"PATH": on_path or os.environ["PATH"]}), \
-                    mock.patch.object(os, "open", opener), mock.patch.object(threading, "Timer", soon), \
-                    mock.patch.object(time, "monotonic", lambda: real_clock() + sum(gone_by)):
+                    mock.patch.object(os, "open", opener), mock.patch.object(threading, "Timer", timer), \
+                    mock.patch.object(time, "monotonic", clock):
                 status = answer_one(r, q, CAPS, deps._replace(copy_limit_s=limit))
             said = str(state(r, q.id).get("reason"))
             check(f"backlog #1116 K10: {label}: the question fails with the reason, and no run is started or counted",
