@@ -115,6 +115,7 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #689 · a tree leaf whose row is ✅ in its Status cell reads done, not queued, when no merge subject names it
 - fix · backlog #471, PR #752 · the plan for a backlog status word every row carries (four closed values), with the rows its rule cannot settle kept in a pending set the owner answers at their own pace
 - fix · backlog #1116 · the Ask answerer cannot open secret files: it reads a clean copy of the commit
+- fix · backlog #1117 · a stall of a second no longer turns the Ask answerer's self-test red
 ## GOAL hooks-and-session-continuity
 > 2026-10-28 04:03 "let's pause currently running works and finish the safety guards for auto compaction"
 > 2026-10-28 04:12 "when auto-compaction-guard is fully built, continue the works and test the effectiveness of the guard"
@@ -250,6 +251,7 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 > 2026-11-10 08:25 "last night I reviewed http://127.0.0.1:7391/2026-10-15-brief-marketplace-inventory-walkthrough.html let's add this initiative to current focus."
 > 2026-11-14 08:29 "this is related with harness-plugin. the marketplace work is largely about comprehensibility. By the way, let's make uniform goal name and internal work name(?) such as harness-plugin vs marketplace-work seems to be same. Let's use only one of them."
 > 2026-12-11 03:10 "dev-speed and token-saving are still important as these determines our efficiency but we switched focus to harness-ships-elsewhere"
+- fix · backlog #1108 · the nightly sweep is red for one slow mutation
 - fix · PR #376 · the marketplace-inventory spec: could a stranger use any of this; APPROVED by the owner 11-11 05:53, folded as section 2c, round 7 converged
 - fix · backlog #384 · the comprehensibility suite's overarching design: the pages are a large part of what the plugin ships
 - fix · backlog #644 · one piece of work has one name: goal, anchor, feature node and ledger id agree, and a check keeps them agreeing
