@@ -1082,8 +1082,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "if e.startswith(\"160000\")]",
-        "if e.startswith(\"no mode\")]"
+        "if kind.startswith(\"160000\") or is_folder(name)",
+        "if is_folder(name)"
       ]
     ],
     "expect": "backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too"
@@ -1164,5 +1164,64 @@
       ]
     ],
     "expect": "backlog #1116: an untracked page is not refused: the rules are told which folder is served"
+  },
+  {
+    "name": "backlog #1116: a tracked name that is now a folder is not listed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        " or is_folder(name)})}",
+        "})}"
+      ]
+    ],
+    "expect": "backlog #1116: a tracked file or link that is now a folder is listed, once, as a submodule on disk is: git names no file in it"
+  },
+  {
+    "name": "backlog #1116: a tracked link to a folder is taken for a folder",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        " and not os.path.islink(path)",
+        ""
+      ]
+    ],
+    "expect": "backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too"
+  },
+  {
+    "name": "backlog #1116: a tracked name is trimmed before it is looked up on disk",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "path = os.path.join(repo, name)",
+        "path = os.path.join(repo, name.strip())"
+      ]
+    ],
+    "expect": "backlog #1116: a tracked file or link that is now a folder is listed, once, as a submodule on disk is: git names no file in it"
+  },
+  {
+    "name": "backlog #1116: a name the index holds twice is listed twice",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "others + sorted({",
+        "others + sorted(["
+      ],
+      [
+        "is_folder(name)})}",
+        "is_folder(name)])}"
+      ]
+    ],
+    "expect": "backlog #1116: a tracked file or link that is now a folder is listed, once, as a submodule on disk is: git names no file in it"
+  },
+  {
+    "name": "backlog #1116: the reason for no list leaves out a slow git",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "started. Git must be installed and answer within 10 s",
+        "started. Git must be installed"
+      ]
+    ],
+    "expect": "backlog #1116: the reason after git gave no list names each cause, a slow git too"
   }
 ]

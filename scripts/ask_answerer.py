@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 153 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 155 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -423,7 +423,8 @@ def no_run(facts: dict) -> str:
     """PURE. Why no run may start in this repository, or "": the one check that its rules can be written at all."""
     if facts["tree"] is None or facts["untracked"] is None:
         return (f"git could not list the repository {facts['repo']}, so what the answerer may read there is not known, "
-                "and no run was started. Git must be installed, and the repository must have a commit")
+                "and no run was started. Git must be installed and answer within 10 s, and the repository must have a "
+                "commit")
     if _PATTERN.search(facts["repo"]):
         return (f"the path of the repository, {facts['repo']!r}, holds a character that a read rule takes as a pattern "
                 "(* ? [ ] \\ ! ( ) { }), so the rules could name other folders, and no run was started. "
@@ -436,7 +437,8 @@ def readable(facts: dict, served: str) -> Reads:
     Refused: what git does not track inside those, except the folder `served` (a real path) and what is in it.
     ⛔ When an untracked entry cannot be refused, its whole TOP entry is not allowed: its name is no literal, or it
     holds the served folder, which a deny rule would close too. Either way a strange name only narrows the list.
-    Names are compared without letter case, as the CLI compares them."""
+    Top names are compared without letter case, as the CLI compares them. `served` is compared exactly: it must be
+    spelled as on disk, or its untracked pages are refused (ignoring case could open a neighbour folder)."""
     def rule(name: str) -> str:
         return f"{facts['repo']}/{name}" + ("**" if name.endswith("/") else "")
 
@@ -615,6 +617,10 @@ def repo_facts(repo: pathlib.Path) -> dict:
         """`-z` output: every name unchanged, a space at its end included."""
         out = git(*args)
         return None if out is None else [e for e in out.split("\0") if e]
+
+    def is_folder(name: str) -> bool:
+        path = os.path.join(repo, name)
+        return os.path.isdir(path) and not os.path.islink(path)
     tree, others, index = (entries("ls-tree", "-z", "HEAD"), entries("ls-files", "-z", "--others", "--directory"),
                            entries("ls-files", "-z", "--stage"))
     return {"repo": str(repo.resolve()), "sha": line("rev-parse", "--short=12", "HEAD"),
@@ -624,10 +630,12 @@ def repo_facts(repo: pathlib.Path) -> dict:
             "tree": None if tree is None else [
                 name + ("/" if kind.split()[1] == "tree" else "")
                 for kind, _, name in (e.partition("\t") for e in tree) if not kind.startswith("120000")],
-            # ignored files too, a folder with nothing tracked in it once; and each submodule (mode 160000), because
-            # git does not list the untracked files inside one
-            "untracked": None if others is None or index is None else others + [
-                e.partition("\t")[2] + "/" for e in index if e.startswith("160000")]}
+            # ignored files too, a folder with nothing tracked in it once; and each name of the index that is a submodule
+            # (mode 160000) or a real folder on disk (a tracked file or link was replaced), because git lists nothing
+            # inside one
+            "untracked": None if others is None or index is None else others + sorted({
+                name + "/" for kind, _, name in (e.partition("\t") for e in index)
+                if kind.startswith("160000") or is_folder(name)})}
 
 
 # ── the answer, as markup ─────────────────────────────────────────────────────────────────────────────────────
@@ -1809,9 +1817,11 @@ sys.exit(mode.get("rc", 0))
         (g / "docs/a.md").write_text("a")
         (g / "zlast ").write_text("t")
         (g / "link").symlink_to("docs")
+        (g / "docs/file ").write_text("t")
+        (g / "docs/to-a").symlink_to("a.md")
 
-        def in_g(*args: str) -> str:
-            return subprocess.run(["git", "-C", str(g), *args], check=True, capture_output=True, text=True,
+        def in_g(*args: str, stdin: str = "") -> str:
+            return subprocess.run(["git", "-C", str(g), *args], check=True, capture_output=True, text=True, input=stdin,
                                   env=fixture_git.env()).stdout.strip()
         in_g("init", "-q")
         unborn = repo_facts(g)
@@ -1828,6 +1838,17 @@ sys.exit(mode.get("rc", 0))
              lambda: repo_facts(g)["tree"], ["docs/", "zlast "])
         case("backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too",
              lambda: sorted(repo_facts(g)["untracked"]), [".gitignore", "docs/b.log", "docs/ends ", "docs/new/", "docs/sub/"])
+        before = repo_facts(g)["untracked"]
+        in_g("update-index", "--add", "--cacheinfo", f"160000,{in_g('rev-parse', 'HEAD')},docs/sub-here")
+        blob = in_g("rev-parse", "HEAD:docs/to-a")        # `docs/to-a` in a merge conflict: its name is in the index twice
+        in_g("update-index", "--index-info", stdin=f"0 {'0' * len(blob)}\tdocs/to-a\n" + "".join(
+            f"120000 {blob} {stage}\tdocs/to-a\n" for stage in (2, 3)))
+        for name in ("docs/file ", "docs/to-a", "docs/sub-here"):
+            (g / name).unlink(missing_ok=True)
+            (g / name).mkdir()
+            (g / name / "x").write_text("made up")
+        case("backlog #1116: a tracked file or link that is now a folder is listed, once, as a submodule on disk is: git names no file in it",
+             lambda: sorted(n for n in repo_facts(g)["untracked"] if n not in before), ["docs/file /", "docs/sub-here/", "docs/to-a/"])
         case("backlog #1116: the facts name the repository by its real path",
              lambda: repo_facts(via)["repo"], str(g.resolve()))
         case("backlog #1116: git that cannot list is None, never an empty list",
@@ -1840,6 +1861,9 @@ sys.exit(mode.get("rc", 0))
                for c, tree, rest in (("", None, []), ("", [], None), *((c, [], []) for c in "*?[]\\!(){}\n"))]
               + [no_run({"repo": "/a b-c/\u00e9", "tree": [], "untracked": []})],
               [[True, False]] * 2 + [[False, True]] * 11 + [""])
+        check("backlog #1116: the reason after git gave no list names each cause, a slow git too",
+              no_run({"repo": "/r", "tree": None, "untracked": None}).rpartition("started. ")[2],
+              "Git must be installed and answer within 10 s, and the repository must have a commit")
         good = parse_result(OK_REPLY, 0)
         check("result: a success carries its text, tokens (all four kinds summed), turns, model and cost",
               (good.ok, good.text.startswith("KIND: question"), good.tokens, good.turns, good.model, good.cost_usd),
