@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 127 cases
+    python3 scripts/gen-features-page.py --self-test  # 132 cases
 
 WHY THIS EXISTS
 ---------------
@@ -2218,6 +2218,232 @@ def _self_test_cut_m(check) -> None:
           (["features"], every, [[0, *links]] * 5 + [["raised", *links]]))
 
 
+def _caught(f):
+    try:
+        return f()
+    except Exception as e:  # noqa: BLE001 — reported as the case's observed value, never swallowed
+        return f"raised {type(e).__name__}: {e}"
+
+
+def _found(m, i: int) -> str:
+    """Group `i` of a match, or "" when a lookup found nothing: a mutation that moves an id then reds the cases that read
+    it and the run CONTINUES to the case its manifest names (an AttributeError stopped it)."""
+    return m.group(i) if m else ""
+
+
+@contextlib.contextmanager
+def _project(root: pathlib.Path):
+    """The block reads the project at `root`: its git log, its docs and its backlog. All three are put back after it."""
+    page, mine = backlog_page(), globals()
+    kept = ROOT, DOCS, page.BACKLOG
+    mine["ROOT"], mine["DOCS"], page.BACKLOG = root, root / "docs", root / "docs" / "backlog.md"
+    try:
+        yield
+    finally:
+        mine["ROOT"], mine["DOCS"], page.BACKLOG = kept
+
+
+_FILED_BACKLOG = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+                  "|---|------|---------|------|--------|--------|\n"
+                  "| 1 | 🟠 **one** | x | S | (tooling) (comprehensibility) | open |\n"
+                  "| 2 | 🟡 **two** | x | S | (cloud / money) | open |\n"
+                  "| 3 | 🟢 **three** | x | S | (comprehensibility) | done |\n"
+                  "| 4 | 🔴 **four** | x | S | (Cloud/new), (tooling) | open |\n")
+
+
+def _project_files(root: pathlib.Path, backlog: str) -> pathlib.Path:
+    """`root`, now a project whose `docs` holds this backlog."""
+    (root / "docs").mkdir(parents=True)
+    (root / "docs" / "backlog.md").write_text(backlog)
+    return root
+
+
+def _band_agrees(fragment: dict, placed: dict) -> bool:
+    """Whether a node's backlog band lists the rows `match_rows` placed there, and no other."""
+    return (sorted(e["href"] for e in fragment["backlog"])
+            == sorted(page_markup.key_link("backlog", r["num"]) for r in placed["primary"] + placed["shared"]))
+
+
+def _real_tree_cases(check, root: pathlib.Path, not_run) -> None:
+    """The cases whose point is this repository's own feature tree and backlog, read from the project at `root`. In any
+    other project each is NOT RUN, named through `not_run`. Here, a file they cannot read fails every one of them."""
+    import fixture_git
+    order = sev_order()
+
+    def read() -> tuple:
+        nodes = parse_features((DOCS / "features.md").read_text())[0]
+        rows, frag = backlog_rows(), collect(nodes)[0]
+        index = render_index(nodes, frag, order)
+        lines = {n.slug: _found(re.search(rf'href="#{frag_id(n.slug)}">(.*?)(?:</li>|<ul>)', index, re.S), 1)
+                 for n in nodes}
+        return nodes, rows, frag, match_rows(nodes, rows), lines
+
+    # Every row lands under a node for each tag it writes, and every tag it is filed under on /features is one the
+    # backlog page's filter lists for it, so the two pages cannot disagree about any row's tags.
+    def tagged_rows(nodes, rows, frag, placed, lines) -> tuple:
+        bp = backlog_page()
+        areas = {bp.normalise_tag(a): n.slug for n in nodes for a in n.areas}
+
+        def disagrees(r: dict) -> bool:
+            claim = [bp.nearest_claim(t, areas) for t in bp.cell_tags(r["bundle"])[0]]
+            filed = {slug for slug, v in placed.items() if r["num"] in [x["num"] for x in v["primary"] + v["shared"]]}
+            return (None in claim                                    # a tag /features cannot show
+                    # An `epic:` parent is the row's primary, so it is filed under its tags' claimants AND its primary.
+                    or filed != ({areas[a] for a in claim} | {primary_node(r, nodes)}) - {None}
+                    or not set(claim) <= set(bp.bundle_tags(r["bundle"])))  # a tag the filter lacks
+        return len(rows) > 300, [r["num"] for r in rows if disagrees(r)]
+
+    def bands(nodes, rows, frag, placed, lines) -> tuple:
+        return len(nodes) > 30, [n.slug for n in nodes if not _band_agrees(frag[n.slug], placed[n.slug])]
+
+    # A node that claims and inherits no area, and has no row placed under it by an `epic:`, carries the sentence instead
+    # of a count (the rule is written out here, not asked of `claims_no_area`), and no other gap text a reader sees, whatever tag
+    # it stands in, in the index line and in the heading. Each counted row's severity is the one its own Known-gaps line shows (`#N <glyph> …`). Each card of the real page, rendered whole, lists the open rows
+    # its heading and index line count, and the headings add up to the backlog's own open rows, so rows lost alike from
+    # the band and the count are seen: no other case gives the card renderer real row text.
+    def counts(nodes, rows, frag, placed, lines) -> tuple:
+        parents, page = by_slug(nodes), render(nodes, frag, built_at="2001-01-01T00:00")
+        said = lambda html: re.findall(r"\d+ gaps?\b(?: \([^)]*\))?|claims no area — gaps not counted",
+                                       re.sub(r"<[^>]*>", "", html))
+        head = lambda n: _found(re.search(rf'id="{frag_id(n.slug)}"[^>]*>\s*<summary.*?</summary>', page, re.S), 0)
+        bad = [n.slug for n in nodes
+               if not said(lines[n.slug]) == said(head(n))
+               == [gap_label(open_gaps(frag[n.slug]), order)
+                   if n.areas or inherits_area(n, parents) or frag[n.slug]["backlog"]
+                   else "claims no area — gaps not counted"]]
+        sevless = [e["label"] for n in nodes for e in open_gaps(frag[n.slug]) if e["label"].split()[1] != e.get("sev")]
+        return len(nodes) > 30, bad + gap_disagreements(page, order), g7_refusal(page, rows), sevless[:3]
+
+    # `counts` derives WHICH nodes carry the sentence through `inherits_area`, the predicate under test. `no_area` asks it
+    # the same of the tree alone, so no backlog row changes the answer, and compares with a literal. ⚠ A tree edit that
+    # gives one of these an area, or adds another, is meant to redden it; update the literal by hand.
+    def no_area(nodes, rows, frag, placed, lines) -> list:
+        parents = by_slug(nodes)
+        return sorted(n.slug for n in nodes if not n.areas and not inherits_area(n, parents))
+
+    cases = (
+        ("every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
+         tagged_rows, (True, [])),
+        ("over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node",
+         bands, (True, [])),
+        ("over the REAL tree, every index line's count is the card's own open-row count, by severity",
+         counts, (True, [], None, [])),
+        ("over the REAL tree, the nodes that claim no area are exactly these", no_area,
+         ["cloud-sync", "dev-infrastructure", "platform", "product",
+          "serve-path-bounding", "share-and-download", "shared-dig-deeper"]))
+    if not fixture_git.is_source_repository(root):
+        for name, _fn, _want in cases:
+            not_run(name, "it reads the feature tree and the backlog of the repository this script comes from")
+        return
+    with _project(root):
+        world = _caught(read)
+        for name, fn, want in cases:
+            check(name, world if isinstance(world, str) else fn(*world), want)
+
+
+def _collect_cases(check) -> None:
+    # `collect` over a project written here: four ADRs, one of them named by no node; one spec naming `probe-a`, one plan
+    # naming `probe-b`; NO registry file. Three nodes, so a document attached by anything but the node's own slug lands
+    # under the wrong one, and an ADR read from anywhere but `adrs:` is missed.
+    tree = ("## T\n### probe-a\nstate: built\nfor: A.\n"
+            "### probe-b\nstate: built\nfor: B.\nadrs: 0010, 0016\n"
+            "### probe-c\nstate: built\nfor: C.\nadrs: 0003\n")
+    slugs = ("probe-a", "probe-b", "probe-c")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _project_files(pathlib.Path(tmp) / "project", _FILED_BACKLOG)
+        (root / "docs" / "features.md").write_text(tree)
+        (root / "docs" / "adr").mkdir()
+        for adr in ("0003-one-home", "0007-nobody-names-it", "0010-goals-have-a-page", "0016-one-tree"):
+            (root / "docs" / "adr" / f"{adr}.md").write_text(f"# {adr}\n")
+        for sub, slug in (("specs", "probe-a"), ("plans", "probe-b")):
+            (root / "docs" / "superpowers" / sub).mkdir(parents=True)
+            (root / "docs" / "superpowers" / sub / f"2026-01-01-{slug}.md").write_text(
+                f"# {slug}\n\n> **Anchor:** `{slug}` — **ADR:** none\n")
+        with _project(root), backlog_page()._BS.bound_pending({}):
+            try:
+                found = collect(parse_features(tree)[0])[0]
+            except Exception as e:      # a read of the absent registry is a crash, and the case names it
+                found = {"error": f"{type(e).__name__}: {e}"}
+        world = sorted(p.name for p in (root / "docs").iterdir())
+    check("collect: runs with no registry file", (world, sorted(found)),
+          (["adr", "backlog.md", "features.md", "superpowers"], list(slugs)))
+    check("collect: ADRs come from the node's adrs",
+          [[e["label"] for e in found.get(s, {}).get("adr", [])] for s in slugs],
+          [[], ["ADR-0010 · goals have a page", "ADR-0016 · one tree"], ["ADR-0003 · one home"]])
+    check("collect: documents attach by the node's own slug",
+          [found.get(s, {}).get("docs") for s in slugs],
+          [[{"label": "2026-01-01-probe-a.md", "href": "/src/docs/superpowers/specs/2026-01-01-probe-a.md"}],
+           [{"label": "2026-01-01-probe-b.md", "href": "/src/docs/superpowers/plans/2026-01-01-probe-b.md"}],
+           []])
+
+
+def _tally(passed: int, ran: int, not_run: int) -> int:
+    """The suite's last line, over the cases that ran, and its exit code."""
+    import fixture_git
+    print(f"\n{passed}/{ran} self-test cases passed")
+    return fixture_git.suite_rc(passed, ran, not_run)
+
+
+def _cut_n_cases(check) -> None:
+    """The suite answers in a project that is not this repository, and says what it did not run there."""
+    import io
+    import fixture_git
+    told, ran = [], []
+    record = lambda name, got, want: ran.append((name, got == want))  # noqa: E731
+    skipped = lambda name, why: told.append((name, bool(why)))  # noqa: E731
+
+    def cases_in(root: pathlib.Path) -> tuple:
+        told.clear(), ran.clear()
+        end = _caught(lambda: _real_tree_cases(record, root, skipped))
+        return end, list(told), list(ran)
+    real = ("every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
+            "over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node",
+            "over the REAL tree, every index line's count is the card's own open-row count, by severity",
+            "over the REAL tree, the nodes that claim no area are exactly these")
+    with tempfile.TemporaryDirectory() as tmp:
+        new, ours = _project_files(pathlib.Path(tmp) / "new", _FILED_BACKLOG), pathlib.Path(tmp) / "ours"
+        (new / "docs" / "features.md").write_text(_ROOT_TREE)
+        (ours / fixture_git.SOURCE_MARKER).parent.mkdir(parents=True)
+        (ours / fixture_git.SOURCE_MARKER).write_text("{}")
+        got = [cases_in(new), cases_in(ours)]
+    check("explain wave 3 cut N: a case about this repository's own tree is NOT RUN, named whole, in a project with a tree "
+          "of its own, and a failure in this repository when the tree is gone",
+          got, [(None, [(n, True) for n in real], []), (None, [], [(n, False) for n in real])])
+
+    adrs = "collect: ADRs come from the node's adrs"
+    ran.clear()
+    with tempfile.TemporaryDirectory() as tmp, _project(pathlib.Path(tmp)):
+        end = _caught(lambda: _collect_cases(record))
+    check("explain wave 3 cut N: the case of a node's ADRs reads the ADR folder it built, so it passes in a project whose "
+          "docs hold none", (end, [ok for name, ok in ran if name == adrs]), (None, [True]))
+
+    where = lambda: (ROOT, DOCS, backlog_page().BACKLOG)  # noqa: E731
+    before, inside = where(), []
+
+    def visit(root: pathlib.Path) -> None:
+        with _project(root):
+            inside.append(where())
+            raise ValueError(root.name)
+    with tempfile.TemporaryDirectory() as tmp:
+        roots = [pathlib.Path(tmp) / "one", pathlib.Path(tmp) / "two"]
+        ends = [_caught(lambda r=r: visit(r)) for r in roots]
+    check("explain wave 3 cut N: a case's own project is read inside its block and nowhere else: the root, the docs and the "
+          "backlog are put back after it, when the block raises too", (ends, inside, where()),
+          (["raised ValueError: one", "raised ValueError: two"],
+           [(r, r / "docs", r / "docs" / "backlog.md") for r in roots], before))
+
+    def ended(*counts: int) -> tuple:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = _tally(*counts)
+        return rc, out.getvalue().splitlines()[-1]
+    check("explain wave 3 cut N: the suite's exit code is 0 when every case ran and passed, 4 when some were NOT RUN, 1 when "
+          "one failed, 2 when none ran, and its last line counts the cases that ran",
+          [ended(3, 3, 0), ended(5, 5, 2), ended(4, 5, 2), ended(0, 0, 1)],
+          [(0, "3/3 self-test cases passed"), (4, "5/5 self-test cases passed"), (1, "4/5 self-test cases passed"),
+           (2, "0/0 self-test cases passed")])
+
+
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
@@ -2226,6 +2452,7 @@ def self_test() -> int:
 
 
 def _self_test_body() -> int:
+    import fixture_git
     cases = failures = 0
 
     def check(name, got, want) -> None:
@@ -2371,38 +2598,22 @@ def _self_test_body() -> int:
           (4 in nums["cloud"], 4 in nums["harness"]), (True, True))
     check("a row is listed ONCE under a node however many of its tags that node claims",
           (nums["harness"].count(5), nums["harness"].count(9)), (1, 1))
-    # ⛔ THE FAILS-IF, agreement half, over the REAL files. Every real row lands under a node for
-    # each tag it writes, and every tag it is filed under on /features is one the backlog page's
-    # filter lists for it — so the two pages cannot disagree about any row's tags.
-    _bp = backlog_page()
-    _real_nodes = parse_features((DOCS / "features.md").read_text())[0]
-    _real_rows = backlog_rows()
-    _placed = match_rows(_real_nodes, _real_rows)
-    _areas = {_bp.normalise_tag(a): n.slug for n in _real_nodes for a in n.areas}
-    def _row_disagrees(r: dict) -> bool:
-        claim = [_bp.nearest_claim(t, _areas) for t in _bp.cell_tags(r["bundle"])[0]]
-        filed = {slug for slug, v in _placed.items() if r["num"] in _shown(v)}
-        return (None in claim                                    # a tag /features cannot show
-                # ⟳ node-tree Task 18: an `epic:` parent is the row's primary (spec Q12), so it is
-                # filed under its tags' claimants AND its primary — #75 is the real row that has both.
-                or filed != ({_areas[a] for a in claim} | {primary_node(r, _real_nodes)}) - {None}
-                or not set(claim) <= set(_bp.bundle_tags(r["bundle"])))  # a tag the filter lacks
-    _disagree = [r["num"] for r in _real_rows if _row_disagrees(r)]
-    check("every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
-          (len(_real_rows) > 300, _disagree), (True, []))
-
-    # ⚠ THE CALL SITE, not only the function — `collect` is what the page renders from, and a
-    # `match_rows` nobody calls would leave every case above green.
-    # Two node sets — the real tree and the synthetic multi-area one — so `nodes` is not a constant.
-    def _band_mismatch(ns: list[Node], frag: dict) -> list[str]:
-        placed = match_rows(ns, _real_rows)
-        return [n.slug for n in ns
-                if sorted(e["href"] for e in frag[n.slug]["backlog"])
-                != sorted(page_markup.key_link("backlog", r["num"])
-                          for r in placed[n.slug]["primary"] + placed[n.slug]["shared"])]
-    check("the page's backlog band lists exactly the rows match_rows places, for every node",
-          (_band_mismatch(_real_nodes, collect(_real_nodes)[0]),
-           _band_mismatch(tagged, collect(tagged)[0])), ([], []))
+    # ⚠ THE CALL SITE, not only the function: `collect` is what the page renders from, and a `match_rows` nobody calls
+    # would leave every case above green. Row 1 carries two area tags and row 2 spells its tag another way, so matching
+    # the raw cell places them elsewhere. Two node lists, the places written out beside `match_rows`' own, and the
+    # comparison able to say no: a node's band is not the rows of another node.
+    def _filed(ns: list[Node], frag: dict) -> tuple:
+        placed = match_rows(ns, backlog_rows())
+        return ([n.slug for n in ns if not _band_agrees(frag[n.slug], placed[n.slug])],
+                {n.slug: sorted(e["num"] for e in frag[n.slug]["backlog"]) for n in ns},
+                _band_agrees(frag["spend"], placed["cloud"]))
+    with tempfile.TemporaryDirectory() as _fd, _project(_project_files(pathlib.Path(_fd), _FILED_BACKLOG)), \
+            backlog_page()._BS.bound_pending({}):
+        _filed_frag = _caught(lambda: collect(tagged)[0])
+        _filed_got = [_caught(lambda: _filed(ns, collect(ns)[0])) for ns in (tagged, tagged[1:])]
+    check("the page's backlog band lists exactly the rows match_rows places, for every node", _filed_got,
+          [([], {"harness": [1, 4], "status-pages": [1, 3], "spend": [2], "cloud": [4]}, False),
+           ([], {"status-pages": [1, 3], "spend": [2], "cloud": [4]}, False)])
 
     # ── THE TREE INDEX, THE GAP SUMMARY AND THE FOLD (owner, 2026-11-23) ──────────────────────
     # "the features page is very long and it doesn't show feature list and hierarchical relationship
@@ -2411,14 +2622,6 @@ def _self_test_body() -> int:
     # card folded.
     _order = sev_order()
 
-    def _caught(f):
-        try:
-            return f()
-        except Exception as e:  # noqa: BLE001 — reported as the case's observed value, never swallowed
-            return f"raised {type(e).__name__}: {e}"
-    # A lookup that finds nothing reads as "", so a mutation that moves an id reds the cases that
-    # read it and the run CONTINUES to the case its manifest names (an AttributeError stopped it).
-    _found = lambda m, i: m.group(i) if m else ""
     _g = lambda num, glyph, closed=False: {"label": f"#{num} {glyph} t", "sev": glyph,
                                             "href": f"/backlog-table#i{num}", "closed": closed}
     _frag = {"job-queue": {"backlog": [_g(1, "🟡"), _g(2, "🟢"), _g(3, "🟠"), _g(4, "🟡"),
@@ -2456,31 +2659,6 @@ def _self_test_body() -> int:
           (True, True, True, True))
     check("the index line carries the node's state, as the card says it",
           ("built" in _line("job-queue"), "not built" in _line("dig-job-recovery")), (True, True))
-    # ⛔ OVER THE REAL TREE: every node's index count is the card's own open-row count.
-    _rfrag = collect(_real_nodes)[0]
-    _rix = render_index(_real_nodes, _rfrag, _order)
-    _rby = by_slug(_real_nodes)
-    # ⟳ node-tree Task 4: a real node that claims and inherits no area carries the sentence instead.
-    _bad = [n.slug for n in _real_nodes
-            if (gap_label(open_gaps(_rfrag[n.slug]), _order) if n.areas or inherits_area(n, _rby)
-                else "claims no area — gaps not counted")
-            not in _found(re.search(rf'href="#{frag_id(n.slug)}">(.*?)(?:</li>|<ul>)', _rix, re.S), 1)]
-    # ...and each counted row's severity is the one its own Known-gaps line shows (`#N <glyph> …`).
-    _sevless = [e["label"] for n in _real_nodes for e in open_gaps(_rfrag[n.slug])
-                if e["label"].split()[1] != e.get("sev")]
-    check("over the REAL tree, every index line's count is the card's own open-row count, by severity",
-          (len(_real_nodes) > 30, _bad, _sevless[:3]), (True, [], []))
-    # ⛔ S1 r1 (Claude F6): the case above derives WHICH nodes carry the sentence through
-    # `inherits_area`, the predicate under test. This one reads the rendered index and compares it to an
-    # INDEPENDENT LITERAL — the live nodes that claim and inherit no area: 4 measured at S1, and 6 more
-    # at node-tree Task 12 (the three trunks, `token-usage`, `memory-recall`, `memory-hygiene` — spec
-    # §4.1, 4.13, 4.23, 4.25–4.27). ⚠ A tree edit that gives one an area, or adds another, is meant to
-    # redden this; update the literal by hand.
-    check("over the REAL tree, the nodes that claim no area are exactly these",
-          sorted(n.slug for n in _real_nodes
-                 if NO_AREA in _found(re.search(rf'href="#{frag_id(n.slug)}">(.*?)(?:</li>|<ul>)', _rix, re.S), 1)),
-          ["cloud-sync", "dev-infrastructure", "platform", "product",
-           "serve-path-bounding", "share-and-download", "shared-dig-deeper"])
     _cards = re.findall(r"<details class=\"node[^\"]*\"[^>]*>", _tree)
     check("every card is a <details>, and every one is FOLDED",
           (len(_cards), [c for c in _cards if " open" in c]), (len(nested + nodes), []))
@@ -2585,11 +2763,13 @@ def _self_test_body() -> int:
                             "adrs: 0003\n")
     _na_ix, _na_page = render_index(_na, {}, _order), render(_na, {})
     _na_head = _found(re.search(r'id="goal-recall"[^>]*>\s*<summary.*?</summary>', _na_page, re.S), 0)
+    # A row an `epic:` placed on the node, closed here, turns the sentence into a count.
+    _na_placed = render_index(_na, {"recall": {"backlog": [_g(8, "🟡", closed=True)]}}, _order)
     check("index: a node claiming and inheriting no area says so",
           ("claims no area — gaps not counted" in _na_ix, "0 gaps" in _na_ix,
            "claims no area — gaps not counted" in _na_head, "0 gaps" in _na_head,
-           _parses(_na_ix), _parses(_na_page)),
-          (True, False, True, False, True, True))
+           _parses(_na_ix), _parses(_na_page), re.findall(r'<span class="gaps[^"]*">([^<]*)</span>', _na_placed)),
+          (True, False, True, False, True, True, ["0 gaps"]))
 
     _inh, _ = parse_features("## GOALS\n### parent\nstate: built\nfor: P.\nareas: (worker)\n"
                              "#### child\nstate: built\nfor: C.\n##### grandchild\nstate: built\nfor: G.\n")
@@ -2685,7 +2865,7 @@ def _self_test_body() -> int:
           (_caught(lambda: [i for i, _ in _ids_of(render([], {}))
                             if i.startswith(page_markup.NODE_ID_PREFIX)]),
            len(_ids_of(render([], {}))) > 0,
-           [n.slug for n in _real_nodes
+           [n.slug for n in tagged + nested
             if page_markup.key_link("node", n.slug, view="features") != f"/features#{frag_id(n.slug)}"]),
           ([], True, []))
 
@@ -2737,7 +2917,7 @@ def _self_test_body() -> int:
            ["goal-wake-on-visit"], ["goal-job-queue", "goal-wake-on-visit"]))
     check("every card's heading and index line count exactly the open rows its rendered band lists",
           (gap_disagreements(_many_page, _order),
-           gap_disagreements(render(_real_nodes, _rfrag), _order),
+           _caught(lambda: gap_disagreements(render(tagged, _filed_frag), _order)),
            # the comparator can say no: read under an empty order, every severity disagrees
            gap_disagreements(_many_page, []),
            # the reader itself, on a second page and a second order: a glyph outside it reads `·`
@@ -2758,44 +2938,9 @@ def _self_test_body() -> int:
           (len(_bad_js), _bad_js[0][:9] if _bad_js else "", scripts_parse("<p>x</p>")[0][:9]),
           (1, "script 0:", "no inline"))
 
-    # ⛔ goal node tree Task 7: `collect` over a WORLD — the real ADRs and backlog, symlinked; NO
-    # registry file; one spec naming `probe-a`, one plan naming `probe-b`. Three nodes so a document
-    # attached by anything but the node's own slug lands under the wrong one, and an ADR read from
-    # anywhere but `adrs:` is missed.
-    _gw = globals()
-    _keep_docs = _gw["DOCS"]
-    with tempfile.TemporaryDirectory() as _wd:
-        _w = pathlib.Path(_wd) / "docs"
-        _w.mkdir()
-        for _name in ("adr", "backlog.md", "features.md"):
-            (_w / _name).symlink_to(_keep_docs / _name)
-        for _sub, _slug in (("specs", "probe-a"), ("plans", "probe-b")):
-            (_w / "superpowers" / _sub).mkdir(parents=True)
-            (_w / "superpowers" / _sub / f"2026-01-01-{_slug}.md").write_text(
-                f"# {_slug}\n\n> **Anchor:** `{_slug}` — **ADR:** none\n")
-        _pn, _ = parse_features("## T\n### probe-a\nstate: built\nfor: A.\n"
-                                "### probe-b\nstate: built\nfor: B.\nadrs: 0010, 0016\n"
-                                "### probe-c\nstate: built\nfor: C.\nadrs: 0003\n")
-        _gw["DOCS"] = _w
-        try:
-            _wf, _wn = collect(_pn)
-        except Exception as e:      # a read of the absent registry is a crash, and the case names it
-            _wf, _wn = {"error": f"{type(e).__name__}: {e}"}, {}
-        finally:
-            _gw["DOCS"] = _keep_docs
-        _world = sorted(p.name for p in _w.iterdir())
-    _adr_title = {p.name[:4]: p.name[5:-3].replace("-", " ") for p in (DOCS / "adr").glob("[0-9]*.md")}
-    check("collect: runs with no registry file", (_world, sorted(_wf)),
-          (["adr", "backlog.md", "features.md", "superpowers"], ["probe-a", "probe-b", "probe-c"]))
-    check("collect: ADRs come from the node's adrs",
-          [[e["label"] for e in _wf.get(s, {}).get("adr", [])] for s in ("probe-a", "probe-b", "probe-c")],
-          [[], [f"ADR-0010 · {_adr_title['0010']}", f"ADR-0016 · {_adr_title['0016']}"],
-           [f"ADR-0003 · {_adr_title['0003']}"]])
-    check("collect: documents attach by the node's own slug",
-          [_wf.get(s, {}).get("docs") for s in ("probe-a", "probe-b", "probe-c")],
-          [[{"label": "2026-01-01-probe-a.md", "href": "/src/docs/superpowers/specs/2026-01-01-probe-a.md"}],
-           [{"label": "2026-01-01-probe-b.md", "href": "/src/docs/superpowers/plans/2026-01-01-probe-b.md"}],
-           []])
+    _collect_cases(check)
+    _real_tree_cases(check, ROOT, fixture_git.not_run)
+    _cut_n_cases(check)
 
     # ── PRIMARY, SHARED, COUNTED ONCE; THE SHARED ID (node-tree Task 18; spec §2.3, §3.5, §6 Q12, G7) ──
     # One tree, five tag-claiming nodes under a trunk, so a row can be primary under a child and shared
@@ -3180,8 +3325,7 @@ def _self_test_body() -> int:
     _cut_k_cases(check)
     _self_test_cut_m(check)
 
-    print(f"\n{cases - failures}/{cases} self-test cases passed")
-    return 1 if failures else 0
+    return _tally(cases - failures, cases, fixture_git.report_not_run())
 
 
 def _home_path(text: str) -> pathlib.Path:

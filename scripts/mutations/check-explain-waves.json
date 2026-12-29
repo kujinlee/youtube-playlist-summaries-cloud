@@ -3864,5 +3864,115 @@
       ]
     ],
     "expect": "explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, a case fewer than written, a [FAIL] line, a must-run name not run, exit 0 with a NOT RUN line, exit 4 with an empty list, a traceback, a file more or gone, or no list; one suite's list is not read for another; of two listed names that both open a line, the longer is the case"
+  },
+  {
+    "name": "explain wave 3 C4: the acceptance does not judge the checker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "lambda: w3_no_goal_tree_rule(",
+        "lambda: (lambda *a, **k: (True, str(a)))("
+      ]
+    ],
+    "expect": "explain wave 3 C4: a checker that does not say there is no goal tree, or a suite with a case fewer than its lists hold, ends the acceptance at its own step and at no later one, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 C4: the acceptance does not judge check-anchors.py's suite",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "lambda: suite(\"scripts/check-anchors.py\")",
+        "lambda: (True, str(suite(\"scripts/check-anchors.py\")))"
+      ]
+    ],
+    "expect": "explain wave 3 C4: a checker that does not say there is no goal tree, or a suite with a case fewer than its lists hold, ends the acceptance at its own step and at no later one, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 C4: the acceptance does not judge check-features.py's suite",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "lambda: suite(\"scripts/check-features.py\")",
+        "lambda: (True, str(suite(\"scripts/check-features.py\")))"
+      ]
+    ],
+    "expect": "explain wave 3 C4: a checker that does not say there is no goal tree, or a suite with a case fewer than its lists hold, ends the acceptance at its own step and at no later one, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 C4: the acceptance does not judge gen-features-page.py's suite",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "lambda: suite(FEATURES_GEN)",
+        "lambda: (True, str(suite(FEATURES_GEN)))"
+      ]
+    ],
+    "expect": "explain wave 3 C4: a checker that does not say there is no goal tree, or a suite with a case fewer than its lists hold, ends the acceptance at its own step and at no later one, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 C4: the acceptance's checker runs in a second world",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[checker_seen(world, tree, run)]",
+        "[checker_seen(*wave3_world(Ctx(src, wd), \"again\"), run)]"
+      ]
+    ],
+    "expect": "explain wave 3 C4: the acceptance's four last steps run in its own world and first tree, by its own runner, and build no other world"
+  },
+  {
+    "name": "explain wave 3 C4: the acceptance's suites run in the second project's tree",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "suite_seen(world, tree, script, run)",
+        "suite_seen(world, wd / \"second-tree\", script, run)"
+      ]
+    ],
+    "expect": "explain wave 3 C4: the acceptance's four last steps run in its own world and first tree, by its own runner, and build no other world"
+  },
+  {
+    "name": "explain wave 3 C4: a target of the checkers is not required",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"w3-mutations-grew\", \"w3-no-goal-tree\", ",
+        "\"w3-mutations-grew\", "
+      ]
+    ],
+    "expect": "explain wave 3 C4: WAVE3_REQUIRED holds the nine targets of the checkers, and WAVE3_CUTS cut L's one script and cut N's three; any one taken out is named"
+  },
+  {
+    "name": "explain wave 3 C4: cut L names no script",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"L\": (\"scripts/check-features.py\",),",
+        "\"L\": (),"
+      ]
+    ],
+    "expect": "explain wave 3 C4: WAVE3_REQUIRED holds the nine targets of the checkers, and WAVE3_CUTS cut L's one script and cut N's three; any one taken out is named"
+  },
+  {
+    "name": "explain wave 3 C4: cut N loses a script",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"N\": (\"scripts/check-anchors.py\", \"scripts/check-features.py\", \"scripts/gen-features-page.py\")}",
+        "\"N\": (\"scripts/check-features.py\", \"scripts/gen-features-page.py\")}"
+      ]
+    ],
+    "expect": "explain wave 3 C4: WAVE3_REQUIRED holds the nine targets of the checkers, and WAVE3_CUTS cut L's one script and cut N's three; any one taken out is named"
+  },
+  {
+    "name": "the port finder of the wave-3 acceptance cases asks again without a bound",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                for _ in range(20):\n                    port = source()\n",
+        "                while True:\n                    port = source()\n"
+      ]
+    ],
+    "expect": "explain wave 3: a source that only repeats a port already handed out ends these runs' port finder in NotRun after 20 tries, and the next run can ask"
   }
 ]

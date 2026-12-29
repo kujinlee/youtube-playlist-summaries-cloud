@@ -1109,5 +1109,181 @@
       ]
     ],
     "expect": "explain wave 3 cut L: L12 an argument that is not known is refused by name, before any file is read"
+  },
+  {
+    "name": "explain wave 3 cut N: a case NOT RUN does not change the suite's exit code",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    return fixture_git.suite_rc(sum(tally), len(tally), not_run)\n",
+        "    return fixture_git.suite_rc(sum(tally), len(tally), 0)\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the suite's total is over the cases that ran, and it exits 1 when one failed, 4 when none failed and one is NOT RUN, 0 when all ran and passed"
+  },
+  {
+    "name": "explain wave 3 cut N: the suite's total counts the cases NOT RUN",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    print(f\"\\n{sum(tally)}/{len(tally)} self-test cases passed\")\n",
+        "    print(f\"\\n{sum(tally)}/{len(tally) + not_run} self-test cases passed\")\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the suite's total is over the cases that ran, and it exits 1 when one failed, 4 when none failed and one is NOT RUN, 0 when all ran and passed"
+  },
+  {
+    "name": "explain wave 3 cut N: the cases on this repository's own files run in every project",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        if not fixture_git.is_source_repository(root):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: in a project that is not this repository each case on this repository's own files is NOT RUN, by its whole name, with those files there or without"
+  },
+  {
+    "name": "explain wave 3 cut N: a case NOT RUN is named in part",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            not_run(name, f\"{root.name} is",
+        "            not_run(name[:40], f\"{root.name} is"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: in a project that is not this repository each case on this repository's own files is NOT RUN, by its whole name, with those files there or without"
+  },
+  {
+    "name": "explain wave 3 cut N: a file of this repository that is gone ends the suite",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            got = read()\n        except Exception as e:\n",
+        "            got = read()\n        except KeyError as e:\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: in this repository those cases run, and a file that is gone fails by name each case that needs it, and no other"
+  },
+  {
+    "name": "explain wave 3 cut N: the copy of this repository's tree is not read beside its ADRs",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            _g[\"DOCS_DIR\"], _g[\"ADR_DIR\"] = beside, beside / \"adr\"\n",
+        "            _g[\"DOCS_DIR\"] = beside\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: in this repository those cases run, and a file that is gone fails by name each case that needs it, and no other"
+  },
+  {
+    "name": "explain wave 3 cut N: a case about `main` reads this repository's feature tree",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        _g.update({k: _d / v for k, v in _names.items()})\n",
+        "        _g.update({k: _d / v for k, v in _names.items() if k != \"FEATURES\"})\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: a case about `main` passes when no path of this script leads to a file, since it reads only what it built"
+  },
+  {
+    "name": "explain wave 3 cut N: only the `slug:` line right under a trunk's heading is taken out, so what else the trunk owns stays",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "(?m)^(## .*\\n)(?:(?!#).*\\n)+",
+        "(?m)^(## .*\\n)slug: .*\\n"
+      ]
+    ],
+    "expect": "grammar: a slugless trunk yields no node"
+  },
+  {
+    "name": "explain wave 3 cut N: a heading with no space after its `#`s is not counted as a node",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "(?m)^###\", text)",
+        "(?m)^### \", text)"
+      ]
+    ],
+    "expect": "grammar: a slugless trunk yields no node"
+  },
+  {
+    "name": "explain wave 3 cut N: a case about `main` reads this repository's ADR folder",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "\"ADR_DIR\": \"adr\",",
+        "\"ADR_DIR\": ADR_DIR,"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: a case about `main` finds the ADRs of the folder it built, and no others"
+  },
+  {
+    "name": "explain wave 3 cut N: the row of the backlog is looked for by one spelling of its number",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "if (m := page.ROW.match(l)) and int(m.group(1)) == nums[0]\n",
+        "if l.startswith(f\"| {nums[0]} |\")\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: the first row of any table of the backlog is taken",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        " if r[\"section\"] == \"Items\"]\n    try:",
+        " if True]\n    try:"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: the first row of the backlog with the number of the first Items row is taken",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "\n                and _items(lines[:i + 1]))\n",
+        ")\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: a backlog that cannot be read as a table ends in the parser's own words",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        nums, why = [], str(e)\n",
+        "        raise\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "explain wave 3 cut N: a backlog with no row in its `## Items` table ends in words that name neither",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if not nums:\n        raise LookupError(",
+        "    if False:\n        raise LookupError("
+      ]
+    ],
+    "expect": "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its number, spacing or place in the file, and with no such row the case names the file and the table"
+  },
+  {
+    "name": "a new trunk keeps the open branch of the one before, so its first node hangs under another trunk's",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "branch = []; under_trunk = True; continue",
+        "under_trunk = True; continue"
+      ]
+    ],
+    "expect": "grammar: a new trunk starts without the parents of the one before"
   }
 ]

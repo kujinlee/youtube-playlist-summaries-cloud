@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 261 cases
+    python3 scripts/batch-ci.py --self-test              # 265 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -180,6 +180,9 @@ ROW = re.compile(r"^\| (\d+) \|")
 SECTION = re.compile(r"^#{1,2} ")                # a section heading: the postcondition's P4 (and the prefix cut)
 MEMBER = re.compile(r"^batch-ci: merge PR #(\d+) at ([0-9a-f]{40})$")
 SWEEP_JOB = re.compile(r"^mutation-sweep\b")
+# A line `check-plan-code.failing_cases` quotes from a red suite: an indent, then `> `. A job log puts the job, the step
+# and a time in front of it.
+QUOTED_LINE = re.compile(r"(?:[^\t]*\t[^\t]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )? +> ")
 
 
 class Refuse(Exception):
@@ -650,6 +653,8 @@ def failures(log: str, entries: list[tuple[str, dict]]) -> list[dict]:
     # re-run killed it), but it matches `— <name>: ` — so it was read as a failure, and attribution EJECTED the PR
     # owning a green mutation beside the one owning the real red. Such lines are dropped before matching.
     log = "\n".join(l for l in log.split("\n") if "mutation FLAKY — " not in l)
+    # A quoted line may hold any text, a report line of another file's sweep included, so it is dropped too.
+    log = "\n".join(l for l in log.split("\n") if not QUOTED_LINE.match(l))
     found = []
     for mpath, e in entries:
         name, target = e.get("name"), e.get("file")
@@ -2140,6 +2145,26 @@ def _self_test_body() -> int:
     case("⭐ #495 r1 Codex 5: a green FLAKY line is NOT a failure — only the SURVIVED owner is ejected, never both",
          guarded(lambda: attribute(failures(_fl_log, _fl_entries), {1: {"scripts/a.py"}, 2: {"scripts/b.py"}})),
          ("eject", [2]))
+    # The lines a red control quotes from its suite, as the harness prints them, in the forms a log gives them.
+    _qt = _selector().failing_cases("[FAIL] the report: got 'CANNOT RUN — control run of scripts/b.py did not pass'\n"
+                                    "[FAIL] a name: got \"mutation 'flip the sign': SURVIVED\"\n"
+                                    "[FAIL] one more: got 'CANNOT RUN — scripts/b.py is no longer green AFTER'\n", "")
+    _ql = ("  ✗ CANNOT RUN — control run of scripts/a.py did not pass. Treat this run as NOT CHECKED.\n    " + _qt
+           + "9/12 passed\n").split("\n")
+    _qf = lambda pre, more=(): [f["what"] for f in failures("\n".join(pre + l for l in [*_ql, *more]), _entries)]  # noqa: E731
+    _qs = "mutation-sweep (2)\tUNKNOWN STEP\t2026-12-22T00:40:45.7426381Z "
+    case("⭐ #1090 r1 CL-3: in a job log a line quoted from a red suite is not a second failure; the red control still is",
+         guarded(lambda: (_qt.count("\n      > "), _qf(_qs))), (3, ["scripts/a.py"]))
+    case("⭐ #1090 r1 CL-3: ...nor in a log with no job, step or time in front of a line",
+         guarded(lambda: _qf("")), ["scripts/a.py"])
+    case("#1090 r1 CL-3: a real report line right after the quoted ones is still read, in both forms",
+         guarded(lambda: [_qf(p, ["  ✗ mutation SURVIVED — flip the sign: the suite stayed green, so no"]) for p in (_qs, "")]),
+         [["flip the sign", "scripts/a.py"]] * 2)
+    case("⭐ #1090 r1 CL-3: a mutation whose NAME holds `> ` is still read as a failure, in both forms",
+         guarded(lambda: [[f["what"] for f in failures(p + "  ✗ mutation SURVIVED — the limit goes from  > 3 to  > 4: the suite "
+                                                       "stayed green, so no\n", [("scripts/mutations/a.json", {
+                                                           "name": "the limit goes from  > 3 to  > 4", "file": "scripts/a.py"})])]
+                          for p in (_qs, "")]), [["the limit goes from  > 3 to  > 4"]] * 2)
     case("a log naming no known mutation reads as NO failure (and so bisects)",
          guarded(lambda: failures("something else went red", _entries[1:])), [])
     _f = [{"what": "drop the guard", "paths": {"scripts/a.py", "scripts/mutations/a.json"}}]

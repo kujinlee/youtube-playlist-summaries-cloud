@@ -168,14 +168,13 @@ def snapshot(git, rev: str, snap: Path) -> "tuple[str | None, str | None]":
 
 
 def entry_problems(snap: Path) -> list:
-    """IO. ⟳ r1 (Codex MAJOR 2): `load_manifests` calls `.get` on every entry, so `[null]` crashed it. Every
-    entry of a manifest that parses as a list must be an object with a string `file`; JSON that does not
-    parse is left to `load_manifests`, which reports it."""
+    """IO. Every entry of a manifest that parses as a list must be an object with a string `file`; JSON that
+    cannot be read, one nested too deep included, is left to `load_manifests`, which names its manifest."""
     problems = []
     for man in sorted((snap / "scripts" / "mutations").glob("*.json")):
         try:
             entries = json.loads(man.read_text(encoding="utf-8"))
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(entries, list):
             problems += [f"{man.name} entry {i}: not an object with a string `file`"
@@ -640,6 +639,9 @@ def _self_test_body() -> int:
     r = run(BASE, {"scripts/mutations/a.json": "[null]"})
     case("a manifest entry that is not an object is CANNOT RUN, not a traceback",
          (r["rc"], "not an object with a string `file`" in text(r)), (2, True))
+    r = run(BASE, {"scripts/mutations/a.json": "[" * 200000 + "]" * 200000})
+    case("a manifest nested too deep to read is CANNOT RUN, and named",
+         (r["rc"], "does not load" in text(r), "a.json: not JSON" in text(r)), (2, True, True))
     r = run(BASE, {"scripts/mutations/a.json": b"[\xff]"})
     case("a blob that is not UTF-8 is CANNOT RUN, not a traceback", (r["rc"], "not UTF-8" in text(r)), (2, True))
     r = run(BASE, {COSTS: LINK})

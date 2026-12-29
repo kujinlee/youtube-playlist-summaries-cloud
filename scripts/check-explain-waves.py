@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 404 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 409 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2836,7 +2836,7 @@ WAVE3_CUTS = {"J": ("scripts/gen-features-page.py", "scripts/explainer-serve.py"
               "K": ("scripts/gen-features-page.py", "scripts/brief-compose.py", "scripts/gen-backlog-page.py"),
               "L": ("scripts/check-features.py",),
               "M": ("scripts/page_markup.py", "scripts/gen-features-page.py"),
-              "N": ("scripts/check-anchors.py",)}
+              "N": ("scripts/check-anchors.py", "scripts/check-features.py", "scripts/gen-features-page.py")}
 W3_TRAY_PAIR = ("scripts/brief-compose.py", "scripts/gen-backlog-page.py")
 # P6 (g): every piece of its own text a first page may show, as `own_words` reads it: without the project's names and
 # rows, and without numbers, so `python3` reads `python`. A person reads this list. Add a piece only when it is true on
@@ -4268,6 +4268,368 @@ W3_SUITE_LISTS: dict = {
             "behaviour 9: outside the suite nothing names gen-backlog-page or a literal parser — G3 needs no generator",
         ),
     },
+    "scripts/check-features.py": {
+        "written": 157,
+        "not_run": (
+            "a decorated row inside a copy of the REAL `## Items` table fails the gate, naming it",
+            "explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this "
+            "repository)",
+            "explain wave 3 cut N: no slug of the feature tree is another node's `f-` or `goal-` id (this repository)",
+            "explain wave 3 cut N: every slug of the feature tree follows the slug grammar (this repository)",
+            "explain wave 3 cut N: no name in the threads file is refused (this repository)",
+            "explain wave 3 cut L: L8 a copy of this repository's tree with both files gone passes, and says so",
+        ),
+        "must_run": (
+            "two nodes parsed",
+            "trunk is carried down",
+            "state read",
+            "adrs read",
+            "absent reason read",
+            "absent node still says what it is for",
+            "clean tree has no problems",
+            "clean tree passes the rules",
+            "a built node with no fragment fails",
+            "an absent node WITH a fragment fails",
+            "an absent node with no reason fails",
+            "a status token in prose fails",
+            "a built node carrying expected-because fails",
+            "a duplicate slug fails",
+            "a wrapped for: line is REFUSED, not silently dropped",
+            "a `>` blockquote line inside a node is REFUSED, not exempted",
+            "an HTML comment line inside a node is REFUSED — a status token cannot ride in on it",
+            "a `#` line that is not a heading is REFUSED",
+            "a duplicate field is REFUSED, not applied last-write-wins",
+            "the FIRST value stands, so a blanking duplicate cannot hide the fragment it contradicts",
+            "`now` is no longer a banned word",
+            "clean cross-check is silent",
+            "cross: areas are still claimed exactly once",
+            "an area no backlog row uses fails",
+            "an in-use area claimed by nobody fails",
+            "an area claimed by TWO nodes fails",
+            "backlog areas are read from the area cell",
+            "a row with an ESCAPED PIPE is not dropped",
+            "#394: a kind marker is not an area — only the Bundle cell is",
+            "⛔ #394: an unknown kind FAILS the gate, through the parser",
+            "⛔ #394: a parent naming a missing row or an unregistered anchor FAILS the gate",
+            "⛔ F3: an epic naming a proposed node FAILS the gate",
+            "#394: a row with NO kind is a WARNING, not a failure",
+            "explain wave 2 Task 7 (moved): an epic naming a former slug FAILS the gate, its current slug passes",
+            "#394: valid kinds and parents raise nothing and warn nothing",
+            "a cell with two tags puts BOTH in use",
+            "a malformed cell is REPORTED with its row, and its one guessed tag is still in use",
+            "an EMPTY tag group `()` FAILS the gate, naming its row",
+            "a `|` inside a tag group is MALFORMED here too, and named by its row",
+            "a non-item row is not read as a tag cell",
+            "an EXTRA column separator is a gate FAILURE naming the row",
+            "a MISSING column separator is a gate FAILURE naming the row",
+            "two spellings of one tag on ONE node are a duplicate claim, not two areas",
+            "an in-use leaf is claimed by its family's area, and that area is not stale",
+            "a decorated or non-integer row number is a gate FAILURE naming the line, for every shape",
+            "a table whose header misspells Bundle FAILS the gate, naming the table",
+            "a table headed `| No |` FAILS the gate, naming its first line",
+            "a family area that is nobody's NEAREST claimant is stale",
+            "an UNREADABLE backlog (areas None) asks no per-area question, so the one real cause is not buried",
+            "a tag that merely SHARES a prefix is not in the family",
+            "a duplicate SCALAR field is told to delete one, and NOT to use a comma list",
+            "a duplicate LIST field IS told to put the values on one comma-separated line",
+            "anchors: is no longer a field",
+            "a refused line states the GRAMMAR an author needs, not only the rationale",
+            "grammar: adrs and was are bare comma lists",
+            "grammar: adrs entry must be four digits",
+            "grammar: state may be omitted",
+            "grammar: done parses when and words",
+            "grammar: done needs a time and a quote",
+            "grammar: proposed parses",
+            "grammar: depth five and six carry a parent",
+            "grammar: a skipped level is refused",
+            "grammar: a trunk slug makes a level-2 node",
+            "grammar: a slugless trunk yields no node",
+            "grammar: a new trunk starts without the parents of the one before",
+            "grammar: slug under a node is refused",
+            "grammar: a duplicate was line is refused",
+            "rules: a stateless node needs no fragment",
+            "rules: adrs is a fragment",
+            "rules: an anchored document is a fragment",
+            "rules: built with no fragment is refused",
+            "G6: two nodes may not share a slug",
+            "G6: a was entry may not equal a current slug",
+            "G6: a former slug listed twice is refused",
+            "G6: a rename passes",
+            "G6: a slug equal to another's f- id is refused",
+            "G6: a slug equal to another's goal- id is refused",
+            "G6: a slug equal to a former slug's goal- id is refused",
+            "G6: a goal- slug with no partner passes",
+            "resolve: current, former and unknown",
+            "rules: absent may carry adrs",
+            "rules: absent may carry an anchored document",
+            "rules: absent with an area is refused",
+            "summary: a stateless node is not counted absent",
+            "rules: every current slug follows the slug grammar",
+            "rules: a stateless node may not carry expected-because",
+            "rules: an EMPTY expected-because is still the field",
+            "rules: a BARE state: is not reported as a missing state:",
+            "G9: done equals a request under its node",
+            "G9: one changed character is refused",
+            "G9: a different time is refused",
+            "G9: a request under another node does not count",
+            "G9: a request under a former slug counts",
+            "G9: an unreadable threads file is CANNOT RUN",
+            "G9: an undecodable threads file is CANNOT RUN",
+            "G9: a threads file with no goal heading is CANNOT RUN",
+            "main: a built node with only an anchored document passes",
+            "main: without its document it is refused",
+            "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN, a tree with a grammar problem FAILS "
+            "and prints it — never an empty vocabulary",
+            "summary line names no anchor count",
+            "G9: no done line needs no threads file",
+            "G2: a heading must be a current slug",
+            "G2: a former heading names its node",
+            "G2: an also slug must be current",
+            "G2: also may not name the primary",
+            "G2: a request quoting a retired slug is not read",
+            "G2: a PRIORITY slug must be current",
+            "G2: PRIORITY sits once, in the preamble",
+            "G2: preamble prose beginning `PRIORITY` is not a PRIORITY line",
+            "G2: PRIORITY attempt row 1",
+            "G2: PRIORITY attempt row 2",
+            "G2: PRIORITY attempt row 3",
+            "G2: PRIORITY attempt row 4",
+            "G2: PRIORITY attempt row 5",
+            "G2: PRIORITY attempt row 6",
+            "G2: PRIORITY attempt row 7",
+            "G2: PRIORITY attempt row 8",
+            "G2: PRIORITY attempt row 9",
+            "G2: PRIORITY attempt row 10",
+            "G2: PRIORITY attempt row 11",
+            "G2: PRIORITY attempt row 12",
+            "G2: PRIORITY attempt row 13",
+            "G2: PRIORITY attempt row 14",
+            "G2: PRIORITY attempt row 15",
+            "G2: a slug repeated in `also` or PRIORITY is refused",
+            "G2: an answer key on a former slug is refused",
+            "G2: thread keys are not names",
+            "G2: a proposed node may head threads",
+            "main: G2 reads the threads file",
+            "G2: an unreadable answers file is CANNOT RUN",
+            "adrs: a number with no file is refused",
+            "adrs: two nodes, one bad number, names only that one",
+            "explain wave 3 cut N: a passed case prints `  ok     <name>`, and a failed one the line it always did",
+            "explain wave 3 cut L: L1 with neither goal-tree file a sound tree passes, and its one line says no goal "
+            "tree is kept",
+            "explain wave 3 cut L: L2 with both goal-tree files sound the line does not say it",
+            "explain wave 3 cut L: L3 with one goal-tree file the run is refused, and the missing one is named",
+            "explain wave 3 cut L: L4 with neither file a `done:` line is refused, since its request cannot be "
+            "looked up",
+            "explain wave 3 cut L: L5 a refusal is printed alone, without the fault found before it",
+            "explain wave 3 cut L: L6 a dangling link at either path counts as a file, and is refused",
+            "explain wave 3 cut L: L7 `--goal-tree` wants both files, and one line names each missing one",
+            "explain wave 3 cut L: the copy of L8 loses each `done:` line, also one that ends the file with no "
+            "newline",
+            "explain wave 3 cut L: L9 with neither file a run that finds a fault prints it, then notes that no goal "
+            "tree is kept",
+            "explain wave 3 cut L: L10 with both files the same run prints the same fault and no note",
+            "explain wave 3 cut L: L11 with `--goal-tree` both files are read, even when no goal tree is said to be "
+            "kept",
+            "explain wave 3 cut L: L12 an argument that is not known is refused by name, before any file is read",
+            "explain wave 3 cut N: in a project that is not this repository each case on this repository's own files "
+            "is NOT RUN, by its whole name, with those files there or without",
+            "explain wave 3 cut N: in this repository those cases run, and a file that is gone fails by name each "
+            "case that needs it, and no other",
+            "explain wave 3 cut N: a case about `main` passes when no path of this script leads to a file, since it "
+            "reads only what it built",
+            "explain wave 3 cut N: a case about `main` finds the ADRs of the folder it built, and no others",
+            "explain wave 3 cut N: the decorated row goes after the first row of the `## Items` table, whatever its "
+            "number, spacing or place in the file, and with no such row the case names the file and the table",
+            "explain wave 3 cut N: the suite's total is over the cases that ran, and it exits 1 when one failed, 4 "
+            "when none failed and one is NOT RUN, 0 when all ran and passed",
+        ),
+    },
+    FEATURES_GEN: {
+        "written": 132,
+        "not_run": (
+            "every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
+            "over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node",
+            "over the REAL tree, every index line's count is the card's own open-row count, by severity",
+            "over the REAL tree, the nodes that claim no area are exactly these"),
+        "must_run": (
+            "a node's purpose is rendered",
+            "an absent node is marked",
+            "the absent reason is shown",
+            "a linked gap appears",
+            "a key in a linked row's text is not a second <a> inside the row's link",
+            "the absence count is shown",
+            "the build time is rendered",
+            "no node is rendered twice",
+            "two trunks sharing a display name keep every node",
+            "slugless trunks keep file order",
+            "the severity glyphs are derived from the backlog page's map, not a second copy",
+            "a two-tag row appears under BOTH nodes that claim its tags",
+            "both spellings of a slashed tag land under the one node that claims it, and only there",
+            "hierarchy and several tags together: an unclaimed leaf falls to its family's node",
+            "a row is listed ONCE under a node however many of its tags that node claims",
+            "the page's backlog band lists exactly the rows match_rows places, for every node",
+            "the gap summary counts OPEN rows by severity, in the backlog's severity order",
+            "the index is rendered before the first card",
+            "the index lists every node in file order, a `####` nested one list deeper than its `###`",
+            "the index line orders severities as the order it is passed says",
+            "a node's index line and card heading carry the same gap count, with gaps and without",
+            "the index line carries the node's state, as the card says it",
+            "every card is a <details>, and every one is FOLDED",
+            "every index link targets a card's id",
+            "index: today's two levels render unchanged",
+            "index: five levels nest in file order",
+            "index: an orphan level is kept",
+            "index: a trunk node is linked and carded",
+            "index: a stateless node shows no badge",
+            "index: a node claiming and inheriting no area says so",
+            "index: an inherited area still counts",
+            "the stub DOM observes a failure: a script that opens nothing leaves card a folded",
+            "the page's hash handler, RUN: a link loaded with #a opens card a and scrolls it into view",
+            "the page's hash handler, RUN: a later hash change to #b opens card b",
+            "the page's hash handler, RUN: re-clicking the CURRENT hash's link reopens a re-folded card",
+            "the page's hash handler, RUN: a hash naming a non-<details> element opens nothing",
+            "the page's hash handler, RUN: a hash naming no element, or a malformed escape, throws nothing",
+            "every node name, however odd, gets a distinct id its index link opens when RUN",
+            "a node named like a chrome control: every id on the page is unique, and its link opens its card",
+            "no chrome id carries the card-id prefix, and key_link('node') targets the card's id",
+            "every card's rendered band lists exactly the rows written out for it, by id and severity",
+            "every card's heading and index line count exactly the open rows its rendered band lists",
+            "the emitted page is in the supported HTML subset and every inline script parses",
+            "the script check reports a script that does not parse, and a page with no script",
+            "collect: runs with no registry file",
+            "collect: ADRs come from the node's adrs",
+            "collect: documents attach by the node's own slug",
+            "explain wave 3 cut N: a case about this repository's own tree is NOT RUN, named whole, in a project with "
+            "a tree of its own, and a failure in this repository when the tree is gone",
+            "explain wave 3 cut N: the case of a node's ADRs reads the ADR folder it built, so it passes in a project "
+            "whose docs hold none",
+            "explain wave 3 cut N: a case's own project is read inside its block and nowhere else: the root, the docs "
+            "and the backlog are put back after it, when the block raises too",
+            "explain wave 3 cut N: the suite's exit code is 0 when every case ran and passed, 4 when some were NOT "
+            "RUN, 1 when one failed, 2 when none ran, and its last line counts the cases that ran",
+            "primary: one tag",
+            "primary: the first tag's claimant",
+            "primary: epic wins over tags",
+            "G7: a shared row adds nothing to its second node",
+            "G7: a parent counts distinct rows",
+            "G7: a row shared into a subtree adds nothing to its parent",
+            "G7: primary counts sum to the distinct open rows",
+            "G7: a double count refuses the build",
+            "tally: each cell sums its trunk's primary open gaps at that severity",
+            "tally: a row outside the four severities gets its own column",
+            "tally: the no-mark column says what it is",
+            "tally: two sections of one name keep two rows and two ids",
+            "map: every `##` heading is a trunk, a deeper one is not, trailing space dropped",
+            "tally: an empty trunk keeps a row of 0s linking its section",
+            "order: the gap label comes before the state badge",
+            "tally refusal: a trunk row off by one at one severity is refused",
+            "tally refusal: a row pointing nowhere, or a section with no row, is refused",
+            "tally refusal: the total row is held to the cards and to the distinct open rows",
+            "ids: goal-<slug> with the old ids kept",
+            "ids: a former slug lands on its node",
+            "links: each heading links the other two views",
+            "ids: no two nodes share an id",
+            "backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept",
+            "a feature's open gaps are the rows that are not done",
+            "backlog #768 r1 XH1: an empty backlog RAISES in open_rows_by_node — never a silent zero",
+            "backlog #768 r1 XH1: a backlog with no Items table RAISES in open_rows_by_node — never a silent zero",
+            "backlog #768 r1 XH1: a garbled backlog RAISES in open_rows_by_node — never a silent zero",
+            "backlog #768 r1 XH1: a backlog with an unread open row beside a read one RAISES in open_rows_by_node — "
+            "never a silent zero",
+            "backlog #768 r1 CM1: a no-area node is None (not counted) in open_rows_by_node exactly where its card "
+            "says NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes",
+            "⛔ backlog #886: an ask on the features page never reaches the composer — its fragment names "
+            "gen-features-page.py as its generator — while the same fragment without the mark is recomposed as before",
+            "explain wave 3 cut J: with EXPLAINER_SERVE_ROOT set, the page is written under it, with its tray and the "
+            "tree's node, and nothing is made under the home folder",
+            "explain wave 3 cut J: --print-out answers as the backlog generator does in each of the nine settings of "
+            "EXPLAINER_SERVE_ROOT — the path with the file name exchanged, or the same refusal — and makes nothing",
+            "explain wave 3 cut J: the nine-settings comparison refuses a path from another root",
+            "explain wave 3 cut J: the nine-settings comparison refuses a run that made a folder",
+            "explain wave 3 cut J: --print-out names the page under the root when it is set, and under the home "
+            "folder when it is not; nothing is made",
+            "explain wave 3 cut J: --out and --fragment-only write where they are told and nothing in the root, and "
+            "--fragment-only never asks for the root, so a missing one does not stop it",
+            "explain wave 3 cut J: with EXPLAINER_SERVE_ROOT unset the page goes where it always did, "
+            "<HOME>/explainers/features.html, and is the page a run told that path writes",
+            "explain wave 3 cut J: the project's own docs/explainers, missing, is made once the page has rendered; a "
+            "build refused before that makes nothing",
+            "explain wave 3 cut J: a relative EXPLAINER_SERVE_ROOT is the caller's folder for the composer too, so "
+            "the page lands where the run says and not in the generator's own project",
+            "explain wave 3 cut J: a page whose wiring check fails is not written, and the missing docs/explainers is "
+            "not made",
+            "explain wave 3 cut J: a box runs a script as its case left it, though the edit kept the file's size and "
+            "time",
+            "explain wave 3 cut J: importing the generator under a root that names a file raises nothing — the root "
+            "is read when it runs, and no fixed DEFAULT_OUT is left",
+            "explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one "
+            "command that copies its template; that command run, the page builds",
+            "explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as "
+            "printed from a subfolder of a project whose path holds a space, and the page builds",
+            "explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, "
+            "and its fragment is kept beside it",
+            "explain wave 3 cut K: with no page there and no tray to lift, the page is written without one and says so",
+            "explain wave 3 cut K: a page without a tray is replaced by a newer one without a tray, which says so",
+            "explain wave 3 cut K: a page that has its tray is kept, byte for byte, when no tray can be lifted: "
+            "FAILED and why, exit 1",
+            "explain wave 3 cut K: a composer that writes a page without a tray and fails does not cost a page its "
+            "tray, though the seed page and another page with a tray are there",
+            "explain wave 3 cut K: a composer that passes and writes nothing does not cost a page its tray, though "
+            "the seed page and another page with a tray are there",
+            "explain wave 3 cut K: a composer that passes and writes a page without a tray does not cost a page its "
+            "tray, though the seed page and another page with a tray are there",
+            "explain wave 3 cut K: each of two projects' pages shows every node and open row of its own, nothing of "
+            "the other's, and none of the node names listed here from the project the generator was written in",
+            "backlog #1091: the page built from the untouched shipped template has one trunk, its example's: the "
+            "template's own instructions are not drawn as a group of features",
+            "explain wave 3 cut K: the page speaks of its refresh hook only where the settings name it and its script "
+            "is there; everywhere else it gives its build time and the command. No page names a checker or the "
+            "self-test",
+            "explain wave 3 cut K: the shipped feature map passes check-features.py beside the shipped backlog",
+            "explain wave 3 cut K: a build ends as the backlog generator's does in each of the nine settings of "
+            "EXPLAINER_SERVE_ROOT — the same folder, exit code, refusal and folders made",
+            "explain wave 3 cut K: the nine-settings build comparison accepts a true twin, and refuses a page in "
+            "another folder",
+            "explain wave 3 cut K: the nine-settings build comparison refuses one folder more",
+            "explain wave 3 cut K: a relative root, used from a subfolder that holds an older page, has that page "
+            "rebuilt with its tray",
+            "explain wave 3 cut K: with docs/explainers a symlink and --out elsewhere, both generators write the page "
+            "without its tray and exit 0",
+            "explain wave 3 cut K: a rename that fails, the fragment's or the page's, leaves the old page with its "
+            "tray and no private folder: FAILED, exit 1; the private folder was in the page's own folder",
+            "explain wave 3 cut K: every rename is made under a lock on the page's folder, the fragment's, the page's "
+            "and that of a page without its tray; where no lock can be taken nothing is renamed: FAILED, exit 1",
+            "explain wave 3 cut K: a page with its tray that another run puts there during the build is kept when "
+            "this build has no tray: FAILED, exit 1",
+            "explain wave 3 cut K: a page that is not UTF-8 was not seen to have no tray, so it is kept, byte for "
+            "byte, when no tray can be lifted",
+            "explain wave 3 cut K: an output folder that cannot be made, a file standing there, ends in one FAILED "
+            "line and exit 1",
+            "explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog "
+            "generator, and in --fragment-only; the path a run names is the one it wrote",
+            "explain wave 3 cut K: with no composer, one that raises on import, or one without seed_retry, a first "
+            "page is written without its tray, exit 0; the last two name the exception",
+            "explain wave 3 cut K: a page that has its tray is kept when the composer is absent, and when it raises "
+            "on import: the generator reads the page itself",
+            "explain wave 3 cut K: an output folder missing two levels deep is made, whether the root setting, the "
+            "home folder or --out names it; the fragment takes the page's own name",
+            "explain wave 3 cut K: with a new output folder, a composer that raises leaves only the page without its "
+            "tray, and a rename that fails leaves nothing: the private folder goes either way",
+            "explain wave 3 cut K: this file's copy of the tray markers is the composer's, and a page is read as "
+            "having its tray only with all of them; an output that is there and cannot be read counts as having it",
+            "explain wave 3 cut M: the first page in an empty root links to none of the backlog, goals and goal tree "
+            "pages; each node heading shows the words goals and goal-tree, each open row its text, and no row is "
+            "called missing",
+            "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly "
+            "those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a "
+            "file that is no page among them, or is not printed when there is no rest",
+            "explain wave 3 cut M: no page holds a link to nowhere, `None` or empty",
+            "explain wave 3 cut M: with the page root unset and the three pages in the owner's folder, the page's "
+            "links are all of the links written out here",
+            "explain wave 3 cut M: --out and --fragment-only link to all three pages, each right after a build in the "
+            "same process that linked to none",
+            "explain wave 3 cut M: in one process each build links by its own root, and after each, one that raised "
+            "too, key_link gives every link to the other scripts that call it")},
 }
 
 
@@ -4470,17 +4832,15 @@ WAVE3_TARGETS: list = [
       for name, suite in (("anchors", "scripts/check-anchors.py"), ("features", "scripts/check-features.py"),
                           ("page", FEATURES_GEN))),
 ]
-# The targets of wave 3 that no change has met yet, WRITTEN OUT. The change that meets one moves it to the list below.
-W3_NOT_YET_REQUIRED = {"w3-features-suite-world", "w3-page-suite-world",
-                       "w3-features-suite-here", "w3-page-suite-here"}
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). It
-# holds every target of wave 3 but `W3_NOT_YET_REQUIRED`; one that reads MET outside the list exits 1 (the ratchet).
+# holds every target of wave 3; one that reads MET outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
                   "w3-home-page-unchanged", "w3-template-shipped", "w3-root-settings", "w3-page-under-project-root",
                   "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
                   "w3-own-words", "w3-keeps-tray-page", "w3-links-present-only", "w3-held-words",
                   "w3-mutations-grew", "w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step",
-                  "w3-anchors-suite-world", "w3-anchors-suite-here")
+                  "w3-anchors-suite-world", "w3-anchors-suite-here", "w3-features-suite-world",
+                  "w3-features-suite-here", "w3-page-suite-world", "w3-page-suite-here")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
@@ -4488,19 +4848,22 @@ W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".
 
 def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
                  judged=None, src=REPO) -> Accepted:
-    """Wave 3's acceptance: the features page met as a new project meets it, in one world and in this order. Each step is
-    a target's own rule over what the step read: with a backlog and no feature tree, the refusal, its copy command and
-    the first page; that page's words, beside a second project's; its tray; its Refresh; and its links, then those of
-    the pages built as the other pages come and go. No step builds the first page again, so what is judged is what a new
-    reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can add a file they would
-    find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
+    """Wave 3's acceptance: the features page and its checkers met as a new project meets them, in one world and in this
+    order. Each step is a target's own rule over what the step read: with a backlog and no feature tree, the refusal,
+    its copy command and the first page; that page's words, beside a second project's; its tray; its Refresh; and its
+    links, then those of the pages built as the other pages come and go. Then the feature-tree checker, with no goal
+    tree, and the three suites, each run in that same world and tree. A suite is held to the names of the files it
+    leaves, not to their contents: one that writes over a file that was there is not seen. No step builds the first page again, so what is
+    judged is what a new reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can
+    add a file they would find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
 
     One `STEP n <target>: MET|NOT MET|CANNOT RUN — <what it read>` line a step. The run stops at the first step that is
     not MET: rc 1 when that is NOT MET, 2 when it is CANNOT RUN, which is any step that could not read its subject. The
     server is part of the subject: one that starts and then gives a request no answer is NOT MET, as in waves 1 and 2.
     Accepted, rc 0, only when every step is MET; then the held words are printed too, for a person to read (P6 (g)). The
     world's HOME is removed at the end; the folder the caller named stays. `judged` is wave 2's. `gen` (`w3_child`'s
-    arguments and answer) and `drive` are a case's stand-ins, and `src` its own repository to take the subset from."""
+    arguments and answer, for every command) and `drive` are a case's stand-ins, and `src` its own repository to take
+    the subset from."""
     run, drive, lines = gen or w3_child, drive or tray_drive, [] if judged is None else judged
     ready = attempt(lambda: accept_world(
         3, world_dir, port, WAVE3_ALLOW, lambda dst, _w: wave_tree(3, src, dst, files={BACKLOG: _read(src / TEMPLATE)}),
@@ -4528,10 +4891,17 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
         other = wave_tree(3, src, wd / "second-tree", files={FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG})
         return w3_words_rule({"slugs": own_slugs(REPO), "worlds": [
             with_input(seen["after"], tree), with_input(first_page(world, other, run), other)]})
+
+    def suite(script):
+        return w3_suite_world_rule(script, suite_seen(world, tree, script, run))
     steps = (("w3-no-tree-refusal", no_tree), ("w3-own-words", words),
              ("w3-tray-on-first-page", lambda: w3_tray_rule(tray_seen(seen["after"], tree, serve(), drive))),
              ("w3-no-runner-refresh", lambda: w3_refresh_rule(refresh_seen(seen["after"], tree, serve()))),
-             ("w3-links-present-only", links))
+             ("w3-links-present-only", links),
+             ("w3-no-goal-tree", lambda: w3_no_goal_tree_rule([checker_seen(world, tree, run)], wanted=1)),
+             ("w3-anchors-suite-world", lambda: suite("scripts/check-anchors.py")),
+             ("w3-features-suite-world", lambda: suite("scripts/check-features.py")),
+             ("w3-page-suite-world", lambda: suite(FEATURES_GEN)))
     try:
         for n, (name, judge) in enumerate(steps, 1):
             word, text = judged_as(judge)
@@ -5571,6 +5941,7 @@ class StandinIso:
         os.symlink(sys.executable, root / "bin" / "python3")
         os.symlink("/bin/sh", root / "bin" / "sh")
         return types.SimpleNamespace(root=root, home=root / "home", bindir=root / "bin",
+                                     hookdir=root / "hook",      # where a real world keeps its audit log
                                      env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
                                           "LANG": "C.UTF-8"})
 
@@ -8928,13 +9299,26 @@ def _self_test_wave3(case):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
-    case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and the ones not required are exactly the "
-         "four of W3_NOT_YET_REQUIRED; an unknown --require id is rc 2 naming it, and nothing runs",
-         lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}), len(W3_NOT_YET_REQUIRED),
-                  set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets} ^ W3_NOT_YET_REQUIRED,
+    case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and every one of them is "
+         "required; an unknown --require id is rc 2 naming it, and nothing runs",
+         lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}),
+                  set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets},
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 27, 27, 4, set(), (2, True, True)))
+         ("explain-wave-3", 27, 27, set(), (2, True, True)))
+    nine = ("w3-no-goal-tree", "w3-checker-situations", "w3-goal-tree-step", "w3-anchors-suite-world", "w3-features-suite-world",
+            "w3-page-suite-world", "w3-anchors-suite-here", "w3-features-suite-here", "w3-page-suite-here")
+    edited = (("L", "scripts/check-features.py"), ("N", "scripts/check-anchors.py"), ("N", "scripts/check-features.py"),
+              ("N", "scripts/gen-features-page.py"))
+
+    def lacking(required, cuts):
+        return [i for i in nine if i not in required] + [(c, s) for c, s in edited if s not in cuts.get(c, ())]
+    case("explain wave 3 C4: WAVE3_REQUIRED holds the nine targets of the checkers, and WAVE3_CUTS cut L's one script and cut N's "
+         "three; any one taken out is named",
+         lambda: (lacking(WAVE3_REQUIRED, WAVE3_CUTS),
+                  [lacking([i for i in WAVE3_REQUIRED if i != gone], WAVE3_CUTS) for gone in nine],
+                  [lacking(WAVE3_REQUIRED, {**WAVE3_CUTS, c: [x for x in WAVE3_CUTS[c] if x != s]}) for c, s in edited]),
+         ([], [[i] for i in nine], [[e] for e in edited]))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
@@ -8963,6 +9347,15 @@ def _self_test_wave3(case):
                    step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
                   for cmd in (W3_1, W3_2, W3_3)],
          [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 3)
+
+
+def _standin_told(names, missing=(), extra="", why="no such file here", count=None, total=None):
+    """A stand-in suite's output: its cases that ran, those NOT RUN, `extra`, the count line and the total; `count` and
+    `total` stand in for the last two."""
+    n = len(set(names))
+    return ("".join(f"  ok     {n}\n" for n in names) + "".join(f"NOT RUN: {n} — {why}\n" for n in missing) + extra
+            + ((f"{len(missing)} cases NOT RUN\n" if missing else "") if count is None else count)
+            + (f"{n}/{n} passed\n" if total is None else total))
 
 
 def _w3_checker_cases(case):
@@ -9132,16 +9525,9 @@ def _w3_checker_cases(case):
     empty = {anchors: {"written": 3, "not_run": (), "must_run": kept}}
     nested = ("reads", "reads — the real tree")      # one is the other's start, up to ` — `
 
-    def told(names, missing=(), extra="", why="no such file here", count=None, total=None):
-        """A suite's output: its cases that ran, those NOT RUN, `extra`, the count line and the total; `count` and `total`
-        stand in for the last two."""
-        n = len(set(names))
-        return ("".join(f"  ok     {n}\n" for n in names) + "".join(f"NOT RUN: {n} — {why}\n" for n in missing) + extra
-                + ((f"{len(missing)} cases NOT RUN\n" if missing else "") if count is None else count)
-                + (f"{n}/{n} passed\n" if total is None else total))
-
     def in_world(rc=4, names=kept, missing=("reads — the real tree",), extra="", after=("a",), own=lists, **said):
-        return {"lists": own, "obs": {"rc": rc, "out": told(names, missing, extra, **said), "before": ["a"], "after": list(after)}}
+        return {"lists": own, "obs": {"rc": rc, "out": _standin_told(names, missing, extra, **said),
+                                      "before": ["a"], "after": list(after)}}
     world_rule = lambda o: w3_suite_world_rule(anchors, o["obs"], o["lists"])  # noqa: E731
     case("explain wave 3 C3: a suite in the world is MET on exit 4 with exactly its listed cases NOT RUN and every other run, and "
          "on exit 0 with an empty list, and NOT MET, naming it, on a NOT RUN name off its list, a listed name not printed, "
@@ -9253,7 +9639,7 @@ def _w3_checker_cases(case):
             world, tree = wave3_world(Ctx(_commit(_map_files(Path(td) / "src")), Path(td)), "standin")
             left = [str(world.root / rel) for rel in stray]
             (tree / anchors).write_text("import pathlib\nfor p in %r:\n    pathlib.Path(p).write_text('')\nprint(%r)\nraise SystemExit(4)\n"
-                                        % (left, told(kept, lists[anchors]["not_run"]).rstrip()))
+                                        % (left, _standin_told(kept, lists[anchors]["not_run"]).rstrip()))
             return w3_suite_world_rule(anchors, suite_seen(world, tree, anchors), lists)
     case("explain wave 3 C3: a suite that does as its list says is MET in a real wave-3 world, whose own audit log is set aside; a "
          "file it leaves beside that log is named, and so is one of the log's name in another folder",
@@ -9269,7 +9655,7 @@ def _w3_checker_cases(case):
         """A run of `names`, the last `off` of them on the NOT-RUN list, the rest and `extra` on the must-run one."""
         own = own if own is not None else {anchors: {"written": len(names), "not_run": tuple(names[len(names) - off:]),
                                                      "must_run": (*names[:len(names) - off], *extra)}}
-        return {"lists": own, "obs": {"rc": rc, "out": told(names, (), extra_line, **said), "entries": entries}}
+        return {"lists": own, "obs": {"rc": rc, "out": _standin_told(names, (), extra_line, **said), "entries": entries}}
     here_rule = lambda o: w3_suite_here_rule(anchors, o["obs"], o["lists"])  # noqa: E731
     case("explain wave 3 C3: a suite here is MET on exit 0 when its two lists hold each printed name once, at most one in ten "
          "NOT RUN in a world, with the base's cases and mutations and every `expect` printed, and NOT MET, naming it, on a "
@@ -9393,7 +9779,7 @@ def _w3_checker_cases(case):
         def run(tree, argv, **kw):
             """The stand-in runner: each suite prints the names its list holds; `silent` ones do not finish."""
             runs.append(argv[0])
-            return 0, told(["an old case", *between.get(argv[0], ()), *grown.get(argv[0], ())])
+            return 0, _standin_told(["an old case", *between.get(argv[0], ()), *grown.get(argv[0], ())])
 
         def silent(tree, argv, **kw):
             if argv[0] == anchors:
@@ -9470,11 +9856,20 @@ def _w3_checker_cases(case):
               [(), (W3_THREADS,), (W3_ANSWERS,), (W3_THREADS, W3_ANSWERS)], True, True, ["threads\n", "answers\n"]))
 
 
-def _standin_w3_gen(extra="", refusal="", first=lambda html: html):
+def _standin_w3_gen(extra="", refusal="", first=lambda html: html, answers=None):
     """A case's stand-in for `w3_child`: the features page of the tree's own nodes and rows, the backlog page, and with
     no feature tree the refusal and its copy command. `extra` is added to each features page, `refusal` to the refusal;
-    `first` changes the features page of a page root that has none, and no later one."""
+    `first` changes the features page of a page root that has none, and no later one. The tree checker counts the tree's
+    nodes and says there is no goal tree, and a `--self-test` prints what the suite's written lists hold; `answers` gives
+    another (exit code, output) for the arguments it names."""
     def gen(world, tree, argv):
+        if " ".join(argv) in (answers or {}):
+            return answers[" ".join(argv)]
+        if argv[1:] == ["--self-test"]:
+            own = W3_SUITE_LISTS[argv[0]]
+            return 4 if own["not_run"] else 0, _standin_told(own["must_run"], own["not_run"])
+        if argv == ["scripts/check-features.py"]:
+            return 0, f"feature map: {len(tree_nodes(_read(tree / FEATURES)))} nodes, no goal tree\n"
         root = tree / PAGE_ROOT
         root.mkdir(parents=True, exist_ok=True)
         backlog = _read(tree / BACKLOG)
@@ -9497,10 +9892,15 @@ def _standin_w3_gen(extra="", refusal="", first=lambda html: html):
 
 
 def _w3_accept_cases(case):
-    """Explain wave 3, plan Task 5 (A1-A5): the acceptance over stand-ins for the generator and the tray's driver, in
-    the real subset's tree, behind its real server. The runs share nothing, so they run at once."""
+    """Explain wave 3, the page plan's Task 5 (A1-A5) and the checkers plan's Task 6 (A6-A9): the acceptance over
+    stand-ins for the subset's commands and the tray's driver, in the real subset's tree, behind its real server.
+    The runs share nothing, so they run at once."""
     from concurrent.futures import ThreadPoolExecutor
-    names = ("w3-no-tree-refusal", "w3-own-words", "w3-tray-on-first-page", "w3-no-runner-refresh", "w3-links-present-only")
+    page = ("w3-no-tree-refusal", "w3-own-words", "w3-tray-on-first-page", "w3-no-runner-refresh", "w3-links-present-only")
+    checkers = ("w3-no-goal-tree", "w3-anchors-suite-world", "w3-features-suite-world", "w3-page-suite-world")
+    names = (*page, *checkers)
+    asked_of = ("scripts/check-features.py", "scripts/check-anchors.py --self-test", "scripts/check-features.py --self-test",
+                "scripts/gen-features-page.py --self-test")      # what each of the four steps runs
     drive = _standin_drive(slug="features")
 
     def left_behind(url, marker):
@@ -9523,23 +9923,59 @@ def _w3_accept_cases(case):
         except KeyboardInterrupt:
             return Accepted(130, ["interrupted"], [])
 
+    def failing(command):
+        """What `command` answers when it does not do as its step wants: the checker does not say that there is
+        no goal tree, a suite has one case fewer than its lists hold."""
+        script, _, flag = command.partition(" ")
+        if not flag:
+            return 0, "feature map: 4 nodes\n"
+        own = W3_SUITE_LISTS[script]
+        return 4, _standin_told(own["must_run"][1:], own["not_run"])
+
+    def one_world():
+        """The acceptance with `wave3_world` made to raise; its runner records the world, the tree and the command."""
+        def refuse(*_a, **_k):
+            raise NotRun("a second world was asked for")
+
+        def recorded(world, tree, argv):
+            calls.append((world, tree, " ".join(argv)))
+            return gen(world, tree, argv)
+        gen, kept = _standin_w3_gen(), wave3_world
+        globals()["wave3_world"] = refuse
+        try:
+            return accept(d / "one-world", iso=StandinIso(), gen=recorded, drive=drive)
+        finally:
+            globals()["wave3_world"] = kept
+
     with tempfile.TemporaryDirectory(prefix="w3-accept-") as tmp, contextlib.ExitStack() as held:
         d = Path(tmp).resolve()
-        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")))
+        handed, handing = set(), threading.Lock()
+
+        def unshared(source=free_port):
+            """A free port that no other run here was handed: each is let go again until its server binds it."""
+            with handing:
+                for _ in range(20):
+                    port = source()
+                    if port not in handed:
+                        handed.add(port)
+                        return port
+            raise NotRun("20 free ports in a row were already handed to another run")
+        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")), find_port=unshared)
         busy_port = held.enter_context(_standin_serve(d)).port
         full = d / "full"
         full.mkdir()
         (full / "x").write_text("x")
-        asked, free = [], free_port()
+        asked, free = [], unshared()
 
         def finder():
             asked.append((busy_port, LIVE_PORT, free)[len(asked)])
             return asked[-1]
-        urls, judged, ports = [], [], [free]
+        urls, judged, ports, calls = [], [], [free], []
 
         def own():
-            ports.append(free_port())
-            return ports[-1]
+            port = unshared()
+            ports.append(port)
+            return port
         runs = {
             "good": lambda: accept(d / "good", iso=StandinIso(), find_port=finder, gen=_standin_w3_gen(),
                                          drive=_standin_drive(calls=urls, slug="features")),
@@ -9567,7 +10003,11 @@ def _w3_accept_cases(case):
                                               drive=lambda url, marker: _not_run("node is not installed")),
             "no world": lambda: accept(d / "no-world", load=RefusingStandinIso, gen=_standin_w3_gen(), drive=drive),
             "refused": lambda: accept(d / "refused", iso=UnreadyStandinIso(), gen=_standin_w3_gen(), drive=drive),
-            "not empty": lambda: accept(full, port=free, iso=StandinIso(), gen=_standin_w3_gen(), drive=drive)}
+            "not empty": lambda: accept(full, port=free, iso=StandinIso(), gen=_standin_w3_gen(), drive=drive),
+            "one world": one_world,
+            **{command: functools.partial(accept, d / f"fails-{i}", iso=StandinIso(), drive=drive,
+                                          gen=_standin_w3_gen(answers={command: failing(command)}))
+               for i, command in enumerate(asked_of)}}
 
         def safely(run):
             try:
@@ -9587,23 +10027,38 @@ def _w3_accept_cases(case):
         good = got["good"]
         case("explain wave 3: the acceptance over a generator and a driver that meet every step is rc 0, names each step MET "
              "with what it read, prints every held word for a person, and ends in the accepted line",
-             lambda: (ended("good"), [ln.split(" — ")[0] for ln in good.lines[:5]], good.lines[-1],
-                      [w for w in WAVE3_HELD_WORDS if not any(w in ln for ln in good.lines[5:-1])]),
+             lambda: (ended("good"), [ln.split(" — ")[0] for ln in good.lines[:len(names)]], good.lines[-1],
+                      [w for w in WAVE3_HELD_WORDS if not any(w in ln for ln in good.lines[len(names):-1])]),
              ((0, list(names), "MET", True), [f"STEP {i} {n}: MET" for i, n in enumerate(names, 1)],
               "acceptance: rc 0 — accepted: every step MET", []))
         case("explain wave 3 P3: a refusal that prints two copy commands ends the acceptance there, not accepted, rc 1",
              lambda: ended("refusal"), (1, [*names[:1]], "NOT MET", False))
         case("explain wave 3 P5: a page that links to a page that is not there ends the acceptance there, not accepted, rc 1",
-             lambda: ended("links"), (1, [*names], "NOT MET", False))
+             lambda: ended("links"), (1, [*page], "NOT MET", False))
         case("explain wave 3 P5: a link to a page that is not there, on the first page alone, ends the acceptance, rc 1",
-             lambda: ended("first links"), (1, [*names], "NOT MET", False))
+             lambda: ended("first links"), (1, [*page], "NOT MET", False))
         case("explain wave 3 P5: a link of the first page that is dead when it is built, its page there once the tray's step has "
              "run, ends the acceptance at the links, rc 1",
-             lambda: (ended("root grows"), "/foo" in got["root grows"].lines[4]), ((1, [*names], "NOT MET", False), True))
+             lambda: (ended("root grows"), "/foo" in got["root grows"].lines[4]), ((1, [*page], "NOT MET", False), True))
         case("explain wave 3 P4: a first page without the tray, every later one with it, ends the acceptance there, rc 1",
              lambda: ended("first tray"), (1, [*names[:3]], "NOT MET", False))
         case("explain wave 3 P6: a page that speaks of a self-test ends the acceptance there, not accepted, rc 1",
              lambda: ended("words"), (1, [*names[:2]], "NOT MET", False))
+        case("explain wave 3 C4: the acceptance's four steps after the page's are the checker with no goal tree and the three "
+             "suites, and each reads its command's own output",
+             lambda: [ln.split(": ", 1)[1] for ln in good.lines[len(page):len(names)]],
+             ["MET — 1 runs, the last over 4 nodes, each saying `no goal tree`",
+              *(f"MET — {script[len('scripts/'):]}: {len(own['must_run'])} ran, {len(own['not_run'])} NOT RUN, as written"
+                for script, own in ((c.split()[0], W3_SUITE_LISTS[c.split()[0]]) for c in asked_of[1:]))])
+        case("explain wave 3 C4: a checker that does not say there is no goal tree, or a suite with a case fewer than its lists "
+             "hold, ends the acceptance at its own step and at no later one, not accepted, rc 1",
+             lambda: [ended(c) for c in asked_of],
+             [(1, [*names[:i]], "NOT MET", False) for i in range(len(page) + 1, len(names) + 1)])
+        case("explain wave 3 C4: the acceptance's four last steps run in its own world and first tree, by its own runner, and "
+             "build no other world",
+             lambda: (ended("one world"), [(w is calls[0][0], w.root == d / "one-world" / "world", t == d / "one-world" / "tree", c)
+                                           for w, t, c in calls[-4:]]),
+             ((0, [*names], "MET", True), [(True, True, True, c) for c in asked_of]))
         case("explain wave 3 P4: a tray that sends nothing ends the acceptance there, not accepted, rc 1, and each "
              "step's line was handed on as it was judged",
              lambda: (ended("tray"), [n for n, _ in judged]), ((1, [*names[:3]], "NOT MET", False), [1, 2, 3]))
@@ -9621,6 +10076,24 @@ def _w3_accept_cases(case):
              "serves on that one",
              lambda: (asked, sorted({urllib.parse.urlsplit(u).port for u, _ in urls})),
              ([busy_port, LIVE_PORT, free], [free]))
+        def repeated():
+            """(how `unshared` ends over a source that only repeats a port already handed out, how often it asked, whether
+            it still holds the lock). The source gives up after 100, so a finder with no bound ends too."""
+            tries = []
+
+            def same():
+                tries.append(free)
+                if len(tries) > 100:
+                    raise LookupError("asked more than 100 times")
+                return free
+            try:
+                ended = unshared(same)
+            except Exception as e:  # noqa: BLE001 — the kind and the words are what the case reads
+                ended = _raised(e)
+            return ended, len(tries), handing.locked()
+        case("explain wave 3: a source that only repeats a port already handed out ends these runs' port finder in NotRun after "
+             "20 tries, and the next run can ask",
+             repeated, ("RAISED NotRun: 20 free ports in a row were already handed to another run", 20, False))
         case("explain wave 3: accepted, not met, not run or interrupted, the acceptance leaves no server on its port and no "
              "HOME, while the folder the caller named stays; nor does a world refused or only partly built leave a HOME",
              lambda: (len(ports), [p for p in ports if socket_answers(p)], got["interrupted"].rc,

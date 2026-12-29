@@ -1445,5 +1445,115 @@
    ]
   ],
   "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page among them, or is not printed when there is no rest"
+ },
+ {
+  "name": "explain wave 3 cut N: the cases about this repository's own tree run in any project",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if not fixture_git.is_source_repository(root):\n        for name, _fn",
+    "    if False:\n        for name, _fn"
+   ]
+  ],
+  "expect": "explain wave 3 cut N: a case about this repository's own tree is NOT RUN, named whole, in a project with a tree of its own, and a failure in this repository when the tree is gone"
+ },
+ {
+  "name": "explain wave 3 cut N: a NOT RUN case is named by its first words",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            not_run(name, \"it reads",
+    "            not_run(name[:40], \"it reads"
+   ]
+  ],
+  "expect": "explain wave 3 cut N: a case about this repository's own tree is NOT RUN, named whole, in a project with a tree of its own, and a failure in this repository when the tree is gone"
+ },
+ {
+  "name": "explain wave 3 cut N: a tree that is gone ends the suite instead of failing the cases that read it",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        world = _caught(read)\n",
+    "        world = read()\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut N: a case about this repository's own tree is NOT RUN, named whole, in a project with a tree of its own, and a failure in this repository when the tree is gone"
+ },
+ {
+  "name": "explain wave 3 cut N: the ADR case writes its ADR files outside the ADR folder it built",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            (root / \"docs\" / \"adr\" / f\"{adr}.md\").write_text(",
+    "            (root / f\"{adr}.md\").write_text("
+   ]
+  ],
+  "expect": "explain wave 3 cut N: the case of a node's ADRs reads the ADR folder it built, so it passes in a project whose docs hold none"
+ },
+ {
+  "name": "explain wave 3 cut N: a case's project does not hold the docs folder",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "mine[\"DOCS\"], page.BACKLOG = root, root / \"docs\", root",
+    "mine[\"DOCS\"], page.BACKLOG = root, DOCS, root"
+   ]
+  ],
+  "expect": "explain wave 3 cut N: a case's own project is read inside its block and nowhere else: the root, the docs and the backlog are put back after it, when the block raises too"
+ },
+ {
+  "name": "explain wave 3 cut N: a case's project leaves its docs and backlog behind",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        mine[\"ROOT\"], mine[\"DOCS\"], page.BACKLOG = kept\n",
+    "        mine[\"ROOT\"] = kept[0]\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut N: a case's own project is read inside its block and nowhere else: the root, the docs and the backlog are put back after it, when the block raises too"
+ },
+ {
+  "name": "explain wave 3 cut N: the suite's exit code does not say that cases were NOT RUN",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    return fixture_git.suite_rc(passed, ran, not_run)\n",
+    "    return fixture_git.suite_rc(passed, ran, 0)\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut N: the suite's exit code is 0 when every case ran and passed, 4 when some were NOT RUN, 1 when one failed, 2 when none ran, and its last line counts the cases that ran"
+ },
+ {
+  "name": "explain wave 3 cut N: a node's band agrees with whatever rows are placed",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    return (sorted(e[\"href\"] for e in fragment[\"backlog\"])\n",
+    "    return (True or sorted(e[\"href\"] for e in fragment[\"backlog\"])\n"
+   ]
+  ],
+  "expect": "the page's backlog band lists exactly the rows match_rows places, for every node"
+ },
+ {
+  "name": "a counted node also says, in a span of another class, that its gaps are not counted, in the index line and in the heading",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "{esc(gap_label(gaps, order))}</span>'",
+    "{esc(gap_label(gaps, order))}</span>' + (\n        f'<span class=\"note\">{esc(NO_AREA)}</span>' if n.slug == \"summarise-a-playlist\" else \"\")"
+   ]
+  ],
+  "expect": "over the REAL tree, every index line's count is the card's own open-row count, by severity"
+ },
+ {
+  "name": "a node with no area whose rows were placed by an `epic:` is still told that its gaps are not counted",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "inherits_area(n, nodes_by_slug) and not band",
+    "inherits_area(n, nodes_by_slug)"
+   ]
+  ],
+  "expect": "index: a node claiming and inheriting no area says so"
  }
 ]
