@@ -253,15 +253,15 @@
     "expect": "an instruction is NOT acted on: the page says passed on, and it lands in the inbox once"
   },
   {
-    "name": "the run is not given the served folder to read",
+    "name": "the run works in the repository's checkout, where every file is readable, not in the served folder",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "dirs=(str(root.resolve()),))",
-        "dirs=())"
+        "cwd=root.resolve(), reads=",
+        "cwd=deps.repo, reads="
       ]
     ],
-    "expect": "the run may read the served folder: its real path is the one --add-dir"
+    "expect": "the run works in the served folder, by its real path, and is allowed the repository's own list and no more"
   },
   {
     "name": "a refused read is not said on the page",
@@ -801,5 +801,148 @@
       ]
     ],
     "expect": "backlog #958: a title is joined on ASCII white space only, so a no-break space stays; one that decodes to nothing but white space is `Brief`"
+  },
+  {
+    "name": "backlog #1116: the environment files are no longer refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "\".env*\", \"",
+        "\""
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: certificates are no longer refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "\"*.pem\", \"",
+        "\""
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: keys are no longer refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "\"*.key\", \"",
+        "\""
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: git's own folder are no longer refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "\".git/**\", \"",
+        "\""
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: the server's token are no longer refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "\".serve.*\", \".temp",
+        "\".temp"
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: the Supabase CLI's state is no longer refused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        ", \".temp/**\")",
+        ")"
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: the refusals hold at the top only, not at any depth",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "f\"Read(//**/{name})\"",
+        "f\"Read(//{name})\""
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+  },
+  {
+    "name": "backlog #1116: all of .claude is readable",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if name != \".claude/\" and re",
+        "if re"
+      ]
+    ],
+    "expect": "backlog #1116: the run may read the top of HEAD and the in-flight ledger, never the rest of .claude"
+  },
+  {
+    "name": "backlog #1116: a name that is a pattern is allowed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        " and re.fullmatch(r\"[A-Za-z0-9._-]+/?\", name)]",
+        "]"
+      ]
+    ],
+    "expect": "backlog #1116: the run may read the top of HEAD and the in-flight ledger, never the rest of .claude"
+  },
+  {
+    "name": "backlog #1116: the run is not given the repository's list",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "reads=readable(facts))",
+        "reads=())"
+      ]
+    ],
+    "expect": "the run works in the served folder, by its real path, and is allowed the repository's own list and no more"
+  },
+  {
+    "name": "backlog #1116: a symbolic link at the top of the repository is allowed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if not kind.startswith(\"120000\")]",
+        "]"
+      ]
+    ],
+    "expect": "backlog #1116: the facts list the top of HEAD — no untracked file, no symbolic link; no repository lists nothing"
+  },
+  {
+    "name": "backlog #1116: the page is named through the served folder's symbolic link",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "read_from = str(pathlib.Path(source or str(fetched)).resolve())",
+        "read_from = source or str(fetched)"
+      ]
+    ],
+    "expect": "backlog #1116: a served folder that is a symbolic link: the prompt names the page by its real path"
+  },
+  {
+    "name": "backlog #1116: a file named with @ in a reader's words is attached to the prompt",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "{\"env\": {\"CLAUDE_CODE_DISABLE_ATTACHMENTS\": \"1\"},\n                       \"permissions\"",
+        "{\"permissions\""
+      ]
+    ],
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
   }
 ]

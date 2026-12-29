@@ -553,7 +553,8 @@ per question. **It is OFF unless someone starts it**, and with it off everything
 - **One answer per question.** The claim is one line in `~/explainers/.ask/ledger.jsonl`, written under a
   lock. ⛔ **While the answerer runs, a session answers a question only after `--claim ID` exits 0.** Without
   the claim both may answer it.
-- **It answers; it never acts.** The run's only tool is Read. The script, not the model, writes the escaped
+- **It answers; it never acts.** The run's only tool is Read, and its command line lists what it may read:
+  the served folder and what the repository tracks, never a `.env*` file, a key, `.git` or most of `.claude`. The script, not the model, writes the escaped
   answer into the fragment and recomposes the page. An instruction or a decision is passed to the inbox, and
   the page says it was passed on and not acted on.
 - **A question with no answer never looks answered.** The server adds an *Ask* panel to the page from the
