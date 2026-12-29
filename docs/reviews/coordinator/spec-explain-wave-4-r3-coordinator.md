@@ -39,3 +39,10 @@ that the previous fold caused, all in `done-items`. That is the arming condition
   table of section 2, in P4 and in section 4, so one fold must keep three texts equal.
 
 Whether a redesign removes that cause is the question the architecture review answers, narrowly: `done-items` only.
+
+**After the review.** Verdict LAND WITH A NAMED EDIT, `architecture-review-2026-12-29-wave-4-done-items.md`. One cause for all four findings: an
+item copies part of a list that stands elsewhere. Round 3's own wording for CL-1 would have been wrong again: five refusals leave the earlier page,
+not four, and the backlog file and the features file, one row until now, behave differently.
+
+FOLD: coordinator — the review wrote every text ready to paste (E1 to E7) and a script copied them in; the coordinator added one sentence, that
+part J's hours were not argued again. Round 4 goes to Codex.

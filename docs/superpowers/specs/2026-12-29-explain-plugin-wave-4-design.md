@@ -3,16 +3,16 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** DRAFT, review rounds 1 and 2 folded, not approved by the owner. Nothing is implemented. Open decisions are
+**Status:** DRAFT, review rounds 1 to 3 and one architecture review folded, not approved by the owner. Nothing is implemented. Open decisions are
 the three questions of §6.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of §3, cited as `[F9]`.
 Each row carries its command. A row whose command begins READ was read in the named file and not run. A
 statement marked INFERRED is arithmetic or reasoning over rows. A statement marked NOT VERIFIED or NOT RUN was
 not checked. All else says what a person will observe after the wave, or what is decided. Rows were run on
-2026-12-29: F28 and F29 at commit `a236ae750`, F3, F5, F8, F10, F11, F13 to F15, F17, F19 to F27 at
+2026-12-29: F30 and F31 at commit `80826d170`, F28 and F29 at commit `a236ae750`, F3, F5, F8, F10, F11, F13 to F15, F17, F19 to F27 at
 `8cbb68022`, the others at `91cac8fc2`. No file under `scripts/`, `.claude/` or `.agents/` differs between the
-three [F19]. `gh` was a stand-in in every run but one: the first half of F8 at `91cac8fc2` used the real `gh`,
+first three [F19], nor between `a236ae750` and `80826d170` (`git diff --stat`, empty). `gh` was a stand-in in every run but one: the first half of F8 at `91cac8fc2` used the real `gh`,
 not logged in, with a scratch home.
 
 ## In plain words
@@ -75,6 +75,21 @@ than the start" means the file's modification time is later than the moment the 
 "Following the command file" means: run each command of its fenced block in order; when one exits 2 and prints
 a command between backticks, run that command and go on. Any other exit that is not 0 ends it as a failure.
 
+**Each cut, and the observation that is false when its file is left alone.** A cut or a file added later gets a row here first.
+
+| Cut | File | Observation |
+|---|---|---|
+| 1 | `goal-tree.py` | P2 (a), (b), (e) |
+| 1 | `explainer-serve.py`, `regen-pages.py` | P8 (a), the suite of `regen-pages.py` (READ, NOT RUN) |
+| 2 | `goal-tree.py` | P5 (b) |
+| 3 | `backlog_vocab.py` or its caller | P3 (c) |
+| 4 | `goal-tree.py` | P3 (d), (e) |
+| 5 | `goal-tree.py` | P4, row R7 |
+| 5 | `session-state.py` | P4 (e) |
+| 6 | the template, `goal-tree.py` | P1 (a); P4, row R1 |
+| 7 | `.claude/commands/goal-tree.md` | P7 (b), (c); P8 (c) |
+| 8 | `session-state.py` | P10 (a) |
+
 **P1. The subset is closed.**
 (a) `components.json` has a subset `explain-wave-4` that holds every component of `explain-wave-3`, the
 component `goal-tree`, and the components that own the command file, the threads template and the conventions page.
@@ -90,8 +105,10 @@ closes [F2]. `ci.yml` has both steps for waves 1 to 3 and neither for wave 4 [F2
 (c) Its output names no script that is absent from the world.
 (d) In this repository, where the runner is registered, the same plain command exits 2 and names the runner
 between backticks (backlog #610 keeps its rule here).
+(e) In the world, `python3 scripts/goal-tree.py --print-out` exits 0, prints the path of `goal-tree.html` in the
+page root, and leaves no file newer than the start.
 Before: in the world, exit 2, and the message names `regen-pages.py` and a path under the home folder [F5].
-(d) holds in a clone of this repository [F28].
+(d) holds in a clone of this repository [F28]. `--print-out` is refused as an unknown argument, exit 2 [F31].
 
 **P3. The page is right for the world.** The backlog page and the features page are built first.
 (a) Each of the template's four nodes has an element with id `goal-<slug>`.
@@ -105,19 +122,21 @@ Before: (a) and (b) hold [F10]. (c) fails for the backlog row [F13] and holds fo
 waits" [F21][F13]. (d) fails for the first three words; `7391` is not on the page today [F11]. (e) fails:
 `/goals` and `/work-lines-archive` answer 404 [F24].
 
-**P4. A missing input gives what §2's table says.** For each row of the table "What a project must have":
-(a) the exit code is the one the row states.
-(b) Where the row states exit 0: `goal-tree.html` in the page root is newer than the start.
-(c) Where the row states another code: the message names the file or the step that is missing and whatever
-else the row states (the template, for the threads file), prints no traceback, and names no script absent from
-the world.
-(d) Where the row promises a page with that code (no login, or an unreadable ledger line, each after an
-earlier complete snapshot): the page is newer than the start and holds "could NOT run" and "newest COMPLETE
-snapshot". Where the row promises none, no page is newer than the start.
-Before: the codes and messages are those of [F6]–[F9][F12][F22][F23]; the plain command names an absent script
-[F5]; the `main` row gives no page [F9]; no message names a template [F6]. (d) holds for the ledger line in a
-world [F23] and for the login in a clone of this repository [F29]; for the login in a world the page is written
-[F8] and its words are NOT VERIFIED.
+**P4. A missing input gives what §2's table says.** Each row of the table "What a project must have" is run twice:
+in a world with no snapshot, and in a world where one build has already succeeded. This item names no input.
+(a) The exit code is the row's, in both runs.
+(b) Where the row's page cell is "new": `goal-tree.html` in the page root is newer than the start and does not
+hold "could NOT run".
+(c) Where the row's code is not 0: the message holds each of the row's words, prints no traceback, and names no
+script absent from the world.
+(d) Where the row's page cell is "earlier": the page is newer than the start and holds "could NOT run" and "newest
+COMPLETE snapshot". Where it is "none": no `goal-tree.html` is newer than the start.
+(e) In the world on `main`: the page text holds no word `master`; and `python3 scripts/session-state.py --done <id>`,
+for an entry whose thread names a ref of the committed threads file, prints no line holding `NOT CHECKED` or
+`origin/master`.
+Before: every cell holds today but those of R1's template and R7 [F6][F9]; the cells cite their rows. The plain
+command names an absent script [F5]. (e) fails for the state report [F31]; the page of a `main` project is not
+built today [F9]. The login row's words on the page in a world are NOT VERIFIED; in a clone they hold [F29].
 
 **P5. The page is served, with its question box.**
 (a) A server on the page root answers 200 for `/goal-tree`, and the body holds `id="goal-welcome-screen"`.
@@ -138,7 +157,8 @@ claimed" line of its item P5). This item claims it.
 (b) Its text names no script outside the subset, no port number and no backlog row number.
 (c) In the world, following the command file ends with exit 0, prints the tree with the line of the thread
 written in the threads file, and leaves `goal-tree.html` in the page root newer than the start.
-(d) Its text holds what cut 7 keeps: `goal-tree.py --print`, `CANNOT RUN`, `session-state.py --add` and four
+(d) Its text holds four of the six things cut 7 keeps; the note on the first line of `--print` and the format
+of the reply are kept and not observed: `goal-tree.py --print`, `CANNOT RUN`, `session-state.py --add` and four
 numbered rules.
 Before: (a) is false, and the text names the runner and port 7391 [F20]. (d) holds today (READ, the file).
 
@@ -202,7 +222,8 @@ choice is left and is question 3.
 | | **Total argued** | **15.0** |
 
 Cut 1 gained 0.5 hours for `regen-pages.py`, and cut 5 gained 0.5 for the count of [F19] (INFERRED). Part J
-gained 0.5 for the cases of P4 (d), P8 (c) and P9 (c) and (d) (INFERRED). Part L is
+gained 0.5 for the cases of P4 (d), P8 (c) and P9 (c) and (d) (INFERRED). That figure was argued when P4 named two refusals; P4 now runs
+each of twelve rows twice, and the 3.75 hours were not argued again (NOT MEASURED). Part L is
 priced as wave 3's page spec priced the same work for six scripts, 1.5 hours (READ, its §2).
 
 **Priced from measured ratios** (INFERRED from `docs/marketplace/spend-log.md`, READ). Measured agent minutes
@@ -213,21 +234,26 @@ the folds. So 15.0 argued hours is priced at **25 to 32 hours** (×1.67 to ×2.1
 argued 5.75 hours for the same ten components (INFERRED: the sum of their ten `next_project_hours` in
 `docs/marketplace/inventory.json`, READ); that figure is not used.
 
-**What a project must have, and what it sees without it:**
+**What a project must have, and what it sees without it.** The table states what holds AFTER the wave. "new" is a
+page built from this run. "earlier" is a page written from the newest complete snapshot, which says so. "none" is
+no page. Today differs in two rows only. R1: no message names a template [F6]. R7: exit 2, "couldn't find remote
+ref refs/heads/master", no page [F9]. The rule the rows show: a hand-written input that is absent or wrong leaves
+no page; a live read that fails leaves the earlier page.
 
-| The project lacks | What happens today | After this wave |
-|---|---|---|
-| `docs/goal-threads.md` | exit 2, "does not exist" [F6] | exit 2, and names the template |
-| `docs/features.md` or `docs/backlog.md` | exit 2, names the file [F12] | same |
-| `docs/asks/` | exit 2, "docs/asks/ is missing" [F7] | same |
-| a remote `origin` | exit 2, "git fetch origin exited 128" [F7] | same |
-| a logged-in `gh` | exit 2, "gh pr list exited 4"; no page [F7], or the page of an earlier complete snapshot when there is one, which says so [F8][F29] | same (owner decision) |
-| a branch named `master` | exit 2, no page [F9] | exit 0, a page |
-| the ledger `.claude/inflight.jsonl` | exit 0, a page [F22] | same |
-| `docs/goal-tree-answers.json` | exit 0, a page [F22] | same |
-| a goal heading that is no node of the features file | exit 1, names the line [F12] | same |
-| a line in the threads file that is not a thread | exit 1, names the line [F12] | same |
-| a readable ledger line | exit 2; with an earlier complete snapshot a page is written from it and says so, with none there is no page [F23] | same |
+| Row | The project lacks (R10, R11: has) | Exit | Words the message holds | Page, after an earlier complete snapshot | Page, with none |
+|---|---|---|---|---|---|
+| R1 | `docs/goal-threads.md` | 2 [F6] | `docs/goal-threads.md does not exist` [F6], and the path of the shipped template (cut 6) | none [F30] | none [F30] |
+| R2 | `docs/features.md` | 2 [F12] | `docs/features.md cannot be read` [F12] | none [F30] | none [F30] |
+| R3 | `docs/backlog.md` | 2 [F12] | `docs/backlog.md NOT READ` [F12] | earlier [F30] | none [F30] |
+| R4 | `docs/asks/` | 2 [F7] | `docs/asks/ is missing` [F7] | earlier [F30] | none [F7] |
+| R5 | a remote `origin` | 2 [F7] | `git fetch origin exited 128` [F7] | earlier [F30] | none [F7] |
+| R6 | a logged-in `gh` (owner decision) | 2 [F8] | `gh pr list: exited` [F8] | earlier [F8][F29] | none [F7] |
+| R7 | a branch named `master` | 0 (cut 5) | none | new (cut 5) | new (cut 5) |
+| R8 | the ledger `.claude/inflight.jsonl` | 0 [F22] | none | new [F30] | new [F22] |
+| R9 | `docs/goal-tree-answers.json` | 0 [F22] | none | new [F30] | new [F22] |
+| R10 | a goal heading that is no node of the features file | 1 [F12] | `names no node of docs/features.md` [F12] | none [F30] | none [F30] |
+| R11 | a line in the threads file that is not a thread | 1 [F12] | `MALFORMED — line` [F12] | none [F30] | none [F30] |
+| R12 | a readable ledger line | 2 [F23] | `unreadable` and `NOT READ` [F23] | earlier [F23] | none [F23] |
 
 **Out of scope.** The goals page (question 3). The runner and the hooks (wave 6). The suites of the new
 components in a new project. Making `gh`, the remote or the ledger optional (owner decision). The `/agenda`
@@ -276,6 +302,8 @@ in this repository, W rows in a world, C rows in the clone of [F28].
 | F27 | W | Three shipped scripts call the asks reader | `grep -c "check-ask-store" scripts/*.py`, lines above zero | goal-tree.py 10, backlog_status.py 8, gen-work-lines.py 2; fixture_git.py 1, a comment |
 | F28 | C | In a clone of this repository the plain command refuses and names the runner; the runner builds the page under the scratch home; `--print` then prints the tree. The clone: `git clone` of a local bare repository whose `master` is `a236ae750`; `env -i` with a scratch `HOME` and `TMPDIR`, the stand-in of §1 first on `PATH`, no `EXPLAINER_SERVE_ROOT` | `python3 scripts/goal-tree.py`; `python3 scripts/regen-pages.py --page goal-tree`; `find <home> -newer <start>`; `grep -c` over the page for `href="/work-lines-archive` and `regen-pages`; `git status --short`; `python3 scripts/goal-tree.py --print`; `stat` of the real `~/explainers/goal-tree.html`, the main checkout's log and lock, before and after | exit 2 "CANNOT RUN — the served page <home>/explainers/goal-tree.html is built only from a fresh origin/master: run `python3 scripts/regen-pages.py --page goal-tree`"; exit 0: "serve copy moved to origin/master a236ae75076a", "snapshot logged", "goal tree page -> <home>/explainers/goal-tree.html", "WITHOUT the Ask tray", "goal-tree built from origin/master a236ae75076a"; newer than the start: `goal-tree.html` (156,833 bytes) and `goal-tree.fragment.html`; 1 and 1, the second in the line "python3 scripts/regen-pages.py --page goal-tree"; status empty, the clone's `.claude` gains the log and the lock, both ignored; a copy of the project (119 MB) under `<home>/.cache`; `--print` exit 0, "NEEDS YOU — nothing waits on you" and the tree; the stand-in was asked `pr list` twice and `repo view` once; the three real files unchanged |
 | F29 | C | After F28's snapshot, with a `gh` that exits 4, the page is written from that snapshot and says so. The state report prints both lines about the nightly run | `python3 scripts/goal-tree.py --out o.html` with a stand-in `gh` that exits 4; `grep` the page; `python3 scripts/session-state.py` with the stand-in of §1 | exit 2 "CANNOT RUN — the snapshot was NOT logged: gh: gh pr list: exited 4", "goal tree page -> o.html"; the page holds "The live read at 2026-12-29 03:31 could NOT run, so it was not logged … The tree below is the newest COMPLETE snapshot."; "SWEEP-RED ISSUES: CANNOT READ — gh exited 1", "FULL SWEEP: CANNOT VERIFY — gh exited 1" |
+| F30 | W | What each missing input leaves, with and without an earlier complete snapshot | for each of nine inputs, two new worlds; in the second, `gt --out first.html` first (exit 0); then take the input away and `gt --out x.html`; `grep` `x.html` for "could NOT run" and "newest COMPLETE snapshot". The nine: the threads file, the features file, the backlog file, `docs/asks/` moved away, `origin` renamed, a `gh` that exits 4, a heading `## GOAL nope`, a prose line under a goal, `not json` in the ledger. Then `gt --out` twice in a world with no ledger and no answers file | with none: no `x.html`, all nine. After a snapshot: `x.html` written and holding both phrases for the backlog file, `docs/asks/`, `origin`, the `gh` and the ledger line; no `x.html` for the threads file, the features file, the heading and the prose line. Codes and words as [F6][F7][F8][F12][F23]; no traceback. Twice: exit 0 both; the second page does not hold "could NOT run" |
+| F31 | W | In a world on `main`, closing a ledger entry cannot check its thread. `--print-out` is no flag of the goal tree | a world made with `git init -b main`; `run python3 scripts/session-state.py --add u1 "w" "d" --goal welcome-screen --thread "fix · backlog #1 · the first thread" --after none --done-when none`; `run python3 scripts/session-state.py --done u1`; the same two in a world on `master`; `gt --print-out` | `main`: "ledger: added u1"; "⚠ thread NOT CHECKED — origin/master:docs/goal-threads.md could not be read (exit 128: fatal: invalid object name 'origin/master'.)", "ledger: removed u1", exit 0. `master`: "ledger: added u1", "ledger: removed u1". `--print-out`: exit 2 "unrecognized arguments: --print-out". The page of the `master` world holds the word `master` once, "(master <sha>)" |
 
 **Closure, and cut C.** Wave 1's spec measured the original claim for cut C false and moved the cut here. It
 was two edges. The backlog edge is no longer an edge to cut: the backlog page has been in the subset since
@@ -297,8 +325,8 @@ tree's sources of what waits on the owner [F21]. No edge is cut in this draft; q
 - **Cut 5 is the widest.** `master` is on 89 lines of `goal-tree.py` and 18 of `session-state.py` above their
   suites; 37 and 6 of them hold `origin/master` [F19]. Some are words shown to a person and some are git
   arguments. The cut is argued at 2.0 hours on those counts, and no line has been changed to test that.
-- **A broken ledger line, or no login, still leaves a page** when an earlier snapshot exists. The page says it
-  is the older one: [F23] for the ledger line, and [F29] for the missing login, in a clone of this repository.
+- **Some refusals still leave a page** when an earlier complete snapshot exists, and the page says it is the older
+  one. Which ones is the column "after an earlier complete snapshot" of §2's table. It is not restated here.
 - **The priced range is wide** because wave 3's ratios are lower bounds and waves 1 and 2 are reconstructed.
 
 ## 5. Carried to the plan
