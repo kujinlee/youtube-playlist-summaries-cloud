@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 434 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 435 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -374,15 +374,21 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     return rc, text
 
 
-def _still_answers(port) -> bool:
-    """Whether `port` still answers once a server judged gone by `ps` has had 5 s to let go of it. On Linux a dying
-    process can lose its argv, which reads as "gone", before its sockets close (backlog #1064)."""
-    deadline = time.monotonic() + 5.0
-    while socket_answers(port):
+def _still_answers(port, wait_s=5.0) -> bool:
+    """Whether `port` is still held once a server judged gone by `ps` has had `wait_s` to let go of it. On Linux a
+    dying process can lose its argv, which reads as "gone", before its sockets close (backlog #1064). Only a REFUSED
+    connection says the port is free: a live listener that never accepts times out once its queue is full."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+        except ConnectionRefusedError:
+            return False
+        except OSError:
+            pass
         if time.monotonic() >= deadline:
             return True
         time.sleep(0.05)
-    return False
 
 
 def end_claimed(claim, port: int, root="") -> str:
@@ -10600,6 +10606,21 @@ def _claim_cases(case):
         case("step 6 / backlog #1064: a port that a claimed server lets go of a moment "
              "after it is gone is not said",
              let_go_late, (True, ""))
+
+        def never_accepts():
+            """A live listener with a queue of one that never accepts, then the same port once it is closed."""
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            try:
+                held = _still_answers(port, 1.5)
+            finally:
+                s.close()
+            return held, _still_answers(port, 1.5)
+        case("step 6 / backlog #1107: a port held by a listener that never accepts "
+             "is still held when its queue is full",
+             never_accepts, (True, False))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

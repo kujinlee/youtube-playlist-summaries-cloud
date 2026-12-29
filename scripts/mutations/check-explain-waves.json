@@ -4381,5 +4381,16 @@
       ]
     ],
     "expect": "step 6 / backlog #1064: a port that a claimed server lets go of a moment after it is gone is not said"
+  },
+  {
+    "name": "review r3 CL3-1 / #1107: any failed connection reads as a free port, so a listener that hangs with a full queue is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "timeout=0.5).close()\n        except ConnectionRefusedError:",
+        "timeout=0.5).close()\n        except OSError:"
+      ]
+    ],
+    "expect": "step 6 / backlog #1107: a port held by a listener that never accepts is still held when its queue is full"
   }
 ]
