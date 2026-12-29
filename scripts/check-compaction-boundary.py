@@ -22,9 +22,15 @@ THE DECISION, in this order (the first that applies wins):
                        MEASURED per model. So a W of 200k on such a model holds up to 300k, the owner's decision of 2026-11-06
                        (backlog #537); taking L from W alone gave 180k and held nothing. ⚠ The first offer comes BEFORE
                        W: at W 200k the main sessions' 682 auto compactions ran at 160,429-187,920 tokens (12-29).
-                       Any other id (older, undocumented, a cloud provider's spelling, `<synthetic>`, absent) keeps the
-                       older rule: the SMALLEST documented window that can hold W, 200k else 1M, which is early, never
-                       late (r1, Codex 2). `CLAUDE_CODE_DISABLE_1M_CONTEXT` makes L 200k for every model. The hook
+                       Any other id of that shape (`MODEL_RE`: older or undocumented) is 200k, so a model run at 1M
+                       with no `[1m]` in its id is compacted early. An id of another shape (a cloud provider's
+                       spelling, `<synthetic>`, absent) keeps the older rule: the SMALLEST documented window that can
+                       hold W, 200k else 1M; ⚠ at a W above 200k that is LATE if the model takes only 200k.
+                       A `/model` SWITCH after the last usage (`scan`) makes L 200k until the next assistant usage:
+                       the model called next is not the one named, and a cancelled `/model` errs early. ⚠ BOUND: a
+                       switch the transcript does not record, or records before the old model's last usage, is not
+                       seen. Built from recorded rows; NOT OBSERVED live.
+                       `CLAUDE_CODE_DISABLE_1M_CONTEXT` makes L 200k for every model. The hook
                        reads it from its OWN environment; that Claude Code passes it on to a hook is NOT MEASURED. Its
                        documented value is 1; anything but empty, 0, false, no or off counts as set (the early side).
                        A SUBAGENT's offer also keeps the older rule: its payload carries `agent_id` while
@@ -32,8 +38,8 @@ THE DECISION, in this order (the first that applies wins):
                        and signals read here are not its own. ⚠ BOUND: with a W whose older rule leaves headroom
                        (300k), a subagent's offer is still judged by its parent's size and signals, as before.
                        The margin also covers the tool results after the last usage, which `ctx` does not see.
-                       When that ceiling is not above W (r3 Codex 1: a W of 180k-200k under a 200k L, or 900k-1M, has no room
-                       under 90% of L), the hook NEVER defers: every auto compaction is allowed and the log says
+                       When that ceiling is not above W (r3 Codex 1: a W of 180k or more under a 200k L, or of 900k or more
+                       under a 1M L, has no room under 90% of L), the hook NEVER defers: every auto compaction is allowed and the log says
                        `ceiling_by: no-headroom`, so --summary's drop metric can exclude those rows. The ceiling is never
                        above 90% of L, whatever W is — flooring it at W (r2) put it at the hard limit.
     allow-idle         nothing has happened for >= 5 min — the newest assistant, user (tool results, prompts) or
@@ -100,7 +106,7 @@ snapshot directly. If this script dies, `.claude/hooks/compaction-boundary.sh` r
 
     python3 scripts/check-compaction-boundary.py --hook < payload.json   # what the PreCompact hook runs
     python3 scripts/check-compaction-boundary.py --summary               # verdict counts from the log
-    python3 scripts/check-compaction-boundary.py --self-test  # 115 cases
+    python3 scripts/check-compaction-boundary.py --self-test  # 120 cases
 
 EVERY FILE IS OPENED NON-BLOCKING AND MUST BE A REGULAR FILE: a FIFO at the transcript or the log hung `open()`
 past the hook's own bounds (r1 Codex 6), and the runner's timeout then allows the compaction with NO snapshot.
@@ -129,7 +135,7 @@ MAX_STDIN = 1_000_000
 STDIN_WAIT = 2.0
 SNAPSHOT_TIMEOUT = 15
 W_RANGE = (100_000, 1_000_000)
-CONTEXT_LIMITS = (200_000, 1_000_000)   # the documented windows; for an unknown model, the smallest that holds W
+CONTEXT_LIMITS = (200_000, 1_000_000)   # the documented windows; for an id that does not parse, the smallest that holds W
 NATIVE_1M_FROM = {"opus": (4, 7), "sonnet": (5, 0), "fable": (0, 0)}   # documented 2026-12-29: this version and later
 NATIVE_1M_ONLY = {("haiku", (5, 5))}                                   # documented for this version alone
 MODEL_RE = re.compile(r"claude-([a-z]+)-([0-9]{1,2})(?:-([0-9]{1,2}))?(?:-[0-9]{8})?")   # a date is never a minor
@@ -145,6 +151,7 @@ ENV_W = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 END_TYPES = ("idle_notification", "shutdown_response")
 
 NOTE_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+SWITCH_STARTS = ("<command-name>/model</command-name>", "<local-command-stdout>Set model to")   # the two rows of a switch
 TEAM_RE = re.compile(r'<teammate-message teammate_id="([^"]+)"[^>]*>(.*?)</teammate-message>', re.S)
 EXPIRES_RE = re.compile(r"expires in (\d+)m")
 # The explainer QUESTION WATCHER (explainer-delivery.md §5), judged by EXACT TEMPLATES (r2, backlog #537). It waits on
@@ -204,13 +211,14 @@ def _tag(block: str, name: str) -> str | None:
 def scan(lines: list[str]) -> dict:
     """Read transcript records IN ORDER into what the decision needs. PURE.
 
-    -> {"ctx", "model", "last_at", "malformed", "agents": {tool_use_id: state}, "monitors": {tool_use_id: state}}.
-    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`), `ctx` the last assistant usage. `malformed` counts records
+    -> {"ctx", "model", "switched", "last_at", "malformed", "agents": {tool_use_id: state}, "monitors": {tool_use_id: state}}.
+    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`), `ctx` the last assistant usage. `switched`: a user or system
+    row after that usage whose own text BEGINS as a `/model` switch does, so `model` is stale (#1118). `malformed` counts records
     that are not a JSON object — the caller fails open on any, since one may be the completion that clears a signal
     (r1 Codex 5; measured 0 in the coordinator's 74,195 lines, so this costs nothing in practice). `lines` holds whole
     records only: `read_tail` drops a cut first line. Completion evidence is read only from non-assistant records, so
     the model quoting a notification is not one."""
-    out = {"ctx": None, "model": None, "last_at": None, "malformed": 0, "agents": {}, "monitors": {}}
+    out = {"ctx": None, "model": None, "switched": False, "last_at": None, "malformed": 0, "agents": {}, "monitors": {}}
     agents, monitors = out["agents"], out["monitors"]
     for line in lines:
         if not line.strip():
@@ -229,12 +237,16 @@ def scan(lines: list[str]) -> dict:
             out["last_at"] = at
         m = d.get("message") if isinstance(d.get("message"), dict) else {}
         content = m.get("content")
+        own = d.get("content") if d.get("type") == "system" else content
+        if d.get("type") in ("user", "system") and isinstance(own, str) and own.startswith(SWITCH_STARTS):
+            out["switched"] = True
         if d.get("type") == "assistant":
             u = m.get("usage")
             if isinstance(u, dict):
                 out["ctx"] = sum(int(u.get(k) or 0) for k in
                                  ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
                 out["model"] = m.get("model") or out["model"]
+                out["switched"] = False
             for x in content if isinstance(content, list) else []:
                 if not (isinstance(x, dict) and x.get("type") == "tool_use"):
                     continue
@@ -358,8 +370,8 @@ def sentinel_armed(fields: dict, session: str | None) -> bool:
 
 
 def native_limit(model, no_1m: str | None) -> int | None:
-    """The context limit of `model`, or None when no document names it. PURE. `no_1m` is `ENV_NO_1M`'s value. Whole ids
-    only: a loose match that gave 1M to a 200k model would hold it past its hard limit."""
+    """The context limit of `model`: 1M when documented so, 200k for any other id `MODEL_RE` parses, None for an id it
+    cannot parse. PURE. `no_1m` is `ENV_NO_1M`'s value. Whole ids only: a loose match that gave 1M to a 200k model would hold it past its hard limit."""
     if (no_1m or "").strip().lower() not in ("", "0", "false", "no", "off"):
         return CONTEXT_LIMITS[0]
     if not isinstance(model, str):
@@ -371,7 +383,7 @@ def native_limit(model, no_1m: str | None) -> int | None:
         return None
     family, version = m.group(1), (int(m.group(2)), int(m.group(3) or 0))
     since = NATIVE_1M_FROM.get(family)
-    return CONTEXT_LIMITS[1] if (since and version >= since) or (family, version) in NATIVE_1M_ONLY else None
+    return CONTEXT_LIMITS[1] if (since and version >= since) or (family, version) in NATIVE_1M_ONLY else CONTEXT_LIMITS[0]
 
 
 def ceiling(w: int, native: int | None = None) -> tuple[int, int]:
@@ -506,6 +518,8 @@ def evaluate(payload_text: str, env: dict, home: Path, now: float) -> tuple[str,
         # a subagent's payload names its PARENT's transcript, so the model read there is not the one compacting
         subagent = bool(str(payload.get("agent_id") or "").strip())
         native = native_limit(None if subagent else scanned["model"], env.get(ENV_NO_1M))
+        if scanned["switched"] and not subagent:   # the model called next is not the one read
+            native = CONTEXT_LIMITS[0]
         top, limit = ceiling(w, native)
         rec.update(ctx=scanned["ctx"], w=w, ceiling=top, limit=limit,
                    ceiling_by=("no-headroom" if top <= w else "1.5W" if top == int(CEILING_FACTOR * w) else "limit"),
@@ -924,18 +938,20 @@ def _self_test_body() -> int:
     case("⭐ #1118: the documented 1M ids, a dated one and a [1m] suffix are 1M",
          lambda: [native_limit(m, None) for m in (
              "claude-opus-4-7", "claude-opus-5", "claude-opus-4-10", "claude-sonnet-5-6", "claude-fable-5-2",
-             "claude-haiku-5-5-20260901", "claude-sonnet-4-5[1m]")], [1_000_000] * 7)
+             "claude-haiku-5-5-20260901", "claude-sonnet-4-5[1m]", "claude-opus-4-6[1m]", "claude-sonnet-5",
+             "claude-fable-5")], [1_000_000] * 10)
     case("⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match",
          lambda: [native_limit(m, None) for m in (
              "claude-opus-4-6", "claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-sonnet-4-5-20250929",
-             "claude-3-7-sonnet-20250219", "claude-haiku-4-5", "claude-haiku-5-4", "claude-haiku-5-6",
-             "claude-opus-5-6-preview", "my-claude-opus-5-6", "claude-opus-5-6\n", "claude-nova-5-1", "gpt-5[1m]",
-             "claude-opus-5-6[1m]x", "<synthetic>", "", None, 5)], [None] * 18)
+             "claude-sonnet-4-6", "claude-haiku-4-5", "claude-haiku-5-4", "claude-haiku-5-6", "claude-nova-5-1",
+             "claude-3-7-sonnet-20250219", "claude-opus-5-6-preview", "my-claude-opus-5-6", "claude-opus-5-6\n",
+             "gpt-5[1m]", "claude-opus-5-6[1m]x", "claude-Opus 5.6[1m]", "<synthetic>", "", None, 5)],
+         [200_000] * 9 + [None] * 11)
     case("⭐ #1118: CLAUDE_CODE_DISABLE_1M_CONTEXT makes every model 200k, whatever W; unset, empty or a false value does not",
          lambda: ([native_limit(m, v) for m in ("claude-opus-5-6", "claude-opus-5-6[1m]", "m1", None) for v in ("1", "TRUE")],
-                  [native_limit("claude-opus-5-6", v) for v in (None, "", "0", "false", " Off ")],
+                  [native_limit("claude-opus-5-6", v) for v in (None, "", "0", "false", "no", " Off ")],
                   ceiling(300_000, native_limit("claude-opus-5-6", "1"))),
-         ([200_000] * 8, [1_000_000] * 5, (180_000, 200_000)))
+         ([200_000] * 8, [1_000_000] * 6, (180_000, 200_000)))
 
     case("⭐ #1118: decide judges by the model's own limit: at W 200k and 299,999 a 1M model holds, a 200k one does not",
          lambda: [decide("auto", 200_000, 299_999, T0, T0 + 1, ["agent"], n) for n in (1_000_000, 200_000, None)],
@@ -1153,14 +1169,14 @@ def _self_test_body() -> int:
     case("main --hook: reads the payload from stdin, prints the BLOCK decision, exits 0",
          (rc, decision(printed)), (0, "block"))
 
-    def offers(rows, env=None, **extra):
-        """Each (model, ctx) offered at W 200k with an agent running, through main(): stdin, a transcript file and the
-        scratch HOME's settings. -> [(rc, the decision or the snapshot's word, verdict, ceiling, ceiling_by)]."""
+    def offers(rows, env=None, w=200_000, after=(), **extra):
+        """Each (model, ctx) offered at W with an agent running, through main(): stdin, a transcript file (that row,
+        then the lines of `after`) and the scratch HOME's settings. -> [(rc, the decision or the snapshot's word, verdict, ceiling, ceiling_by)]."""
         got = []
         for model, ctx in rows:
-            d, payload, snap = world([asst(T0, ctx, model=model, uses=[A])], settings=None, armed=False)
+            d, payload, snap = world([asst(T0, ctx, model=model, uses=[A]), *after], settings=None, armed=False)
             (d / "home/.claude").mkdir(parents=True)
-            (d / "home/.claude/settings.json").write_text('{"autoCompactWindow": 200000}')
+            (d / "home/.claude/settings.json").write_text(json.dumps({"autoCompactWindow": w}))
             rc, out = _drive_main(json.dumps({**json.loads(payload), **extra}),
                                   {"CLAUDE_PROJECT_DIR": str(d), "HOME": str(d / "home"), **(env or {})}, T0 + 30, snap)
             rec = json.loads((d / ".claude" / LOG_NAME).read_text())
@@ -1175,8 +1191,32 @@ def _self_test_body() -> int:
     case("⭐ #1118 main --hook: CLAUDE_CODE_DISABLE_1M_CONTEXT in the hook's environment holds nothing on a 1M model",
          lambda: offers([("claude-opus-5-6", 199_000)], env={ENV_NO_1M: "1"}), [NO_ROOM])
     case("⭐ #1118 main --hook: a SUBAGENT's offer (agent_id) is not judged by its parent's model; a blank agent_id is the main agent",
-         lambda: offers([("claude-opus-5-6", 199_000)], agent_id="aq1") + offers([("claude-opus-5-6", 199_000)], agent_id=" "),
-         [NO_ROOM, HELD])
+         lambda: offers([("claude-opus-5-6", 199_000)], agent_id="aq1") + offers([("claude-opus-5-6", 199_000)], agent_id=" ")
+         + offers([("claude-opus-5-6", 199_000)], agent_type="builder"), [NO_ROOM, HELD, HELD])
+    HELD_450 = (0, "block", "block-agent", 450_000, "1.5W")
+    case("⭐ #1118 main --hook: W 300k — a 200k model is never held; a 1M model, and an id no rule can parse, are held to 450k",
+         lambda: offers([("claude-haiku-4-5-20251001", 199_000), ("claude-opus-4-6", 199_000), ("claude-opus-5-6", 199_000),
+                         ("m1", 199_000)], w=300_000), [NO_ROOM, NO_ROOM, HELD_450, HELD_450])
+    CMD = "<command-name>/model</command-name>\n            <command-message>model</command-message>"
+    SET = "<local-command-stdout>Set model to `Haiku 4.5` and saved as your default for new sessions</local-command-stdout>"
+    SAID = note(T0 + 20, "go on")
+    BIG = [("claude-opus-5-6", 250_000)]
+
+    def system(text):
+        return json.dumps({"type": "system", "subtype": "local_command", "timestamp": stamp(T0 + 5), "content": text})
+    case("⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row",
+         lambda: [offers(BIG, after=[*rows, SAID])[0] for rows in (
+             [note(T0 + 5, CMD), note(T0 + 5, SET)], [note(T0 + 5, CMD)], [note(T0 + 5, SET)], [system(SET)])], [NO_ROOM] * 4)
+    case("⭐ #1118 main --hook: an assistant row after the switch ends it: a 1M model is held again, a 200k one is not",
+         lambda: [offers(BIG, after=[note(T0 + 5, CMD), note(T0 + 5, SET), SAID, asst(T0 + 25, 250_000, model=m)])[0]
+                  for m in ("claude-fable-5-2", "claude-haiku-4-5")], [HELD, NO_ROOM])
+    case("⭐ #1118 main --hook: text that only CONTAINS a switch is none — a tool result, a quotation, a sidechain row",
+         lambda: [offers(BIG, after=[row, SAID])[0] for row in (
+             result(T0 + 5, "tB", CMD), result(T0 + 5, "tB", SET), note(T0 + 5, f"the log says {CMD} and {SET}"),
+             json.dumps({**json.loads(note(T0 + 5, SET)), "isSidechain": True}))], [HELD] * 4)
+    case("⭐ #1118 main --hook: a switch in the PARENT's transcript does not change a subagent's offer (W 300k)",
+         lambda: offers(BIG, w=300_000, after=[note(T0 + 5, SET), SAID], agent_id="aq1")
+         + offers(BIG, w=300_000, after=[note(T0 + 5, SET), SAID]), [HELD_450, NO_ROOM])
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1

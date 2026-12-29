@@ -1014,12 +1014,12 @@
     ]
   },
   {
-    "name": "Sonnet 4.5 is taken for a native 1M model",
+    "name": "Sonnet 4.6 is taken for a native 1M model",
     "file": "scripts/check-compaction-boundary.py",
     "edits": [
       [
         "\"sonnet\": (5, 0)",
-        "\"sonnet\": (4, 5)"
+        "\"sonnet\": (4, 6)"
       ]
     ],
     "expect": [
@@ -1089,6 +1089,97 @@
     ],
     "expect": [
       "⭐ #1118: the documented 1M ids, a dated one and a [1m] suffix are 1M"
+    ]
+  },
+  {
+    "name": "the CALL SITE is severed: a model switch is noted and not passed on",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "if scanned[\"switched\"] and not subagent:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
+    ]
+  },
+  {
+    "name": "a switch in the parent's transcript judges a subagent's offer",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        " and not subagent:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a switch in the PARENT's transcript does not change a subagent's offer (W 300k)"
+    ]
+  },
+  {
+    "name": "an assistant usage does not end a model switch",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "                out[\"switched\"] = False\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: an assistant row after the switch ends it: a 1M model is held again, a 200k one is not"
+    ]
+  },
+  {
+    "name": "a row that only contains a switch counts as one",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "own.startswith(SWITCH_STARTS)",
+        "any(t in own for t in SWITCH_STARTS)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: text that only CONTAINS a switch is none — a tool result, a quotation, a sidechain row"
+    ]
+  },
+  {
+    "name": "only the command row of a switch is read",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "(\"<command-name>/model</command-name>\", \"<local-command-stdout>Set model to\")",
+        "(\"<command-name>/model</command-name>\",)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
+    ]
+  },
+  {
+    "name": "a system row's switch is not read",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "in (\"user\", \"system\") and isinstance(own",
+        "in (\"user\",) and isinstance(own"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
+    ]
+  },
+  {
+    "name": "a known 200k model is given the guess from the setting",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "in NATIVE_1M_ONLY else CONTEXT_LIMITS[0]",
+        "in NATIVE_1M_ONLY else None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: W 300k — a 200k model is never held; a 1M model, and an id no rule can parse, are held to 450k"
     ]
   }
 ]
