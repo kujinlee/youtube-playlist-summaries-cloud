@@ -762,3 +762,4 @@
 {"subject": "small-join", "unit": "the join of six small fixes after round 1: one line of the hook's advice, one sentence of a row", "route": "accrete", "rounds_so_far": 1, "prediction": "Written 12-28 before the fold and round 2 (Codex alone). Bet: no finding above Minor."}
 {"subject": "compact-warn", "unit": "scripts/compaction-state.py", "route": "accrete", "rounds_so_far": 1, "prediction": "each fix is one function; round 2 finds no Major in the marks or in the launcher"}
 {"subject": "compact-warn", "unit": "scripts/compaction-state.py", "route": "redesign", "rounds_so_far": 2, "prediction": "with one file for each mark there is no replace and no give-back, so round 3 finds no race between cleanup and owner"}
+{"subject": "compact-warn", "unit": "scripts/compaction-state.py", "route": "redesign", "rounds_so_far": 3, "prediction": "with 'at least once' as the stated rule and no exclusive take, round 4 finds no fault in which call takes a mark"}
