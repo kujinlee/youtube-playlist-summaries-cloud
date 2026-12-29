@@ -555,8 +555,8 @@ per question. **It is OFF unless someone starts it**, and with it off everything
   the claim both may answer it.
 - **It answers; it never acts.** The run's only tool is Read. It may read the served folder and a clean copy of the
   commit, made for that question and then removed. So it does not see an uncommitted change or a file git does not
-  track, unless the file is in the served folder. Not in the copy: links, submodules, `.claude` but for
-  `inflight.jsonl`, and the names `.env*`, `*.pem`, `*.key`, `.git`, `.serve.*`, `.temp` and `.remember`; those names
+  track, unless the file is in the served folder or is `.claude/inflight.jsonl`; both are read as they are on disk, and
+  the stamp under the answer says so. Not in the copy: links, submodules, the rest of `.claude`, and the names `.env*`, `*.pem`, `*.key`, `.git`, `.serve.*`, `.temp` and `.remember`; those names
   are refused in the served folder too. When the copy cannot be made there is no run, and the page says why. The
   script, not the model, writes the escaped answer into the fragment and recomposes the page. An instruction or a
   decision is passed to the inbox, and the page says it was passed on and not acted on.
