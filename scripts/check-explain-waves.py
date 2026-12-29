@@ -10586,8 +10586,8 @@ def _claim_cases(case):
              ("", True, True, ("", True)))
 
         def let_go_late():
-            """A claim whose server is gone, and its port held 0.4 s longer: what the teardown says, and whether the
-            port did answer when it began."""
+            """A claim whose server is gone, and its port let go only once it has been looked at: the first look is
+            what closes it, so no clock decides. (It was looked at while held, what the teardown says.)"""
             claim = d / "gone.claim"
             p = subprocess.Popen([sys.executable, "-c", ""])
             p.wait()
@@ -10595,14 +10595,20 @@ def _claim_cases(case):
             s = socket.socket()
             s.bind(("127.0.0.1", 0))
             s.listen()
-            port = s.getsockname()[1]
-            held = socket_answers(port)
-            timer = threading.Timer(0.4, s.close)
-            timer.start()
+            port, looked = s.getsockname()[1], threading.Event()
+
+            def let_go():
+                s.accept()[0].close()       # returns once a look has connected: the port answered it
+                looked.set()
+                s.close()
+            closer = threading.Thread(target=let_go)
+            closer.start()
             try:
-                return held, end_claimed(claim, port)
+                said = end_claimed(claim, port)
+                return looked.is_set(), said
             finally:
-                timer.join()
+                socket_answers(port)        # a teardown that never looked: let the closer go
+                closer.join()
         case("step 6 / backlog #1064: a port that a claimed server lets go of a moment "
              "after it is gone is not said",
              let_go_late, (True, ""))
