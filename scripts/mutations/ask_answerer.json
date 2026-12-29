@@ -1521,8 +1521,8 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "clean(stderr.strip() or stdout.strip())[:300]",
-        "clean((stderr.strip() or stdout.strip())[:300])"
+        "said = clean(stderr.strip() or stdout.strip())[:300]",
+        "said = clean((stderr.strip() or stdout.strip())[:300])"
       ]
     ],
     "expect": "backlog #1116 K13: no result: the copy's path is taken out before the reason is cut, so no part of it stays"
