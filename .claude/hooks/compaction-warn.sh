@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PostToolUse and PostToolUseFailure, every tool: tell the agent ONCE that an automatic compaction of its context has
+# PostToolUse and PostToolUseFailure, every tool: tell the agent that an automatic compaction of its context has
 # begun, so it can update the handoff file before the switch (backlog #1106). `compaction-state.py --snapshot` leaves the
 # mark, in `.remember/compaction/.marks/` of the MAIN checkout; `--warn` tells its owner and removes it.
 #

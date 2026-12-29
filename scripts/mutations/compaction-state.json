@@ -1603,8 +1603,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    set_aside(dfd)\n    write_in(dfd, \"snapshot.md\", text)",
-        "    write_in(dfd, \"snapshot.md\", text)"
+        "    set_aside(dfd)\n    vouched =",
+        "    vouched ="
       ]
     ],
     "expect": [
@@ -1686,7 +1686,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1106 r2: of two calls of one agent at once exactly ONE tells, and the mark the other took is no failure"
+      "⭐ #1106 r2: a second call of one agent that runs between two steps of the first: ONE tells, and the mark the other took is no failure"
     ]
   },
   {
@@ -1707,8 +1707,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    except (ValueError, AttributeError):\n        return None\n    return at if",
-        "    except (ValueError, AttributeError):\n        return now\n    return at if"
+        "deep nesting\n        return None\n",
+        "deep nesting\n        return now\n"
       ]
     ],
     "expect": [
@@ -1739,19 +1739,6 @@
     ],
     "expect": [
       "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
-    ]
-  },
-  {
-    "name": "#1106 r1: a compaction that leaves its mark removes no dead one",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "        remove_marks(dfd, now)   # here too",
-        "        pass   # here too"
-      ]
-    ],
-    "expect": [
-      "#1106 r1: a compaction that leaves its own mark removes the dead ones, so they do not wait for a call that starts Python; another project's marks are not its own to remove"
     ]
   },
   {
@@ -1816,7 +1803,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1106 r2: of two calls of one agent at once exactly ONE tells, and the mark the other took is no failure"
+      "⭐ #1106 r2: a second call of one agent that runs between two steps of the first: ONE tells, and the mark the other took is no failure"
     ]
   },
   {
@@ -1829,7 +1816,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's, one of the older form too, and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
+      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
     ]
   },
   {
@@ -1842,7 +1829,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's, one of the older form too, and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
+      "⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's and tells once, with the time of the newest; the marks of a subagent and of a session whose id begins the same stay"
     ]
   },
   {
@@ -1882,6 +1869,45 @@
     ],
     "expect": [
       "#1106 r2: a mark that cannot be removed does not keep the next one from being told; marks that cannot be listed are said, and that is no crash"
+    ]
+  },
+  {
+    "name": "#1105 r3: a capture that began earlier replaces the newer whole one",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return False\n    write_in(dfd, \"snapshot.md\", text)",
+        "        pass\n    write_in(dfd, \"snapshot.md\", text)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r3: of two whole captures at once, the one that began LATER is shown as the newest though the other ends last, whose hook does not say it was written; one that failed gives way to the other's whole one"
+    ]
+  },
+  {
+    "name": "#1105 r3: a capture that was dropped is said to be written",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{'written to' if written else",
+        "{'written to' if True else"
+      ]
+    ],
+    "expect": [
+      "⭐ #1105 r3: of two whole captures at once, the one that began LATER is shown as the newest though the other ends last, whose hook does not say it was written; one that failed gives way to the other's whole one"
+    ]
+  },
+  {
+    "name": "#1106 r3: a mark with a huge number or deep nesting stops every hook",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "(ValueError, AttributeError, OverflowError, RecursionError)",
+        "(ValueError, AttributeError)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
     ]
   }
 ]

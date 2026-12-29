@@ -72,7 +72,10 @@ a restore reads, a WHOLE text under that name is copied to `whole.md` (`set_asid
   - `whole.md` is never matched to the receipt. It is judged by its own keys line: whole, this session, and its OWN age, 0 to
     under STALE_AFTER (30 minutes). The receipt's time is never lent to it;
   - it is shown only under a heading that gives its time and the later capture's, below the reason that one is not shown.
-  ⚠ BOUND: two hooks of one agent at once can still lose a whole capture written between the other's copy and its write.
+Of two overlapping hooks of one agent, a whole capture of the one that began later is not replaced by the other's (`put_snapshot`).
+  ⚠ BOUND: no lock is taken, so two overlapping hooks can still lose a whole capture, the newest included, that one writes between
+the other's last look at `snapshot.md` and its write, a few file operations. With THREE, the receipt vouches for the last only: if
+that one leaves no whole capture, the older of the other two can replace the newer.
 
 THE MARK (backlog #1106). PreCompact fires when the summary starts being PREPARED; on 12-28 the switch came 1 to 17 minutes
 later, and the agent worked on without knowing. So `--snapshot` with trigger `auto` (which runs only when
@@ -81,11 +84,13 @@ before the capture, and a mark that cannot be written is said in the snapshot. E
 another, and whoever removes one removes the very file it read, so a mark left meanwhile stays and is told next. The agent's
 next tool call removes all of its own marks and tells once, as `additionalContext`, with the time of the newest it removed.
 A restore removes its own agent's marks: every one it finds, for the compactions they announced are over. A mark STALE_AFTER
-old, dated in the future (over CLOCK_SLACK) or unreadable is removed by the next call that starts Python: an agent's own mark, a
-restore, or a later automatic compaction. One of the older form, with no `+<random>`, is read and removed like any other.
-  ⚠ BOUNDS: an agent that makes no tool call before the switch is not told. Of two calls of one agent at once, the one whose
-unlink succeeds tells; if two marks lay there, each call can take one, and both tell. A process killed between unlink and answer
-loses that one warning. The hook starts Python for a mark unless it can PROVE it is another agent's (its ids are not in the
+old, dated in the future (over CLOCK_SLACK) or unreadable is removed by the next call that starts Python: an agent's own mark or
+a restore.
+  ⚠ BOUNDS: an agent that makes no tool call before the switch is not told. Calls of one agent that OVERLAP tell AT LEAST once,
+and each of them can tell: each can take one of two marks, and on APFS two unlinks of one mark can both succeed (measured 12-28:
+2838 of 3000 on macOS, 0 of 3000 on Linux). A second telling costs a few lines of context; an exclusive take was tried twice
+and each time lost a mark (review rounds 1 and 2), so none is made. A process killed between unlink and answer loses that one
+warning. The hook starts Python for a mark unless it can PROVE it is another agent's (its ids are not in the
 payload), so the main agent's mark starts it for that session's subagents too, for at most 30 minutes. A payload over MAX_STDIN
 (a huge tool result), or one the hook cannot read in 2 s, is not read, so the mark waits for the next call.
 
@@ -716,11 +721,18 @@ def set_aside(dfd: int) -> None:
         write_in(dfd, "whole.md", old)
 
 
-def put_snapshot(dfd: int, text: str) -> None:
+def put_snapshot(dfd: int, text: str) -> bool:
     """The ONE writer of `snapshot.md`: what it replaces is set aside first. An overlapping hook of the same agent may have
-    put a whole capture there since this hook began (review round 1 of `compact-warn`)."""
+    put a whole capture there since this hook began. If that hook began LATER (the receipt is its), its capture stays and
+    `text` is dropped. Whether `text` was written."""
     set_aside(dfd)
+    vouched = (parse_receipt(*read_in(dfd, "receipt.json"))[0] or {}).get("nonce")
+    held = _keys(read_in(dfd, "snapshot.md")[0] or "") or {}
+    mine = (_keys(text) or {}).get("nonce")
+    if mine and held.get("whole") is True and held.get("nonce") == vouched != mine:
+        return False
     write_in(dfd, "snapshot.md", text)
+    return True
 
 
 def new_receipt(dfd: int, session_id: str, now: float, agent: str | None = None) -> dict:
@@ -745,7 +757,6 @@ def leave_mark(home: Path, session_id: str, agent: str | None, now: float) -> st
         return why
     try:
         write_in(dfd, f"{mark_owner(session_id, agent)}{OWNER_END}{os.urandom(8).hex()}", json.dumps({"epoch": now}) + "\n")
-        remove_marks(dfd, now)   # here too: the shell filter starts no Python for a mark that is another agent's
     except OSError as exc:
         return f"the mark cannot be written ({exc.strerror or exc})"
     finally:
@@ -757,9 +768,9 @@ def live_since(dfd: int, name: str, now: float) -> float | None:
     """The time a mark gives, or None when it is not live: STALE_AFTER old, dated over CLOCK_SLACK ahead, or unreadable."""
     try:
         at = json.loads(read_in(dfd, name)[0] or "").get("epoch")
-    except (ValueError, AttributeError):
+        return at if isinstance(at, (int, float)) and -CLOCK_SLACK <= now - at < STALE_AFTER else None
+    except (ValueError, AttributeError, OverflowError, RecursionError):   # the last two: a huge number, deep nesting
         return None
-    return at if isinstance(at, (int, float)) and -CLOCK_SLACK <= now - at < STALE_AFTER else None
 
 
 def remove_marks(dfd: int, now: float, mine: str | None = None) -> tuple[float | None, str | None]:
@@ -811,7 +822,7 @@ def warning(home: Path, agent: str | None, began: float, event) -> str:
             f"Now, before other work, update the handoff file {handoff}: what is in flight, what was decided, what is next.")
     text = (f"COMPACTION HAS BEGUN: an automatic compaction of your context is being prepared since "
             f"{time.strftime('%H:%M', time.localtime(began))}. The switch to its summary may come within minutes, with no "
-            f"further notice, and what you do from here on may be missing from it. {todo} This is said once.")
+            f"further notice, and what you do from here on may be missing from it. {todo}")
     name = event if event in ("PostToolUse", "PostToolUseFailure") else "PostToolUse"
     return json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}, ensure_ascii=False)
 
@@ -1234,8 +1245,9 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, stdin_text: str 
         if lost:
             notes.append(f"⚠ the session's checkout: {NC} — this describes {root}: {clean(lost, 200)}")
         title, _, rest = text.partition("\n")
-        put_snapshot(dfd, "\n".join([title, *notes, rest]))
-        print(f"compaction-state: snapshot written to {session_dir(home, sid).joinpath(*agent_parts(agent), 'snapshot.md')}")
+        written = put_snapshot(dfd, "\n".join([title, *notes, rest]))
+        print(f"compaction-state: snapshot {'written to' if written else 'NOT written: a later whole capture is already in'} "
+              f"{session_dir(home, sid).joinpath(*agent_parts(agent), 'snapshot.md')}")
     except Exception as exc:  # noqa: BLE001 — a hook mode never fails the session; the failure is IN the text
         why = f"{exc.__class__.__name__}: {clean(exc, 200)}"
         print(f"compaction-state: {NC} — CANNOT RUN — {why}", file=sys.stderr if args.warn else sys.stdout)
@@ -2786,20 +2798,23 @@ def _self_test_body() -> int:
             got_there = stepped(n, second_call, lambda: outs.append(hook2("--warn", one, "S-both", 20001.0)))
             return sum(bool(o_[0]) for o_ in outs), "".join(o_[1] for o_ in outs), left_marks(), got_there
         at_once = each_step(both_call)
-        case("⭐ #1106 r2: of two calls of one agent at once exactly ONE tells, and the mark the other took is no failure",
+        case("⭐ #1106 r2: a second call of one agent that runs between two steps of the first: ONE tells, and the mark the other "
+             "took is no failure",
              (len(at_once) > 1, [x for x in at_once if x != (1, "", [])]), (True, []))
         clear_marks()
         for at_, whose in ((20000.0, ("S-two", None)), (20120.0, ("S-two", None)), (20060.0, ("S-two", None)),
                            (20300.0, ("S-two", "aq1")), (20300.0, ("S-two-b", None))):
             leave_mark(one, *whose, at_)
-        (marks / "S-two").write_text(json.dumps({"epoch": 20030.0}))   # the older form: one name for each agent
+        elsewhere = root / "other-project"
+        elsewhere.mkdir()
+        leave_mark(elsewhere, "S-two", "aq1", 20300.0)   # another project's: were it here, it would be counted below
         (marks / "S-gone").write_text(json.dumps({"epoch": 20300.0 - STALE_AFTER}))
         before_two = left_marks()
         two = [told(hook("--warn", one, "S-two", 20300.0 + k)) for k in (0, 1)]
-        case("⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's, one of the older form too, and tells once, "
+        case("⭐ #1106 r2: each mark is a file of its own; one call takes ALL of its agent's and tells once, "
              "with the time of the newest; the marks of a subagent and of a session whose id begins the same stay",
              (before_two, f"since {time.strftime('%H:%M', time.localtime(20120.0))}" in (two[0] or ("", ""))[1], two[1], left_marks()),
-             (["S-gone"] + ["S-two"] * 4 + ["S-two-b", "S-two.aq1"], True, None, ["S-two-b", "S-two.aq1"]))
+             (["S-gone"] + ["S-two"] * 3 + ["S-two-b", "S-two.aq1"], True, None, ["S-two-b", "S-two.aq1"]))
         clear_marks()
         leave_mark(one, "S-two", None, 20000.0)
         (marks / "A-folder").mkdir()   # listed first below, and `unlink` refuses it
@@ -2826,7 +2841,8 @@ def _self_test_body() -> int:
              (["S-late"], True))
         clear_marks()
         (marks / "S-future").write_text(json.dumps({"epoch": 20100.0}))
-        (marks / "S-empty").write_text("")
+        for n, bad in (("S-empty", ""), ("S-huge", '{"epoch": 1' + "0" * 400 + "}"), ("S-nested", "[" * 200000)):
+            (marks / n).write_text(bad)
         for n, t in ((".S-tmp.1.ab", 20000.0), (".S-tmp.2.cd", 20000.0 - STALE_AFTER)):
             (marks / n).write_text("half")
             os.utime(marks / n, (t, t))
@@ -2834,15 +2850,6 @@ def _self_test_body() -> int:
         case("⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file "
              "STALE_AFTER old; a young temporary file is another hook's and stays", (by_other_agent, left_marks()),
              (None, [".S-tmp.1.ab"]))
-        clear_marks()
-        leave_mark(one, "S-dead", "a1", 20000.0)
-        elsewhere = root / "other-project"
-        elsewhere.mkdir()
-        leave_mark(elsewhere, "S-dead", "a1", 20000.0)
-        hook("--snapshot", one, "S-next", fresh, child=dies, trigger="auto")
-        case("#1106 r1: a compaction that leaves its own mark removes the dead ones, so they do not wait for a call that starts "
-             "Python; another project's marks are not its own to remove",
-             (left_marks(), len(os.listdir(elsewhere / marks.relative_to(one)))), (["S-next"], 1))
         clear_marks()
         hook("--snapshot", one, "S-stuck", 20000.0, trigger="auto")
         os.chmod(marks, 0o500)
@@ -2887,27 +2894,34 @@ def _self_test_body() -> int:
         case("⭐ #1105 r1: a hook killed before ANY of its steps leaves the earlier whole capture where the restore finds it",
              (lost_at, 6 < n < 60), ([], True))
 
-        def overlap(sid_, meanwhile):
-            """The restore's text after a capture that fails, while `meanwhile` happens during its run."""
+        def overlap(sid_, meanwhile, fails=True):
+            """(the restore's text, what the hook said) for a capture that `fails` or not, while `meanwhile` happens during it."""
             real = globals()["run_capture"]
 
-            def failing(cmd, timeout):
+            def during(cmd, timeout):
                 globals()["run_capture"] = real
                 meanwhile()
-                return None, "died"
-            globals()["run_capture"] = failing
+                return (None, "died") if fails else real(cmd, timeout)
+            globals()["run_capture"] = during
             try:
-                hook("--snapshot", one, sid_, 20100.0, trigger="auto")
+                said_ = hook("--snapshot", one, sid_, 20100.0, trigger="auto")
             finally:
                 globals()["run_capture"] = real
-            return hook("--print", one, sid_, 20110.0)
+            return hook("--print", one, sid_, 20110.0), said_
         hook("--snapshot", one, "S-over2", 20000.0, trigger="manual")
         first_done = snap_of("S-over2")
         (one / SESSIONS_REL / "S-over2" / "snapshot.md").unlink()
         overs = [overlap("S-over1", lambda: hook("--snapshot", one, "S-over1", 20101.0, trigger="manual")),
                  overlap("S-over2", lambda: (one / SESSIONS_REL / "S-over2" / "snapshot.md").write_text(first_done))]
         case("⭐ #1105 r1: of two captures at once, the one that FAILS last does not destroy the whole one the other wrote, "
-             "whichever began first", ["trigger manual" in o for o in overs], [True, True])
+             "whichever began first", ["trigger manual" in o for o, _ in overs], [True, True])
+        newer_whole, newer_failed = (
+            overlap(s_, lambda: hook("--snapshot", one, s_, 20101.0, trigger="manual", child=c_), fails=False)
+            for s_, c_ in (("S-over3", None), ("S-over4", dies)))
+        case("⭐ #1105 r3: of two whole captures at once, the one that began LATER is shown as the newest though the other ends last, "
+             "whose hook does not say it was written; one that failed gives way to the other's whole one",
+             [("trigger manual" in o, "trigger auto" in o, "EARLIER WHOLE" in o, "snapshot written to" in s_)
+              for o, s_ in (newer_whole, newer_failed)], [(True, False, False, False), (False, True, True, True)])
 
         def no_receipt(real, dfd_, name, text_):
             if name == "receipt.json":
