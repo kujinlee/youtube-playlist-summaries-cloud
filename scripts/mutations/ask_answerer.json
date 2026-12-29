@@ -253,17 +253,6 @@
     "expect": "an instruction is NOT acted on: the page says passed on, and it lands in the inbox once"
   },
   {
-    "name": "the run works in the repository's checkout, where every file is readable, not in the served folder",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "cwd=root.resolve(), reads=",
-        "cwd=deps.repo, reads="
-      ]
-    ],
-    "expect": "the run works in the served folder, by its real path, and is allowed the repository's own list and no more"
-  },
-  {
     "name": "a refused read is not said on the page",
     "file": "scripts/ask_answerer.py",
     "edits": [
@@ -811,7 +800,10 @@
         "\""
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": [
+      "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more",
+      "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is"
+    ]
   },
   {
     "name": "backlog #1116: certificates are no longer refused",
@@ -822,7 +814,10 @@
         "\""
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": [
+      "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more",
+      "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is"
+    ]
   },
   {
     "name": "backlog #1116: keys are no longer refused",
@@ -833,7 +828,7 @@
         "\""
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more"
   },
   {
     "name": "backlog #1116: git's own folder are no longer refused",
@@ -844,7 +839,7 @@
         "\""
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more"
   },
   {
     "name": "backlog #1116: the server's token are no longer refused",
@@ -855,7 +850,7 @@
         "\".temp"
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more"
   },
   {
     "name": "backlog #1116: the Supabase CLI's state is no longer refused",
@@ -866,7 +861,11 @@
         ""
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": [
+      "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more",
+      "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is",
+      "backlog #1116: a temporary folder named .temp, which a read rule would take for something else: no run is started"
+    ]
   },
   {
     "name": "backlog #1116: the refusals hold at the top only, not at any depth",
@@ -877,51 +876,7 @@
         "f\"Read(//{name})\""
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
-  },
-  {
-    "name": "backlog #1116: all of .claude is readable",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "[], {\".claude\"}\n",
-        "[], set()\n"
-      ]
-    ],
-    "expect": "backlog #1116: the run may read the top of HEAD and the in-flight ledger, never the rest of .claude"
-  },
-  {
-    "name": "backlog #1116: a name that is a pattern is allowed",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        " and _LITERAL.fullmatch(name)]",
-        "]"
-      ]
-    ],
-    "expect": "backlog #1116: the run may read the top of HEAD and the in-flight ledger, never the rest of .claude"
-  },
-  {
-    "name": "backlog #1116: the run is not given the repository's list",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "reads=readable(facts, str(root.resolve())))",
-        "reads=Reads((), readable(facts, str(root.resolve())).deny))"
-      ]
-    ],
-    "expect": "the run works in the served folder, by its real path, and is allowed the repository's own list and no more"
-  },
-  {
-    "name": "backlog #1116: a symbolic link at the top of the repository is allowed",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        " if not kind.startswith(\"120000\")]",
-        "]"
-      ]
-    ],
-    "expect": "backlog #1116: the facts list the top of HEAD, each name unchanged: no untracked file, no symbolic link"
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more"
   },
   {
     "name": "backlog #1116: the page is named through the served folder's symbolic link",
@@ -943,7 +898,7 @@
         "{\"permissions\""
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more"
   },
   {
     "name": "backlog #1116: the notes and logs of working sessions are no longer refused",
@@ -954,274 +909,510 @@
         ")"
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow the clean copy and no more"
   },
   {
-    "name": "backlog #1116: the list of refused paths does not reach the rules",
+    "name": "backlog #1116: a GIT_ variable of the caller reaches git",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "for path in reads.deny]",
-        "for path in ()]"
+        "if not name.startswith(\"GIT_\")}",
+        "}"
       ]
     ],
-    "expect": "backlog #1116: the run's rules refuse each secret file name at any depth, and allow only what they are given"
+    "expect": [
+      "backlog #1116 K3: GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE of the caller change neither the commit nor the files",
+      "backlog #1116: each git call of the answerer has the clean environment, and fetches nothing"
+    ]
   },
   {
-    "name": "backlog #1116: only the last untracked entry is refused",
+    "name": "backlog #1116: a missing object may be fetched from the network",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "            deny.append(rule(name))",
-        "            deny[:] = [rule(name)]"
+        ", \"GIT_NO_LAZY_FETCH\": \"1\"}}",
+        "}}"
       ]
     ],
-    "expect": "backlog #1116: what git does not track in an allowed folder is refused, wherever the served folder is"
+    "expect": "backlog #1116: each git call of the answerer has the clean environment, and fetches nothing"
   },
   {
-    "name": "backlog #1116: an untracked file in the served folder is refused",
+    "name": "backlog #1116: a replace ref is followed",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "if top(name) not in tops or path.startswith(f\"{served}/\"):",
-        "if top(name) not in tops or path == f\"{served}/\":"
+        "\"args\": [\"git\", \"--no-replace-objects\", \"-C\"",
+        "\"args\": [\"git\", \"-C\""
       ]
     ],
-    "expect": "backlog #1116: nothing in the served folder is refused for being untracked; a folder that only begins like it is"
+    "expect": [
+      "backlog #1116 K2: a replace ref on a tracked file: the copy holds the file, not its replacement",
+      "backlog #1116: each git call of the answerer has the clean environment, and fetches nothing"
+    ]
   },
   {
-    "name": "backlog #1116: a folder that only begins like the served folder is taken for it",
+    "name": "backlog #1116: a copy is tried for a commit git did not name",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "path.startswith(f\"{served}/\")",
-        "path.startswith(served)"
-      ]
-    ],
-    "expect": "backlog #1116: nothing in the served folder is refused for being untracked; a folder that only begins like it is"
-  },
-  {
-    "name": "backlog #1116: a folder above the served folder is refused, and the pages with it",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        " and not f\"{served}/\".startswith(path):",
-        ":"
-      ]
-    ],
-    "expect": "backlog #1116: an untracked folder that holds the served folder cannot be refused, so its top folder is not allowed"
-  },
-  {
-    "name": "backlog #1116: an untracked name no rule can say is written as a rule all the same",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "if _LITERAL.fullmatch(name) and not",
-        "if not"
-      ]
-    ],
-    "expect": "backlog #1116: an untracked name that no rule can say literally: its top folder is not allowed"
-  },
-  {
-    "name": "backlog #1116: an untracked name no rule can say is dropped, and its top folder stays allowed",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "            shut.add(top(name))",
-        "            shut.update([top(name)] if _LITERAL.fullmatch(name) else [])"
-      ]
-    ],
-    "expect": "backlog #1116: an untracked name that no rule can say literally: its top folder is not allowed"
-  },
-  {
-    "name": "backlog #1116: a name that ends in a space is written as a rule",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "/-]+(?<! )\")",
-        "/-]+\")"
-      ]
-    ],
-    "expect": "backlog #1116: an untracked name that no rule can say literally: its top folder is not allowed"
-  },
-  {
-    "name": "backlog #1116: names are compared by letter case",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "name.split(\"/\")[0].casefold()",
-        "name.split(\"/\")[0]"
-      ]
-    ],
-    "expect": "backlog #1116: an entry of HEAD that git no longer tracks is refused, as another kind or in other letter case too"
-  },
-  {
-    "name": "backlog #1116: git's names are trimmed",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "return r.stdout if r.returncode == 0 else None",
-        "return r.stdout.rstrip(\" \\0\") if r.returncode == 0 else None"
-      ]
-    ],
-    "expect": "backlog #1116: the facts list the top of HEAD, each name unchanged: no untracked file, no symbolic link"
-  },
-  {
-    "name": "backlog #1116: ignored files are not listed",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "\"--others\", \"--directory\"",
-        "\"--others\", \"--exclude-standard\", \"--directory\""
-      ]
-    ],
-    "expect": "backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too"
-  },
-  {
-    "name": "backlog #1116: a submodule is not listed",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "if kind.startswith(\"160000\") or is_folder(name)",
-        "if is_folder(name)"
-      ]
-    ],
-    "expect": "backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too"
-  },
-  {
-    "name": "backlog #1116: the repository is named through a symbolic link",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "{\"repo\": str(repo.resolve())",
-        "{\"repo\": str(repo)"
-      ]
-    ],
-    "expect": "backlog #1116: the facts name the repository by its real path"
-  },
-  {
-    "name": "backlog #1116: a list git could not give is an empty one",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "return None if out is None else [e for e in out",
-        "return [e for e in (out or \"\")"
-      ]
-    ],
-    "expect": "backlog #1116: git that cannot list is None, never an empty list"
-  },
-  {
-    "name": "backlog #1116: a run starts with no list of the top of HEAD",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "if facts[\"tree\"] is None or facts",
-        "if facts"
-      ]
-    ],
-    "expect": "backlog #1116: no run without a list of the repository, nor when its path holds a pattern character"
-  },
-  {
-    "name": "backlog #1116: a run starts with no list of the untracked files",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        " or facts[\"untracked\"] is None:",
-        ":"
-      ]
-    ],
-    "expect": "backlog #1116: no run without a list of the repository, nor when its path holds a pattern character"
-  },
-  {
-    "name": "backlog #1116: a repository path that holds a pattern character is not noticed",
-    "file": "scripts/ask_answerer.py",
-    "edits": [
-      [
-        "if _PATTERN.search(facts[\"repo\"]):",
+        "if not re.fullmatch(r\"[0-9a-f]{40,64}\", commit):",
         "if False:"
       ]
     ],
-    "expect": "backlog #1116: no run without a list of the repository, nor when its path holds a pattern character"
+    "expect": [
+      "backlog #1116 K10: no git: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: no commit: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a word in the place of the commit's id: there is no copy"
+    ]
   },
   {
-    "name": "backlog #1116: the reason no run may start is not asked for",
+    "name": "backlog #1116: the copy is made from HEAD, not from the commit the stamp names",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "if why := no_run(facts):",
-        "if why := \"\":"
+        "\"ls-tree\", \"-r\", \"-z\", commit)",
+        "\"ls-tree\", \"-r\", \"-z\", \"HEAD\")"
       ]
     ],
-    "expect": "backlog #1116: a repository git cannot list: the question fails with the reason, and no run is started or counted"
+    "expect": [
+      "backlog #1116 K7: a tree that names `..`, `../../x` and `/abs`: nothing is written outside the copy",
+      "backlog #1116 K8: two names that differ in letter case, one name twice, a name that is not UTF-8: each file holds its own bytes, and what the disk cannot hold is counted",
+      "backlog #1116 K8: the stamp says how many files the disk could not hold",
+      "backlog #1116 K10: a commit git cannot list: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a file git no longer holds: the question fails with the reason, and no run is started or counted"
+    ]
   },
   {
-    "name": "backlog #1116: the rules are told the served folder through its symbolic link",
+    "name": "backlog #1116: a list that git did not finish is copied",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "readable(facts, str(root.resolve()))",
-        "readable(facts, str(root))"
+        "    if listed.returncode:\n",
+        "    if False:\n"
       ]
     ],
-    "expect": "backlog #1116: an untracked page is not refused: the rules are told which folder is served"
+    "expect": "backlog #1116 K10: a commit git cannot list: the question fails with the reason, and no run is started or counted"
   },
   {
-    "name": "backlog #1116: a tracked name that is now a folder is not listed",
+    "name": "backlog #1116: a name with `..` in it is written",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        " or is_folder(name)})}",
-        "})}"
+        "part in (\"\", \".\", \"..\") or",
+        "part in (\"\", \".\") or"
       ]
     ],
-    "expect": "backlog #1116: a tracked file or link that is now a folder is listed, once, as a submodule on disk is: git names no file in it"
+    "expect": "backlog #1116 K7: a tree that names `..`, `../../x` and `/abs`: nothing is written outside the copy"
   },
   {
-    "name": "backlog #1116: a tracked link to a folder is taken for a folder",
+    "name": "backlog #1116: a name that begins at the root is written",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        " and not os.path.islink(path)",
+        "part in (\"\", \".\", \"..\") or",
+        "part in (\".\", \"..\") or"
+      ]
+    ],
+    "expect": "backlog #1116 K7: a tree that names `..`, `../../x` and `/abs`: nothing is written outside the copy"
+  },
+  {
+    "name": "backlog #1116: a link is copied",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "mode in (b\"100644\", b\"100755\")",
+        "mode in (b\"100644\", b\"100755\", b\"120000\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1116 K6: a submodule, with a file in its place, and a link that leaves the repository: neither name is in the copy",
+      "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is"
+    ]
+  },
+  {
+    "name": "backlog #1116: a secret's name is copied",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        " or never_read(part) for part in parts)",
+        " for part in parts)"
+      ]
+    ],
+    "expect": "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is"
+  },
+  {
+    "name": "backlog #1116: a secret's name in capitals is copied",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "fnmatchcase(part.casefold(), name",
+        "fnmatchcase(part, name"
+      ]
+    ],
+    "expect": "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is"
+  },
+  {
+    "name": "backlog #1116: a folder of the refused names is copied",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "name.removesuffix(\"/**\")) for",
+        "name) for"
+      ]
+    ],
+    "expect": [
+      "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is",
+      "backlog #1116: a temporary folder named .temp, which a read rule would take for something else: no run is started"
+    ]
+  },
+  {
+    "name": "backlog #1116: all of .claude is copied",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "        and parts[0].casefold() != \".claude\"\n",
+        "        and True\n"
+      ]
+    ],
+    "expect": "backlog #1116: a secret's name at any depth and in any letter case, and .claude, are not in the copy, and a name that only begins like one is"
+  },
+  {
+    "name": "backlog #1116: a name the disk already holds is written over",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW",
+        "os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW"
+      ]
+    ],
+    "expect": "backlog #1116 K8: two names that differ in letter case, one name twice, a name that is not UTF-8: each file holds its own bytes, and what the disk cannot hold is counted"
+  },
+  {
+    "name": "backlog #1116: any error of the disk is taken for a name it cannot hold",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "        if exc.errno in _NO_SUCH_NAME:",
+        "        if True:"
+      ]
+    ],
+    "expect": "backlog #1116 K10: a disk with no room: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: git's silence while it lists has no limit",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "capture_output=True, timeout=left())",
+        "capture_output=True)"
+      ]
+    ],
+    "expect": "backlog #1116 K10: git slow to list the files: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: git's silence while it hands over the files has no limit",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            limit.start()\n",
+        "            limit.cancel()\n"
+      ]
+    ],
+    "expect": "backlog #1116 K10: git slow to hand over the files: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: the time the disk takes is not in the limit",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            raise ValueError(\"late\")\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "backlog #1116 K10: a disk slow to take the files: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: a reply for something else is taken for the file",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if said[:2] != [oid, b\"blob\"]:",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #1116 K10: a file git no longer holds: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: a file cut short is taken for the whole",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if len(body) != int(said[2]) + 1:",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #1116 K10: a git that stops in the middle of a file: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: git's exit code after the last file is not looked at",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if rc := p.wait():",
+        "if rc := p.wait() * 0:"
+      ]
+    ],
+    "expect": "backlog #1116 K10: a git that ends with an error after the last file: the question fails with the reason, and no run is started or counted"
+  },
+  {
+    "name": "backlog #1116: the in-flight ledger is not copied",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "        _write_inflight(repo, copy)\n",
         ""
       ]
     ],
-    "expect": "backlog #1116: the facts list what git does not track, ignored or not, a whole folder once, a submodule too"
+    "expect": "backlog #1116 K12: the in-flight ledger is copied in as it is on disk, and a link at its name is not followed"
   },
   {
-    "name": "backlog #1116: a tracked name is trimmed before it is looked up on disk",
+    "name": "backlog #1116: a link at the ledger's name is followed",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "path = os.path.join(repo, name)",
-        "path = os.path.join(repo, name.strip())"
+        "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK",
+        "os.O_RDONLY | os.O_NONBLOCK"
       ]
     ],
-    "expect": "backlog #1116: a tracked file or link that is now a folder is listed, once, as a submodule on disk is: git names no file in it"
+    "expect": "backlog #1116 K12: the in-flight ledger is copied in as it is on disk, and a link at its name is not followed"
   },
   {
-    "name": "backlog #1116: a name the index holds twice is listed twice",
+    "name": "backlog #1116: a folder at the ledger's name stops the copy",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "others + sorted({",
-        "others + sorted(["
-      ],
-      [
-        "is_folder(name)})}",
-        "is_folder(name)])}"
+        "if not stat.S_ISREG(os.fstat(fd).st_mode):",
+        "if False:"
       ]
     ],
-    "expect": "backlog #1116: a tracked file or link that is now a folder is listed, once, as a submodule on disk is: git names no file in it"
+    "expect": "backlog #1116 K12: a folder at the ledger's name is left out, and the copy is made"
   },
   {
-    "name": "backlog #1116: the reason for no list leaves out a slow git",
+    "name": "backlog #1116: a temporary folder a rule takes for a pattern is used",
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "started. Git must be installed and answer within 10 s",
-        "started. Git must be installed"
+        "_PATTERN.search(temp) or any(",
+        "any("
       ]
     ],
-    "expect": "backlog #1116: the reason after git gave no list names each cause, a slow git too"
+    "expect": "backlog #1116: a temporary folder named t*mp, which a read rule would take for something else: no run is started"
+  },
+  {
+    "name": "backlog #1116: a temporary folder under a refused name is used",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "_PATTERN.search(temp) or any(never_read(part) for part in temp.split(\"/\"))",
+        "_PATTERN.search(temp)"
+      ]
+    ],
+    "expect": "backlog #1116: a temporary folder named .temp, which a read rule would take for something else: no run is started"
+  },
+  {
+    "name": "backlog #1116: the copy is not removed after the run",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            remove_copies()\n        tokens, unknown",
+        "        tokens, unknown"
+      ]
+    ],
+    "expect": [
+      "backlog #1116 K10: no git: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: no commit: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: git gone after the commit was named: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: git slow to list the files: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: git slow to hand over the files: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a disk slow to take the files: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a git that ends with an error after the last file: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a git that stops in the middle of a file: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a commit git cannot list: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a file git no longer holds: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a disk with no room: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K11: answered: no copy is left, and the claim has one outcome",
+      "backlog #1116 K11: failed: no copy is left, and the claim has one outcome",
+      "backlog #1116 K11: an exception: no copy is left, and the claim has one outcome",
+      "backlog #1116 K11: stopped during the removal: no copy is left, and the claim has one outcome",
+      "backlog #1116 K11: another user's folder stays"
+    ]
+  },
+  {
+    "name": "backlog #1116: a stop during the removal leaves the copy",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "        remove_copies()                    # the stop",
+        "        # the stop"
+      ]
+    ],
+    "expect": [
+      "backlog #1116 K11: stopped during the removal: no copy is left, and the claim has one outcome",
+      "backlog #1116 K11: another user's folder stays"
+    ]
+  },
+  {
+    "name": "backlog #1116: a start leaves a dead answerer's copy",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            remove_copies()\n            log(root, f\"watching",
+        "            log(root, f\"watching"
+      ]
+    ],
+    "expect": "backlog #1116 K11: a start removes the copy a dead answerer left; a live one's, a link, a file and any other name stay"
+  },
+  {
+    "name": "backlog #1116: a live answerer's copy is removed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "or not pid_alive(int(made[1])))",
+        "or True)"
+      ]
+    ],
+    "expect": "backlog #1116 K11: a start removes the copy a dead answerer left; a live one's, a link, a file and any other name stay"
+  },
+  {
+    "name": "backlog #1116: another user's folder is removed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "                    and entry.stat(follow_symlinks=False).st_uid == os.getuid()\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #1116 K11: another user's folder stays"
+  },
+  {
+    "name": "backlog #1116: a folder with another name is removed",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "r\"ask-copy-([0-9]{1,9})-.+\"",
+        "r\"ask-copy-([0-9]{1,9}).*\""
+      ]
+    ],
+    "expect": "backlog #1116 K11: a start removes the copy a dead answerer left; a live one's, a link, a file and any other name stay"
+  },
+  {
+    "name": "backlog #1116: the run is counted before its copy is made",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            copy, left_out = clean_copy(deps.repo, facts[\"sha\"], deps.copy_limit_s)\n            when = now_text()\n            record(root, {\"e\": \"run\", \"id\": q.id, \"at\": when})\n",
+        "            when = now_text()\n            record(root, {\"e\": \"run\", \"id\": q.id, \"at\": when})\n            copy, left_out = clean_copy(deps.repo, facts[\"sha\"], deps.copy_limit_s)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1116 K10: no git: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: no commit: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: git gone after the commit was named: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: git slow to list the files: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: git slow to hand over the files: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a disk slow to take the files: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a git that ends with an error after the last file: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a git that stops in the middle of a file: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a commit git cannot list: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a file git no longer holds: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K10: a disk with no room: the question fails with the reason, and no run is started or counted",
+      "backlog #1116 K11: stopped while the copy is written: no copy is left, and the claim has one outcome",
+      "backlog #1116 K11: stopped when the folder has just been made: no copy is left, and the claim has one outcome"
+    ]
+  },
+  {
+    "name": "backlog #1116: the run works in the repository's checkout",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "cwd=root.resolve(), copy=",
+        "cwd=deps.repo, copy="
+      ]
+    ],
+    "expect": [
+      "the run works in the served folder, by its real path, and is allowed the clean copy and no more",
+      "backlog #1116 K14: an untracked page in a served folder inside the repository: the run works in that folder, and no rule refuses it"
+    ]
+  },
+  {
+    "name": "backlog #1116: the answer shows the copy's path",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "parse_reply(said)",
+        "parse_reply(run.text)"
+      ]
+    ],
+    "expect": "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's"
+  },
+  {
+    "name": "backlog #1116: the reason of a failed run shows the copy's path",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "raise _Failure(said)",
+        "raise _Failure(run.reason)"
+      ]
+    ],
+    "expect": "backlog #1116 K13: nor does the reason of a run that failed"
+  },
+  {
+    "name": "backlog #1116: the copy's path without /private is left in the answer",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        ", copy.removeprefix(\"/private\")}",
+        "}"
+      ]
+    ],
+    "expect": "backlog #1116 K13: both spellings of a macOS temporary folder are removed"
+  },
+  {
+    "name": "backlog #1116: the copy's path through a linked temporary folder is left in the answer",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "{copy, f\"{temp}/{os.path.basename(copy)}\", copy",
+        "{copy, copy"
+      ]
+    ],
+    "expect": "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's"
+  },
+  {
+    "name": "backlog #1116: the stamp does not say that files are missing",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "to this disk.\" if left_out else \"\"",
+        "to this disk.\" if False else \"\""
+      ]
+    ],
+    "expect": "backlog #1116 K8: the stamp says how many files the disk could not hold"
+  },
+  {
+    "name": "backlog #1116: the run is given the repository in the copy's place",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "cwd=root.resolve(), copy=str(copy))",
+        "cwd=root.resolve(), copy=str(deps.repo))"
+      ]
+    ],
+    "expect": [
+      "the run works in the served folder, by its real path, and is allowed the clean copy and no more",
+      "backlog #1116 K9: 5,000 untracked files in a repository whose path holds `*`: no rule names that path, and the command line does not grow",
+      "backlog #1116 K13: the answer names a file by its path in the repository, never by the copy's",
+      "backlog #1116 K14: an untracked page in a served folder inside the repository: the run works in that folder, and no rule refuses it"
+    ]
   }
 ]

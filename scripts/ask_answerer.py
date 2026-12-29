@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 180 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 181 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -2523,7 +2523,7 @@ sys.exit(mode.get("rc", 0))
                    DEPS._replace(repo=strange, facts=lambda _r: {**FACTS, "sha": twice}))
         case("backlog #1116 K8: the stamp says how many files the disk could not hold",
              lambda: re.findall(r"(\d+) of the commit's files could not", html.unescape(
-                 tree(r)["p.fragment.html"].decode())), [str(copied(strange, twice)[1])])
+                 tree(r)["p.fragment.html"].decode())) == [str(copied(strange, twice)[1])], True)
         r = mk()
         real_deps = DEPS._replace(facts=repo_facts)
         answer_one(r, ask(r, "a small repository"), CAPS, real_deps)
@@ -2562,9 +2562,9 @@ sys.exit(mode.get("rc", 0))
                 ("git gone after the commit was named", "No such file", 60, DEPS, str(td / "no-such-path"), real_open),
                 ("git slow to list the files", "more than 0.3 s", 0.3, DEPS,
                  git_that("slow-list", f"case \"$*\" in *ls-tree*) {slow} ;; esac"), real_open),
-                ("git slow to hand over the files", "more than 0.3 s", 0.3, DEPS,
+                ("git slow to hand over the files", "more than 1 s", 1, DEPS,
                  git_that("slow-files", f"case \"$*\" in *cat-file*) {slow} ;; esac"), real_open),
-                ("a disk slow to take the files", "more than 0.3 s", 0.3, DEPS, None, opens(lambda: time.sleep(0.4))),
+                ("a disk slow to take the files", "more than 1 s", 1, DEPS, None, opens(lambda: time.sleep(1.1))),
                 ("a git that ends with an error after the last file", "ended with code 3", 60, DEPS,
                  git_that("ends-badly", f"case \"$*\" in *cat-file*) {REAL_GIT} \"$@\"; exit 3 ;; esac"), real_open),
                 ("a git that stops in the middle of a file", "all of docs/a.md", 60, DEPS,
@@ -2587,6 +2587,15 @@ sys.exit(mode.get("rc", 0))
                    len(calls()) - n0, spent(read_ledger(r)[0], now_text()[:10]), copies(), time.monotonic() - t0 < 5,
                    pid_alive(int(slow_pid.read_text()))),
                   ("failed", True, True, 0, (0, 0), [], True, False))
+
+        def a_word() -> bool:
+            try:
+                clean_copy(TINY, "HEAD", 30)
+            except _Failure as exc:
+                return "named no commit" in str(exc)
+            remove_copies()
+            return False
+        case("backlog #1116 K10: a word in the place of the commit's id: there is no copy", a_word, True)
         for where in (td / "t*mp", td / ".temp"):
             where.mkdir()
             r = mk()
@@ -2662,7 +2671,7 @@ sys.exit(mode.get("rc", 0))
         finally:
             alive.kill()
             alive.wait()
-        for name in stay:
+        for name in copies():
             if (temp / name).is_dir() and not (temp / name).is_symlink():
                 shutil.rmtree(temp / name)
             else:
@@ -2689,8 +2698,9 @@ sys.exit(mode.get("rc", 0))
               ("ask-copy" in on_page, "See <code>scripts/x.py</code> and docs/y.md, in the repository." in on_page),
               (False, True))
         check("backlog #1116 K13: both spellings of a macOS temporary folder are removed",
-              [without_copy(f"{a}/t/ask-copy-1-a/x.py", "/private/var/t/ask-copy-1-a", "/elsewhere") for a in
-               ("/private/var", "/var")], ["x.py", "x.py"])
+              [without_copy("/private/var/t/ask-copy-1-a/x.py", "/private/var/t/ask-copy-1-a", "/elsewhere"),
+               without_copy("in /var/u/ask-copy-2-b", "/private/var/u/ask-copy-2-b", "/nowhere")],
+              ["x.py", "in the repository"])
         say(result("half a look at @COPY@/a.py", is_error=True))
         r = mk()
         q = ask(r, "a run that fails")
