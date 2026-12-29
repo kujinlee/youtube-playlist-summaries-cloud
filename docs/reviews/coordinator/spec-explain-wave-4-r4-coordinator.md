@@ -58,3 +58,12 @@ Thrashing or prose floor? **The gate fires again, and it is not argued away.** R
 of the table removes. But the architecture review of round 3 wrote down what would show it wrong, and two of its four points are touched: a cell found
 false (CX-1), and an unreadable answers file outside the table (CX-2, though it is not a refusal). So a second, narrow architecture review decides, with a
 fresh reader: whether the done items hold more detail than a spec should, and the exact text to land.
+
+## After the second architecture review (`architecture-review-2026-12-29-wave-4-done-items-2.md`)
+
+Verdict: LAND WITH A NAMED EDIT, no redesign. Its edit is landed word for word; the coordinator added only the Status line and one word in section 5,
+item 5. All five findings are answered in the text. The gate is answered by that review, not overridden: it found the cause of rounds 3 and 4 in two
+sentences that were written and never run, and each replacing sentence comes from a run.
+
+**No fifth round reads this edit.** The cap allows one only after a folded BLOCKER, and there was none. The owner is told so on the walkthrough page.
+**This would show the decision wrong:** the plan's review finds a false cell in the table of section 2, or a part of P4 that cannot fail.
