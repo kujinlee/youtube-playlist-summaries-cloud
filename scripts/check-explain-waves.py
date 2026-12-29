@@ -2,7 +2,8 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 413 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 435 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -21,6 +22,7 @@ import inspect
 import io
 import itertools
 import json
+import marshal
 import os
 import re
 import selectors
@@ -166,12 +168,13 @@ def ephemeral_port() -> int:
         return s.getsockname()[1]
 
 
-def free_port(bind=ephemeral_port, answers=None) -> int:
+def free_port(bind=None, answers=None) -> int:
     """A port nothing answers on, never the live server's (7391). `bind` is the source of candidates (a case injects
-    one that hands out 7391, which a random ephemeral port almost never is — r1 N2). `answers` is `socket_answers`; a
+    one that hands out 7391, which a random ephemeral port almost never is — r1 N2), and `ephemeral_port` unless one is
+    given, looked up at each call, since each part of the self-test puts its own `PortBlock` there. `answers` is `socket_answers`; a
     case injects its own, since a machine whose live server is up would hide a 7391 let through."""
     for _ in range(20):
-        port = bind()
+        port = (ephemeral_port if bind is None else bind)()
         if port != LIVE_PORT and not (answers or socket_answers)(port):
             return port
     raise NotRun("no free port could be found on 127.0.0.1")
@@ -371,10 +374,27 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     return rc, text
 
 
+def _still_answers(port, wait_s=5.0) -> bool:
+    """Whether `port` is still held once a server judged gone by `ps` has had `wait_s` to let go of it. On Linux a
+    dying process can lose its argv, which reads as "gone", before its sockets close (backlog #1064). Only a REFUSED
+    connection says the port is free: a live listener that never accepts times out once its queue is full."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+        except ConnectionRefusedError:
+            return False
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.05)
+
+
 def end_claimed(claim, port: int, root="") -> str:
     """The one teardown (§3.1): the server `claim` names — read by the server's own `read_claim` — ended by its own
     `end_server` (its group, each signal sent only on an "alive" observation, and waited for), then `port` looked at
-    as a REPORTER, never a way to find what to end. '' when nothing is left; else why. No claim and a silent port is a
+    as a REPORTER, never a way to find what to end; a claimed server that is gone has 5 s to let go of it. '' when nothing is left; else why. No claim and a silent port is a
     start that forked nothing: ''. A claim whose stamp no longer matches is a reused pid: "gone", nobody signalled."""
     s = _serve()
     try:
@@ -385,7 +405,7 @@ def end_claimed(claim, port: int, root="") -> str:
         found, left = s.end_server(s.Server(*got, str(root), port), None)
         if left != "gone":
             return f"the claimed server pid {got[0]} is still {left} after its group was ended"
-    if socket_answers(port):
+    if (_still_answers if got else socket_answers)(port):
         return f"port {port} still answers " + ("after its claimed server ended" if got else
                                                 "and no claim names what holds it")
     return ""
@@ -436,14 +456,19 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
         shutil.rmtree(own, ignore_errors=True)
 
 
+@functools.cache
+def _direct_opener():
+    """The one opener `request` uses, past any proxy. It keeps no connection and no state between two requests."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def request(port: int, method: str, path: str, body=None):
     """(status, text), or (None, why) when no HTTP response came. Never a raise."""
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method,
                                  headers={"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req, timeout=60) as r:
+        with _direct_opener().open(req, timeout=60) as r:
             return r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode("utf-8", "replace")
@@ -913,6 +938,9 @@ def main(argv=None, root: Path = REPO, targets=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv == ["--self-test"]:
         return _self_test()
+    if argv[:2] == ["--self-test", "--part"] and len(argv) == 3:
+        import suite_parts
+        return _self_test(argv[2], suite_parts.child())     # taken here: isolated() replaces the environment that names it
     if argv[:1] in ([m] for m in MODES):
         print(f"CANNOT RUN: {argv[0]} needs --wave N first (the waves are {_known_waves()})", file=sys.stderr)
         return 2
@@ -4987,10 +5015,37 @@ def suite_lifeline() -> int:
 def standin(source: str) -> str:
     """The one way a stand-in server's `source` becomes a file: with the suite's lifeline in it. A case that writes the
     source without this gets a server that cannot start (`end_with_the_suite` is no name), never one that leaks."""
+    return _with_lifeline(source, suite_lifeline())
+
+
+def _with_lifeline(source: str, port: int) -> str:
     head, mark, tail = source.partition("\n# SUITE LIFELINE\n")
     if not mark:
         raise ValueError("a stand-in server's source has no `# SUITE LIFELINE` line")
-    return head + SUITE_LIFE.replace("SUITE_PORT", str(suite_lifeline())) + tail
+    return head + SUITE_LIFE.replace("SUITE_PORT", str(port)) + tail
+
+
+# What `precompiled` puts in a server file's place. The server starts its daemon with `os.fork()`, so the daemon takes the
+# suite's lifeline as it is forked; one whose suite is gone ends at once (an error in this hook would be ignored).
+PRECOMPILED = '''#!/usr/bin/env python3
+import marshal, os, pathlib
+# SUITE LIFELINE
+def follow_the_suite():
+    try:
+        end_with_the_suite()
+    except OSError:
+        os._exit(0)
+os.register_at_fork(after_in_child=follow_the_suite)
+exec(marshal.loads(pathlib.Path(COMPILED).read_bytes()), globals())
+'''
+
+
+def precompiled(server: Path, code: Path, port=None) -> None:
+    """Replace the program `server` by one that runs the same code, compiled once, here, into the file `code`: Python
+    keeps no compiled copy of the file it is started with, so each start compiled over 11,900 lines (backlog #1107).
+    The code runs as `__main__`, with the same `__file__`, arguments and names."""
+    code.write_bytes(marshal.dumps(compile(server.read_text(), str(server), "exec", dont_inherit=True)))
+    server.write_text(_with_lifeline(PRECOMPILED, port or suite_lifeline()).replace("COMPILED", repr(str(code))))
 
 
 # The stand-in server the fetch cases run (plan Task 1: "a fixture source tree whose scripts/explainer-serve.py is a
@@ -5220,11 +5275,114 @@ def step_excused(workflow: str, cmd: str) -> list:
     return found
 
 
-def _self_test() -> int:
-    """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373)."""
+# How long a part may run before it is cut. The slowest part cannot need more work than the whole suite did in ONE process:
+# 61 s on a CI runner (4 CPUs, 2026-12-28), where `check-selftest-counts.py --jobs 4` runs three more suites beside it. 600 s
+# is about ten times that, and the most `check-plan-code.py` ever waits for a suite.
+SELF_TEST_PART_TIMEOUT_S = 600
+
+
+def _part_argv(part: str) -> list:
+    return [sys.executable, str(Path(__file__).resolve()), "--self-test", "--part", part]
+
+
+def _self_test(part=None, child=None) -> int:
+    """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373). `part` None is the whole of
+    it, every part of `_suite_parts` at once; else that one, which reports to `child` when a whole run started it."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body()
+        return _self_test_body(part, child)
+
+
+def _self_test_body(part, child) -> int:
+    return _self_test_whole() if part is None else _self_test_part(part, child)
+
+
+def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_TIMEOUT_S, declared=None) -> int:
+    """Every part at once, each in a process of its own (`suite_parts.run_parts`, backlog #1107), so the suite takes as
+    long as its slowest part. Each red case is printed here, once, as it arrives. What makes the run no full run is said
+    as CANNOT RUN: a part whose result cannot be used (it crashed or was cut), two cases of one name, a number of cases
+    that is not `declared` (the docstring's, whether or not the parts gave a total of their own). Then the exit is 2, or 1
+    when a case was red. The last line counts each such problem, and each case NOT RUN, as a case that did not pass, so
+    it never reads as a full pass. The parts' temp folders are all inside one, `run`, which this removes when they have
+    ended.
+
+    BOUND: no process is looked for. One that a killed part had started in a session of its own can outlive it when it
+    holds no lifeline: which do is said at `Lifeline`. A whole run that is itself SIGKILLed removes nothing."""
+    import suite_parts
+    ok = fail = 0
+    names, problems = set(), []
+
+    def problem(why):
+        problems.append(why)
+        print(f"CANNOT RUN — {why}")
+
+    def record(name, passed, detail):
+        nonlocal ok, fail
+        if passed:
+            ok += 1
+        else:
+            fail += 1
+            print(f"[FAIL] {name}: {detail}")
+        if name in names:
+            problem(f"two cases have the name {name!r}, so one may stand in the place of another")
+        names.add(name)
+
+    run = Path(tempfile.mkdtemp(prefix="waves-")).resolve()
+    try:
+        outcome = suite_parts.run_parts(tuple(parts or _suite_parts()), argv_for, record, deadline_s=deadline_s,
+                                        env={**os.environ, "TMPDIR": str(run)})
+    finally:
+        shutil.rmtree(run, ignore_errors=True)
+    declared, there = _declared_cases() if declared is None else declared, ok + fail + outcome.not_run
+    if there != declared and not outcome.problems:
+        problem(f"the parts hold {there} case(s), and {declared} are declared")
+    count = len(problems) + len(outcome.problems)
+    if outcome.not_run:
+        print(f"{outcome.not_run} cases NOT RUN")
+    print(f"{ok}/{ok + fail + outcome.not_run + count} self-test cases passed")
+    rc = _fixture_git().suite_rc(ok, ok + fail, outcome.not_run)
+    return 2 if count and rc != 1 else rc
+
+
+class PortBlock:
+    """The ports one process of this suite hands out, in the place of `ephemeral_port`: no other process of any copy of the
+    suite hands out one of them. `free_port` lets a port go before its server binds it, so two parts asking the kernel
+    could be told the same one. The block's first port is bound for as long as this object lives, which is what keeps the
+    block: a second process cannot bind it, and the kernel lets it go when this one ends, however it ends.
+
+    The range is below what Linux (32768 up) and macOS (49152 up) hand out themselves, and does not hold 7391. A block is
+    over twice the 151 ports that the part asking for most was given (2026-12-28): a port whose server closed last stays
+    unusable for up to a minute. 30 blocks: five whole runs at once, since one can hold 6 (its four parts' and the two of
+    `_harness_cases`).
+    BOUND: a program that is not this suite can still take a port between its release and its use."""
+    FIRST, END, SIZE = 20000, 32000, 400
+
+    def __init__(self, start=None):
+        blocks = (self.END - self.FIRST) // self.SIZE
+        for n in range(blocks):
+            first = self.FIRST + ((os.getpid() if start is None else start) + n) % blocks * self.SIZE
+            self.lock = socket.socket()
+            try:
+                self.lock.bind(("127.0.0.1", first))
+            except OSError:
+                self.lock.close()
+                continue
+            self.ports = itertools.cycle(range(first + 1, first + self.SIZE))
+            return
+        raise NotRun(f"every block of ports from {self.FIRST} to {self.END} is taken")
+
+    def __call__(self) -> int:
+        """The next port of the block that can be bound: each comes round again only after all the others."""
+        for port in itertools.islice(self.ports, self.SIZE):
+            with socket.socket() as s, contextlib.suppress(OSError):
+                s.bind(("127.0.0.1", port))
+                return port
+        raise NotRun("no port of this process's block can be bound")
+
+
+def _declared_cases() -> int:
+    """How many cases the docstring says the whole suite has."""
+    return int(re.search(r"--self-test  # (\d+) cases", __doc__)[1])
 
 
 def _raised(exc: BaseException) -> str:
@@ -5253,8 +5411,9 @@ def _stand_page(summary3="Third summary.", members=(1, 2), edge_row=1) -> str:
             + f'<pre class="mermaid">invented_root --&gt;|survives it| item{edge_row}</pre>')
 
 
-def _wave2_cases(case, met):
+def _wave2_cases(case):
     """Plan Task 6's behaviours 1-6, over stand-in inputs: each rule at a met and a not-met observation."""
+    met = _met
     gap = f"{WAVE2}: gap: scripts/check-features.py — the package's own text reaches it, and its declaration omits it"
     case("w2-closure: rc 0 with `0 gaps` is MET; today's rc 1 with the check-features gap is NOT MET, and a REFUSED: "
          "line under rc 0 is NOT MET",
@@ -5925,7 +6084,8 @@ def _standin_serve(root: Path, status=200, alter=False, port=0):
             self.wfile.write(b"{}")
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    # `shutdown` waits for the loop's next look, 0.5 s apart by default: the longest wait of most cases (backlog #1107)
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
     try:
         yield Started(srv.server_address[1], 0, "")
@@ -6008,8 +6168,8 @@ class Lifeline:
     and this case cannot reach it; the daemon exits when the connection ends. No signal is sent and no pid is looked
     up. A killed suite closes it too.
 
-    Two servers also hold the suite's own one (`suite_lifeline`): `STANDIN_SERVER` and the small world's, the two that
-    `standin` writes. The others do not. The `claimer`'s daemon holds its case's `Lifeline` alone; a `listener`, Python
+    Three servers also hold the suite's own one (`suite_lifeline`): `STANDIN_SERVER`, the small world's and the one
+    `precompiled` writes, all through `_with_lifeline`. The others do not. The `claimer`'s daemon holds its case's `Lifeline` alone; a `listener`, Python
     or node, holds none and ends by its own limit, 60 s after it starts (backlog #1023 r3).
 
     BOUND: the SHIPPED server takes no lifeline, since only a production change could give it one. The cases that start it
@@ -6088,17 +6248,6 @@ def _gone_soon(pid, wait=10.0) -> bool:
     return not _pid_alive(pid)
 
 
-def _still_answers(port) -> bool:
-    """Whether `port` still answers once a server judged gone by `ps` has had 5 s to let go of it. On Linux a dying
-    process can lose its argv, which reads as "gone", before its sockets close (backlog #1064)."""
-    deadline = time.monotonic() + 5.0
-    while socket_answers(port):
-        if time.monotonic() >= deadline:
-            return True
-        time.sleep(0.05)
-    return False
-
-
 def _stop_if_up(tree, port, wait=10.0) -> bool:
     """`--stop` the server `tree` started if `port` still answers, for a case whose own end of it did not happen
     (backlog #1023). True when the port is silent."""
@@ -6112,9 +6261,9 @@ def _stop_if_up(tree, port, wait=10.0) -> bool:
     return not socket_answers(port)
 
 
-def _tray_accept_cases(case):
-    """Plan Task 15 step 4's behaviours 1-11, over stand-ins: the tray rule's prefix, `tray_drive`'s refusals,
-    `serve_and_drive` over a stand-in server, and `accept_wave2` over a stand-in world, tree, generator and drive."""
+def _tray_serve_cases(case):
+    """Plan Task 15 step 4's behaviours 1-7, over stand-ins: the tray rule's prefix, `tray_drive`'s refusals, and
+    `serve_and_drive` over a stand-in server; then the starts and the ends of a server."""
     full = {"gen": (0, "wrote x"), "qbox": True, "posts": [{"url": "http://127.0.0.1:1/questions", "method": "POST"}],
             "sentnote": SENT_FULL, "marker_in_questions": True}
     case("w2-tray-on-first-page: #sentnote is a PREFIX test — the page's real full sentence is MET; its adjacent "
@@ -6614,6 +6763,14 @@ def _tray_accept_cases(case):
              "NotRun naming it, before anything starts",
              world_served_reads, (True, None, "NotRun", "no free port"))
 
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _tray_accept_cases(case):
+    """Plan Task 15 step 4's behaviours 8-11: `accept_wave2` over a stand-in world, tree, generator and drive."""
+    d = Path(tempfile.mkdtemp(prefix="w2-tray-"))
+    try:
         Iso = StandinIso
 
         def stub_tree(server=True, under_home=False):
@@ -6923,9 +7080,7 @@ def _tray_accept_cases(case):
             (dst / "scripts").mkdir()
             (dst / SERVER).write_text("print('started nothing')\n", encoding="utf-8")
             return dst
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            free = s.getsockname()[1]
+        free = free_port()
         held = []
 
         def gen_and_listen(world, tree):
@@ -6951,9 +7106,13 @@ def _tray_accept_cases(case):
         shutil.rmtree(d, ignore_errors=True)
 
 
-def _self_test_body() -> int:
-    global port_finder
+def _self_test_part(part, child=None, parts=None) -> int:
+    """One part of the suite (or `all`, in order), in this process. Every case goes through the ONE runner here, which tells
+    `child`, the whole run that started this part, each one as it ends."""
+    global ephemeral_port
+    parts = _suite_parts() if parts is None else parts
     ok = fail = 0
+    probing = False
 
     def case(name, got_fn, want):
         nonlocal ok, fail
@@ -6961,44 +7120,80 @@ def _self_test_body() -> int:
             got = got_fn()
         except Exception as e:      # a crash is a red case, named, never a pass
             got = _raised(e)
-        if got == want:
+        passed, said = bool(got == want), f"got {_unparsed(got)} want {_unparsed(want)}"
+        if passed:
             ok += 1
         else:
             fail += 1
             # The got and want reprs with every `": got"` broken up, as `_raised` breaks a message's: a got holding a
             # captured suite's own `[FAIL] …: got …` line moved the LAST `": got "` into the got, and the harness read
             # the case's name as the name plus half its got (PR #795 CI, backlog #1016 r3 CL-1's mutation).
-            print(f"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}")
+            print(f"[FAIL] {name}: {said}")
+        if child is not None and not probing:
+            child.record(name, passed, None if passed else said)
 
-    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
-    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
-    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
-    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
-    _counts = (ok, fail)
-    _attributes = _fixture_git().runner_attributes_raise(lambda n, t: case(n, t, 1))
-    ok, fail = _counts
-    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
-         lambda: _attributes, True)
+    def probe(run):
+        """`run()`, whose case is red on purpose: it is not counted, and the whole run is not told of it."""
+        nonlocal ok, fail, probing
+        counts, probing = (ok, fail), True
+        try:
+            return run()
+        finally:
+            (ok, fail), probing = counts, False
 
-    def got_attributes():
-        """The `[FAIL]` line THIS runner prints for a red case named 'a: b' whose got and want each hold a captured
-        `[FAIL] x: got 1` line, read back by `check-plan-code.parse_fail_names`'s rule, typed here as
-        `fixture_git.runner_attributes_raise` types it (no import edge). The counters are restored around the red probe."""
-        nonlocal ok, fail
-        counts, buf = (ok, fail), io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            case("a: b", lambda: ["[FAIL] x: got 1"], ["[FAIL] y: got 2"])
-        ok, fail = counts
-        return [ln.strip()[7:].rsplit(": got ", 1)[0].strip()
-                for ln in buf.getvalue().split("\n") if ln.strip().startswith("[FAIL] ")]
-    case("a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses "
-         "back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'",
-         lambda: got_attributes() == ["a: b"], True)  # r6 C6-1: compared to True, so THIS case's own [FAIL] line
-    # holds no delimiter and parses back to its name even under the mutant that switches the escape off.
+    def runner_cases():
+        # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+        # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+        # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+        # construction, so `probe` runs it. Compared to True; no case name holds the delimiter.
+        _attributes = probe(lambda: _fixture_git().runner_attributes_raise(lambda n, t: case(n, t, 1)))
+        case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+             lambda: _attributes, True)
 
-    def met(rule, yes, no):
-        """A rule at a met and a not-met observation, in ONE case (plan Task 1)."""
-        return rule(yes)[0], rule(no)[0]
+        def got_attributes():
+            """The `[FAIL]` line THIS runner prints for a red case named 'a: b' whose got and want each hold a captured
+            `[FAIL] x: got 1` line, read back by `check-plan-code.parse_fail_names`'s rule, typed here as
+            `fixture_git.runner_attributes_raise` types it (no import edge)."""
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                probe(lambda: case("a: b", lambda: ["[FAIL] x: got 1"], ["[FAIL] y: got 2"]))
+            return [ln.strip()[7:].rsplit(": got ", 1)[0].strip()
+                    for ln in buf.getvalue().split("\n") if ln.strip().startswith("[FAIL] ")]
+        case("a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses "
+             "back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'",
+             lambda: got_attributes() == ["a: b"], True)  # r6 C6-1: compared to True, so THIS case's own [FAIL] line
+        # holds no delimiter and parses back to its name even under the mutant that switches the escape off.
+
+    if part != "all" and part not in parts:
+        case("--part names a part", lambda: part, f"one of {', '.join(parts)}, or all")
+    kernels, ephemeral_port = ephemeral_port, PortBlock()
+    try:
+        for name, groups in parts.items():
+            if part in (name, "all"):
+                if name == next(iter(parts)):
+                    runner_cases()
+                for cases in groups:
+                    cases(case)
+    finally:
+        ephemeral_port = kernels
+    # A raise outside any case never gets here: `isolated()` names it, and a part that ended with no `finish` is one the
+    # whole run says CANNOT RUN for.
+    unrun = _fixture_git().report_not_run()
+    if child is not None:
+        child.finish(ok + fail, ok, unrun, total=_declared_cases())
+    print(f"{ok}/{ok + fail + unrun} self-test cases passed")
+    return _fixture_git().suite_rc(ok, ok + fail, unrun)
+
+
+def _met(rule, yes, no):
+    """A rule at a met and a not-met observation, in ONE case (plan Task 1)."""
+    return rule(yes)[0], rule(no)[0]
+
+
+def _self_test_rules(case):
+    """Wave 1's rules, each at two observations, then its fetches over a fixture source tree."""
+    global port_finder
+    met = _met
 
     def _raises(fn):
         """The exception `fn` raises, or None."""
@@ -7647,7 +7842,16 @@ def _self_test_body() -> int:
              lambda: free_port(iter([LIVE_PORT, 50123]).__next__, answers=lambda port: False), 50123)
         case("free_port: r1 N2 — a binder that only ever hands out the live port is NOT RUN, never 7391",
              lambda: free_port(lambda: LIVE_PORT, answers=lambda port: False), "RAISED NotRun: no free port could be found on 127.0.0.1")
-        # --- the acceptance run (plan Task 11): the stub world, then the small world -------------------------------
+        case("backlog #1107: free_port asks the source it is given, also one that is false as a truth value",
+             lambda: free_port(_Falsy(lambda: 50999), lambda port: False), 50999)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _self_test_accept(case):
+    """Wave 1's acceptance run (plan Task 11): the stub world, then the small world."""
+    work = Path(tempfile.mkdtemp(prefix="explain-wave1-")).resolve()
+    try:
         iso_real = _mkt_isolate()
         base = sys.base_prefix
         page = "2026-01-01-brief-first-page.html"
@@ -7663,15 +7867,16 @@ def _self_test_body() -> int:
                 return list(pool.map(fn, args))
 
         def ports(n):
-            """`n` different free ports: each is held until the last is found."""
+            """`n` different free ports: each is held until the last is found. A held port is bound and does not listen,
+            and no other process can bind it, so nothing can answer there: `free_port` need not ask (backlog #1107)."""
             held = []
 
             def bind():
                 held.append(socket.socket())
-                held[-1].bind(("127.0.0.1", 0))
+                held[-1].bind(("127.0.0.1", ephemeral_port()))
                 return held[-1].getsockname()[1]
             try:
-                return [free_port(bind) for _ in range(n)]
+                return [free_port(bind, answers=lambda _held: False) for _ in range(n)]
             finally:
                 for s in held:
                     s.close()
@@ -8792,13 +8997,6 @@ sock.serve_forever()
                  acceptance(stub_tree(), UNMAKEABLE, port=50999, iso=Stub())), (2, True))
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    _wave2_cases(case, met)
-    _tray_accept_cases(case)
-    _claim_cases(case)
-    _self_test_wave3(case)
-
-    print(f"{ok}/{ok + fail} self-test cases passed")
-    return 0 if fail == 0 else 1
 
 
 def _self_test_w3_page(nodes=("site", "alpha-node"), rows=((1, "Sketch the welcome screen"),), views=(), toc=True, extra="",
@@ -10015,7 +10213,12 @@ def _w3_accept_cases(case):
                         handed.add(port)
                         return port
             raise NotRun("20 free ports in a row were already handed to another run")
-        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")), find_port=unshared)
+        # These runs' server is the shipped code, compiled once for all their starts. So no case here runs the server's
+        # FILE: that it can be started by its own path, and what it does with its own text. The tray's step 10 case and
+        # `real_claim` start the shipped file itself (backlog #1107).
+        src = _map_files(d / "src")
+        precompiled(src / SERVER, d / "server.code")
+        accept = functools.partial(accept_wave3, src=_commit(src), find_port=unshared)
         busy_port = held.enter_context(_standin_serve(d)).port
         full = d / "full"
         full.mkdir()
@@ -10381,6 +10584,49 @@ def _claim_cases(case):
                       end_claimed(bad, free_port()).startswith("the claim could not be read (backlog #863: the claim"),
                       stale()),
              ("", True, True, ("", True)))
+
+        def let_go_late():
+            """A claim whose server is gone, and its port let go only once it has been looked at: the first look is
+            what closes it, so no clock decides. (It was looked at while held, what the teardown says.)"""
+            claim = d / "gone.claim"
+            p = subprocess.Popen([sys.executable, "-c", ""])
+            p.wait()
+            claim.write_text(json.dumps({"pid": p.pid, "token": "t" * 32, "stamp": "Mon Jan  1 00:00:00 2001  x"}))
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            port, looked = s.getsockname()[1], threading.Event()
+
+            def let_go():
+                s.accept()[0].close()       # returns once a look has connected: the port answered it
+                looked.set()
+                s.close()
+            closer = threading.Thread(target=let_go)
+            closer.start()
+            try:
+                said = end_claimed(claim, port)
+                return looked.is_set(), said
+            finally:
+                socket_answers(port)        # a teardown that never looked: let the closer go
+                closer.join()
+        case("step 6 / backlog #1064: a port that a claimed server lets go of a moment "
+             "after it is gone is not said",
+             let_go_late, (True, ""))
+
+        def never_accepts():
+            """A live listener with a queue of one that never accepts, then the same port once it is closed."""
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            try:
+                held = _still_answers(port, 1.5)
+            finally:
+                s.close()
+            return held, _still_answers(port, 1.5)
+        case("step 6 / backlog #1107: a port held by a listener that never accepts "
+             "is still held when its queue is full",
+             never_accepts, (True, False))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -10391,8 +10637,248 @@ def _serve_get(tree):
     return s.rc, (s.port, r[1])
 
 
+class _Falsy:
+    """A callable that is false as a truth value, as an empty container that can be called is."""
+    def __init__(self, fn):
+        self.fn = fn
+
+    def __bool__(self):
+        return False
+
+    def __call__(self, *args):
+        return self.fn(*args)
+
+
+class _Told:
+    """A `suite_parts.Child` that keeps what a part tells it."""
+    def __init__(self):
+        self.cases, self.summary = [], None
+
+    def record(self, name, passed, detail=None):
+        self.cases.append((name, passed, detail))
+
+    def finish(self, ran, passed, not_run=0, total=None):
+        self.summary = (ran, passed, not_run, total)
+
+
+def _harness_cases(case):
+    """backlog #1107: what the whole run says of its parts, over stub parts, each a process of its own; what one part tells
+    the whole run; the ports a part hands out; and the launcher the wave-3 acceptance cases start their server by."""
+    d = Path(tempfile.mkdtemp(prefix="harness-")).resolve()
+    stub = (f"import os, pathlib, subprocess, sys, tempfile, time\nsys.path.insert(0, {str(SCRIPTS)!r})\n"
+            "import suite_parts\nc = suite_parts.child()\n")
+    green = "c.record('fine case', True)\nc.finish(1, 1)\n"
+    red = "c.record('fine case', True)\nc.record('red case', False, 'got 1 want 2')\nc.finish(2, 1)\nsys.exit(1)\n"
+    crash = "c.record('fine case', True)\nos._exit(0)\n"
+
+    def whole(deadline_s=60, declared=None, **stubs):
+        """(exit status, the lines printed) of a whole run over these stub parts, each with a `fine case` of its own;
+        `declared` cases, or as many as the stubs record."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = _self_test_whole(
+                stubs, lambda part: [sys.executable, "-c", stub + stubs[part].replace("fine case", f"fine case of {part}")],
+                deadline_s, sum(s.count("c.record(") for s in stubs.values()) if declared is None else declared)
+        return rc, out.getvalue().splitlines()
+
+    def one(part, parts):
+        """(what a part ended with, what it told the whole run) for `parts` in the place of the suite's own."""
+        told = _Told()
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                ended = _self_test_part(part, told, parts)
+            except ValueError as e:
+                ended = repr(e)
+        return ended, told
+    try:
+        case("backlog #1107: every part passes: the whole run counts the cases of all of them, says nothing else, exit 0",
+             lambda: whole(a=green, b=green), (0, ["2/2 self-test cases passed"]))
+        case("backlog #1107: a case red in a part is red in the whole run, printed once with its name and detail, exit 1",
+             lambda: whole(a=red), (1, ["[FAIL] red case: got 1 want 2", "1/2 self-test cases passed"]))
+
+        def cannot(**stubs):
+            rc, lines = whole(**stubs)
+            return rc, [ln.split(":")[0] for ln in lines if ln.startswith(("CANNOT RUN", "[FAIL]"))]
+        case("backlog #1107: a part that exits 0 with no summary is CANNOT RUN, exit 2, though no case was red; beside a red "
+             "case it is still said, and the red case decides: exit 1",
+             lambda: (cannot(a=crash, b=green), (lambda got: (got[0], sorted(got[1])))(cannot(a=crash, b=red))),
+             ((2, ["CANNOT RUN — part a"]), (1, ["CANNOT RUN — part a", "[FAIL] red case"])))
+        case("backlog #1107: parts whose cases do not add up to the total they give are CANNOT RUN, exit 2",
+             lambda: [cannot(a=green.replace("1, 1)", "1, 1, total=2)"), b=green.replace("1, 1)", f"1, 1, total={n})"))
+                      for n in (2, 3)] + [cannot(a=green.replace("1, 1)", "1, 1, total=2)"))],
+             [(0, []), (2, ["CANNOT RUN — part (the parts together)"]), (2, ["CANNOT RUN — part (the parts together)"])])
+        case("backlog #1107: parts that give no total are held to the one the docstring declares: one case less, or one more, is "
+             "CANNOT RUN, exit 2, and the last line is no full pass",
+             lambda: [whole(declared=n, a=green, b=green) for n in (1, 2, 3)],
+             [(2, ["CANNOT RUN — the parts hold 2 case(s), and 1 are declared", "2/3 self-test cases passed"]),
+              (0, ["2/2 self-test cases passed"]),
+              (2, ["CANNOT RUN — the parts hold 2 case(s), and 3 are declared", "2/3 self-test cases passed"])])
+
+        def undeclared():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = _self_test_whole({"a": green}, lambda part: [sys.executable, "-c", stub + green])
+            return rc, out.getvalue().splitlines()[0]
+        case("backlog #1107: a whole run given no number holds its parts to the docstring's own",
+             undeclared, (2, f"CANNOT RUN — the parts hold 1 case(s), and {_declared_cases()} are declared"))
+        twice = "c.record('same case', True)\n"
+        case("backlog #1107: a case name recorded twice, in one part or in two, is CANNOT RUN, exit 2, though the number of cases "
+             "is right; beside a red case the red case decides: exit 1",
+             lambda: [whole(a=twice * 2 + "c.finish(2, 2)\n"), whole(a=twice + "c.finish(1, 1)\n", b=twice + "c.finish(1, 1)\n"),
+                      whole(a=twice * 2 + "c.record('red case', False, 'got 1')\nc.finish(3, 2)\nsys.exit(1)\n")],
+             [(2, (said := ["CANNOT RUN — two cases have the name 'same case', so one may stand in the place of another"])
+               + ["2/3 self-test cases passed"]), (2, said + ["2/3 self-test cases passed"]),
+              (1, said + ["[FAIL] red case: got 1", "2/4 self-test cases passed"])])
+        case("backlog #1107: a part still running at the deadline is cut and said, exit 2",
+             lambda: (lambda got: (got[0], "still running after 1 s, so it was cut" in "".join(got[1])))(
+                 whole(1, a="time.sleep(20)\n")), (2, True))
+        case("backlog #1107: cases a part did not run make the whole run exit 4, never 0",
+             lambda: whole(declared=4, a="c.record('fine case', True)\nc.finish(1, 1, 3)\nsys.exit(4)\n"),
+             (4, ["3 cases NOT RUN", "1/4 self-test cases passed"]))
+
+        def left_behind():
+            """A part that makes a temp folder and ends without a word: (the exit status, the folder was made in the run's
+            own, and is gone)."""
+            told = d / "left"
+            rc, _ = whole(a=f"pathlib.Path({str(told)!r}).write_text(tempfile.mkdtemp())\nos._exit(0)\n")
+            folder = Path(told.read_text())
+            try:
+                return rc, folder.parent.name.startswith("waves-"), folder.exists()
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+        case("backlog #1107: a part that ends early is exit 2, and its temp folder is removed", left_behind, (2, True, False))
+
+        def two(case):
+            case("fine case", lambda: 1, 1)
+            case("red case", lambda: ": got 1", 2)
+
+        def boom(case):
+            case("fine case", lambda: 1, 1)
+            raise ValueError("no such row")
+        case("backlog #1107: a part tells the whole run every case it ran, a red one with what it got and wanted, and how many "
+             "cases the docstring says all the parts have; not the runner's two probes, which are red on purpose",
+             lambda: (lambda ended, told: (ended, told.cases[2:], [c[:2] for c in told.cases[:2]], told.summary))(
+                 *one("x", {"x": (two,), "y": (boom,)})),
+             (1, [("fine case", True, None), ("red case", False, "got ':got 1' want 2")],
+              [("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)", True),
+               ("a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses "
+                "back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something "
+                "else'", True)], (4, 3, 0, int(re.search(r"# (\d+) cases, every", __doc__)[1]))))
+        case("backlog #1107: a part that raises outside any case tells the whole run no case for it, and gives no summary",
+             lambda: (lambda ended, told: (ended, told.cases, told.summary))(*one("y", {"x": (two,), "y": (boom,)})),
+             ("ValueError('no such row')", [("fine case", True, None)], None))
+
+        def raises(want):
+            """(exit status, what it says of the part, its last line) of a whole run whose part is this file's own runner over
+            one group: a case that is green when `want` is 1, then a raise."""
+            rc, lines = whole(a=f"import importlib.util\nspec = importlib.util.spec_from_file_location('w', {str(Path(__file__).resolve())!r})\n"
+                                "w = sys.modules['w'] = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(w)\ndef group(case):\n"
+                                f"    case('fine case', lambda: 1, {want})\n    raise ValueError('no such row')\n"
+                                "w._suite_parts = lambda: {'x': (), 'y': (group,)}\nsys.exit(w._self_test('y', c))\n")
+            return rc, [ln.split(" — ")[1] for ln in lines if ln.startswith("CANNOT RUN")], lines[-1]
+        crashed = ["part a: exit 1 after 1 recorded case(s) and no summary: it crashed. Any case it had not recorded is NOT RUN."]
+        case("backlog #1107: a raise outside any case ends its part with exit 1, as it ended the undivided suite, and is CANNOT RUN "
+             "in the whole run: exit 2, and 1 only when a case was red", lambda: [raises(1), raises(2)],
+             [(2, crashed, "1/2 self-test cases passed"), (1, crashed, "0/2 self-test cases passed")])
+        case("backlog #1107: --part with a name that is no part is a red case, never a run of nothing that passes",
+             lambda: (lambda ended, told: (ended, [c[:2] for c in told.cases]))(*one("z", {"x": (two,)})),
+             (1, [("--part names a part", False)]))
+
+        def not_run_part():
+            """How one green part ends, and what it prints, when `fixture_git` holds two cases that were not run, and when it
+            holds none."""
+            held = _fixture_git()._NOT_RUN
+            real, ends = list(held), []
+            try:
+                for names in (["a case", "another"], []):
+                    held[:], out = names, io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        ended = _self_test_part("y", None, {"x": (two,), "y": (lambda case: case("fine case", lambda: 1, 1),)})
+                    ends.append((ended, out.getvalue().splitlines()))
+                return ends
+            finally:
+                held[:] = real
+        case("backlog #1107: a part with a case that was not run ends 4, as the whole run does, never 0", not_run_part,
+             [(4, ["2 cases NOT RUN", "1/3 self-test cases passed"]), (0, ["1/1 self-test cases passed"])])
+
+        def groups_run():
+            """(the parts, the groups of cases they run between them), each group replaced by one that only says its name."""
+            names = ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
+                     "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]
+            real, ran = {n: globals()[n] for n in names}, []
+            globals().update({n: lambda _case, n=n: ran.append(n) for n in names})
+            try:
+                for part in _suite_parts():
+                    one(part, None)
+            finally:
+                globals().update(real)
+            return list(_suite_parts()), sorted(ran)
+        case("backlog #1107: the four parts hold every group of cases, each once", groups_run,
+             (["rules", "accept", "tray", "wave3"],
+              ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
+               "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]))
+
+        def blocks():
+            """Two blocks asked for at the same place: (their ports are in the range, no port is in both, one round of the first
+            repeats none), then whether a full round of it passes over a port it has just handed out and that is held."""
+            one_, other = PortBlock(7), PortBlock(7)
+            with one_.lock, other.lock:
+                round_ = [one_() for _ in range(40)]
+                mine, theirs = set(round_), {other() for _ in range(40)}
+                with socket.socket() as s:
+                    held = one_()
+                    s.bind(("127.0.0.1", held))
+                    again = {one_() for _ in range(PortBlock.SIZE)}
+                    return (all(PortBlock.FIRST < p < PortBlock.END for p in mine | theirs), mine & theirs,
+                            len(mine), round_[0] in again, held in again)
+        case("backlog #1107: two processes of the suite hand out different ports, a port comes round again only after the "
+             "others, and one that is taken is passed over", blocks, (True, set(), 40, True, False))
+        case("backlog #1107: a part's free ports are its own block's, not the kernel's",
+             lambda: (lambda p: PortBlock.FIRST < p < PortBlock.END)(free_port()), True)
+
+        def launched():
+            """A program run through `precompiled`, that forks a child as the server does, first with a lifeline to hold, then
+            with none answering: (what the program saw of itself, the child lived on, it was gone once the line was cut),
+            then whether the second child is gone by itself."""
+            program, code, seen = d / "program.py", d / "program.code", []
+            for line in (Lifeline(), None):
+                program.write_text("import os, sys, time\npid = os.fork()\nif pid:\n    print(pid, __name__, __file__, *sys.argv[1:])"
+                                   "\n    sys.exit(3)\nos.close(1)\ntime.sleep(60)\n")
+                precompiled(program, code, line.port if line else _closed_port())
+                p = subprocess.run([sys.executable, str(program), "an-argument"], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30)
+                pid, *saw = p.stdout.split()
+                try:
+                    if line:
+                        seen += [(p.returncode, saw), not _gone_soon(int(pid), 0.3), line.end() and _gone_soon(int(pid))]
+                    else:
+                        seen.append(_gone_soon(int(pid)))
+                finally:
+                    if _pid_alive(int(pid)):
+                        os.kill(int(pid), signal.SIGKILL)
+            return seen
+        case("backlog #1107: a program compiled once runs as itself (its name, file, arguments and exit status), and the child "
+             "it forks holds the suite's lifeline: it ends when that is cut, and at once when there is none", launched,
+             [(3, ["__main__", str(d / "program.py"), "an-argument"]), True, True, True])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _closed_port():
     return free_port()
+
+
+def _suite_parts():
+    """The four parts, each a process of its own: what each runs, in order. What one group sets up another does not read.
+    They are balanced by the seconds measured on 2026-12-28 with every part at once, 27 to 29 each (backlog #1107).
+    `wave3` needs the most CPU, about 65 s of that Mac's, so it is the slowest where there are few CPUs. Each group is
+    CALLED here by its name: check-fixture-variation.py follows calls, and does not see a function that is only listed."""
+    return {
+        "rules": (lambda case: _self_test_rules(case), lambda case: _tray_serve_cases(case)),
+        "accept": (lambda case: _self_test_accept(case), lambda case: _claim_cases(case)),
+        "tray": (lambda case: _wave2_cases(case), lambda case: _harness_cases(case), lambda case: _tray_accept_cases(case)),
+        "wave3": (lambda case: _self_test_wave3(case),),
+    }
 
 
 if __name__ == "__main__":
