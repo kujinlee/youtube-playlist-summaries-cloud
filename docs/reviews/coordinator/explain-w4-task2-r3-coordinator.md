@@ -2,7 +2,7 @@
 
 ```yaml
 round: 3
-fixes_nontrivial: true
+fixes_nontrivial: false
 subject: explain-w4-task2
 halves:
   claude: ran
@@ -21,7 +21,7 @@ REVIEW GAP: codex — alternation
 
 The reviewer read the joined tree at `82c68393b`: CONVERGED, one Minor. The bet held: no second pin or list is behind, and the merge lost no line of either side.
 
-**CL3-1, fixed.** Backlog #1089's row names the pull request (PR #830, the next free number; checked again when it is opened).
+**CL3-1, fixed.** Backlog #1089's row names the pull request (PR #830, the next free number; checked again when it is opened). The fix is declared trivial: one number in one table cell of `docs/backlog.md`, no code, no test and no check changed.
 
 **For the build of backlog #1128:** a case of `check-idle-stop.py` wants a refusal when the time is used up before the heartbeats are read. The builder's brief names those cases already.
 
