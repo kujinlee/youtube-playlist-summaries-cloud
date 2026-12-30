@@ -9646,10 +9646,13 @@ def _self_test_wave4(case):
             return _css().load_map(copy, REPO).subsets[WAVE4_SUBSET]["components"]
     case("explain wave 4 P1: the subset holds wave 3 and the ten",
          lambda: (len(subset_without()), subset_differs(subset_without(), WAVE4_COMPONENTS),
+                  subset_differs(subset_without(), WAVE3_COMPONENTS),
                   subset_differs(subset_without("goal-tree"), WAVE4_COMPONENTS),
                   subset_differs(subset_without("suite-stop"), WAVE4_COMPONENTS),
                   subset_differs(subset_without("page-chrome"), WAVE4_COMPONENTS)),
-         (24, [], ["missing from the map: goal-tree"], ["missing from the map: suite-stop"],
+         (24, [], ["not in the plan's list: agent-watchdog, backlog-status, check-dashboard-entry, check-goal-status, "
+                   "check-reference-namespace, gen-status-ask-page, gen-work-lines, goal-tree, session-state, suite-stop"],
+          ["missing from the map: goal-tree"], ["missing from the map: suite-stop"],
           ["missing from the map: page-chrome"]))
 
 
