@@ -176,7 +176,8 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   (c) The base commit's generator and the tree's own, run over one fixed input (the same commit, documents and
   history, a scratch `HOME`, the variable unset, no `--out`, the three other pages present), give equal pages
   once these are set aside: in the bar, the date, the commit and the mark for uncommitted changes; in the
-  `built` paragraph, the `Built` time and the count of PR subjects; the self-test sentence; the legend line.
+  `built` paragraph, the `Built` time and the count of PR subjects; the self-test sentence; the legend line; the legend paragraph on keyword matches
+  (agreed by the owner 2026-12-30, backlog #1089).
   (d) The mutation list of each of the six holds at least one entry more than at the base commit for each cut
   that edits the script, each naming a case that cut added; the lists of the two scripts (a) counts together are
   counted together here too. The instrument's own list holds at least one entry for each of P1 to P8. The pin

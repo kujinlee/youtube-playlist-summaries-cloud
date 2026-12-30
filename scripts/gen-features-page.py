@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 132 cases
+    python3 scripts/gen-features-page.py --self-test  # 133 cases
 
 WHY THIS EXISTS
 ---------------
@@ -28,10 +28,10 @@ disagree with the first, and this project has measured that repeatedly; a link c
   reviews               <- docs/reviews/** whose filename stem contains the node slug
   recent changes        <- git log subjects carrying (#N)
 
-⚠ TWO OF THOSE SIX ARE KEYWORD MATCHES AND ARE THEREFORE LOWER BOUNDS — reviews (stem contains the
+⚠ TWO OF THOSE SIX ARE KEYWORD MATCHES: EACH CAN MISS ONE, OR ATTACH A WRONG ONE — reviews (stem contains the
 slug) and recent changes (the slug's own words appear in the subject). `gen-goals-page.py` refuses
 to show a review COUNT for exactly this reason: "a number that is a lower bound of unknowable size
-is worse than an empty cell". The difference here is that these are LINKS, not counts — a reader can
+is worse than an empty cell". The difference here is that these are LISTED, not only counted — a reader can
 see what matched and judge it — so the page shows them and says what the rule was, rather than
 implying completeness. MEASURED 2026-09-19 over 286 PR subjects and 26 nodes: 11 subject matches
 across 8 nodes. That sparseness is a fact about the corpus, not a bug in the match.
@@ -1369,10 +1369,12 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
 {built_html(built_at, notes.get("prs_read", 0), refresh_hook_installed(ROOT))}
 {"".join(body)}
 <footer>
-  <p class="legend"><strong>Two of the six sources are keyword matches, and are lower bounds.</strong>
-    A review attaches when its filename stem contains the node slug; a commit attaches when the
-    slug, or two of its identifying words, appear in the subject. Neither can claim completeness —
-    they are shown as links rather than as a count, so what matched is visible and judgeable.</p>
+  <p class="legend"><strong>Two of the six sources are keyword matches: each can miss one, or attach one that
+    belongs elsewhere.</strong> A review attaches when its filename stem contains the node slug. A commit attaches when
+    its subject ends in a pull request number, written “(#N)”, and holds the slug or two of its identifying words; a slug
+    with one identifying word attaches on that word alone. At most five commits are shown for a node. A commit is plain
+    text; a pull request number inside it is a link only where the subject writes “PR #N” and the project has a GitHub
+    remote.</p>
   <p class="legend"><strong>A node marked <em>“Not built”</em> is information, not a gap in the
     page.</strong> A necessary feature that does not exist has no spec, no row and no code; a page
     that only rendered what exists could never show it. The one-line
@@ -2377,6 +2379,25 @@ def _collect_cases(check) -> None:
            []])
 
 
+def _legend_cases(check) -> None:
+    """The note on keyword matches says the number of commits a card shows (backlog #1089)."""
+    from unittest import mock
+    tree = "## T\n### beacon\nstate: built\nfor: A.\n"
+    nodes, numbers = parse_features(tree)[0], "zero one two three four five six seven eight nine ten".split()
+
+    def page(commits: int) -> tuple:
+        """(the commits a card shows unfolded, of this many that match; the number the note gives)."""
+        with (tempfile.TemporaryDirectory() as tmp, _project(_project_files(pathlib.Path(tmp) / "project", _FILED_BACKLOG)),
+              mock.patch.dict(globals(), git_subjects=lambda: [f"Paint the beacon (#{n})" for n in range(1, commits + 1)])):
+            html = render(nodes, collect(nodes)[0], built_at="2001-01-01T00:00")
+        said = _found(re.search(r"At most (\w+) commits are shown", html), 1)
+        return (len(re.findall(r'<div class="frag">Paint the beacon', html.split('<details class="more">')[0])),
+                numbers.index(said) if said in numbers else f"no number: {said!r}")
+    few, many = _caught(lambda: page(3)), _caught(lambda: page(9))
+    check("backlog #1089: the note on keyword matches gives the number of commits a card shows: all of 3 that match, and "
+          "of 9 as many as the note says", (few[0], many[0]), (3, many[1]))
+
+
 def _tally(passed: int, ran: int, not_run: int) -> int:
     """The suite's last line, over the cases that ran, and its exit code."""
     import fixture_git
@@ -2939,6 +2960,7 @@ def _self_test_body() -> int:
           (1, "script 0:", "no inline"))
 
     _collect_cases(check)
+    _legend_cases(check)
     _real_tree_cases(check, ROOT, fixture_git.not_run)
     _cut_n_cases(check)
 
