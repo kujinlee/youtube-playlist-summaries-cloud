@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 460 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 461 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -5472,6 +5472,7 @@ WAVE4_TARGETS: list[Target] = [
 # that reads MET exits 1 (the ratchet), so the task that turns one moves it here.
 WAVE4_REQUIRED = ("w4-closure", "w4-plain-builds", "w4-print-out", "w4-here-refuses", "w4-page-nodes-threads", "w4-served",
                   "w4-features-links", "w4-backlog-page-unchanged")
+W4_2 = "python3 scripts/check-explain-waves.py --wave 4 --run --require " + ",".join(WAVE4_REQUIRED)
 # The other targets, NOT MET until a later task of the plan's cut: `{id: the task that turns it}`.
 W4_NOT_YET_REQUIRED = {"w4-subset-holds": 12, "w4-page-waiting": 6, "w4-page-words": 7, "w4-page-links": 7,
                        "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11}
@@ -10091,7 +10092,7 @@ def _self_test_wave3(case):
     keyed = lambda cmd, key, after=False: re.sub(  # noqa: E731
         rf"^( *)run: {re.escape(cmd)}$",
         lambda m: f"{m[0]}\n{m[1]}{key}" if after else f"{m[1]}{key}\n{m[0]}", ci, flags=re.M)
-    case("pins W3-1 to W3-3 and W4-1: none of the steps carries a key that lets its failure pass; with `continue-on-error` or `if` among a "
+    case("pins W3-1 to W3-3, W4-1 and W4-2: none of the steps carries a key that lets its failure pass; with `continue-on-error` or `if` among a "
          "step's own keys, before its command or after it or on its first line, the pin is red; a key of the next step, "
          "or the text in a comment, is not the step's",
          lambda: [[step_excused(ci, cmd), *(step_excused(keyed(cmd, key, after), cmd) for after in (False, True)
@@ -10099,8 +10100,8 @@ def _self_test_wave3(case):
                    step_excused(keyed(cmd, "env:\n          NOTE: x\n      - if: always()\n        name: next", True), cmd),
                    step_excused(f"    steps:\n      - if: false\n        run: {cmd}\n", cmd),
                    step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
-                  for cmd in (W3_1, W3_2, W3_3, W4_1)],
-         [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 4)
+                  for cmd in (W3_1, W3_2, W3_3, W4_1, W4_2)],
+         [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 5)
 
 
 def _w4_world_cases(case):
@@ -10549,6 +10550,18 @@ def _self_test_wave4(case):
     names_it = lambda wf: (pin_red(wf, W4_1) or "").startswith(f"no step runs `{step}`: ")  # noqa: E731
     case("explain wave 4 P1: the closure step is pinned",
          lambda: (pin_red(ci, W4_1), names_it(removed), names_it(other)), (None, True, True))
+
+    # Typed whole as well: neither the wave's number nor a target may leave the step unseen.
+    run_step = ("python3 scripts/check-explain-waves.py --wave 4 --run --require w4-closure,w4-plain-builds,w4-print-out,"
+                "w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,w4-backlog-page-unchanged")
+
+    def without(old, new):
+        """Whether the pin is red, naming the whole step, on a ci.yml whose run step has `new` for `old`."""
+        wf = ci.replace(run_step, run_step.replace(old, new))
+        return wf != ci and (pin_red(wf, W4_2) or "").startswith(f"no step runs `{run_step}`: ")
+    case("explain wave 4 P1: the run step is pinned",
+         lambda: (pin_red(ci, W4_2), without(run_step, "true"), without("--wave 4", "--wave 3"),
+                  without(",w4-backlog-page-unchanged", ""), without("w4-closure,", "")), (None, True, True, True, True))
 
     def subset_without(*gone):
         """The ids of the subset, read by the map's own loader from a copy of the map whose subset lacks `gone`."""
