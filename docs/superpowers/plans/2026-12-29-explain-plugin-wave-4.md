@@ -14,7 +14,8 @@ answer: Q1 B, Q2 A, Q3 A). Phase 2: dual adversarial review to convergence or th
 (`docs/review-method.md` §0 Q4c) before any task is dispatched. **Review round 3 and the architecture review folded**
 (`docs/reviews/coordinator/explain-w4-plan-r3-coordinator.md`, five findings;
 `docs/reviews/architecture-review-2026-12-29-explain-w4-plan.md`), after rounds 1 and 2. Nothing is built.
-**Round 4 is filed, not folded: whoever builds Task 8 or Task 13 reads backlog #1125 first.**
+**Round 4 is filed, not folded: whoever builds Task 13 reads backlog #1125 first.** Its three points on Task 8
+are written into Task 8 by the correction of 2026-12-30, with the review of that task's list of behaviours.
 **Six points are reported, not chosen** (*Points that would change the spec, and points reported*).
 
 **Goal of the build:** in a project that holds only the `explain-wave-4` subset, `python3 scripts/goal-tree.py`
@@ -71,6 +72,10 @@ was NOT run is in
 | Branch lookup: no remote | the record exits 1; the remote exits 128, `'origin' does not appear to be a git repository`; `git remote set-head origin -a` exits 128 too; today's fetch exits 128 | `git init`, a commit, then each command |
 | Branch lookup: a record that names a branch the remote no longer has | the record answers `refs/remotes/origin/old`, exit 0; the fetch of it exits 128, `couldn't find remote ref refs/heads/old` | the origin's branch renamed after the clone, then the record and the fetch |
 | Branch lookup: a record, and a remote that cannot be reached | the record answers `refs/remotes/origin/master`; the remote is not asked (asked by hand it exits 128) | a plain clone, `git remote set-url origin <a path that is absent>`, then both |
+| Correction of Task 8. Branch lookup: whether the remote still has the record's branch, asked without git's words | the fetch of the gone branch exits 128 and its sentence is German under `LANGUAGE=de` (`Konnte Remote-Referenz refs/heads/old nicht finden`); `git ls-remote --exit-code origin refs/heads/old` exits 2 with no output; for a branch the remote has it exits 0; with the remote's folder moved away it exits 128 | the clone of the row above, then the remote moved away |
+| Correction of Task 8. Branch lookup: the repair after a rename | `git remote set-head origin -a` alone exits 1, `Not a valid ref: refs/remotes/origin/release/é`, and the record stays; after `git fetch origin` it exits 0 and the record names the new branch | the same clone, the remote's branch renamed to `release/é` |
+| Correction of Task 8. Branch lookup: what the remote prints | for a branch `release/é`: `ref: refs/heads/release/é`, a tab, `HEAD`, the name raw; for a remote whose `HEAD` is a commit: the sha, a tab and `HEAD` alone, exit 0; for an empty remote: nothing, exit 0; a record can be set to `refs/heads/elsewhere`, exit 0 | `git ls-remote --symref origin HEAD` in scratch clones; `git symbolic-ref` |
+| Correction of Task 8. `backlog_status.py` in a world on `main` with no migration record | `--migrate` exits 2, ``CANNOT RUN — cannot read `origin/master`: no such commit. NOT CHECKED.``; `--check` and `--check --base origin/main` exit 0, `no migration record — the migration has not run` | a scratch repository on `main` with a copy of `scripts/` and a one-row backlog |
 | Round 2. `session-state.py --done <id>` today, with no network: in a clone that has the record, and in one whose record was deleted | both check the thread: `this entry's thread is on NO tracked goal on origin/master`, then `ledger: removed job1`, exit 0. It reads `origin/master:docs/goal-threads.md` with `git show` and asks no remote | `--add` then `--done` in each clone, the remote's folder moved away first |
 | Round 2. `goal-tree.py --landed <this plan>` today, with no network: the same two clones | both exit 0 and print 17 lines, `tasks named in merged subjects 0 of 14` among them. It reads `git log origin/master` and never fetches | run in each clone |
 | `session-state.py` in the world | prints `SWEEP-RED ISSUES: …` and `FULL SWEEP: …`; asks `gh` for issues labelled `sweep-red` and for the artifact `full-sweep-green` | run; the stand-in's log |
@@ -82,7 +87,7 @@ was NOT run is in
 | The same cut in its caller only (`needs_owner` of `goal-tree.py`) | the world lists `backlog #3`, with the word `needs-you` left in its text; no case of `goal-tree.py` changes | a prototype in a world |
 | Round 2. Cut 3's entry in the list of `backlog_status.py`: in `classify_rows`, the two lines `with bound_pending(EVERY_ROW):` and `rows = _parsed(text, unread)`, given together as the anchor (the first line alone matches twice in `scripts/backlog_status.py`, the two together once), become `with bound_pending(_V.PENDING):` and the same second line | with cut 3 applied and the new case of Task 6 added, the suite is green, 107 of 107. With the entry's edit it exits 1, 31 of 107 cases fail, the new case among them: `got ['[]', 'ValueError']`. The other 30 are existing cases whose fixtures hold no record. Without cut 3 the same edit leaves the new case's classifier line as it was (`[(7, False)]`): beside no record the edit shows only after cut 3. No entry of the 119 holds the text `bound_pending(EVERY_ROW)` (a search of the list) | the copy with cut 3, the two re-pins and the new case; the suite run green, then with the edit, then with the edit and without cut 3 |
 | The nightly sweep's fit | 11,339 mutations in 132 shards; worst shard 1,955 s; 4,075 s of 4,080 s used, 5 s to spare | `python3 scripts/sweep-costs.py --fit` |
-| What moves the worst shard | the worst shards hold `ci-capacity.py`'s entries, not the goal tree's; goal-tree +15, +27, +60, +150 entries leave it at 1,955 s; +400 moves it to 1,981 s and no longer fits. This plan's 50 entries (goal-tree 24, the instrument 15, session-state 6, regen-pages 2, explainer-serve 1, backlog_vocab 1, backlog_status 1) leave it at 1,955 s over 11,389 mutations; with the 15 of `agenda-lows-1229` too, 1,955 s over 11,404 | `sweep_partition` of `check-plan-code.py` run in memory over edited counts (a scratch script; INFERRED from it, CI has not run it) |
+| What moves the worst shard | the worst shards hold `ci-capacity.py`'s entries, not the goal tree's; goal-tree +15, +27, +60, +150 entries leave it at 1,955 s; +400 moves it to 1,981 s and no longer fits. The 50 entries this plan estimated before Task 8's correction (goal-tree 24, the instrument 15, session-state 6, regen-pages 2, explainer-serve 1, backlog_vocab 1, backlog_status 1) leave it at 1,955 s over 11,389 mutations; with the 15 of `agenda-lows-1229` too, 1,955 s over 11,404. The 57 after the correction (goal-tree 29, session-state 8) are NOT RUN through the partition; Task 8 runs it first | `sweep_partition` of `check-plan-code.py` run in memory over edited counts (a scratch script; INFERRED from it, CI has not run it) |
 
 ## Global Constraints
 
@@ -130,8 +135,8 @@ was NOT run is in
 | an entry a task re-binds or inverts | it keeps its name and its place; it is not a new entry and moves no count. Its `expect` names a case that the task shows red by hand |
 
 **What new entries in `goal-tree.json` need.** A count line (shared with `agenda-lows-1229`, which moves it by 15),
-a growth line of the entries × 12.9 s, and the fit read again. This plan estimates 24 entries there (310 s) and 50
-entries in all, 932 s as the sum of the rows of *Prices* (INFERRED from the estimates there); the exact numbers are
+a growth line of the entries × 12.9 s, and the fit read again. This plan estimates 29 entries there (374 s) and 57
+entries in all, 1,027 s as the sum of the rows of *Prices* (INFERRED from the estimates there); the exact numbers are
 the ones each task writes.
 
 ### Wiring pins
@@ -275,20 +280,21 @@ spec prices as one line and this plan spends inside each task that adds entries,
 | 5 | cut 2, 0.5 | 0.10 | 0 | 0 | 0 | 0.60 | 1.0 to 1.3 | goal-tree 2 | 26 |
 | 6 | cut 3, 1.0 | 0.15 | 0.10 | 0.15 | 0 | 1.40 | 2.3 to 3.0 | backlog_vocab 1, backlog_status 1, and 1 entry inverted | 18 |
 | 7 | cut 4, 1.0 | 0.10 | 0.10 | 0 | 0 | 1.20 | 2.0 to 2.5 | goal-tree 5 | 65 |
-| 8 | cut 5, 2.0 | 0.20 | 2.00 | 0.40 | +0.60 | 5.20 | 8.7 to 11.0 | goal-tree 9, session-state 4, regen-pages 1 | 189 |
+| 8 | cut 5, 2.0 | 0.20 | 2.00 | 0.40 | +0.60 | 5.20 | 8.7 to 11.0 | goal-tree 14, session-state 6, regen-pages 1 | 284 |
 | 9 | cut 6, 1.0 | 0.10 | 0 | 0 | 0 | 1.10 | 1.8 to 2.3 | goal-tree 2 | 26 |
 | 10 | cut 7, 0.5 | 0 | 0 | 0 | 0 | 0.50 | 0.8 to 1.1 | none | 0 |
 | 11 | cut 8, 0.5 | 0.10 | 0 | 0 | 0 | 0.60 | 1.0 to 1.3 | session-state 2 | 31 |
 | 12 | K 0.5 | 0 | 0 | 0 | 0 | 0.50 | 0.8 to 1.1 | none | 0 |
 | 13 | J 1.0 | 0.05 | 0.25 | 0.25 | -0.10 | 1.45 | 2.4 to 3.1 | instrument 3 | 81 |
 | 14 | J 0.5 | 0 | 0.15 | 0.15 | -0.65 | 0.15 | 0.3 to 0.3 | none | 0 |
-| | **A 0.75, cuts 8.5, J 3.75, K 0.5** | **1.5** | **3.15** | **1.05** | **0** | **19.20** | **32 to 41** | **50** | **932** |
+| | **A 0.75, cuts 8.5, J 3.75, K 0.5** | **1.5** | **3.15** | **1.05** | **0** | **19.20** | **32 to 41** | **57** | **1,027** |
 
 Where the numbers come from: the argued hours are spec §2's, split by this plan where a part became more than one
 task (part J into 1.25, 1.0, 1.0 and 0.5; INFERRED, the spec gives one figure). The entries are estimates of this
-plan, one for each rule a task adds: goal-tree 24, the instrument 15, session-state 6, regen-pages 2,
+plan, one for each rule a task adds: goal-tree 29, the instrument 15, session-state 8, regen-pages 2,
 explainer-serve 1, backlog_vocab 1, backlog_status 1. The seconds are entries × the price of
-`scripts/sweep-costs.json`, rounded in each row; 932 is the sum of the rows.
+`scripts/sweep-costs.json`, rounded in each row; 1,027 is the sum of the rows. Task 8's row holds the 7 entries and 95 s its correction of
+2026-12-30 added; its hours are not argued again for the nine cases that correction added (NOT PRICED).
 
 **What round 1 added, task by task** (INFERRED: argued, not measured).
 
@@ -300,7 +306,7 @@ explainer-serve 1, backlog_vocab 1, backlog_status 1. The seconds are entries ×
 | 4 | 0.15 | the page's time in the verdict of "new" and "earlier", "absent stays absent" in "none", and their cases |
 | 6 | 0.10 | one entry inverted, the docstring and the comment, three boundary cases |
 | 7 | 0.10 | the case of a page root that is a link to the tree's own pages |
-| 8 | 2.00 | 1.0 for the suite's fakes and fixtures, which must answer a question they are not asked today (about 20 places, named in the task); 0.5 for five constants that become functions and their call sites, and four places in `session-state.py`; 0.25 for `clone_tree` in `regen-pages.py` with its case, entry and list; 0.25 for how a failed lookup travels, the case of no remote and the case of a record that names a gone branch |
+| 8 | 2.00 | 1.0 for the suite's fakes and fixtures, which must answer a question they are not asked today (about 20 places when this was argued; the search of the task's correction finds 39 distinct stand-ins, NOT PRICED again); 0.5 for five constants that become functions and their call sites, and four places in `session-state.py`; 0.25 for `clone_tree` in `regen-pages.py` with its case, entry and list; 0.25 for how a failed lookup travels, the case of no remote and the case of a record that names a gone branch |
 | 13 | 0.25 | the clone built from a bare repository at the commit under test, the link of its page root, and two more cases |
 | 14 | 0.15 | CI's runs written in the record |
 
@@ -769,18 +775,32 @@ on it answers other than 200; or our own page loses a line.
 **Files:** `scripts/session-state.py`, `scripts/goal-tree.py`, `scripts/regen-pages.py` and their three lists; the
 pin file (today `regen-pages` 93, at 11.7 s an entry); the growth log; the instrument's lists (Register).
 
+**Corrected before the build** (2026-12-30) from `docs/reviews/codex/explain-w4-task8-behaviours-r1-codex.md`, each
+finding checked against the code at `cfb5ea06b`; its marks CX-1 to CX-13 stand beside what they changed. Nothing is
+built. The three points of backlog #1125 on this task are CX-3, CX-5 and CX-4.
+
 **Interfaces:**
 - Consumes: `collect` of `goal-tree.py` (`git fetch --quiet origin` with two refspecs), which never raises and
   writes a failed fetch as `errors["merged"]`; `thread_handoff(entry, main, run, gt)` of `session-state.py`, which
   reads `origin/master:<threads file>` and prints `thread NOT CHECKED` and `on NO tracked goal on origin/master`;
   the injected `run` both scripts already take for git; `clone_tree` of `regen-pages.py`, which builds the
   runner's private clone and writes `refs/remotes/origin/master` there.
-- Produces: `default_branch(run, cwd, timeout) -> str` in `session-state.py`, the one rule: the local record
-  (`git symbolic-ref -q refs/remotes/origin/HEAD`), else the remote's own answer (`git ls-remote --symref origin
-  HEAD`, under the time bound its caller hands in), else it raises `NoDefaultBranch`, whose message names
-  `git remote set-head origin -a`. It never returns a guess. With a record the remote is not asked.
-- Produces, in `goal-tree.py`: **one value.** `src["branch"]` is the name `default_branch` gave, or `None` when
-  the lookup failed. Three entry points ask for it, each once: `collect` (a build), `landed_report` (`--landed`,
+- Produces: `default_branch(run, cwd, timeout, clock=time.monotonic) -> str` in `session-state.py`, the one rule: the
+  local record (`git symbolic-ref -q refs/remotes/origin/HEAD`), else the remote's own answer (`git ls-remote
+  --symref origin HEAD`), else it raises `NoDefaultBranch`, whose message names `git remote set-head origin -a`. It
+  never returns a guess. With a record the remote is not asked.
+  - **What counts as an answer (CX-8).** The record is an answer only when it begins `refs/remotes/origin/` and
+    names something after it; any other record is no record, and the remote is asked. The remote's answer is the
+    line `ref: refs/heads/<name>`, a tab, `HEAD`; the name is taken whole, with its slashes and its letters outside
+    ASCII. A remote whose `HEAD` is a commit prints no such line and an empty remote prints nothing, both with exit
+    0 (*Measured for this plan*): each is no answer.
+  - **One deadline (CX-7).** `timeout` bounds the whole lookup. The second call gets what the clock says is left;
+    with nothing left it is not made and the rule raises. Today's `_run` bounds each call apart and drains a killed
+    call for `DRAIN` more, so two calls at 10 s could take over 20 s (READ: `_run`); under one deadline the worst
+    case is `timeout` + `DRAIN`.
+- Produces, in `goal-tree.py`: **one value and its reason.** `src["branch"]` is the name `default_branch` gave, or
+  `None` when the lookup failed; `src["branch_why"]` is then the lookup's sentence with the repair, and `None`
+  otherwise. Three entry points ask for it, each once: `collect` (a build), `landed_report` (`--landed`,
   bound 10 s), and `main` for a print with no build (bound 10 s). No function below them asks git for it. Every git
   argument and every word that says `master` today is built from that value by the function that holds it today: a
   function that has `src` reads it there; `behind_master`, `behind_ff`, `ask_copies`, `read_merged_log` and
@@ -789,24 +809,38 @@ pin file (today `regen-pages` 93, at 11.7 s an entry); the growth log; the instr
   `ask_skip_refs` and `not_on_branch` (today `NOT_ON_MASTER`), which `_pr_state` writes with and `_blocker` and
   `eval_done_when` read. A word built from `None` is `origin's default branch`. A failed lookup in a print with no
   build puts the repair in the line of `behind_line` and changes no exit code.
-- Produces: **the snapshot's key.** `derive` writes `"branch"` into the snapshot only when the name is known and is
-  not `master`; a snapshot without the key is read as `master` (every snapshot logged before this cut), by one
-  function that holds the word once. The page's renderer, `_since_merge` and `changes` read it from the snapshot
-  they already hold. `story` holds only change lines: of a line that begins `declared on `, the words before its first
-  `: ` are the heading and the rest is the thread, where today it cuts by a length (READ: `changes` writes the
-  branch there, and git allows no colon in a branch name). In this repository no snapshot gets the key, so the log,
-  the fingerprint and the page are today's, byte for byte (READ: `fingerprint` reads every key but `at` and `head`;
-  NOT RUN).
+- Produces: **the snapshot's key, three states on two shapes (CX-2).** `derive` writes `"branch"` as the name when
+  it is known and is not `master`, as `null` when it is not known, and not at all when it is `master`. One function
+  reads it and holds the word once: a name, not known, or, with no key, `master`. No key means `master` as a fact,
+  not as a default: a snapshot of before this cut was logged only after the fetch of `refs/heads/master` had worked
+  (READ: `collect`; `append_if_changed` refuses a snapshot that carries `cannot`). A `null` is never logged, for the
+  same reason; it lives in the snapshot `main` derives and hands to `render_page` as `live`, which is the one the
+  review found (READ: `main`, `render_page`). On the page every word about the live snapshot is built from the live
+  snapshot's branch, and the label of the logged head from the logged snapshot's. So the page of a failed lookup says
+  `origin's default branch`, and `master` stands on it only where the logged snapshot was of `master`. In this
+  repository no snapshot gets the key, so the log and the fingerprint are today's (READ: `fingerprint` reads every key
+  but `at` and `head`; NOT RUN).
+- Produces: **a change of branch is not a merge (CX-1).** `_since_merge` walks back only through snapshots of the
+  newest one's branch. Where the snapshot before is of another branch it refuses, in words that name both branches,
+  whether the two heads differ or not; it reports a move only between two snapshots of one branch. `changes` gives
+  one line, `default branch: <old> → <new>`, when the two differ, and `story` shows it as a line of its own.
+- Produces: **`story` (CX-3).** It holds only change lines. Of a line that begins `declared on `, the words before
+  its first `: ` are the heading, where today it cuts by a length (READ: `changes` writes the branch there, and git
+  allows no colon in a branch name). The thread is the rest up to ` (was in the ledger`, the cut it makes today.
 - Produces: **the list of readers is the output of a command, not a table here.** `branch_literals(path)` in
   `session-state.py` walks the syntax tree and gives each text literal, outside docstrings and outside the suite,
-  that matches `\bmaster\b`. A top-level name is the suite's when it begins `self_test` or `_self_test`, or when only
-  names of the suite use it. So `_mark_worlds`, `_t8_fake_world` and `_plan_landed_cases` are the suite's, and
-  `main` is not, though in `session-state.py` it stands below the suite. At `68d93101d` it gives 29 for
-  `goal-tree.py` and 9 for `session-state.py` (run as a prototype for this fold). After this task it gives only the
-  kept ones, each named in the case with its reason. In `goal-tree.py`: the snapshot's default; the refusal of the
-  plain command where a runner is registered (ours alone); the help text of `--landed`. In `session-state.py`: the
-  four literals of the nightly sweep in `render` and `green_sweep_status` (ours alone, cut 8); the help text of
-  `--thread`. A help text is printed before any lookup can be made.
+  that matches `\bmaster\b`. A top-level name is the suite's when it begins `self_test` or `_self_test`, or when, in
+  its own file, only names of the suite use it and no other `*.py` file of the same folder holds it after a dot
+  **(CX-5)**. The other files are read as text, not parsed: 0.74 s for the 137 of `scripts/`, where parsing them took
+  about 30 s. So `_mark_worlds` and `_plan_landed_cases` are the suite's; `main` is not, though in
+  `session-state.py` it stands below the suite; `waits_on_owner` is not, since `goal-tree.py` calls it; and
+  `_t8_fake_world` is not, since the suite of `regen-pages.py` runs it. At `cfb5ea06b` it gives 30 for `goal-tree.py`
+  and 9 for `session-state.py` (a prototype, run for this correction; 29 and 9 under the rule without the other
+  files). After this task it gives only the kept ones, each named in the case with its reason. In `goal-tree.py`: the
+  snapshot's default; the refusal of the plain command where a runner is registered (ours alone); the help text of
+  `--landed`; the ref `_t8_fake_world` answers, a world on `master`. In `session-state.py`: the four literals of the
+  nightly sweep in `render` and `green_sweep_status` (ours alone, cut 8); the help text of `--thread`. A help text is
+  printed before any lookup can be made.
 - Produces, in `session-state.py`: `thread_handoff` reads `origin/<branch>:<threads file>` and names the branch in
   its words. It is the one reader there, reached from `--done` for an entry that carries a thread. It asks
   `default_branch` once, under 10 s, the bound its `git show` has today. **What changes for a command that works
@@ -818,24 +852,40 @@ pin file (today `regen-pages` 93, at 11.7 s an entry); the growth log; the instr
   `refs/remotes/origin/master`, beside the ref it writes today. Without it the clone's record is the branch the
   source had checked out (*Measured for this plan*). The runner is ours and outside the subset; `master` is a
   literal there today and stays one.
+- Not in this task **(CX-10)**: `LANDING_REF` of `backlog_status.py`. Its one reader is `landed_state`, whose one
+  caller is `migrate_main`, reached by `--migrate` alone; no hook, command file, convention or other shipped script
+  names that flag (READ: a search of `scripts/`, `.claude/`, `.agents/`, `.githooks/` and `docs/marketplace/`).
+  `--check` in a world on `main` with no migration record exits 0 with `no migration record`, and `--migrate` typed
+  there by hand exits 2 with ``CANNOT RUN — cannot read `origin/master`: no such commit. NOT CHECKED.`` (*Measured for
+  this plan*). The spec counts those two lines (F19) and gives cut 5 the goal tree alone.
 
 **How a failed lookup travels.** `collect` catches `NoDefaultBranch` and does not raise. It then runs the fetch
 without the branch's refspec. If that fetch fails, `errors["merged"]` is today's sentence, `git fetch origin exited
 <rc>: …`, and nothing more: this is the project with no remote `origin` (row R5 of spec §2, whose words stay) and
 the project that is offline with no record, and today's fetch fails in both (*Measured for this plan*). If that
-fetch works, `errors["merged"]` is the lookup's sentence with the repair. In both cases `src["branch"]` is `None`, and
-three calls have this input; the reason they give is `errors["merged"]`. `behind_master` is not called: the distance
+fetch works, `errors["merged"]` is the lookup's sentence with the repair, and `fetch_why` is `None` **(CX-4)**:
+`fetch_why` carries a failed fetch and nothing else, since `ask_copies` and `branch_rows` say `not refreshed` for
+whatever it holds (READ: `ask_copies`, `_head_unread_why`). In both cases `src["branch"]` is `None`, and three calls
+have this input; the reason they give is `src["branch_why"]`. `behind_master` is not called: the distance
 is `(None, <the reason>)`, so `behind_line` says NOT READ with it. `behind_ff` is not called and its answer is `None`,
 its own word for not known. `ask_copies` is called with no branch: it adds `origin's default branch's asks NOT READ
 (<the reason>)`, skips `refs/remotes/origin/HEAD` alone, and reads every branch tip as not merged, which is what it
-does today when `origin/master` cannot be parsed (READ in the three functions; NOT RUN). A record that names a branch the remote
-no longer has is believed; the fetch then fails with `couldn't find remote ref`, and `errors["merged"]` holds
-today's sentence followed by the repair. In every one of these the page of the earlier snapshot is still written,
-as for any other entry of `errors`. `thread_handoff` prints its `thread NOT CHECKED` line with the lookup's
-sentence. `landed_report` gives the lookup's sentence, with the repair, as the reason the merged log is NOT READ,
-and `--landed` exits 2, as its docstring says of anything NOT READ. **What changes for a command that works
-today:** in a clone with no record and no network, `--landed` exits 2 where today it answers from the local ref.
-`--landed` still never fetches: with no record it reads the remote's `HEAD` once and brings nothing in.
+does today when `origin/master` cannot be parsed (READ in the three functions; NOT RUN). In every one of these the
+page of the earlier snapshot is still written, as for any other entry of `errors`. `thread_handoff` prints its
+`thread NOT CHECKED` line with the lookup's sentence. `landed_report` gives the lookup's sentence, with the repair,
+as the reason the merged log is NOT READ, and `--landed` exits 2, as its docstring says of anything NOT READ. **What
+changes for a command that works today:** in a clone with no record and no network, `--landed` exits 2 where today
+it answers from the local ref. `--landed` still never fetches: with no record it reads the remote's `HEAD` once and
+brings nothing in.
+
+**A record that names a branch the remote no longer has (CX-9).** The record is believed and the fetch fails. No
+word of git is read: its sentence is translated (*Measured for this plan*). After a failed fetch whose branch came
+from the record, `collect` asks `git ls-remote --exit-code origin refs/heads/<branch>` under 10 s. Exit 2 means the
+remote answered and has no such branch: `errors["merged"]` is today's sentence followed by the repair, which is
+`git fetch origin`, then `git remote set-head origin -a` (the second alone exits 1 until the new branch is fetched;
+*Measured for this plan*). Any other exit, 128 for a remote that cannot be reached among them, gets today's sentence
+and no repair, so an owner who is offline is not told that the branch is gone. `fetch_why` is today's sentence in
+both.
 
 **What the rule does not see**, said in the docstring of `default_branch`: a record that names an older branch
 which the remote still has is believed, and the page is built from that branch until the owner runs
@@ -847,10 +897,15 @@ of the whole history, which is what job `verify-2` asks for with `fetch-depth: 0
 (the runner's git is NOT VERIFIED, and the rule answers with or without it); the runner's private clone answers
 `master` once `clone_tree` writes the record; with a record, a remote that cannot be reached is not asked.
 
-**The suite's fakes and fixtures.** The suite of `goal-tree.py` answers git through stand-ins that do not know the
-new question. With the lookup added and nothing else changed, 403 of 407 cases run pass, where 1127 pass today
-(review round 1, CL-4). Each stand-in below answers the record with `refs/remotes/origin/master`, and each
-real-git fixture writes the record beside its ref:
+**The suite's fakes and fixtures (CX-6).** The suite of `goal-tree.py` answers git through stand-ins that do not
+know the new question. With the lookup added and nothing else changed, 403 of 407 cases run pass, where 1127 pass
+today (review round 1, CL-4). The table below names kinds, not all of them. **The list is the output of a search the
+builder runs first and quotes in the pull request:** over the syntax tree of each suite, every expression handed
+over for a parameter named `run`, by keyword or at the place `run` has in the function called, lambdas and functions
+defined inside a case among them. A prototype of it at `cfb5ea06b` finds 152 hand-overs of 39 distinct stand-ins in
+`goal-tree.py` (12 lambdas, 20 names, the rest calls of a builder) and 86 of 24 in `session-state.py` (18 lambdas).
+It does not see a `run` handed to a function defined inside a case, or through `**kwargs`: the builder adds those by
+reading.
 
 | Kind | Names, in the suite of `goal-tree.py` |
 |---|---|
@@ -859,25 +914,32 @@ real-git fixture writes the record beside its ref:
 | real-git fixtures that write `refs/remotes/origin/master` | five places, and one that deletes the ref |
 | cases that compare a constant | three compare `MERGED_LOG_ARGS`, one `BEHIND_ANCESTOR`: each calls the function with `master` |
 
-The builder finds each by its name, not by a line number, and lists the ones it changed in the pull request.
+A stand-in answers the record, with `refs/remotes/origin/master`, only where its case reaches one of the three entry
+points or `thread_handoff`; a real-git fixture of such a case writes the record beside its ref. Every other
+stand-in, asked either question of the lookup, writes the question into one list of the suite, and the suite fails
+at its end naming each. It does not raise there: `collect` never raises, so a raise could be swallowed (READ).
+The builder finds each by its name, not by a line number.
 **May change:** what a stand-in answers to git, and the ref a fixture writes. **May not change:** any expected
 message, any expected page, any count a case states. A case whose expected words would have to change is reported,
 not edited. The suite of `session-state.py` gets the same treatment for its stand-ins of `run`.
 
 | Case | Input | Expected | Here | Fails for one reason |
 |---|---|---|---|---|
-| `explain wave 4 cut 5: the local record answers` | `run` answering `refs/remotes/origin/main`, then `…/trunk` | `main`, then `trunk`; the remote is not asked | `master` | a literal |
-| `explain wave 4 cut 5: no local record, the remote answers` | the first call exits 1; `ls-remote` prints `ref: refs/heads/main` and a tab and `HEAD` | `main` | n/a | the fallback is absent or parses another line |
+| `explain wave 4 cut 5: the local record answers` | `run` answering `refs/remotes/origin/main`, then `…/release/é` | `main`, then `release/é`; the remote is not asked | `master` | a literal, or a name cut at its slash |
+| `explain wave 4 cut 5: no local record, the remote answers` | the first call exits 1; `ls-remote` prints `ref: refs/heads/main`, a tab and `HEAD`, then the same for `release/é` | `main`, then `release/é` | n/a | the fallback is absent or parses another line |
 | `explain wave 4 cut 5: neither answers, a refusal names the repair` | both fail | `default_branch` raises `NoDefaultBranch`; the message holds `git remote set-head origin -a` | n/a | a guess is returned |
+| `explain wave 4 cut 5: an answer that names no branch is refused` | no record, and a remote that prints a sha, a tab and `HEAD` alone; no record, and a remote that prints nothing with exit 0; the record `refs/heads/elsewhere` and a remote that fails; that record and a remote that answers `main` | `NoDefaultBranch` three times; then `main`, and the remote was asked | n/a | a sha, an empty text or a ref outside `refs/remotes/origin/` is read as a branch |
+| `explain wave 4 cut 5: the lookup has one deadline` | a clock the case moves: the record's call takes 4 of 10 s and fails; then it takes 10 | the second call is given 6 s; then it is not made, and `NoDefaultBranch` | n/a | each call gets the whole bound |
 | `explain wave 4 cut 5: a failed lookup is an error of the build, not a traceback` | `collect` over a project whose lookup fails and whose fetch works | `collect` returns; `errors["merged"]` holds the repair; the plain command exits 2 and writes the earlier snapshot's page | n/a | the exception leaves `collect` |
 | `explain wave 4 cut 5: no remote, today's words` | a real repository with no remote `origin` | `errors["merged"]` begins `git fetch origin exited 128`; it does not hold `set-head` | the same words as today | the lookup's sentence replaces row R5's |
-| `explain wave 4 cut 5: a record that names a gone branch` | a real clone whose origin's branch was renamed after the clone | `errors["merged"]` holds `couldn't find remote ref` and `git remote set-head origin -a` | n/a | the stale record ends in words with no repair |
+| `explain wave 4 cut 5: a gone branch gets the repair, an unreachable remote does not` | a stand-in whose fetch exits 128 with git's German sentence and whose `ls-remote --exit-code` exits 2, then 128; a real clone whose origin's branch was renamed after the clone, then one whose origin's folder was moved away | `errors["merged"]` holds `git fetch origin` and `git remote set-head origin -a` for the first of each pair, and no `set-head` for the second; `fetch_why` is the fetch's sentence all four times | n/a | the repair hangs on an English word, or on any failure |
 | `explain wave 4 cut 5: a worktree reads the record of its main checkout` | a real clone and a `git worktree add` of it | the branch is the same in both; the remote is not asked | `master` | the record is looked for under the worktree's own folder |
 | `explain wave 4 cut 5: a checkout made by a fetch alone asks the remote` | `git init`, `git remote add`, a depth-1 fetch of one commit into a ref outside `refs/remotes/origin/`; the case first holds that the record is absent | the answer is the remote's branch | n/a | the fallback needs a ref that such a checkout lacks |
-| `explain wave 4 cut 5: every git argument names the branch` | branch `main`, then `trunk` | `merged_log_args`, `behind_count`, `behind_ancestor`, `ask_skip_refs` and the two asks arguments name it; none holds `master` | today's arguments, whole | one reader still holds the literal |
+| `explain wave 4 cut 5: every git argument names the branch` | branch `main`, then `release/é` | `merged_log_args`, `behind_count`, `behind_ancestor`, `ask_skip_refs` and the two asks arguments name it; none holds `master` | today's arguments, whole | one reader still holds the literal |
 | `explain wave 4 cut 5: the private clone's record names master` (suite of `regen-pages.py`) | a source repository that has another branch checked out; `clone_tree` | `git symbolic-ref refs/remotes/origin/HEAD` in the clone answers `refs/remotes/origin/master` | our runner builds from `master` whatever the main checkout has checked out | the record is the source's branch |
 | `explain wave 4 cut 5: the fetch asks for that branch` | branch `main`, then `master` | the refspec names it on both sides | today's refspec, whole | the constant is still read |
 | `explain wave 4 cut 5: the state report names the branch` | `thread_handoff` over a `main` project: thread committed; thread not committed | no line beginning `⚠`; then `on NO tracked goal` and `main`, no `master`, no `NOT CHECKED` | today's words with `master` | a message keeps the literal |
+| `explain wave 4 cut 5: the words that name the branch, whole` (each suite for its own script) | branch `main`, then `release/é` | each sentence as a literal of the case, whole: the two warnings of `thread_handoff`; the line of `behind_line`; the `NOT READ` line of `ask_copies`; the `declared on <branch>: ` line of `changes`; the detail `not_on_branch` gives | today's sentences, whole | a word beside the branch changed, or a name is cut or escaped |
 | `explain wave 4 cut 5: --landed reads the project's branch` | `landed_report` over a real clone whose branch is `main`, then one on `master`; the stand-in `run` counts the calls | the merged subjects of that branch both times; one lookup each; no fetch | today's lines, whole | `--landed` still reads `master`, or asks twice |
 | `explain wave 4 cut 5: --landed with a record asks no remote` | a real clone with the record, its remote's folder moved away | the same lines as before the move; exit 0 | the same | a record is not enough offline |
 | `explain wave 4 cut 5: --landed with no record and no network is NOT READ` | the same clone after `git remote set-head origin -d` | exit 2; the reason holds `git remote set-head origin -a`; no traceback | n/a | a guess is read, or the exception leaves `landed_report` |
@@ -885,31 +947,75 @@ not edited. The suite of `session-state.py` gets the same treatment for its stan
 | `explain wave 4 cut 5: --done with no record and no network says NOT CHECKED` | the same after the record is deleted | `thread NOT CHECKED` and the repair; the lookup was given 10 s | n/a | a guess is read, or the lookup has no bound |
 | `explain wave 4 cut 5: the behind line names the branch` | `behind_line` over a `src` that names `main`; with no `src` and the name `main`; with no `src` and a failed lookup; with the name `master` | `origin/main` twice; then `origin's default branch` with the repair, and never `master`; then today's line, whole | today's words with `master` | the word is still a literal |
 | `explain wave 4 cut 5: no reader holds the literal` (each suite over its own script; the hand-built source in `session-state.py`'s) | `branch_literals` over the script at this tree; then over a hand-built source that holds `master` in an f-string, in a docstring and in a comment; then with one kept line that matches nothing | only the kept lines; then the f-string alone; then a refusal that names the line | the same | a reader not found by hand keeps the word |
-| `explain wave 4 cut 5: a failed lookup with a working fetch` | `collect` over a stand-in whose lookup fails and whose fetch works | the three inputs above; no call of `behind_master` or `behind_ff`; no traceback | n/a | a call gets a guess |
-| `explain wave 4 cut 5: on master every message is byte for byte` | the suite's existing fixtures | unchanged | unchanged | the edit changed our words |
+| `explain wave 4 cut 5: a name another script uses is not the suite's` | a scratch folder of two files: one holds a function with `master` in it that only its suite calls, the other calls it after a dot; then the same folder without the second file | the literal is given; then it is not | `waits_on_owner` is read | a reader that only another script calls is passed over |
+| `explain wave 4 cut 5: a failed lookup with a working fetch` | `collect` over a stand-in whose lookup fails and whose fetch works; then one whose fetch fails too | the three inputs above; `fetch_why` is `None` and no line holds `not refreshed`; then `fetch_why` is the fetch's sentence and the line holds it; no call of `behind_master` or `behind_ff`; no traceback | n/a | a call gets a guess, or the lookup's reason is said of the fetch |
+| `explain wave 4 cut 5: a failed lookup never says master` | the plain command with a failing lookup, over a log whose newest snapshot is on `main`; then over a log of before the cut | exit 2 both times; the page holds `origin's default branch`; first no word `master` on it, then `master` in the label of the logged head alone | n/a | not known is read as `master` |
+| `explain wave 4 cut 5: a change of branch is not a merge` | a log of two snapshots, on `main` and then on `trunk`: with two heads; with one head | `_since_merge` refuses both times and names `main` and `trunk`; `changes` holds `default branch: main → trunk` | n/a | two heads of two branches are read as a merge |
+| `explain wave 4 cut 5: a snapshot from before the cut is on master` | a log whose older snapshot has no key: the newer has none either and another head; the newer is on `main` | the move of `master` between the two heads, in today's words; then the refusal that names `master` and `main` | today's words | the missing key is read as not known, or as the newer one's branch |
+| `explain wave 4 cut 5: the story of a thread declared on another branch` | a change line with its ledger note, declared on `main`, then on `release/é` | the heading names the branch; the thread ends before ` (was in the ledger` | today's story, whole | the ledger note is read as part of the thread |
+| `explain wave 4 cut 5: a lookup no case expects fails the suite` | a stand-in of the second kind, asked the record; then one of the first kind | the suite's list holds the question and the stand-in's name; then it is empty | n/a | a case gets a branch it did not ask for |
+| `explain wave 4 cut 5: on master the messages, the page and the log are unchanged` | the suite's existing fixtures | every expected message, page and logged snapshot is today's; the calls to git differ by the lookup's alone, and in the runner's clone by the one that writes the record **(CX-11)** | unchanged | the edit changed our words |
 
-- [ ] Write `branch_literals` and its case first, with every line it finds today in the kept list; the case is
-  green. Each later edit takes a line out of the list. The pull request quotes the list that is left.
-- [ ] Teach the stand-ins and fixtures of both suites the record first, with no other edit; run both suites; every
-  case passes with its expected words untouched (1127, plus what has merged since, and 197).
-- [ ] Write the cases; make the edit in `session-state.py` first, then `goal-tree.py`, then `clone_tree`; run the
-  three suites.
+**The entries, one for each condition (CX-12).** 21: 14 in `goal-tree.json`, 6 in `session-state.json`, 1 in
+`regen-pages.json`; 284 s at 12.9, 15.261 and 11.7 s (INFERRED from the prices; 14 entries and 189 s before this
+correction). `sweep-costs.py --fit` stands at 4,075 of 4,080 s (run for this correction): **the builder runs it over
+the tree with the entries before the build is pushed, and an entry that does not fit is reported, not dropped in
+silence.** `behind_ancestor` and `not_on_branch` get no entry; the case of the git arguments holds them.
+
+| List | The edit the entry makes | The case that goes red, after `explain wave 4 cut 5: ` |
+|---|---|---|
+| `goal-tree.json` | `fetch_refspec` names `master` | `the fetch asks for that branch` |
+| `goal-tree.json` | `merged_log_args` names `master` | `every git argument names the branch` |
+| `goal-tree.json` | `behind_count` names `master` | `every git argument names the branch` |
+| `goal-tree.json` | `ask_skip_refs` names `master` | `every git argument names the branch` |
+| `goal-tree.json` | `master` is back in the reason `read_merged_log` gives | `no reader holds the literal` |
+| `goal-tree.json` | `collect` does not catch `NoDefaultBranch` | `a failed lookup is an error of the build, not a traceback` |
+| `goal-tree.json` | after a failed lookup and a failed fetch, the lookup's sentence is the error | `no remote, today's words` |
+| `goal-tree.json` | the repair is attached for any exit of `ls-remote --exit-code` but 0 | `a gone branch gets the repair, an unreachable remote does not` |
+| `goal-tree.json` | the word for a branch that is not known is `master` | `the behind line names the branch` |
+| `goal-tree.json` | the page reads a `null` key as `master` | `a failed lookup never says master` |
+| `goal-tree.json` | the lookup's sentence is written to `fetch_why` | `a failed lookup with a working fetch` |
+| `goal-tree.json` | `_since_merge` does not compare the branches | `a change of branch is not a merge` |
+| `goal-tree.json` | `changes` leaves out the line of the branch | `a change of branch is not a merge` |
+| `goal-tree.json` | `story` does not cut at ` (was in the ledger` | `the story of a thread declared on another branch` |
+| `session-state.json` | the record is taken without its prefix being held | `an answer that names no branch is refused` |
+| `session-state.json` | the remote's answer is taken from any line that ends in `HEAD` | `an answer that names no branch is refused` |
+| `session-state.json` | `master` is returned where the rule raises | `neither answers, a refusal names the repair` |
+| `session-state.json` | the second call is given the whole bound | `the lookup has one deadline` |
+| `session-state.json` | `thread_handoff` names `master` | `the state report names the branch` |
+| `session-state.json` | `branch_literals` reads its own file alone | `a name another script uses is not the suite's` |
+| `regen-pages.json` | `clone_tree` does not write the record | `the private clone's record names master` |
+
+**One pull request, two commits, each green (CX-13):** a pull request costs a CI run of hours, so the two parts the
+review asks for are commits of one. The first holds the rule and no caller of it; the second routes the callers.
+
+- [ ] Run `sweep-costs.py --fit` and the partition over the 21 entries; report before building if they do not fit.
+- [ ] Commit 1. Write `default_branch` with its two parses and its deadline, and `branch_literals` with every line
+  it finds today in the kept list; write their cases (the first five rows of the table, `no reader holds the
+  literal` and `a name another script uses is not the suite's`) and the six entries of `session-state.json` but the
+  one of `thread_handoff`. Nothing calls `default_branch` yet. Run the suite of `session-state.py`. Commit:
+  `State report: one rule reads a project's default branch from its remote, and no caller uses it yet (backlog #1115, cut 5)`.
+- [ ] Commit 2, first step: run the search for the stand-ins, teach the ones of the first kind the record and the
+  others the list, with no other edit; run both suites; every case passes with its expected words untouched (1127,
+  plus what has merged since, and 197).
+- [ ] Write the other cases; make the edit in `thread_handoff` first, then `goal-tree.py` with the snapshot's key,
+  then `clone_tree`; each edit takes its lines out of the kept list, and the pull request quotes the list that is
+  left. Run the three suites.
 - [ ] Run the world on `main` by hand in a scratch folder; quote the exit code and `grep -c master` of the page.
   Run `python3 scripts/regen-pages.py --page goal-tree` by hand under a scratch home, from a checkout that has
   another branch checked out; quote the branch the clone's record names.
-- [ ] Entries (estimate 9, 4 and 1). In `goal-tree.json`: one for each of four git arguments; one that puts `master`
-  back in the reason `read_merged_log` gives, caught by `no reader holds the literal`; the failed lookup
-  kept inside `collect`; today's words where there is no remote; the repair after a stale record; the shown word.
-  In `session-state.json`: the record's parse; the remote's parse; the refusal in place of a guess; the branch in
-  `thread_handoff`. In `regen-pages.json`: the record `clone_tree` writes. Then the places of the mutation table.
+- [ ] The other entries of the table, each shown red by hand through the case it names. Then the places of the
+  mutation table.
 - [ ] Footer. **Register:** `w4-missing-input-R7`, `w4-main-page`, `w4-main-state-report`.
 - [ ] Commit: `Goal tree and state report: the project's branch is read from the remote, not assumed to be master (backlog #1115, cut 5)`.
 
 **FAILS IF** a world on `main` gets no page, or a page or state report that says `master`; or `--landed` in a
 `main` project reads `master`; or a clone that has the record asks the remote; or a project whose
-branch cannot be read gets a guess or a traceback; or a project with no remote gets another `errors["merged"]` than
-today's; or the runner's clone names another branch than `master`; or one of our own messages, or one expected message of
-either suite, changes.
+branch cannot be read gets a guess, a traceback, or a page that calls the branch `master`; or a change of branch is
+reported as a merge; or a working fetch is said not to have refreshed origin; or an owner who is offline is told the
+branch is gone; or a lookup takes longer than its bound and one drain; or a project with no remote gets another
+`errors["merged"]` than today's; or the runner's clone names another branch than `master`; or one of our own
+messages, or one expected message of either suite, changes.
 
 ### Task 9: Cut 6, the threads template, and a refusal that names it
 
@@ -1196,7 +1302,7 @@ None of these was chosen where it would change the spec. Each is for the coordin
    grew. This plan does not re-argue them; it names Task 4 as the task that will show it.
 3. **The nightly sweep has 5 s to spare, and the two readings disagree.** The coordinator's working rule for branch
    `agenda-lows-1229` is "no net new mutations". The partition run in memory for this plan says the limit is the
-   worst shard, which holds another script's entries, and that this plan's 50 entries leave it where it is.
+   worst shard, which holds another script's entries, and that the 50 entries this plan first estimated leave it where it is (57 since Task 8's correction, NOT RUN).
    That is INFERRED from a simulation. Each task therefore runs `sweep-costs.py --fit` on its own merged tree and
    stops if it does not fit; what to do then (raise the limit, retire entries, re-price) is not this plan's choice.
 4. **P1 (a) cannot be true at the end of part A.** Two of the three files it names do not exist until Tasks 9 and
@@ -1235,8 +1341,8 @@ plan's commands. Reviewers are asked to REFUTE:
 3. Each cell of `W4_ROWS` as Task 4 will write it is the spec's cell.
 4. In this repository, after every cut, no command but the plain build's destination prints or writes differently.
 5. Two tasks named as buildable side by side edit no common script.
-6. The prices sum to 19.20 argued hours, 15.0 of them the spec's, and no task is unpriced; the entries sum to 50
-   and their seconds to 932, in every place that states them.
+6. The prices sum to 19.20 argued hours, 15.0 of them the spec's, and no task is unpriced; the entries sum to 57
+   and their seconds to 1,027, in every place that states them.
 7. No task adds a mutation target, a second NOT RUN mechanism, a script, or a second rule for the page root, the
    runner, a page's existence or the default branch.
 
@@ -1291,6 +1397,14 @@ exits 2 on a failed lookup is INFERRED from the docstring of `landed_report`.
 `agenda-lows-1229`. **Read:** the holder of each of the 38 literals, and how it gets the branch; `accept_main`; the five
 helpers Task 13 consumes. Nothing of cut 5 was built.
 
+**Run for the correction of Task 8** (2026-12-30, at `cfb5ea06b`, real git 2.49.0 in a scratch folder under a scratch
+home, no network; the folder is deleted; nothing written but this plan): the four rows of *Measured for this plan*
+that begin "Correction of Task 8"; a prototype of `branch_literals` with the other scripts read as text (30 and 9)
+and parsed (29 and 9, about 30 s); a prototype of the search for what is handed over as `run` (152 of 39, and 86 of
+24); `sweep-costs.py --fit` (4,075 of 4,080 s). **Read:** `_since_merge`, `fingerprint`, `changes`, `story`,
+`render_page`, `main`, `collect` and the readers of `fetch_why`, `_run`, `landed_state` and its caller. **Not run:**
+the partition over the 57 entries; anything of cut 5, which is not built; the German sentence on the runner's git.
+
 **Read, not run:** the diff of branch `agenda-lows-1229` against `origin/master` (names of the functions it
 edits); `register_pages`, `SERVED_ROOT_PAGES`, `default_out` of the features page, `thread_handoff`, `render`,
 `_initial_pending` and its readers; wave 2's after-side cases in the instrument; the wave 3 plan; the four
@@ -1328,7 +1442,7 @@ coordinator rulings on the spec.
   inline with a fallback to `origin/master`; it is outside the subset and Task 8 does not touch it (a second copy
   of the rule, reported, not folded here).
 - **Estimates.** The entry counts are estimates and are marked so. Each task's estimate is the number in *Prices*
-  and in the mutation table: 50 in all, 932 s. Of the hours, 15.0 are the spec's and 4.20 are this plan's
+  and in the mutation table: 57 in all, 1,027 s. Of the hours, 15.0 are the spec's and 4.20 are this plan's
   (point 6); the split of part J and part L is this plan's.
 - **Weakest places:** Task 8's price, whose size rests on one suite run that was not repeated; Task 4's price;
   cut 3's side effect (point 1); the sweep's 5 s (point 3); cut 4's emitters not yet located; the clone of Task
