@@ -10173,7 +10173,7 @@ def _w4_world_cases(case):
                                              "P.Path('__pycache__/c').write_text('z'); subprocess.run(['gh', 'api', 'user']); print(1)"]),
                     w4_run(p, ["-c", write + "print(2); raise SystemExit(3)"]), w4_run(p, ["-c", "print(3)"]),
                     w4_run(other, ["-c", write + "print(4)"], cwd=other.tree / "scripts")]
-    case("explain wave 4: a run's record holds its exit code and output, each file it wrote in the project and in the home "
+    case("explain wave 4 P2: a run's record holds its exit code and output, each file it wrote in the project and in the home "
          "folder, one written again as it was among them and Python's caches not, and its own unanswered calls to `gh`",
          three_runs, [_w4_ran("1\n", wrote=["a.txt"], home=["b.txt"], calls=["api user"]), _w4_ran("2\n", rc=3, wrote=["a.txt"]),
                       _w4_ran("3\n"), _w4_ran("4\n", wrote=["scripts/a.txt"])])
