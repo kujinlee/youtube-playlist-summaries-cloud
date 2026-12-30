@@ -1481,7 +1481,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and probes no lock"
+      "⭐ #848 r2 H2: a heartbeat read begun past its deadline is CANNOT RUN and probes no lock"
     ]
   },
   {
@@ -1647,12 +1647,12 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "    out: \"set[str]\" = set()\n    for n in sorted(names):\n        if spent():\n            return set()\n",
-        "    out: \"set[str]\" = set()\n    if spent():\n        return set()\n    for n in sorted(names):\n"
+        "    out: \"set[str]\" = set()\n    for n in sorted(names):\n        if spent():\n",
+        "    out: \"set[str]\" = set()\n    if spent():\n        raise CannotRun(\"late\")\n    for n in sorted(names):\n        if False:\n"
       ]
     ],
     "expect": [
-      "⭐ #848 p6 fresh_watches: a deadline that passes after the FIRST of two fresh held heartbeats covers nothing, and the second is never opened"
+      "⭐ #848 p6 fresh_watches: a deadline that passes after the FIRST of two fresh held heartbeats is CANNOT RUN (backlog #1128: never the empty set, which says nobody watches), and the second is never opened"
     ]
   },
   {
@@ -2066,6 +2066,19 @@
     "expect": [
       "⭐ #865 r2 M1: entries CREATED and REMOVED ahead of a crashed pair between polls (net +BEAT_SWEEP_MAX each time, more than BEAT_SWEEP_MAX retained files listed first) do not starve it — with a seeded start the pair is removed within 8 polls (each poll examines it with probability >= BEAT_SWEEP_MAX / entries), and every poll's start was drawn from that seeded rng (backlog #874 L4: one draw per poll)",
       "#865 r2 M1: `main(sweep_rng=…)` reaches the sweep — every poll after the first (the first finds no heartbeat directory) draws its start from the GIVEN rng, over that poll's 2 entries (own lock + beat)"
+    ]
+  },
+  {
+    "name": "backlog #1128: a heartbeat read cut off by its deadline reads as nobody watching",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            raise CannotRun(f\"the hook's deadline passed",
+        "            return set()\n            raise CannotRun(f\"the hook's deadline passed"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2: a heartbeat read begun past its deadline is CANNOT RUN and probes no lock"
     ]
   }
 ]

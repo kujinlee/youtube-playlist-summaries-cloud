@@ -1191,8 +1191,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem",
-        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], (problem if not covered else None)"
+        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem, unread",
+        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], (problem if not covered else None), unread"
       ]
     ],
     "expect": [
@@ -1217,8 +1217,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "ledger_builders(root, now, started + wd().LEDGER_BUDGET_S, clock,",
-        "ledger_builders(root, now, clock() + wd().LEDGER_BUDGET_S, clock,"
+        "ledger_builders(root, now, started + wd()",
+        "ledger_builders(root, now, clock() + wd()"
       ]
     ],
     "expect": [
@@ -1230,7 +1230,7 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "return wd().ledger_builders(root, now, started + wd().LEDGER_BUDGET_S, clock,",
+        "return wd().ledger_builders(root, now, started + wd().LEDGER_BUDGET_S - wd().BEAT_RESERVE_S, clock,",
         "return wd().ledger_builders(root, now, None, clock,"
       ]
     ],
@@ -1256,8 +1256,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "                + (f\"; and the builder(s) it could read ({ids}) have no live watchdog",
-        "                + ARM + (f\"; and the builder(s) it could read ({ids}) have no live watchdog"
+        "                + (f\"; and the builder(s) it could read ({ids}) {state}",
+        "                + ARM + (f\"; and the builder(s) it could read ({ids}) {state}"
       ]
     ],
     "expect": [
@@ -1308,8 +1308,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "\"worktree).\" + stall + nowt + \" DO ONE",
-        "\"worktree).\" + stall + \" DO ONE"
+        "worktree).\" + stall + nowt + \" DO ONE",
+        "worktree).\" + stall + \" DO ONE"
       ]
     ],
     "expect": [
@@ -1327,6 +1327,32 @@
     ],
     "expect": [
       "⭐ #848 r2 H2: the heartbeat read shares main's ONE deadline — past it, a fresh heartbeat of a live watchdog covers nothing and the stop BLOCKS once"
+    ]
+  },
+  {
+    "name": "backlog #1128: the ledger pass may use the heartbeats' part of the time",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        " - wd().BEAT_RESERVE_S, clock,",
+        ", clock,"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1128: a ledger pass that uses up ALL its time (2 of 3 worktrees asked) leaves time for the heartbeats — a fresh one still covers → exit 0; the same with its lock released → exit 2, naming the missing heartbeat"
+    ]
+  },
+  {
+    "name": "backlog #1128: why the heartbeats were not read is dropped, and the builder is called unwatched",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        unread = f\"{type(exc)",
+        "        _ = f\"{type(exc)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1128: heartbeats that could not be read → the refusal says NOT READ with the reason, and never that the builder has no watchdog, over a whole ledger and an unread one; heartbeats read and naming nobody → it says so, and not NOT READ"
     ]
   }
 ]
