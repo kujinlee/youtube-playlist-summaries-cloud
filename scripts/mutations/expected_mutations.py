@@ -3410,10 +3410,13 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-24, backlog #965 (1): 115 -> 116. 1 in — a git read that fails under a readable commit is "no record".
     # ⟳ 2026-12-24, checker-lows r1 fold (CX-1): 116 -> 119. 3 in — leading zeros counted as digits by either answer
     # pattern, or stripped by the row reader before it counts (r2 fold); three anchors re-bound, same intent.
-    "scripts/backlog_status.py": 119,
+    # 2026-12-30, backlog #1115 cut 3: 119 -> 120. 1 in — the classifier reading the project's own pending set.
+    "scripts/backlog_status.py": 120,
     # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
     # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
-    "scripts/backlog_vocab.py": 8,
+    # 2026-12-30, backlog #1115 cut 3: 8 -> 9. 1 in — the pending rows of a present record ignored; the entry for an
+    # absent record inverted, since no record now means no pending row.
+    "scripts/backlog_vocab.py": 9,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).
