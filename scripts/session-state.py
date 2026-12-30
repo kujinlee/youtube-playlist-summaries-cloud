@@ -1039,8 +1039,9 @@ def has_nightly_sweep(checkout: Path) -> bool:
     sweep". A folder or an entry that cannot be read keeps the lines; an entry known to be a folder is skipped.
     `collect` asks this of the main checkout and of the running tree, and either one is enough. Where `main_checkout`
     could not name the main one, its files are unknown, so the lines stay whatever the running tree holds.
-    BOUND: a session in a main checkout whose own files lack the workflow (an older branch, a sparse checkout) prints
-    neither line. Nothing on disk there tells that project from one that never had the run."""
+    BOUND: a session prints neither line where the folder that `main_checkout` names and the running tree both lack
+    the workflow: an older branch, a sparse checkout, or a bare or separate git folder, whose parent is no checkout.
+    Nothing on disk there tells that project from one that never had the run."""
     try:
         entries = list((checkout / WORKFLOWS_REL).iterdir())
     except FileNotFoundError:
@@ -2174,13 +2175,16 @@ def _self_test_body() -> int:
             seen.append((cmd[:3], timeout))
             if cmd[:2] == ["gh", "api"]:   # backlog #651 redesign: the green markers, one page
                 return 0, _pgm([_m15])
+            if cmd[0] == "git":   # `root` is the main checkout, so its own workflow decides the sweep's lines
+                (root / ".git").mkdir(exist_ok=True)
+                return 0, str(root / ".git")
             return 0, json.dumps(red if cmd[:3] == ["gh", "issue", "list"] else [pr])
 
         def _workflows(where: Path, suffix: str = ".yml", **files: str) -> Path:
             """`where` with a .github/workflows/ that holds each `<name><suffix>`."""
             (where / WORKFLOWS_REL).mkdir(parents=True, exist_ok=True)
             for name, text in files.items():
-                (where / WORKFLOWS_REL / f"{name}{suffix}").write_text(text)
+                (where / WORKFLOWS_REL / f"{name}{suffix}").write_bytes(text.encode("latin-1"))
             return where
 
         def _sweep_lines(where: Path, main: Path | None = None, git: tuple[int, str] | None = None
@@ -2208,9 +2212,10 @@ def _self_test_body() -> int:
              (_none8, _none8))
         case("explain wave 4 cut 8: a main checkout that git cannot name keeps both lines",
              (_sweep_lines(root / "cut8-none", git=(124, "timed out")),
-              _sweep_lines(root / "cut8-other", git=(128, "fatal: not a git repository"))), (_both8, _both8))
+              _sweep_lines(root / "cut8-none", git=(0, "")),
+              _sweep_lines(root / "cut8-other", git=(128, "fatal: not a git repository"))), (_both8,) * 3)
         case("explain wave 4 cut 8: a workflow holds the marker, both lines",
-             (_sweep_lines(_workflows(root / "cut8-one", ".yaml", nightly="with:\n  name: full-sweep-green\n")),
+             (_sweep_lines(_workflows(root / "cut8-one", ".yaml", nightly="# caf\xe9\nwith:\n  name: full-sweep-green\n")),
               _sweep_lines(_workflows(root / "cut8-second", a="name: tests\n", b="name: full-sweep-green\n"))),
              (_both8, _both8))
         _name8 = MARKER_NAME
