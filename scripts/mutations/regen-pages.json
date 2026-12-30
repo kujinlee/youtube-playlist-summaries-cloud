@@ -707,5 +707,16 @@
       ]
     ],
     "expect": "explain wave 3 cut J: a failed features rebuild leaves its marker beside the page under the served root, a passing one takes it away, and GENERATED_DIR is untouched"
+  },
+  {
+    "name": "explain wave 4 cut 1: the runner has the goal tree page written to the home folder, whatever the page root is",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "        make_own_root(env[\"EXPLAINER_SERVE_ROOT\"], script)\n",
+        "        make_own_root(env[\"EXPLAINER_SERVE_ROOT\"], script)\n        if script == \"goal-tree.py\":\n            env.pop(\"EXPLAINER_SERVE_ROOT\")\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: the runner writes the goal tree page where the server reads it"
   }
 ]

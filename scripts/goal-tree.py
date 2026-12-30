@@ -5,10 +5,13 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --agenda                    # the current agenda alone, read now (it fetches, as
                                                              # --snapshot does) and logged nowhere (backlog #1032)
-    python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
-                                                             # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
+    python3 scripts/goal-tree.py                             # log a snapshot and build the page, where no page runner
+                                                             # is registered (backlog #1115); refused where one is,
+                                                             # unless REGEN_MAIN_CHECKOUT is set (backlog #610)
+    python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
+    python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1138 cases
+    python3 scripts/goal-tree.py --self-test                 # 1154 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -155,7 +158,6 @@ NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")
 # backlog #900: the `errors` key of the ANSWERED-ask read. Not a NEEDS source: it adds no item, only the mark on a row an
 # ask has answered, so its failure is a line of its own (`_mark_fact`) and leaves no group NOT READ.
 ANSWERED_KEY = "answered asks"
-DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goal-tree.html"
 RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 OPEN_LIMIT = 100
 ALL_LIMIT = 300
@@ -459,6 +461,19 @@ def _sibling_sweep():
         yield
     finally:
         _SIBLING_MEMO = saved
+
+
+
+def default_out(env=os.environ) -> pathlib.Path:
+    """The page's home: `goal-tree.html` under the page root, as `served_root` of `brief-compose.py` names it when this is
+    called. It exits for a root that is no directory, so only a mode that writes the page, or prints its path, asks."""
+    return _sibling("brief-compose").served_root(env) / "goal-tree.html"
+
+
+def runner_registered(scripts: pathlib.Path = SCRIPTS) -> bool:
+    """True when `scripts/explainer-pages.json` registers a page runner, as `register_pages` of `explainer-serve.py` reads
+    it. A registration it refuses raises its `ValueError`: that is never "no runner"."""
+    return _sibling("explainer-serve").register_pages(scripts) is not None
 
 
 _SS = _sibling("session-state")   # clean(), check_summary(), read_ledger(), _run()
@@ -6625,7 +6640,11 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     ap.add_argument("--snapshot", action="store_true", help="derive the states and log them if changed")
     ap.add_argument("--page", action="store_true", help="render the page from the log")
     ap.add_argument("--print", dest="print_", action="store_true", help="print the tree as text")
-    ap.add_argument("--out", type=page_chrome.home_path, default=DEFAULT_OUT)
+    ap.add_argument("--out", type=page_chrome.home_path,
+                    help="write the page here (default: goal-tree.html under the page root)")
+    ap.add_argument("--print-out", action="store_true",
+                    help="print the path the page is written to by default, and read or write nothing else; used without "
+                         "any other option (backlog #1115)")
     ap.add_argument("--record-agenda", type=page_chrome.home_path, metavar="FILE",
                     help="record FILE as the current agenda, replacing the current one (backlog #499); FILE states "
                          "`window: <prose>` and `until: YYYY-MM-DD HH:MM`, the local minute it ends (backlog #997)")
@@ -6663,6 +6682,17 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     if a.agenda and others:
         print(f"CANNOT RUN — --agenda is used alone, not with {' '.join(others)}. Nothing was read or written.")
         return 2
+    if a.print_out:      # backlog #1115: judged as --agenda is, before any mode is dispatched
+        beside = [t for t in raw if t == "--print" or not "--print-out".startswith(t)]
+        if beside:
+            print(f"CANNOT RUN — --print-out is used alone, not with {' '.join(beside)}. Nothing was read or written.")
+            return 2
+        try:
+            print(default_out())
+        except SystemExit as exc:                # `served_root`'s own refusal, in its own words
+            print(exc, file=sys.stderr)
+            return 2
+        return 0
     if a.self_test:
         return _self_test(suite_stop.stop_arg(raw))
     if a.landed:         # reads the plan files and this clone's origin/master: no fetch, no derive, no write
@@ -6703,15 +6733,31 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     if why:
         print(f"CANNOT RUN — the log lives in the MAIN checkout's {LOG_REL}, and {why}.")
         return 2
-    # ⛔ backlog #610: the SERVED page is built only from a fresh origin/master, by regen-pages.py's private clone
-    # (backlog #408), which alone sets REGEN_MAIN_CHECKOUT. A direct run here would overwrite it from WHATEVER tree
-    # runs it: on 11-11 a bare run from a checkout 42 commits behind showed merged steps as CANNOT RUN. An explicit
-    # --out (a test, a preview) is still allowed: it does not replace what the owner opens.
-    if a.page and a.out.resolve() == DEFAULT_OUT.resolve() and not os.environ.get(_SS.MAIN_CHECKOUT_ENV):
-        print(f"CANNOT RUN — the served page {DEFAULT_OUT} is built only from a fresh origin/master: run "
-              f"`python3 scripts/regen-pages.py --page goal-tree`. Nothing was logged or written. (A preview: "
-              f"add --out <file>.)")
-        return 2
+    # ⛔ backlog #610: where a page runner is registered, the SERVED page is built only from a fresh origin/master, by
+    # regen-pages.py's private clone (backlog #408), which alone sets REGEN_MAIN_CHECKOUT. A direct run here would
+    # overwrite it from WHATEVER tree runs it. An explicit --out (a test, a preview) is still allowed: it does not
+    # replace what the owner opens. Where none is registered, a direct run is the only builder (backlog #1115).
+    # The order is the rule: a page is to be written, the run is direct, the path is a served one, a runner is there.
+    if a.page:
+        direct = not os.environ.get(_SS.MAIN_CHECKOUT_ENV)
+        try:
+            served = default_out() if direct or a.out is None else None
+        except SystemExit as exc:                # `served_root`'s own refusal, in its own words
+            print(exc)
+            return 2
+        a.out = a.out or served
+        try:
+            # a server started without EXPLAINER_SERVE_ROOT opens the home folder's page, so that one is served too
+            refused = (direct and a.out.resolve() in [p.resolve() for p in (served, default_out({}))]
+                       and runner_registered(root / "scripts"))
+        except ValueError as exc:                # a malformed registration, as `register_pages` words it
+            print(f"CANNOT RUN — {exc}. Nothing was logged or written.")
+            return 2
+        if refused:
+            print(f"CANNOT RUN — the served page {a.out} is built only from a fresh origin/master: run "
+                  f"`python3 scripts/regen-pages.py --page goal-tree`. Nothing was logged or written. (A preview: "
+                  f"add --out <file>.)")
+            return 2
     log_path = main_root / LOG_REL
     agenda_path = main_root / AGENDA_REL
     rc, live = 0, None
@@ -10120,6 +10166,213 @@ def _cases_650(case) -> None:
     case("backlog #652: a tree whose entries declare no `until` carries no `until` key, so it fingerprints as before",
          ["until" in json.dumps(derive(goals(), s([ent("x", **kw)]), "T")) for kw in ({}, {"until": "2026-11-06"})],
          [False, True])
+
+
+_C1_ENV = ("HOME", "EXPLAINER_SERVE_ROOT", _SS.MAIN_CHECKOUT_ENV)
+_C1_ASK = "`python3 scripts/regen-pages.py --page goal-tree`"
+
+
+def _c1_register(r: pathlib.Path) -> None:
+    """SELF-TEST ONLY (backlog #1115). Register a page runner in the project at `r`, as an install does."""
+    (r / "scripts").mkdir(exist_ok=True)
+    (r / "scripts" / "zz-runner.py").write_text('EXPLAINER_PAGE_RUNNER = True\nREGENERABLE = {"goal-tree": "goal-tree.py"}\n'
+                                                "PAGE_SOURCES = {}\nREGEN_TIMEOUTS = {}\n", encoding="utf-8")
+    (r / "scripts" / "explainer-pages.json").write_text('{"runner": "zz-runner.py"}\n', encoding="utf-8")
+
+
+def _c1_world(d: str, runner: bool):
+    """SELF-TEST ONLY. A project, a home folder and two page roots under `d`. -> (base, project, run)."""
+    base = pathlib.Path(d).resolve()
+    r, run, _goals = _t8_fake_world(str(base / "project"))
+    for name in ("home", "pages", "pages-b"):
+        (base / name).mkdir()
+    if runner:
+        _c1_register(r)
+    return base, r, run
+
+
+def _c1_main(argv, base, root, run, serve="pages", marker=False, stdin="", cwd=None) -> tuple:
+    """SELF-TEST ONLY. (rc, or what was raised; what was printed; the files that changed under `base`) of `main(argv)`
+    at `root`, with the home folder `base/home`, EXPLAINER_SERVE_ROOT `base/<serve>` (None: unset), REGEN_MAIN_CHECKOUT
+    set only for `marker`, and the clock fixed."""
+    seen = lambda: {p.relative_to(base).as_posix(): p.read_bytes() for p in base.rglob("*")
+                    if p.is_file() and ".git" not in p.relative_to(base).parts}
+    held, env = globals()["_git_batch"], {k: os.environ.get(k) for k in _C1_ENV}
+    was, buf, stdin_was, cwd_was = seen(), io.StringIO(), sys.stdin, os.getcwd()
+    try:
+        for k, v in zip(_C1_ENV, (str(base / "home"), serve and str(base / serve), str(root) if marker else None)):
+            os.environ.pop(k, None)
+            if v:
+                os.environ[k] = v
+        globals()["_git_batch"], sys.stdin = _missing_batch, io.StringIO(stdin)
+        os.chdir(cwd or cwd_was)
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            rc = main(argv, root=root, run=run, now="2026-11-04 12:02", clock=lambda: _dt.datetime(2026, 11, 4, 12, 2))
+    except (Exception, SystemExit) as exc:   # noqa: BLE001 - a raise is a red, by its type
+        rc = f"raised {type(exc).__name__}: {exc}"
+    finally:
+        globals()["_git_batch"], sys.stdin = held, stdin_was
+        os.chdir(cwd_was)
+        for k, v in env.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+    now = seen()
+    return rc, buf.getvalue(), sorted(f for f in {*was, *now} if was.get(f) != now.get(f))
+
+
+def _cases_1115_c1(case) -> None:
+    """backlog #1115 cut 1: the plain command builds the page into the page root where no page runner is registered, and
+    is refused where one is. Every case builds its own project, home folder, page root and registration.
+    FAILS IF: a project with no runner cannot build its page, or one with a runner overwrites the served page."""
+    import subprocess as sp
+    import tempfile
+    log, reg = f"project/{LOG_REL}", "scripts/explainer-pages.json"
+    page = lambda folder, name="goal-tree": [f"{folder}/{name}.fragment.html", f"{folder}/{name}.html"]
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        rc, said, wrote = _c1_main([], base, r, run)
+        case("explain wave 4 cut 1: no runner, the plain command builds",
+             (rc, wrote, str(base / "pages" / "goal-tree.html") in said), (0, [*page("pages"), log], True))
+        named = re.findall(r"scripts/[\w.-]+", said)
+        case("explain wave 4 cut 1: the plain build names no absent script",
+             (rc, [n for n in named if not (r / n).exists()]), (0, []))
+        got = [_c1_main(["--print-out"], base, r, run, serve=s) for s in ("pages", "pages-b")]
+        case("explain wave 4 cut 1: --print-out prints the home and writes nothing",
+             got, [(0, f"{base / s / 'goal-tree.html'}\n", []) for s in ("pages", "pages-b")])
+        (base / "agenda.txt").write_text("window: w1\nuntil: 2026-11-05 02:00\n## g\n- write the notes\n", encoding="utf-8")
+        beside = [["--snapshot"], ["--page"], ["--record-agenda", str(base / "agenda.txt")], ["--out", str(base / "p.html")]]
+        case("explain wave 4 cut 1: --print-out is used alone",
+             [_c1_main(x, base, r, run) for b in beside for x in (["--print-out", *b], [*b, "--print-out"])],
+             [(2, f"CANNOT RUN — --print-out is used alone, not with {' '.join(b)}. Nothing was read or written.\n", [])
+              for b in beside for _ in range(2)])
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=True)
+        rc, said, wrote = _c1_main([], base, r, run)
+        case("explain wave 4 cut 1: a runner, the plain command refuses", (rc, _C1_ASK in said, wrote), (2, True, []))
+        (base / "agenda.txt").write_text("window: w2\nuntil: 2026-11-05 03:00\n## g\n- call them\n", encoding="utf-8")
+        rc, said, wrote = _c1_main(["--record-agenda", str(base / "agenda.txt"), "--snapshot", "--page"], base, r, run)
+        case("explain wave 4 cut 1: a refused run records nothing", (rc, _C1_ASK in said, wrote), (2, True, []))
+        rc, said, wrote = _c1_main(["--page", "--out", str(base / "pages" / "goal-tree.html")], base, r, run)
+        case("explain wave 4 cut 1: an explicit --out that is the served path is still refused",
+             (rc, _C1_ASK in said, wrote), (2, True, []))
+        homes = base / "home" / "explainers"
+        homes.mkdir()
+        rc, said, wrote = _c1_main(["--page", "--out", str(homes / "goal-tree.html")], base, r, run)
+        case("explain wave 4 cut 1: the home folder's page is still refused when the page root is elsewhere",
+             (rc, _C1_ASK in said, wrote), (2, True, []))
+        case("explain wave 4 cut 1: the runner's own run is let through",
+             _c1_main([], base, r, run, marker=True)[::2], (0, [*page("pages"), log]))
+
+    got = []
+    for runner in (False, True):
+        with tempfile.TemporaryDirectory() as d:
+            base, r, run = _c1_world(d, runner)
+            rc, _said, wrote = _c1_main(["--out", str(base / "pages-b" / "p.html")], base, r, run)
+            got.append((rc, wrote, len((r / LOG_REL).read_text().splitlines()) if (r / LOG_REL).is_file() else 0))
+    case("explain wave 4 cut 1: --out alone still builds live", got, [(0, [*page("pages-b", "p"), log], 1)] * 2)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        own = _c1_main([], base, r, run, serve="project/docs/explainers", cwd=r)
+        rc, said, wrote = _c1_main([], base, r, run, serve="project/docs/explaners", cwd=r)
+        case("explain wave 4 cut 1: the project's own page root is made on the first build",
+             (own[::2], rc, f"EXPLAINER_SERVE_ROOT names no directory: {r / 'docs' / 'explaners'} " in said, wrote,
+              (r / "docs" / "explaners").exists()),
+             ((0, [log, *page("project/docs/explainers")]), 2, True, [], False))
+        want = []
+        for serve in (None, "pages"):
+            env = {k: v for k, v in os.environ.items() if k not in _C1_ENV} | {"HOME": str(base / "home")}
+            p = sp.run([sys.executable, str(SCRIPTS / "gen-features-page.py"), "--print-out"], capture_output=True, text=True,
+                       timeout=60, env=env | ({"EXPLAINER_SERVE_ROOT": str(base / serve)} if serve else {}))
+            want.append((p.returncode, p.stdout.replace("features.html", "goal-tree.html"), []))
+        case("explain wave 4 cut 1: the home is the features page's rule",
+             ([_c1_main(["--print-out"], base, r, run, serve=s) for s in (None, "pages")], want[0] != want[1]), (want, True))
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=True)
+        f = r / reg
+
+        def malformed(kind):
+            if f.is_dir():
+                f.rmdir()
+            else:
+                f.unlink(missing_ok=True)
+            if kind == "a folder":
+                f.mkdir()
+            elif kind == "a dangling link":
+                f.symlink_to(r / "scripts" / "gone.json")
+            else:
+                f.write_text(kind, encoding="utf-8")
+        got = {}
+        for kind in ("not json", '{"runners": []}', "", "a folder", "a dangling link"):
+            malformed(kind)
+            rc, said, wrote = _c1_main([], base, r, run)
+            got[kind] = (rc, said.startswith(f"CANNOT RUN — {reg}: "), said.count("\n"), wrote)
+        case("explain wave 4 cut 1: a malformed registration is refused in words", got, dict.fromkeys(got, (2, True, 1, [])))
+        malformed("still not json")
+        case("explain wave 4 cut 1: only the guarded run reads the registration",
+             [_c1_main(["--snapshot", "--page", "--out", str(base / "pages-b" / "p.html")], base, r, run)[::2],
+              _c1_main([], base, r, run, marker=True)[::2]],
+             [(0, [*page("pages-b", "p"), log]), (0, page("pages"))])
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        (base / "a-file").write_text("", encoding="utf-8")
+        (base / "agenda.txt").write_text("window: w3\nuntil: 2026-11-05 04:00\n## g\n- write the notes\n", encoding="utf-8")
+        (r / "docs" / "plan.md").write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: x\n", encoding="utf-8")
+        setup = [_c1_main(x, base, r, run)[0] for x in (["--record-agenda", str(base / "agenda.txt")], ["--snapshot"])]
+        kept = {x: (r / x).read_bytes() for x in (LOG_REL, AGENDA_REL) if (r / x).is_file()}
+        modes = [["--snapshot", "--print"], ["--agenda"], ["--landed", str(r / "docs" / "plan.md")], ["--since-query"],
+                 ["--owed-idle"], ["--record-agenda", str(base / "agenda.txt")], ["--tick-agenda", "1"]]
+
+        def each(serve):
+            out = []
+            for argv in modes:
+                for x, data in kept.items():
+                    (r / x).write_bytes(data)
+                out.append(_c1_main(argv, base, r, run, serve=serve, stdin='{"t": "2026-11-04 00:00", "last": null}'))
+            return out
+        good = each("pages")
+        (r / "scripts").mkdir()
+        (r / reg).write_text("not json", encoding="utf-8")
+        bad = each("a-file")
+        rc, said, wrote = _c1_main(["--page"], base, r, run, serve="a-file")
+        # the script itself, loaded with each root: a run refused before any mode is dispatched
+        loaded = []
+        for serve in ("pages", "a-file"):
+            p = sp.run([sys.executable, str(SCRIPTS / "goal-tree.py"), "--agenda", "--snapshot"], capture_output=True, text=True,
+                       timeout=60, env=dict(os.environ, HOME=str(base / "home"), EXPLAINER_SERVE_ROOT=str(base / serve)))
+            loaded.append((p.returncode, p.stdout, p.stderr))
+        case("explain wave 4 cut 1: a mode that writes no page asks for no page root",
+             (setup, [g[0] for g in good], [m[0] for m, g, b in zip(modes, good, bad) if g != b], loaded[0][0],
+              loaded[0] == loaded[1], rc, f"EXPLAINER_SERVE_ROOT names a file, not a directory: {base / 'a-file'} " in said, wrote),
+             ([0, 0], [0, 0, 0, 0, 0, 0, 0], [], 2, True, 2, True, []))
+
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        for name in ("home", "pages"):
+            (base / name).mkdir()
+        m, side = base / "project", base / "side"
+
+        def git(*args):
+            p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", str(m), *args],
+                       capture_output=True, text=True, timeout=60)
+            if p.returncode != 0:
+                raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:200]}")
+        (m / "docs").mkdir(parents=True)
+        git("init", "-q")
+        _write_world(m, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+        _c1_register(m)
+        git("add", "-A")
+        git("commit", "-q", "-m", "the project")
+        git("worktree", "add", "-q", "-b", "side", str(side))
+        no_gh = lambda cmd, cwd, timeout: (1, "no network") if cmd[:1] == ["gh"] else _SS._run(cmd, cwd, timeout)
+        got = [_c1_main([], base, root, no_gh) for root in (m, side)]
+        case("explain wave 4 cut 1: a worktree refuses as its main checkout does",
+             [(rc, _C1_ASK in said, wrote) for rc, said, wrote in got], [(2, True, [])] * 2)
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
@@ -16963,7 +17216,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
 
         def _gains1032(ap, args=None, namespace=None):
             ap.add_argument("--new-1032", action="store_true")
-            ap.add_argument("-z", metavar="V")
+            ap.add_argument("-z", metavar="V", default="d")
             _held1032.update({o: act for act in ap._actions for o in act.option_strings})
             return _parser1032(ap, args, namespace)
 
@@ -16987,7 +17240,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              (_alone1032[0], _alone1032[3] > 0, sorted({"--out", "--suite-stop", "--new-1032", "-z"} - set(_all1032)), len(_all1032) > 12,
               {o: got for o, x in _all1032.items() if (got := _beside1032("--agenda", *x)) != _no1032(x)}),
              (0, True, [], True, {}))
-        _forms1032 = [["--out", str(DEFAULT_OUT)], [f"--out={DEFAULT_OUT}"], ["--ou", "x"], ["--suite-s=1"], ["--snap"], ["-z1"]]
+        _forms1032 = [["-z", "d"], ["-z=d"], ["--ou", "x"], ["--suite-s=1"], ["--snap"], ["-z1"]]
         case("⛔ backlog #1032 r2: an option beside --agenda is refused however it is given — its own default, `--opt=value`, "
              "abbreviated, before --agenda, or beside an abbreviated --agenda",
              [_beside1032(*x) == _no1032(f_) for f_ in _forms1032 for x in (["--agenda", *f_], [*f_, "--agenda"], ["--age", *f_])],
@@ -17192,9 +17445,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
              (rc_none, f"{THREADS_REL} does not exist" in buf.getvalue()), (2, True))
         # ── backlog #610: only regen-pages.py's fresh clone writes the SERVED page ─────────────────────────
         _write_world(r, good)
-        _g610, _served = globals(), r / "served.html"
-        _saved_out, _saved_env = _g610["DEFAULT_OUT"], os.environ.pop(_SS.MAIN_CHECKOUT_ENV, None)
-        _g610["DEFAULT_OUT"] = _served
+        _c1_register(r)
+        _served = r / "pages-610" / "goal-tree.html"
+        _served.parent.mkdir()
+        _saved_610 = {k: os.environ.pop(k, None) for k in ("EXPLAINER_SERVE_ROOT", _SS.MAIN_CHECKOUT_ENV)}
+        os.environ["EXPLAINER_SERVE_ROOT"] = str(_served.parent)
         try:
             for _argv610 in ([], ["--page"], ["--snapshot", "--page"]):
                 _b610 = io.StringIO()
@@ -17208,13 +17463,13 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                now="2026-11-11 19:41")
             case("backlog #610: ...while an explicit --out (a preview) is still written",
                  (_rc610p, (r / "preview.html").is_file(), _served.exists()), (0, True, False))
-            (r / "alias").mkdir(exist_ok=True)
             (r / "link.html").symlink_to(_served)
-            for _alias in (r / "alias" / ".." / "served.html", r / "link.html"):
+            for _how, _alias in (("served.html", _served.parent / ".." / "pages-610" / _served.name),
+                                 ("link.html", r / "link.html")):
                 _ba = io.StringIO()
                 with contextlib.redirect_stdout(_ba):
                     _rca = main(["--page", "--out", str(_alias)], root=r, run=run_ok, now="2026-11-11 19:43")
-                case(f"⛔ backlog #610 r1 (X1/F2): the served page spelled another way ({_alias.name}) is refused too",
+                case(f"⛔ backlog #610 r1 (X1/F2): the served page spelled another way ({_how}) is refused too",
                      (_rca, "regen-pages.py --page goal-tree" in _ba.getvalue(), _served.exists()), (2, True, False))
             os.environ[_SS.MAIN_CHECKOUT_ENV] = str(r / "main")
             with contextlib.redirect_stdout(io.StringIO()):
@@ -17222,10 +17477,10 @@ def _self_test_cases(st, *, outside: dict) -> None:
             case("⛔ backlog #610: ...and inside regen-pages' clone (REGEN_MAIN_CHECKOUT set) the served page IS written",
                  (_rc610c, _served.is_file()), (0, True))
         finally:
-            _g610["DEFAULT_OUT"] = _saved_out
-            os.environ.pop(_SS.MAIN_CHECKOUT_ENV, None)
-            if _saved_env is not None:
-                os.environ[_SS.MAIN_CHECKOUT_ENV] = _saved_env
+            for _k610, _v610 in _saved_610.items():
+                os.environ.pop(_k610, None)
+                if _v610 is not None:
+                    os.environ[_k610] = _v610
 
     globals()["_git_batch"] = _saved_batch
 
@@ -17288,6 +17543,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t7_main(case)   # backlog #1000 Task 7 r1 CX-2/CL-6: an unreadable agenda log, through main
     _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
     _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
+    _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
 
 
 if __name__ == "__main__":

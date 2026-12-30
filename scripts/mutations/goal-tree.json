@@ -4714,8 +4714,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if a.page and a.out.resolve() == DEFAULT_OUT.resolve() and not os.environ.get(_SS.MAIN_CHECKOUT_ENV):\n",
-        "    if False:\n"
+        "        if refused:\n",
+        "        if False:\n"
       ]
     ],
     "expect": [
@@ -4727,8 +4727,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        " and not os.environ.get(_SS.MAIN_CHECKOUT_ENV):\n",
-        ":\n"
+        "        direct = not os.environ.get(_SS.MAIN_CHECKOUT_ENV)\n",
+        "        direct = True\n"
       ]
     ],
     "expect": [
@@ -4740,12 +4740,12 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if a.page and a.out.resolve() == DEFAULT_OUT.resolve() and",
-        "if a.page and"
+        "refused = (direct and a.out.resolve() in [",
+        "refused = (direct and ["
       ]
     ],
     "expect": [
-      "main wrote the page"
+      "backlog #610: ...while an explicit --out (a preview) is still written"
     ]
   },
   {
@@ -4753,8 +4753,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "a.out.resolve() == DEFAULT_OUT.resolve()",
-        "a.out == DEFAULT_OUT"
+        "a.out.resolve() in [p.resolve() for p in (",
+        "a.out in [p for p in ("
       ]
     ],
     "expect": [
@@ -15028,5 +15028,104 @@
       ]
     ],
     "expect": "⛔ backlog #1109: --landed reads a ~ path from the home folder, and prints it as it was given"
+  },
+  {
+    "name": "explain wave 4 cut 1: the page is written to the home folder whatever the page root is",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return _sibling(\"brief-compose\").served_root(env) / \"goal-tree.html\"\n",
+        "    return pathlib.Path.home() / \"explainers\" / \"goal-tree.html\"\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: --print-out prints the home and writes nothing"
+  },
+  {
+    "name": "explain wave 4 cut 1: --print-out runs beside another option",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if beside:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: --print-out is used alone"
+  },
+  {
+    "name": "explain wave 4 cut 1: the page root is not made on the first build",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "page_chrome.assert_wired(shell, \"goal-tree.py\")\n    out.parent.mkdir(parents=True, exist_ok=True)\n",
+        "page_chrome.assert_wired(shell, \"goal-tree.py\")\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: the project's own page root is made on the first build"
+  },
+  {
+    "name": "explain wave 4 cut 1: the plain command is refused where no runner is registered too",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                       and runner_registered(root / \"scripts\"))\n",
+        "                       )\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: no runner, the plain command builds"
+  },
+  {
+    "name": "explain wave 4 cut 1: the registration is read before the run is known to be guarded",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            refused = (direct and",
+        "            refused = (runner_registered(root / \"scripts\") and direct and"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: only the guarded run reads the registration"
+  },
+  {
+    "name": "explain wave 4 cut 1: an explicit --out is let through, even when it is the served path",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        a.out = a.out or served\n",
+        "        direct = direct and a.out is None\n        a.out = a.out or served\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: an explicit --out that is the served path is still refused"
+  },
+  {
+    "name": "explain wave 4 cut 1: a malformed registration is taken for no runner",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            print(f\"CANNOT RUN — {exc}. Nothing was logged or written.\")\n            return 2\n",
+        "            refused = False\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: a malformed registration is refused in words"
+  },
+  {
+    "name": "explain wave 4 cut 1: every mode asks for the page root",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if a.page:\n        direct =",
+        "    default_out()\n    if a.page:\n        direct ="
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: a mode that writes no page asks for no page root"
+  },
+  {
+    "name": "explain wave 4 cut 1: the home folder's page may be overwritten when the page root is elsewhere",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "in (served, default_out({}))",
+        "in (served,)"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: the home folder's page is still refused when the page root is elsewhere"
   }
 ]
