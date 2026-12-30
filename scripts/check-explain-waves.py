@@ -5437,7 +5437,7 @@ WAVE4_PAGE_BASE = "3523d2c35e987671e4bd49e28e0d16fc88dfe94e"
 W4_STAMPS = {      # the two build stamps of the backlog page, each matched whole
     "generated": re.compile(r'<span class="chrome-when">generated <time>\d{4}-\d\d-\d\d \d\d:\d\d · [0-9a-f]{7,40}'
                             r"(?: · uncommitted changes)?</time></span>"),
-    "Built": re.compile(r"<b>Built</b> \d{4}-\d\d-\d\d \d\d:\d\d (?:[A-Z]{3,5}|[+-]\d\d(?:\d\d)?)\n</div>")}
+    "Built": re.compile(r"<b>Built</b> \d{4}-\d\d-\d\d \d\d:\d\d (?:[A-Za-z]{3,5}|[+-]\d\d(?:\d\d)?)\n</div>")}
 # A row's age, matched whole. Its words count whole days up to the build, so they differ between two builds an hour apart.
 W4_AGE = re.compile(r'(<span class="age" data-first="\d+" data-last="\d+"><time datetime="\d{4}-\d\d-\d\d" '
                     r'title="\d{4}-\d\d-\d\d \d\d:\d\d">)(?:today|yesterday|(?:[2-9]|[1-9]\d+)d ago)(</time></span>)')
@@ -10581,7 +10581,7 @@ def _w4_target_cases(case):
     case("explain wave 4 P3: the stamp `Built` of the backlog page is found whether the machine's zone has a name of letters or "
          "of digits, and not found when it has none",
          lambda: [rules["w4-backlog-page-unchanged"]({**pair, "before": table(zone=z), "after": table(zone=z)})[0]
-                  for z in ("PST", "CEST", "-03", "+0530", "", "03")], [True] * 4 + [False] * 2)
+                  for z in ("PST", "CEST", "ChST", "-03", "+0530", "", "03")], [True] * 5 + [False] * 2)
     case("explain wave 4 P3: a tree whose history lacks the backlog page's base commit, every commit or that one alone, is NOT "
          "RUN naming it and wave 4, never a comparison",
          lambda: [(type(e).__name__, WAVE4_PAGE_BASE[:9] in str(e), "wave 4 is compared" in str(e)) for e in (
