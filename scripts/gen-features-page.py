@@ -1371,11 +1371,9 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
 <footer>
   <p class="legend"><strong>Two of the six sources are keyword matches: each can miss one, or attach one that
     belongs elsewhere.</strong> A review attaches when its filename stem contains the node slug. A commit attaches when
-    its subject ends in a pull request number, written “(#N)”, and holds the slug, with its hyphens or with spaces, or
-    words that begin with two of its identifying words; a slug with one identifying word attaches on that word alone. An
-    identifying word is a part of the slug with three letters or more, small words such as “the” left out. At most five
-    commits are shown for a node. The commit itself is not a link; a pull request number inside it becomes one where the
-    subject writes “PR #N” and the remote named “origin” is on GitHub.</p>
+    its subject matches words of the slug; for a short slug, one word can be enough. Only recent commits whose subject
+    ends in a pull request number, “(#N)”, are looked at, and at most five are shown for a node. The commit itself is
+    not a link; a number written “PR #N” inside it can be one, when the remote named “origin” is on GitHub.</p>
   <p class="legend"><strong>A node marked <em>“Not built”</em> is information, not a gap in the
     page.</strong> A necessary feature that does not exist has no spec, no row and no code; a page
     that only rendered what exists could never show it. The one-line
@@ -2391,7 +2389,7 @@ def _legend_cases(check) -> None:
         with (tempfile.TemporaryDirectory() as tmp, _project(_project_files(pathlib.Path(tmp) / "project", _FILED_BACKLOG)),
               mock.patch.dict(globals(), git_subjects=lambda: [f"Paint the beacon (#{n})" for n in range(1, commits + 1)])):
             html = render(nodes, collect(nodes)[0], built_at="2001-01-01T00:00")
-        said = _found(re.search(r"At most (\w+)\s+commits\s+are\s+shown", html), 1)
+        said = _found(re.search(r"at\s+most\s+(\w+)\s+are\s+shown", html), 1)
         return (len(re.findall(r'<div class="frag">Paint the beacon', html.split('<details class="more">')[0])),
                 numbers.index(said) if said in numbers else f"no number: {said!r}")
     few, many = _caught(lambda: page(3)), _caught(lambda: page(9))
