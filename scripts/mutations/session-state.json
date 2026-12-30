@@ -2549,5 +2549,18 @@
     "expect": [
       "explain wave 4 cut 8: a workflow that cannot be read keeps both lines"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 8: a main checkout that git cannot name counts as one without the nightly sweep",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "main[1] is not None or any(",
+        "any("
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: a main checkout that git cannot name keeps both lines"
+    ]
   }
 ]
