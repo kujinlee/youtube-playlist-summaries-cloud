@@ -2490,8 +2490,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "MARKER_NAME.encode() in f.read_bytes()",
-        "b\"full-sweep-green\" in f.read_bytes()"
+        "MARKER_NAME.encode() in e.read_bytes()",
+        "b\"full-sweep-green\" in e.read_bytes()"
       ]
     ],
     "expect": [
@@ -2503,8 +2503,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "has_nightly_sweep(main[0])",
-        "has_nightly_sweep(root)"
+        "for c in {main[0], root})",
+        "for c in {root})"
       ]
     ],
     "expect": [
@@ -2516,12 +2516,38 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        ".iterdir() if f.is_file())",
-        ".iterdir())"
+        "for e in entries if not e.is_dir())",
+        "for e in entries)"
       ]
     ],
     "expect": [
       "explain wave 4 cut 8: no workflow holds the marker, no line and no call"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: the workflows are read from the main checkout alone",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "any(has_nightly_sweep(c) for c",
+        "any(has_nightly_sweep(main[0]) for c"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: a workflow in the linked worktree alone keeps both lines"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: a workflow that cannot be read counts as no nightly sweep",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    except OSError:   # an entry that vanished included\n        return True",
+        "    except OSError:   # an entry that vanished included\n        return False"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: a workflow that cannot be read keeps both lines"
     ]
   }
 ]
