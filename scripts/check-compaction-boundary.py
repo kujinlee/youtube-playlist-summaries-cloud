@@ -24,12 +24,14 @@ THE DECISION, in this order (the first that applies wins):
                        W: at W 200k the main sessions' 682 auto compactions ran at 160,429-187,920 tokens (12-29).
                        Any other id of that shape (`MODEL_RE`: older or undocumented) is 200k, so a model run at 1M
                        with no `[1m]` in its id is compacted early. An id of another shape (a cloud provider's
-                       spelling, `<synthetic>`, absent) keeps the older rule: the SMALLEST documented window that can
+                       spelling, absent) keeps the older rule: the SMALLEST documented window that can
                        hold W, 200k else 1M; ⚠ at a W above 200k that is LATE if the model takes only 200k.
                        A `/model` SWITCH after the last usage (`scan`) makes L 200k until an assistant usage that names
                        a model: the model called next is not the one named, and a cancelled `/model` errs early. ⚠ BOUND: a
                        switch the transcript does not record, or records before the old model's last usage, is not
                        seen. Built from recorded rows; NOT OBSERVED live.
+                       A FAILED CALL's row (model `<synthetic>`, usage 0) is not a reply: size and model stay, and L is
+                       200k until a real reply, as after a switch.
                        `CLAUDE_CODE_DISABLE_1M_CONTEXT` makes L 200k for every model. The hook
                        reads it from its OWN environment; that Claude Code passes it on to a hook is NOT MEASURED. Its
                        documented value is 1; anything but empty, 0, false, no or off counts as set (the early side).
@@ -106,7 +108,7 @@ snapshot directly. If this script dies, `.claude/hooks/compaction-boundary.sh` r
 
     python3 scripts/check-compaction-boundary.py --hook < payload.json   # what the PreCompact hook runs
     python3 scripts/check-compaction-boundary.py --summary               # verdict counts from the log
-    python3 scripts/check-compaction-boundary.py --self-test  # 121 cases
+    python3 scripts/check-compaction-boundary.py --self-test  # 122 cases
 
 EVERY FILE IS OPENED NON-BLOCKING AND MUST BE A REGULAR FILE: a FIFO at the transcript or the log hung `open()`
 past the hook's own bounds (r1 Codex 6), and the runner's timeout then allows the compaction with NO snapshot.
@@ -152,6 +154,7 @@ END_TYPES = ("idle_notification", "shutdown_response")
 
 NOTE_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
 SWITCH_STARTS = ("<command-name>/model</command-name>", "<local-command-stdout>Set model to")   # the two rows of a switch
+FAILED_CALL = "<synthetic>"   # the model name of the row written for a failed call; its usage is 0 (98 of 98 measured 2026-12-29)
 TEAM_RE = re.compile(r'<teammate-message teammate_id="([^"]+)"[^>]*>(.*?)</teammate-message>', re.S)
 EXPIRES_RE = re.compile(r"expires in (\d+)m")
 # The explainer QUESTION WATCHER (explainer-delivery.md §5), judged by EXACT TEMPLATES (r2, backlog #537). It waits on
@@ -213,7 +216,8 @@ def scan(lines: list[str]) -> dict:
 
     -> {"ctx", "model", "switched", "last_at", "malformed", "agents": {tool_use_id: state}, "monitors": {tool_use_id: state}}.
     `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`), `ctx` the last assistant usage, `model` the last one a usage row
-    named. `switched`: a user or system row after that row whose own text BEGINS as a `/model` switch does, so `model` is stale (#1118). `malformed` counts records
+    named; a failed call's row (`FAILED_CALL`) gives neither. `switched`: after the row that named `model` came a failed call, or a user or
+    system row whose own text BEGINS as a `/model` switch does, so `model` may not be the one called next (#1118). `malformed` counts records
     that are not a JSON object — the caller fails open on any, since one may be the completion that clears a signal
     (r1 Codex 5; measured 0 in the coordinator's 74,195 lines, so this costs nothing in practice). `lines` holds whole
     records only: `read_tail` drops a cut first line. Completion evidence is read only from non-assistant records, so
@@ -242,7 +246,9 @@ def scan(lines: list[str]) -> dict:
             out["switched"] = True
         if d.get("type") == "assistant":
             u = m.get("usage")
-            if isinstance(u, dict):
+            if m.get("model") == FAILED_CALL:
+                out["switched"] = True   # not a reply: the size and the model stay
+            elif isinstance(u, dict):
                 out["ctx"] = sum(int(u.get(k) or 0) for k in
                                  ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
                 if isinstance(m.get("model"), str) and m["model"]:   # a row that names no model ends no switch
@@ -1170,9 +1176,10 @@ def _self_test_body() -> int:
     case("main --hook: reads the payload from stdin, prints the BLOCK decision, exits 0",
          (rc, decision(printed)), (0, "block"))
 
-    def offers(rows, env=None, w=200_000, after=(), **extra):
+    def offers(rows, env=None, w=200_000, after=(), sizes=None, **extra):
         """Each (model, ctx) offered at W with an agent running, through main(): stdin, a transcript file (that row,
-        then the lines of `after`) and the scratch HOME's settings. -> [(rc, the decision or the snapshot's word, verdict, ceiling, ceiling_by)]."""
+        then the lines of `after`) and the scratch HOME's settings. -> [(rc, the decision or the snapshot's word, verdict, ceiling, ceiling_by)];
+        the logged size of each goes to `sizes`."""
         got = []
         for model, ctx in rows:
             d, payload, snap = world([asst(T0, ctx, model=model, uses=[A]), *after], settings=None, armed=False)
@@ -1182,6 +1189,8 @@ def _self_test_body() -> int:
                                   {"CLAUDE_PROJECT_DIR": str(d), "HOME": str(d / "home"), **(env or {})}, T0 + 30, snap)
             rec = json.loads((d / ".claude" / LOG_NAME).read_text())
             got.append((rc, decision(out), rec["verdict"], rec["ceiling"], rec["ceiling_by"]))
+            if sizes is not None:
+                sizes.append(rec["ctx"])
         return got
     HELD, FORCED = (0, "block", "block-agent", 300_000, "1.5W"), (0, "SNAPPED\n", "allow-ceiling", 300_000, "1.5W")
     NO_ROOM = (0, "SNAPPED\n", "allow-ceiling", 180_000, "no-headroom")
@@ -1221,6 +1230,13 @@ def _self_test_body() -> int:
          lambda: [offers(BIG, w=300_000, after=[note(T0 + 5, SET), SAID, *rows])[0] for rows in (
              [unnamed(None)], [unnamed("")], [unnamed(["claude-opus-5-6"])],
              [unnamed(None), asst(T0 + 26, 250_000, model="claude-fable-5-2")])], [NO_ROOM] * 3 + [HELD_450])
+    def failed_call():
+        sizes, lost, back = [], asst(T0 + 25, 0, model="<synthetic>"), asst(T0 + 26, 250_000, model="claude-opus-5-6")
+        got = [offers([("claude-opus-5-6", ctx)], w=w, after=after, sizes=sizes)[0] for ctx, w, after in (
+            (250_000, 300_000, [lost]), (460_000, 300_000, [lost]), (250_000, 300_000, [lost, back]), (250_000, 200_000, [lost]))]
+        return got, sizes
+    case("⭐ #1118 main --hook: a failed call's row (`<synthetic>`, usage 0) keeps the real size and is judged by 200k until a real reply",
+         failed_call, ([NO_ROOM, NO_ROOM, HELD_450, NO_ROOM], [250_000, 460_000, 250_000, 250_000]))
     case("⭐ #1118 main --hook: text that only CONTAINS a switch is none — a tool result, a quotation, a sidechain row",
          lambda: [offers(BIG, after=[row, SAID])[0] for row in (
              result(T0 + 5, "tB", CMD), result(T0 + 5, "tB", SET), note(T0 + 5, f"the log says {CMD} and {SET}"),

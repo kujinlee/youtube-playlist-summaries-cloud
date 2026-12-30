@@ -1207,5 +1207,31 @@
     "expect": [
       "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
     ]
+  },
+  {
+    "name": "the context size is taken from a failed call's row",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "            elif isinstance(u, dict):\n",
+        "                out[\"ctx\"] = 0\n            elif isinstance(u, dict):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a failed call's row (`<synthetic>`, usage 0) keeps the real size and is judged by 200k until a real reply"
+    ]
+  },
+  {
+    "name": "a failed call's row does not put the limit at 200k",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "                out[\"switched\"] = True   # not a reply: the size and the model stay\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a failed call's row (`<synthetic>`, usage 0) keeps the real size and is judged by 200k until a real reply"
+    ]
   }
 ]

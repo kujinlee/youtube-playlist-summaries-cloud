@@ -2371,7 +2371,7 @@ EXPECTED_MUTATIONS = {
     # 55 - 5 + 18 = 68.
     # ⟳ r2 fold: the 18 shlex-clause entries retired, 14 added, one per template clause. 68 - 18 + 14 = 64.
     # ⟳ r3 fold: +3, each widening the path position (a space, `$`, `~user`) and each expecting the r3 F1 case. 64 + 3 = 67.
-    "scripts/check-compaction-boundary.py": 92,  # 68 -> 92 (backlog #1118: the limit read from the model, its two call sites, the subagent, the disabling variable, a model switch). 67 -> 68 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
+    "scripts/check-compaction-boundary.py": 94,  # 68 -> 94 (backlog #1118: the limit read from the model, its two call sites, the subagent, the disabling variable, a model switch, a failed call). 67 -> 68 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # backlog #455 (2026-11-01): a subagent's foreground Bash call that can block past 270 s is refused. Pinned in the
     # commit that creates it (21). ⟳ r1 fold: the sleep and watch rules removed, the effective timeout read the way
     # the harness reads it — one entry per clause of that reading, the exemptions, the deny JSON and NOT CHECKED: 29.
