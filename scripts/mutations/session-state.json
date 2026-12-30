@@ -2510,5 +2510,18 @@
     "expect": [
       "explain wave 4 cut 8: a linked worktree reads the main checkout's workflows"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 8: a folder among the workflows counts as a file that cannot be read",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        ".iterdir() if f.is_file())",
+        ".iterdir())"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: no workflow holds the marker, no line and no call"
+    ]
   }
 ]

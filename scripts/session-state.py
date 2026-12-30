@@ -2168,7 +2168,7 @@ def _self_test_body() -> int:
 
         def _workflows(where: Path, **files: str) -> Path:
             """`where` with a .github/workflows/ that holds each `<name>.yml`."""
-            (where / WORKFLOWS_REL).mkdir(parents=True)
+            (where / WORKFLOWS_REL).mkdir(parents=True, exist_ok=True)
             for name, text in files.items():
                 (where / WORKFLOWS_REL / f"{name}.yml").write_text(text)
             return where
@@ -2182,6 +2182,7 @@ def _self_test_body() -> int:
         _both8, _none8 = (["SWEEP-RED ISSUES", "FULL SWEEP"], ["pr", "issue", "api"]), ([], ["pr"])
         _workflows(root, ci="name: full-sweep-green\n")   # this fixture root is a project that has the nightly sweep
         (root / "cut8-none").mkdir()
+        (root / "cut8-other" / WORKFLOWS_REL / "a-folder").mkdir(parents=True)
         case("explain wave 4 cut 8: no workflow holds the marker, no line and no call",
              (_sweep_lines(root / "cut8-none"),
               _sweep_lines(_workflows(root / "cut8-other", ci="name: tests\n", lint="name: full-sweep\n"))),
