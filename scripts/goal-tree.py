@@ -8,7 +8,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1127 cases
+    python3 scripts/goal-tree.py --self-test                 # 1138 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -86,7 +86,8 @@ computed when the tree is DRAWN and never stored, so a merge crossing the 48 h l
 
 THE PAGE IS A REPLAY (round 2 Y7): the tree and the timeline are the stored snapshots, and the page says
 which snapshot and how to refresh it; NEEDS YOU and the AGENDA are read live, together, whenever this run took a
-snapshot (backlog #1030).
+snapshot (backlog #1030). A run that took none replays the logged agenda, and says so when the agenda log holds a newer
+one, or cannot tell (backlog #1044).
 
 TRIGGERS: `/goal-tree` (`.claude/commands/goal-tree.md`) runs it before printing; the PostToolUse hook
 `.claude/hooks/regen-pages.sh` (`scripts/regen-pages.py`) runs it — with every other generated page —
@@ -3238,7 +3239,7 @@ def landed_report(paths: list, root: pathlib.Path, run) -> tuple[int, list[str]]
     depth, cut = (None, None) if merged_why else merged_log_reach(when, root, run)
     rc, lines = 0, []
     for given in paths:
-        path = pathlib.Path(given).absolute()
+        path = page_chrome.home_path(given).absolute()
         armed = path.parent.name == "plans" and path.parent.parent.name == ".claude"
         note, rec = None, None
         try:
@@ -4465,6 +4466,40 @@ def snap_agenda(snap: dict) -> tuple[str, object]:
 AGENDA_UNHELD = {"absent": "AGENDA — not captured in this snapshot", "none": "AGENDA — none recorded"}
 
 
+def agenda_gap(snap: dict, path: pathlib.Path) -> str | None:
+    """Why the agenda of `snap`, a REPLAYED snapshot, may not be the newest in the agenda log at `path`, or None when it
+    is (backlog #1044). `main` stores it on the snapshot it replays, as `agenda_gap`; no logged snapshot carries one.
+
+    Judged by the agenda's stored identity, its (id, at), never by a clock: two recorded in one minute differ by id.
+    `newer` is said only where the log shows it: the snapshot holds an earlier agenda of this log. Any other snapshot
+    (none recorded, from before agendas, its agenda not read, or not in this log) is told what the newest is.
+    A log that cannot be read is said, whatever the error: it never takes the print or the page down. A log that holds
+    no agenda, or is missing, is said too, unless the snapshot holds none either."""
+    kind, ag = snap_agenda(snap)
+    try:
+        held = [(a["id"], a["at"]) for a in agendas(read_agenda_log(path))]
+    except Exception as exc:      # noqa: BLE001 - said, never raised: the snapshot is still worth reading
+        return f"the agenda log was NOT READ ({_SS.clean(exc, 160)}), so a newer agenda may exist"
+    if not held:
+        return None if kind in AGENDA_UNHELD else "the agenda log is missing or holds no agenda, so a newer agenda may exist"
+    mine = (ag["id"], ag["at"]) if kind == "ok" else None
+    if mine == held[-1]:
+        return None
+    which = "a newer agenda" if mine in held else "the newest agenda"
+    return f"{which} was recorded {_SS.clean(held[-1][1], 40)}, and this snapshot does not hold it"
+
+
+def agenda_gap_line(snap: dict) -> str | None:
+    """PURE. `agenda_gap` as the line under the agenda's heading, for the text and the page."""
+    return (f"⚠ {snap['agenda_gap']}. To read the log now: python3 scripts/goal-tree.py --agenda"
+            if snap.get("agenda_gap") else None)
+
+
+def agenda_unheld(snap: dict, kind: str) -> str:
+    """PURE. AGENDA_UNHELD's words; `none recorded` is the snapshot's time only when one may have been recorded since."""
+    return AGENDA_UNHELD[kind] + (" when this snapshot was taken" if kind == "none" and snap.get("agenda_gap") else "")
+
+
 def snap_history(snap: dict) -> tuple[list, str | None]:
     """PURE. The ONE reader of a snapshot's `agenda_history`: (the earlier agendas, None), or ([], why not). The why is
     the snapshot's own when it says one (`{"malformed": why}`, as `snap_agenda` reads the current agenda); a blank why
@@ -4880,8 +4915,9 @@ def _now_text(x: dict) -> str:
 
 def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
     """PURE (backlog #509). The digest as (kind, text) lines, for --print: now, focus, age, stale. `now` is the RENDER
-    clock the hand marks are aged at (r1 CX-4); absent, the snapshot's own `at`."""
-    d, out = agenda_digest(snap, ag), []
+    clock the hand marks are aged at (r1 CX-4); absent, the snapshot's own `at`. Over an `agenda_gap` the stale and the
+    done line keep their facts and advise nothing: the next agenda may be recorded already (backlog #1044 r1 CL-1)."""
+    d, out, gap = agenda_digest(snap, ag), [], snap.get("agenda_gap")
     stale = plan_stale(snap, ag, now or snap.get("at"))
     late, old = stale["late"], stale["age"]
     loose = d["undeclared"]
@@ -4910,13 +4946,13 @@ def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
                if late else [])
         if old is not None:
             why.append(f"{'it' if why else 'this plan'} was set {_h_m(old)} ago, more than {PLAN_MAX_MINUTES // 60} h")
-        out.append(("stale", f"⚠ STALE — {'; '.join(why)}; the coordinator re-records the agenda "
-                             "(Refresh does not clear this)."))
+        out.append(("stale", f"⚠ STALE — {'; '.join(why)}" + ("." if gap else "; the coordinator re-records the agenda "
+                             "(Refresh does not clear this).")))
     if d["done"]:
         # r1 CL-1: a step ticked by hand is counted done too — how many is said, marked
         k = sum(1 for st in ag["steps"] if (free_step_hand(st) or {}).get("ticked"))   # r2 CX-1: old snapshots too
         out.append(("stale", "⚠ every step is done" + (f" ({k} of them ticked by hand · {NOT_VERIFIED})" if k else "")
-                             + " — the plan is finished. Record the next one."))
+                             + ("." if gap else " — the plan is finished. Record the next one.")))
     return out
 
 
@@ -4964,7 +5000,9 @@ def agenda_note(snap: dict, now) -> str | None:
     if kind == "absent":
         return "the agenda was not captured in this snapshot, so whether it is past its end is not known"
     state, detail = agenda_expiry(ag, now) if kind == "ok" else (None, None)
-    return {"expired": f"the agenda EXPIRED {detail} — no current agenda",
+    gap = snap.get("agenda_gap")
+    return {"expired": f"the agenda in this snapshot EXPIRED {detail}: {gap}" if gap else
+            f"the agenda EXPIRED {detail} — no current agenda",
             "unread": f"the agenda's expiry was NOT READ ({detail})"}.get(state)
 
 
@@ -4973,10 +5011,12 @@ def agenda_heading(snap: dict, ag: dict, now) -> tuple:
     the four headings are built, for the text and the page. `now` None means the snapshot's own `at`."""
     state, detail = agenda_expiry(ag, snap.get("at") if now is None else now)
     at, window = ag["at"], ag["window"]
+    # backlog #1044: over an `agenda_gap` this agenda is not called current, nor is it said that none is
+    plan, none = ("this snapshot's plan", "") if snap.get("agenda_gap") else ("the current plan", " — no current agenda")
     return state, "AGENDA — " + {
-        "current": f"the current plan, set {at} · until {detail} · {window}",
-        "expired": f"EXPIRED {detail} — no current agenda (set {at} · {window})",
-        "undeclared": f"the current plan, set {at} · {window} · end NOT DECLARED",
+        "current": f"{plan}, set {at} · until {detail} · {window}",
+        "expired": f"EXPIRED {detail}{none} (set {at} · {window})",
+        "undeclared": f"{plan}, set {at} · {window} · end NOT DECLARED",
         "unread": f"set {at} · {window} · expiry NOT READ ({detail})"}[state]
 
 
@@ -5009,11 +5049,13 @@ def _agenda_body_lines(snap: dict, now=None) -> list[str]:
     """PURE. The CURRENT agenda's own lines; the earlier ones are `earlier_agenda_lines`."""
     now = snap.get("at") if now is None else now
     kind, ag = snap_agenda(snap)
+    # two spaces and a ⚠: the owner's /agenda script keeps such a line, and drops the one that gives the snapshot's age
+    gap = [f"  {ln}" for ln in [agenda_gap_line(snap)] if ln]
     if kind in AGENDA_UNHELD:
-        return [AGENDA_UNHELD[kind]]
+        return [agenda_unheld(snap, kind)] + gap
     if kind == "malformed":
-        return [f"AGENDA — NOT READ: MALFORMED — {ag}"]
-    out = [agenda_heading(snap, ag, now)[1]]
+        return [f"AGENDA — NOT READ: MALFORMED — {ag}"] + gap
+    out = [agenda_heading(snap, ag, now)[1]] + gap
     if ag.get("change_if"):
         out.append(f"  changes if: {ag['change_if']}")
     out += [f"  {text}" for _, text in agenda_context(snap, ag, now)]
@@ -5853,17 +5895,18 @@ def _agenda_current_html(snap: dict, now=None) -> str:
     now = snap.get("at") if now is None else now
     (kind, ag), repo = snap_agenda(snap), snap.get("repo")
     lead = agenda_head_html(snap)
+    gap = f'<p class="warn">{html.escape(ln)}</p>' if (ln := agenda_gap_line(snap)) else ""
     if kind == "absent":
         # ⛔ a snapshot taken before agendas were recorded CANNOT say there was none (slice 2, r1 Codex M3), nor
         # promise the next one will carry one (r2 Codex L3)
-        return (f'<section class="agenda none">{lead}<h2>{AGENDA_UNHELD[kind]}</h2><p class="lede">It '
+        return (f'<section class="agenda none">{lead}<h2>{agenda_unheld(snap, kind)}</h2>{gap}<p class="lede">It '
                 'was taken before agendas were recorded.</p>')
     if kind == "none":
-        return (f'<section class="agenda none">{lead}<h2>{AGENDA_UNHELD[kind]}</h2><p class="lede">Recorded with '
+        return (f'<section class="agenda none">{lead}<h2>{agenda_unheld(snap, kind)}</h2>{gap}<p class="lede">Recorded with '
                 '<code>python3 scripts/goal-tree.py --record-agenda FILE</code> each time a plan is stated.</p>')
     lines = _agenda_body_lines({"agenda": snap["agenda"]})
     if kind == "malformed":
-        return f'<section class="agenda">{lead}<h2 class="warn">{html.escape(lines[0])}</h2>'
+        return f'<section class="agenda">{lead}<h2 class="warn">{html.escape(lines[0])}</h2>{gap}'
     # owner 11-05 14:37: the heading in the goals' accent style; the plan's when and window on a meta line beneath
     d = agenda_digest(snap, ag, now)
     age = f" ({_h_m(d['mins'])} before this snapshot)" if d["mins"] is not None else ""
@@ -5872,10 +5915,10 @@ def _agenda_current_html(snap: dict, now=None) -> str:
     form, said = agenda_heading(snap, ag, now)
     said = re.sub("^AGENDA — (the current plan, )?", lambda m: "the current plan · " if m[1] else "", said).replace(
         f"set {ag['at']}", f"set {ag['at']}{age}", 1)
-    said += f" · current as of {_instant(now).strftime(MINUTE_FMT)}, not judged since" if form == "current" else ""
+    said += f" · current as of {_instant(now).strftime(MINUTE_FMT)}, not judged since" if form == "current" and not gap else ""
     gone = form == "expired"
     parts = [f'<section class="agenda{" expired" if gone else ""}">', lead, '<h2 class="agenda-h">Agenda</h2>',
-             f'<p class="meta{" warn" if gone else ""}">{html.escape(said)}</p>']
+             f'<p class="meta{" warn" if gone else ""}">{html.escape(said)}</p>{gap}']
     if ag.get("change_if"):
         parts.append(f'<p class="meta">changes if: {html.escape(ag.get("change_if") or "")}</p>')
     # …then a recap sentence, what is in flight one per line with its purpose, and the focus by goal (backlog #509)
@@ -6583,7 +6626,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     ap.add_argument("--page", action="store_true", help="render the page from the log")
     ap.add_argument("--print", dest="print_", action="store_true", help="print the tree as text")
     ap.add_argument("--out", type=page_chrome.home_path, default=DEFAULT_OUT)
-    ap.add_argument("--record-agenda", type=pathlib.Path, metavar="FILE",
+    ap.add_argument("--record-agenda", type=page_chrome.home_path, metavar="FILE",
                     help="record FILE as the current agenda, replacing the current one (backlog #499); FILE states "
                          "`window: <prose>` and `until: YYYY-MM-DD HH:MM`, the local minute it ends (backlog #997)")
     ap.add_argument("--tick-agenda", type=int, metavar="N",
@@ -6741,6 +6784,9 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         # change a reader sees. Only the modes that SHOW the log read the tree for it.
         if a.page or a.print_:
             log = [resolve_snapshot(s, tree()) for s in log]
+            # backlog #1044: a mode that derived nothing replays the newest snapshot; the agenda log may have moved on
+            if log and live is None and (gap := agenda_gap(log[-1], agenda_path)):
+                log[-1] = log[-1] | {"agenda_gap": gap}
     except Malformed as exc:
         print(f"MALFORMED — {exc}")
         return 1
@@ -16958,6 +17004,120 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                                          (["git", "rev-parse", "--is-shallow-repository"], (0, "false\n"))])[1]
                                   for n in ("3\n", "0\n")))],
              [["NOT READ"], ["3 merges behind"], []])
+        # backlog #1044: a bare --print or --page replays the newest logged snapshot; the agenda log may hold a newer one.
+        def _replay1044(log, held=_one1032, now="2026-12-18 03:00", edit=None):
+            """What a bare --print and a bare --page say of the agenda, once a snapshot over the agenda log `held` was
+            logged (its agenda passed through `edit`) and the log then became `log`: exit codes, then what the text's
+            NEEDS YOU says of it and the text's agenda section, then the same of the page: NEEDS YOU, and the headings, the
+            meta line and the warnings of the agenda section."""
+            lp = r / "main" / LOG_REL
+            try:
+                lp.write_text(_gl1032)
+                _run1032("--snapshot", log=held, now="2026-12-18 01:00")
+                if edit:
+                    snaps = lp.read_text().splitlines()
+                    lp.write_text("\n".join([*snaps[:-1], json.dumps(edit(json.loads(snaps[-1])))]) + "\n")
+                (rc_, ls, _), (rcp, _, _) = _run1032("--print", log=log, now=now), _run1032("--page", "--out", str(out), log=log,
+                                                                                            now=now)
+                plain = lambda x: html.unescape(re.sub(r"<[^>]*>", "", x))
+                nd, ag_ = [re.search(rf'(?s)<section class="{c}.*?</section>', out.read_text()).group(0)
+                           for c in ("needs", "agenda")]
+                sec = _from1032(ls, "AGENDA")
+                return ((rc_, rcp), [ln for ln in ls if ln.startswith("the agenda")], sec[:sec.index("")],
+                        [plain(x) for x in re.findall(r'<p class="warn agenda-expired">.*?</p>', nd)],
+                        [plain(x) for x in re.findall(r'<h2[^>]*>.*?</h2>|<p class="(?:meta|warn)[^>]*>.*?</p>', ag_)])
+            finally:
+                lp.write_text(_gl1032)
+        _how1044 = "To read the log now: python3 scripts/goal-tree.py --agenda"
+        _new1044 = "a newer agenda was recorded 2026-12-18 02:30, and this snapshot does not hold it"
+        _stale1044 = _t20(lambda: _replay1044(_two1032))
+        case("⭐ backlog #1044: a bare --print over an agenda recorded since the snapshot says so under the heading, when, and in "
+             "NEEDS YOU, and no line says there is no current agenda",
+             (_stale1044[0], _stale1044[1], _stale1044[2][:2], "no current agenda" in str(_stale1044)),
+             ((0, 0), [f"the agenda in this snapshot EXPIRED 2026-12-18 02:00: {_new1044}"],
+              ["AGENDA — EXPIRED 2026-12-18 02:00 (set 2026-12-17 20:00 · w1)", f"  ⚠ {_new1044}. {_how1044}"], False))
+        case("⭐ backlog #1044: the page says the same in NEEDS YOU and in its agenda section",
+             (_stale1044[3], _stale1044[4][:3]),
+             ([f"the agenda in this snapshot EXPIRED 2026-12-18 02:00: {_new1044}"],
+              ["Agenda", "EXPIRED 2026-12-18 02:00 (set 2026-12-17 20:00 (0 h 00 m before this snapshot) · w1)",
+               f"⚠ {_new1044}. {_how1044}"]))
+        _early1044 = _t20(lambda: _replay1044(_two1032, now="2026-12-18 01:59"))
+        case("⛔ backlog #1044: before its end an overtaken agenda is this snapshot's plan, never the current one, in text and page",
+             (_early1044[2][:2], _early1044[4][1:3]),
+             (["AGENDA — this snapshot's plan, set 2026-12-17 20:00 · until 2026-12-18 02:00 · w1", f"  ⚠ {_new1044}. {_how1044}"],
+              ["this snapshot's plan, set 2026-12-17 20:00 (0 h 00 m before this snapshot) · until 2026-12-18 02:00 · w1",
+               f"⚠ {_new1044}. {_how1044}"]))
+        _bare1044 = _t20(lambda: _replay1044(_one1032))
+        _same1044 = _two1032.replace("2026-12-18 02:30", "2026-12-17 20:00")
+        case("⛔ backlog #1044: two agendas recorded in one minute are told apart, by the id, not the time",
+             [_t20(lambda: _replay1044(lg)[2][1:2]) for lg in (_same1044, _one1032)],
+             [[f"  ⚠ {_new1044.replace('2026-12-18 02:30', '2026-12-17 20:00')}. {_how1044}"],
+              _bare1044[2][1:2]])
+        _other1044 = lambda at: f"the newest agenda was recorded {at}, and this snapshot does not hold it"
+        _again1044 = _one1032.replace("2026-12-17 20:00", "2026-12-16 09:00")
+        _older1044 = lambda sn: {k: v for k, v in sn.items() if k not in ("agenda", "agenda_history")}
+        case("⛔ backlog #1044: a snapshot with no agenda, one from before agendas, one whose agenda was not read, and one whose "
+             "agenda the log does not hold each say the log's newest is not in it, and claim `newer` only where the log shows it",
+             [_t20(lambda: _replay1044(lg, **kw))[2][:2] for lg, kw in (
+                 (_one1032, {"held": None}), (_one1032, {"edit": _older1044}), (_one1032, {"held": "not json\n"}),
+                 (_again1044, {}))],
+             [["AGENDA — none recorded when this snapshot was taken",
+               f"  ⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
+              ["AGENDA — not captured in this snapshot", f"  ⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
+              ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl line 1 is not an agenda record (Expecting value: line 1 column 1 "
+               "(char 0))", f"  ⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
+              ["AGENDA — EXPIRED 2026-12-18 02:00 (set 2026-12-17 20:00 · w1)", f"  ⚠ {_other1044('2026-12-16 09:00')}. {_how1044}"]])
+        case("⛔ backlog #1044: the page says it under each of those headings too",
+             [_t20(lambda: _replay1044(_one1032, **kw))[4][:2] for kw in ({"held": None}, {"edit": _older1044},
+                                                                       {"held": "not json\n"})],
+             [["AGENDA — none recorded when this snapshot was taken",
+               f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
+              ["AGENDA — not captured in this snapshot", f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"],
+              ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl line 1 is not an agenda record (Expecting value: line 1 column 1 "
+               "(char 0))", f"⚠ {_other1044('2026-12-17 20:00')}. {_how1044}"]])
+        _deep1044 = "[" * 200000 + "\n"      # json gives up on it with a RecursionError, which is no ValueError
+        _torn1044 = [_t20(lambda: _replay1044(lg)) for lg in ("not json\n", _deep1044, None, "")]
+        case("⛔ backlog #1044: an agenda log that is malformed, unreadable, absent or empty takes neither the print nor the page "
+             "down, and each says it was not read or holds none, so a newer agenda may exist",
+             [_t20(lambda g=g: (g[0], g[2][:1], re.sub(r" \(.*?\)+,", ",", g[2][1]), g[4][2] == g[2][1].strip()))
+              for g in _torn1044],
+             [((0, 0), ["AGENDA — EXPIRED 2026-12-18 02:00 (set 2026-12-17 20:00 · w1)"], f"  ⚠ {w}, so a newer agenda may exist. "
+               + _how1044, True) for w in ["the agenda log was NOT READ"] * 2 + ["the agenda log is missing or holds no agenda"] * 2])
+        case("⛔ backlog #1044: with nothing newer the replay is as before: the snapshot's own agenda, one ticked since, and no "
+             "agenda with no log",
+             [(g[2][:1], "this snapshot does" in str(g) or "newer agenda" in str(g)) for g in (_bare1044,
+                 _t20(lambda: _replay1044(_one1032 + json.dumps({"kind": "tick", "at": "2026-12-18 02:40", "of": 1, "step": 1}) + "\n")),
+                 _t20(lambda: _replay1044(None, held=None)))],
+             [(["AGENDA — EXPIRED 2026-12-18 02:00 — no current agenda (set 2026-12-17 20:00 · w1)"], False)] * 2 + [(["AGENDA — none recorded"], False)])
+        _ended1044 = lambda sn: dict(sn, agenda=dict(sn["agenda"], merges={"rows": [[61, "2026-12-18 00:30", []]]}, steps=[
+            dict(st, state="merged", detail="ticked by hand (2026-12-18 00:40)") for st in sn["agenda"]["steps"]]))
+        _advice1044 = lambda log: [[ln.strip() for ln in g if re.match(r"\s*⚠ (STALE|every step)", ln)] for g in
+                                   _t20(lambda: _replay1044(log, edit=_ended1044))[2::2]]
+        _facts1044 = ("⚠ STALE — PR #61 (merged 12-18 00:30) merged after this plan was set, and no step names it",
+                      f"⚠ every step is done (1 of them ticked by hand · {NOT_VERIFIED})")
+        case("⭐ backlog #1044 r1 CL-1: a finished, stale plan over a newer agenda keeps both facts and advises recording none, in "
+             "text and page; with nothing newer both remedies are there",
+             [_advice1044(lg) for lg in (_two1032, _one1032)],
+             [[[f"{f}." for f in _facts1044]] * 2,
+              [[f"{_facts1044[0]}; the coordinator re-records the agenda (Refresh does not clear this).",
+                f"{_facts1044[1]} — the plan is finished. Record the next one."]] * 2])
+        # backlog #1109: a shell leaves the ~ of `--opt=~/file` as it is
+        _home1109, _was1109 = r / "home1109", os.environ.get("HOME")
+        _home1109.mkdir()
+        (_home1109 / "a.txt").write_text("window: from home\nuntil: 2026-12-25 02:00\n## g\n- x\n")
+        (_home1109 / "p.md").write_text("# P\n- [x] a\n- [ ] b\n")
+        os.environ["HOME"] = str(_home1109)
+        try:
+            _got1109 = _run1032("--record-agenda=~/a.txt", log=None)
+            _read1109 = _t20(lambda: read_agenda_log(r / "main" / AGENDA_REL))
+            _land1109 = _run1032("--landed=~/p.md")[1]
+        finally:
+            os.environ.pop("HOME") if _was1109 is None else os.environ.update(HOME=_was1109)
+        case("⛔ backlog #1109: --record-agenda reads a ~ path from the home folder",
+             (_got1109[0], [a["window"] for a in _read1109], _got1109[2]),
+             (0, ["from home"], ["agenda-log.jsonl"]))
+        case("⛔ backlog #1109: --landed reads a ~ path from the home folder, and prints it as it was given",
+             (_land1109[:1], "p.md NOT READ" in str(_land1109), "steps ticked NOT READ" in _land1109), (["~/p.md"], False, False))
         (r / "main" / AGENDA_REL).unlink(missing_ok=True)
         if _log_before is not None:
             _log_p.write_text(_log_before)
