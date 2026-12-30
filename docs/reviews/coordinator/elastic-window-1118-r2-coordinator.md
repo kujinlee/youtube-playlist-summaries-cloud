@@ -40,3 +40,12 @@ intended: master held such a session past its real limit.
 
 Both findings come from round 1's fold (the switch note). The fold goes to a fresh subagent; the next round is the Claude half alone. It is the third bug hunt; from the fourth, findings are filed
 unless a Blocker.
+
+## Added after the fold `c7ad38e41`: the row of a failed call
+
+The folder noted that `<synthetic>` is a non-empty model name, so a failed call after a switch ends the note. The coordinator measured the rows: this project's transcripts hold 98 with the model
+`<synthetic>`, 95 of them in the main thread, and all 98 have a usage of zero. By reading, `scan` therefore also sets the context size to 0, and `decide` compares 0 with the ceiling: at a W of 300,000 a
+running agent then holds compaction whatever the real size is, until a real reply. At a W of 200,000 the older rule leaves no headroom, so the offer is allowed. Master sets the size to 0 too.
+
+Ruling: such a row is not a reply. It changes neither the size nor the model, and it sets the same note as a switch, so the limit is 200,000 until a reply that names a real model. At a W of
+200,000 nothing changes; above it the hook errs early after a failed call, which is right because the failure may be a prompt that was too long. A fresh subagent folds it before round 3.
