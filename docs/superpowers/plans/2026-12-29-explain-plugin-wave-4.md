@@ -496,18 +496,18 @@ the task that turns it.
 |---|---|---|---|---|
 | `w4-closure` | P1 (b) | the closure command's exit code and last line | not 0, or no `0 gaps` | Task 3 |
 | `w4-subset-holds` | P1 (a) | the subset's ids as a set; wave 3's 14 ids and the ten of [F1], each a literal in the instrument; the owners of the command file, the template and the conventions page | the set is not equal to the 14 and the ten (the id that is absent or extra is named); or one of the three files is in no component of the subset | Task 12 |
-| `w4-plain-builds` | P2 (a), (b), (c) | the plain command's exit code; modification times under the page root and the scratch home; script names in the output | exit not 0; the page not newer; a file under home newer; an absent script named | Task 3 |
+| `w4-plain-builds` | P2 (a), (b), (c) | the plain command's exit code; modification times under the page root and the scratch home; script names in the output | exit not 0; the page the run names is not the one under the page root; the page not newer; the page without a node id; a file under home newer; an absent script named | Task 3 |
 | `w4-print-out` | P2 (e) | `--print-out`'s exit code, its line, the newest modification time | exit not 0; another path; a file newer than the start | Task 3 |
-| `w4-here-refuses` | P2 (d) | in this repository's tree with a scratch home: the plain command | exit not 2, or no runner command between backticks | Task 3 |
+| `w4-here-refuses` | P2 (d) | in this repository's tree with a scratch home: the plain command | exit not 2; `python3 scripts/regen-pages.py --page goal-tree` not between backticks; the refusal does not name this tree | Task 3 |
 | `w4-page-nodes-threads` | P3 (a), (b) | the page built after the backlog and features pages | a node id absent; the thread under another goal or under none | Task 3 |
 | `w4-page-waiting` | P3 (c) | three builds: template row and one ask; neither; each alone | either is not listed; or "nothing waits" is absent with neither | Task 6 |
-| `w4-page-words` | P3 (d) | the page text | one of the four words is present | Task 7 |
-| `w4-page-links` | P3 (e) | every link of the page, asked of a trial server on the page root | no link to `/features` or `/backlog-table`; an answer that is not 200 | Task 7 |
-| `w4-served` | P5 (a), (c) | `/goal-tree` on the trial server; the page's own "since" request with its header | not 200; the id absent; `ok` not true | Task 3 |
+| `w4-page-words` | P3 (d) | the page text, and the build's exit code | one of the four words is present; exit not 0; the page without a node id | Task 7 |
+| `w4-page-links` | P3 (e) | every link of the page, asked of a trial server on the page root; a link that begins with a scheme is listed and not asked | no link to `/features` or `/backlog-table`; an answer that is not 200; a fragment that names no id of the page it leads to, this page included | Task 7 |
+| `w4-served` | P5 (a), (c) | `/goal-tree` on the trial server; the page's own "since" request (spec P5 (c): `t=yesterday`) with its header, and the same request without the header | not 200; `id="goal-welcome-screen"` absent; the answer is not JSON; `ok` not true; the request without the header is answered with `ok` true | Task 3 |
 | `w4-qbox-first-page` | P5 (b) | the plain command in a world whose page root holds no other page | no `id="qbox"` | Task 5 |
-| `w4-features-links` | P6 | the goal tree built first, then the features page | not four links, or one names an id the goal tree page lacks | Task 3 |
-| `w4-no-sweep-lines` | P10 (a), (b) | `session-state.py` in the world and in this tree | a line begins `SWEEP-RED ISSUES` or `FULL SWEEP` in the world; either is absent here | Task 11 |
-| `w4-backlog-page-unchanged` | risk "cut 3" of spec §4 | the backlog page built over one fixed input by `WAVE4_PAGE_BASE`'s tree and by this tree | the two differ | Task 3 |
+| `w4-features-links` | P6 | the goal tree built first, then the features page, with both exit codes and both pages newer than the start | an exit code not 0; a page not newer; not four links, or one names an id the goal tree page lacks | Task 3 |
+| `w4-no-sweep-lines` | P10 (a), (b) | `session-state.py` in the world and in this tree, with both exit codes | an exit code not 0; a run that does not print the report's own first and last lines; a line begins `SWEEP-RED ISSUES` or `FULL SWEEP` in the world; either is absent here | Task 11 |
+| `w4-backlog-page-unchanged` | risk "cut 3" of spec §4 | the backlog page built by `WAVE4_PAGE_BASE`'s scripts and by this tree's, over one repository with one history and one working backlog, the two build stamps set aside | an exit code not 0; a page absent or without a row; the two differ | Task 3 |
 
 Further suite cases: `explain wave 4 P1: the run step is pinned` (pin W4-2, by `pin_red`); the set
 `W4_NOT_YET_REQUIRED` equals the target ids not in `WAVE4_REQUIRED`; a rule given an observation with no exit code
@@ -516,12 +516,37 @@ before and after). For `w4-subset-holds`, five hand-built observations that are 
 the subset without wave 3's `page-chrome`; without `suite-stop`; and each of the three files owned by no
 component of the subset.
 
+**Corrected 2026-12-30, after the review of this list (`explain-w4-task3-behaviours`), before the build:**
+
+- **What the world answers.** The stand-in `gh` answers each command it knows in that command's own shape: `gh repo
+  view` an object with `nameWithOwner`, the lists of pull requests and issues an array, the artifact request an
+  object. Any other call is written to its log and exits 1; a target whose run made such a call is NOT MET and names
+  it. After `git clone --bare` the world fetches its origin, so `origin/master` exists. The world's environment is
+  the one `build_world` makes from nothing, as `wave3_world`'s is; `git`'s own configuration of the machine is shut
+  out as `scripts/fixture_git.py` does it.
+- **"Newer"** is never one comparison of the newest time. The builder takes the list of files with their contents'
+  digests before and after the run: a file is written when it is new or its digest or its time changed.
+- **`w4-backlog-page-unchanged`** reuses the history and the archive step of `fetch_w3_home`, not its set-aside
+  rule, which belongs to the features page. Only the two build stamps of `gen-backlog-page.py` are set aside, each
+  matched as a whole; a page where a stamp is not found is NOT MET. An age shown as "N days ago" can differ over
+  midnight: the two builds take one clock, or the pair is built again once.
+- **Joining `WAVES`.** Five cases print or list the known waves as `1, 2, 3` (`wave 2 Task 5 behaviour 3`,
+  `behaviour 4`, `r1 Info`, `r2 Codex M`, and `wave 2 Task 5: WAVES holds wave 1 …`). They become four waves, and
+  every entry whose `expect` names a case that is renamed is re-bound. They keep their names where they can.
+- **More suite cases.** (1) Each target of the table is given an EMPTY observation of its own kind (an empty page, no
+  link, no line, a page that was not rebuilt) and answers NOT MET: one case that loops over every target, so a new
+  target cannot leave it out. (2) `w4-subset-holds`: each of the 24 ids taken away in turn, and one unknown id
+  added, each naming the difference; this holds the five observations above except the three files with no owner.
+  (3) `w4-here-refuses` and `w4-plain-builds`: the right exit code with another reason, NOT MET. (4)
+  `w4-backlog-page-unchanged`: two pages that differ in a stamp alone, MET; in one row, NOT MET. (5) The step of
+  pin W4-2 is excused by no key: `step_excused`, as the case of pin W3-2 does it.
+
 - [ ] Read `wave3_world`, `w3_child`, `served`, `follow_links` and the fetch of `w3-home-page-unchanged` whole before writing; reuse them, do not copy them.
 - [ ] Write the suite cases; they fail. Build the world builder, then the targets, one commit each group.
 - [ ] `WAVE4_PAGE_BASE` is the commit of `master` this task's branch last merged in; write it as a literal. It holds
   cut 1 and not cut 3, which is what the comparison needs. It is not `WAVE4_BASE` (Task 1), which holds no cut.
 - [ ] Add the step of pin W4-2 to job `verify-2` with the required ids; open a DRAFT pull request when `ci-capacity.py --status` allows; read `T`; set the cap.
-- [ ] Entries (estimate 6): one per rule whose inversion a case catches, the set comparison of `w4-subset-holds`
+- [ ] Entries (estimate 8, 27 s each): one per rule whose inversion a case catches, the set comparison of `w4-subset-holds`
   among them; the places of the mutation table.
 - [ ] Footer. **Register:** this task creates the lists.
 - [ ] Commit: `Explain wave 4: the instrument builds the new project and checks the page, the server and the links (backlog #1115)`.
