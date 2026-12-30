@@ -2507,5 +2507,83 @@
     "expect": [
       "⭐ #1120: a replaced commit does not cut the history that is read"
     ]
+  },
+  {
+    "name": "#1130: a queued command that is no prompt is read as the owner's",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "(a.get(\"type\"), a.get(\"commandMode\")) != (\"queued_command\", \"prompt\")",
+        "a.get(\"type\") != \"queued_command\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: a queued notification, a peer's message, a subagent's and another session's are NOT the owner's"
+    ]
+  },
+  {
+    "name": "#1130: a queued message marked isMeta is read as the owner's",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    return turn if _off(a, \"isMeta\") else dict(turn, isMeta=True)",
+        "    return turn"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: a queued notification, a peer's message, a subagent's and another session's are NOT the owner's"
+    ]
+  },
+  {
+    "name": "#1130: a message there in both forms is counted twice",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        " and uid not in seen:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: one message there in both forms (one id) counts ONCE, whichever comes first; the same words sent twice are two"
+    ]
+  },
+  {
+    "name": "#1130: two messages with no id are one",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "seen.update([uid] if uid else [])",
+        "seen.add(uid)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: one message there in both forms (one id) counts ONCE, whichever comes first; the same words sent twice are two"
+    ]
+  },
+  {
+    "name": "#1130: the prompts are in the order of the file",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    prompts.sort(key=lambda p: p[0])\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1130: the prompts of both forms are in order of time, not of the file"
+    ]
+  },
+  {
+    "name": "#1130: the reader of the file leaves queued messages out",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        ", b'\"queued_command\"')",
+        "  )"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: the reader of the file hands on a queued message, and still leaves out what is no message"
+    ]
   }
 ]

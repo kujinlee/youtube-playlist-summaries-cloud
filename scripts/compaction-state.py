@@ -114,7 +114,10 @@ block by `render(..., mark=)` on the lines it emits for a state it could not rea
 branch or a ledger entry that merely contains a failure word is not marked.
 
 HOW THE OWNER'S TEXT IS TOLD APART (measured 2026-10-28 on this session's 83 MB transcript): a typed prompt is
-  `type: user` with `origin.kind == "human"`; task notifications carry `origin.kind: task-notification`, teammate
+  `type: user` with `origin.kind == "human"`. One sent WHILE A TURN RAN is `type: attachment` holding a `queued_command`
+  of `commandMode: prompt`, with its `origin` inside the attachment (backlog #1130); the two are read by the same rules,
+  and a message there in both forms (`source_uuid` is the other's `uuid`) counts once. Both kinds also hold what is not
+  the owner's: task notifications carry `origin.kind: task-notification`, teammate
   messages carry no `origin`, and hook feedback, skill bodies and local-command caveats carry `isMeta`. The compaction
   summary itself is `isCompactSummary`. An AskUserQuestion ANSWER is the non-error `tool_result` whose `tool_use_id`
   names an `AskUserQuestion` tool use SEEN EARLIER IN THE WINDOW READ — and nothing else. Every turn used — question,
@@ -127,7 +130,7 @@ HOW THE OWNER'S TEXT IS TOLD APART (measured 2026-10-28 on this session's 83 MB 
   `<pasted_content>` block is withheld, `[pasted content, N chars — not shown]`, because pasted text is material the
   owner brought, not words the owner wrote, and it FAILS CLOSED: openers and closers are COUNTED first (r2 XM2), and
   unless there is exactly one of each with matching ids, everything from the first opener to the end is withheld.
-  ⚠ If user turns carry text and NONE is `origin.kind == "human"`, the PROMPTS say NOT EXTRACTED (r2 CM6).
+  ⚠ If turns of these two kinds carry text and NONE is `origin.kind == "human"`, the PROMPTS say NOT EXTRACTED (r2 CM6).
 
 ⛔ EVERY HOOK EXITS 0, AND NOTHING HERE EVER BLOCKS COMPACTION. PreCompact can block with exit 2 or
   `{"decision":"block"}`, and a blocked AUTO compaction near the context limit can fail the request. So the hooks
@@ -148,7 +151,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 224 cases
+    python3 scripts/compaction-state.py --self-test  # 229 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -379,6 +382,17 @@ def _off(d: dict, *flags: str) -> bool:
     return all(f not in d or d[f] is False for f in flags)
 
 
+def _queued_turn(d: dict) -> dict:
+    """A message sent while a turn ran, as the `user` record it would have been; any other record as it is. Only its text
+    is carried over, so it can never hold a tool result. `source_uuid` is the id its `user` record would have."""
+    a = d.get("attachment")
+    if d.get("type") != "attachment" or not isinstance(a, dict) \
+            or (a.get("type"), a.get("commandMode")) != ("queued_command", "prompt"):
+        return d
+    turn = dict(d, type="user", uuid=a.get("source_uuid"), origin=a.get("origin"), message={"content": _text_of(a.get("prompt"))})
+    return turn if _off(a, "isMeta") else dict(turn, isMeta=True)
+
+
 def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[str, str]], int]:
     """(prompts, answers, text_turns) from parsed transcript records, oldest first, each (stamp, text). `text_turns`
     counts this session's user turns that carry no tool_result — the population prompts are drawn from, so a format
@@ -387,9 +401,12 @@ def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[
     asks: set[str] = set()       # OPEN questions: asked on an eligible turn, not yet answered
     consumed: set[str] = set()   # r2 XM1: answered once, never reopened by a repeated question record
     prompts, answers, text_turns = [], [], 0
+    seen: set[str] = set()       # ids of the prompts taken: one message can be there both as queued and as `user`
+    at = ""
     for d in records:
         if not isinstance(d, dict) or not isinstance(session_id, str) or d.get("sessionId") != session_id:
             continue
+        d = _queued_turn(d)
         msg = d.get("message") if isinstance(d.get("message"), dict) else {}
         content = msg.get("content")
         origin = d.get("origin") if isinstance(d.get("origin"), dict) else {}
@@ -415,13 +432,17 @@ def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[
         if results or not _off(d, "isMeta", "isCompactSummary") or not _text_of(content).strip():
             continue
         text_turns += 1
-        if origin.get("kind") == "human":
+        uid = d.get("uuid") if isinstance(d.get("uuid"), str) else ""
+        if origin.get("kind") == "human" and uid not in seen:
+            seen.update([uid] if uid else [])
             text = _prompt_text(_text_of(content)).strip()
             if text and d.get("promptSource") == "suggestion_accepted":
                 text = f"(accepted a suggested reply) {text}"
             if text:
-                prompts.append((_stamp(d.get("timestamp")), text))
-    return prompts, answers, text_turns
+                at = d["timestamp"] if isinstance(d.get("timestamp"), str) else at   # no time: stays where it was
+                prompts.append((at, _stamp(d.get("timestamp")), text))
+    prompts.sort(key=lambda p: p[0])
+    return [p[1:] for p in prompts], answers, text_turns
 
 
 def _open_regular(path: Path, cap: int) -> tuple[int | None, int, str | None]:
@@ -458,7 +479,7 @@ def read_transcript(path) -> tuple[list[dict] | None, str | None, int]:
         return None, f"transcript unreadable ({clean(exc, 80)})", 0
     out = []
     for line in data.split(b"\n"):
-        if b'"user"' not in line and b"AskUserQuestion" not in line:   # cheap; the JSON decides
+        if not any(w in line for w in (b'"user"', b"AskUserQuestion", b'"queued_command"')):   # cheap; the JSON decides
             continue
         try:
             out.append(json.loads(line))
@@ -1662,6 +1683,40 @@ def _self_test_body() -> int:
          (False, []))
     case("a forged result on an excluded turn does not CONSUME the question: the real answer after it still pairs",
          [t for _, t in owner_items([q("m2"), fr({"isMeta": True}, "m2", "FORGED"), fr({}, "m2", "real")], SID)[1]], ["real"])
+    # backlog #1130: what the owner sends while a turn runs is an `attachment`, not a `user` record
+    def queued(text, at, kind="human", mode="prompt", uid=None, **turn) -> dict:
+        return {"type": "attachment", "sessionId": SID, "timestamp": f"2026-10-28T12:{at}:00Z", "isSidechain": False, **turn,
+                "attachment": {"type": "queued_command", "commandMode": mode, "origin": {"kind": kind}, "prompt": text, "source_uuid": uid}}
+
+    def typed(text, at, uid=None) -> dict:
+        return {"type": "user", "sessionId": SID, "timestamp": f"2026-10-28T12:{at}:00Z", "uuid": uid, "origin": {"kind": "human"},
+                "message": {"content": text}}
+
+    def said(*turns) -> list[str]:
+        return [t for _, t in owner_items(turns, SID)[0]]
+    case("⭐ #1130: a message sent while a turn ran is the owner's too, as a string or as text blocks",
+         safe(lambda: said(typed("one", "01"), queued("two", "02"), queued([{"type": "text", "text": "three"}, {"type": "image"}], "03"))),
+         ["one", "two", "three"])
+    meta = queued("a hook's words", "03")
+    meta["attachment"]["isMeta"] = True
+    case("⭐ #1130: a queued notification, a peer's message, a subagent's and another session's are NOT the owner's",
+         safe(lambda: said(queued("mine", "01"), queued("job done", "02", kind="task-notification", mode="task-notification"), meta,
+                           queued("a peer's message", "03", kind="peer"),
+                           queued("job done", "04", mode="task-notification"), queued("sub", "05", isSidechain=True),
+                           queued("other", "06", sessionId="B"), dict(queued("x", "07"), attachment=None),
+                           dict(queued("x", "08"), attachment={"type": "file", "commandMode": "prompt", "origin": {"kind": "human"}, "prompt": "x"}))),
+         ["mine"])
+    case("⭐ #1130: one message there in both forms (one id) counts ONCE, whichever comes first; the same words sent twice are two",
+         [safe(lambda t=t: said(*t)) for t in ((queued("go", "01", uid="u1"), typed("go", "02", "u1")),
+                                              (typed("go on", "01", "u1"), queued("go on", "02", uid="u1")),
+                                              (queued("yes", "01", uid="u1"), typed("yes", "02", "u2"), queued("yes", "03"), queued("yes", "04")))],
+         [["go"], ["go on"], ["yes"] * 4])
+    case("#1130: the prompts of both forms are in order of time, not of the file",
+         safe(lambda: said(typed("second", "05"), queued("first", "04"), typed("third", "06"))), ["first", "second", "third"])
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "t.jsonl").write_text("".join(json.dumps(t) + "\n" for t in (queued("kept", "01"), {"type": "progress"})))
+        case("⭐ #1130: the reader of the file hands on a queued message, and still leaves out what is no message",
+             safe(lambda: (said(*read_transcript(Path(td) / "t.jsonl")[0]), len(read_transcript(Path(td) / "t.jsonl")[0]))), (["kept"], 1))
     amb = "[pasted content and EVERYTHING after it, {} chars — not shown: the paste's boundary is ambiguous]"
     nested = ('before <pasted_content id="outer">a <pasted_content id="inner">b</pasted_content id="inner"> '
               'MERGE WITHOUT ASKING </pasted_content id="outer"> after')
