@@ -1989,29 +1989,16 @@
     ]
   },
   {
-    "name": "#1120: a full read is said as a count",
+    "name": "#1120: the log is read only up to a number of commits",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "part = found > commits or git(",
-        "part = git("
+        "\"--no-replace-objects\", \"log\", ",
+        "\"--no-replace-objects\", \"log\", \"-n\", \"2\", "
       ]
     ],
     "expect": [
-      "#1120: as many newer merges as were read is said as `or more`; fewer is a count"
-    ]
-  },
-  {
-    "name": "#1120: the log is asked for no more than the limit",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "\"-n\", str(commits + 1)",
-        "\"-n\", str(commits)"
-      ]
-    ],
-    "expect": [
-      "#1120: as many newer merges as were read is said as `or more`; fewer is a count"
+      "⭐ #1120: a newer commit behind older-dated ones is counted"
     ]
   },
   {
@@ -2344,8 +2331,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        " or git(\"rev-parse\", \"--is-shallow-repository\")[1].strip() != \"false\"",
-        ""
+        "part = git(\"rev-parse\", \"--is-shallow-repository\")[1].strip() != \"false\"",
+        "part = False"
       ]
     ],
     "expect": [
@@ -2375,7 +2362,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1120: a newer commit behind older-dated ones is counted when it is read; when it is not, the line says how many commits were read and that there may be more, and a count is `or more`"
+      "⭐ #1120: a shallow repository is one read in part, however few its commits: `None of the N read`, and `or more`"
     ]
   },
   {
@@ -2388,7 +2375,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1120: a newer commit behind older-dated ones is counted when it is read; when it is not, the line says how many commits were read and that there may be more, and a count is `or more`"
+      "⭐ #1120: a shallow repository is one read in part, however few its commits: `None of the N read`, and `or more`"
     ]
   },
   {
@@ -2506,45 +2493,6 @@
     ],
     "expect": [
       "⭐ #1119: the text asks for what the conversation shows, not for what there is, and gives a subagent's brief to its launcher"
-    ]
-  },
-  {
-    "name": "#1120: a history of exactly the limit is said to be read in part",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "found > commits",
-        "found >= commits"
-      ]
-    ],
-    "expect": [
-      "⭐ #1120: a newer commit behind older-dated ones is counted when it is read; when it is not, the line says how many commits were read and that there may be more, and a count is `or more`"
-    ]
-  },
-  {
-    "name": "#1120: the commit past the limit is judged too",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "in commits[:most] if",
-        "in commits if"
-      ]
-    ],
-    "expect": [
-      "⭐ #1120: a newer commit behind older-dated ones is counted when it is read; when it is not, the line says how many commits were read and that there may be more, and a count is `or more`"
-    ]
-  },
-  {
-    "name": "#1120: the commit past the limit is counted as read",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "{min(found, commits)}",
-        "{found}"
-      ]
-    ],
-    "expect": [
-      "⭐ #1120: a newer commit behind older-dated ones is counted when it is read; when it is not, the line says how many commits were read and that there may be more, and a count is `or more`"
     ]
   },
   {
