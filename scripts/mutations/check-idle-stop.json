@@ -1139,7 +1139,7 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "        found, main, problem = [], \"\", f\"the in-flight ledger was NOT READ ({type(exc).__name__}: {str(exc)[:120]})\"",
+        "        found, main, problem = [], \"\", f\"the ledger pass raised {type(exc).__name__}: {str(exc)[:120]}\"",
         "        found, main, problem = [], \"\", None"
       ]
     ],
