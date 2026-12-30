@@ -1074,6 +1074,10 @@ jobs:
       # feature-tree and anchor checkers it loads); FAILS IF it prints `gap:` or `REFUSED:`.
       - name: shipping subset explain-wave-3 is closed (W3-1)
         run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-3
+      # Explain wave 4, plan Task 1, pin W4-1: the same closure over wave 4's components (the goal tree, and the nine it
+      # reaches beyond wave 3); FAILS IF it prints `gap:` or `REFUSED:`.
+      - name: shipping subset explain-wave-4 is closed (W4-1)
+        run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-4
       # The publishability scan (plan Tasks 8-12, spec §5): what couples each component to this repository.
       - name: check-publishability self-test
         run: python3 scripts/check-publishability.py --self-test

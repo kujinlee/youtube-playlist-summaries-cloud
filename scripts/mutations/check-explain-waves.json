@@ -4392,5 +4392,16 @@
       ]
     ],
     "expect": "step 6 / backlog #1107: a port held by a listener that never accepts is still held when its queue is full"
+  },
+  {
+    "name": "explain wave 4 P1: W4-1 names wave 3's subset, so the pin holds on a step that never judges wave 4",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"docs/marketplace/components.json --subset \" + WAVE4_SUBSET)",
+        "\"docs/marketplace/components.json --subset \" + WAVE3)"
+      ]
+    ],
+    "expect": "explain wave 4 P1: the closure step is pinned"
   }
 ]
