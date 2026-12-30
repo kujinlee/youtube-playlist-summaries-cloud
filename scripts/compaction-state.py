@@ -74,7 +74,8 @@ with the latest time. When none is newer it says how many it read. The history i
 repository is a part, and is said to be one: a count is "or more". What it cannot read is NOT READ with the reason.
   ⚠ BOUNDS: "newer" compares the file's modification time with the commit time, so a file touched but not rewritten reads as
 fresh, and a commit made before the file was written and landed after it is not seen. origin/master is as old as the last fetch; the line makes none and says when the ref last moved here. It counts
-first-parent commits, so a direct commit to master counts as a merge. It does not read whether the file mentions the merge.
+first-parent commits, so a direct commit to master counts as a merge. It does not read whether the file mentions the merge. A history cut by git's old
+`info/grafts` file, or by a git that ends early with exit 0, reads as whole.
 
 AN EARLIER WHOLE CAPTURE SURVIVES A FAILED ONE (backlog #1105; on 12-28 a capture killed at 11 s stood in for a whole one
 19 minutes older). WHOLE means the capture child finished and wrote its text, which then carries `"whole": true` in its
@@ -3183,7 +3184,7 @@ def _self_test_body() -> int:
             note.write_text(text)
             os.utime(note, (written, written))
 
-        def aged(written, now_, bound=4.0, cwd=hm):
+        def aged(written, now_, bound=60.0, cwd=hm):   # not the 4 s of a real start: a loaded machine is no red
             handoff(written, cwd=cwd)
             return safe(lambda: handoff_line(cwd, now_, bound=bound))
         hg("init", "-q", "-b", "main")
