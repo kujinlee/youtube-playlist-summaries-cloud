@@ -14,6 +14,7 @@ answer: Q1 B, Q2 A, Q3 A). Phase 2: dual adversarial review to convergence or th
 (`docs/review-method.md` §0 Q4c) before any task is dispatched. **Review round 3 and the architecture review folded**
 (`docs/reviews/coordinator/explain-w4-plan-r3-coordinator.md`, five findings;
 `docs/reviews/architecture-review-2026-12-29-explain-w4-plan.md`), after rounds 1 and 2. Nothing is built.
+**Round 4 is filed, not folded: whoever builds Task 8 or Task 13 reads backlog #1125 first.**
 **Six points are reported, not chosen** (*Points that would change the spec, and points reported*).
 
 **Goal of the build:** in a project that holds only the `explain-wave-4` subset, `python3 scripts/goal-tree.py`
