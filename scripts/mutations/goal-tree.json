@@ -15052,12 +15052,12 @@
     "expect": "explain wave 4 cut 1: --print-out is used alone"
   },
   {
-    "name": "explain wave 4 cut 1: the page root is not made on the first build",
+    "name": "explain wave 4 cut 1: the first build is refused, because the page root is not there yet",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "page_chrome.assert_wired(shell, \"goal-tree.py\")\n    out.parent.mkdir(parents=True, exist_ok=True)\n",
-        "page_chrome.assert_wired(shell, \"goal-tree.py\")\n"
+        "            served = default_out() if direct or a.out is None else None\n",
+        "            served = default_out() if direct or a.out is None else None\n            if served and not served.parent.is_dir():\n                return 2\n"
       ]
     ],
     "expect": "explain wave 4 cut 1: the project's own page root is made on the first build"
