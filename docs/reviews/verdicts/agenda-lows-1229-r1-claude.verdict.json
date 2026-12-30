@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/agenda-lows-1229-r1-claude.md": "100644 a779886106b745d51be9a18a684a6d5892cc2da9",
+    "docs/reviews/codex/agenda-lows-1229-r1-codex.md": "100644 653b583487598aecc35811c729857a5a638cc44e",
+    "docs/reviews/verdicts/agenda-lows-1229-r1-codex.verdict.json": "100644 3997084b54afd2ddda35082db70d114440c20f41"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "fac778adbd37567b2b74699f5a71c6ae768c261a",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-agenda-r1.txt",
+  "reason": "claude half filed: 7193 chars, names fac778adbd37",
+  "refused": false,
+  "review": "agenda-lows-1229-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agenda-lows-1229",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

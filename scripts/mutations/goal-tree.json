@@ -2435,8 +2435,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "return f'<section class=\"agenda\">{lead}<h2 class=\"warn\">{html.escape(lines[0])}</h2>'",
-        "return f'<section class=\"agenda\">{lead}<h2>{html.escape(lines[0])}</h2>'"
+        "return f'<section class=\"agenda\">{lead}<h2 class=\"warn\">{html.escape(lines[0])}</h2>{gap}'",
+        "return f'<section class=\"agenda\">{lead}<h2>{html.escape(lines[0])}</h2>{gap}'"
       ]
     ],
     "expect": [
@@ -3156,8 +3156,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\">{html.escape(said)}</p>']\n",
-        "\">{said}</p>']\n"
+        "\">{html.escape(said)}</p>{gap}']\n",
+        "\">{said}</p>{gap}']\n"
       ]
     ],
     "expect": [
@@ -6075,8 +6075,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"(Refresh does not clear this).\"))",
-        "\"Re-record it.\"))"
+        "\"(Refresh does not clear this).\")))",
+        "\"Re-record it.\")))"
       ]
     ],
     "expect": [
@@ -12817,7 +12817,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "not judged since\" if form == \"current\" else \"\"",
+        "not judged since\" if form == \"current\" and not gap else \"\"",
         "not judged since\" if False else \"\""
       ]
     ],
@@ -14052,8 +14052,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        return [AGENDA_UNHELD[kind]]\n",
-        "        return [AGENDA_UNHELD[kind]] if kind == \"absent\" else []\n"
+        "        return [agenda_unheld(snap, kind)] + gap\n",
+        "        return [agenda_unheld(snap, kind)] + gap if kind == \"absent\" else []\n"
       ]
     ],
     "expect": [
@@ -14863,5 +14863,170 @@
       ]
     ],
     "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --out: the page is written there, and no folder named ~ is made where the command ran"
+  },
+  {
+    "name": "backlog #1044: the text's agenda does not say a newer one was recorded",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    gap = [f\"  {ln}\" for ln in [agenda_gap_line(snap)] if ln]\n",
+        "    gap = []\n"
+      ]
+    ],
+    "expect": "⭐ backlog #1044: a bare --print over an agenda recorded since the snapshot says so under the heading, when, and in NEEDS YOU, and no line says there is no current agenda"
+  },
+  {
+    "name": "backlog #1044: the page's agenda does not say a newer one was recorded",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(said)}</p>{gap}']\n",
+        "{html.escape(said)}</p>']\n"
+      ]
+    ],
+    "expect": "⭐ backlog #1044: the page says the same in NEEDS YOU and in its agenda section"
+  },
+  {
+    "name": "backlog #1044: NEEDS YOU says there is no current agenda over a newer one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "EXPIRED {detail}: {gap}\" if gap else",
+        "EXPIRED {detail}: {gap}\" if False else"
+      ]
+    ],
+    "expect": "⭐ backlog #1044: a bare --print over an agenda recorded since the snapshot says so under the heading, when, and in NEEDS YOU, and no line says there is no current agenda"
+  },
+  {
+    "name": "backlog #1044: the heading calls an overtaken agenda the current plan",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\"this snapshot's plan\", \"\") if snap.get(\"agenda_gap\") else",
+        "(\"this snapshot's plan\", \"\") if False else"
+      ]
+    ],
+    "expect": "⛔ backlog #1044: before its end an overtaken agenda is this snapshot's plan, never the current one, in text and page"
+  },
+  {
+    "name": "backlog #1044: the page says an overtaken agenda is current as of now",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if form == \"current\" and not gap else \"\"",
+        "if form == \"current\" else \"\""
+      ]
+    ],
+    "expect": "⛔ backlog #1044: before its end an overtaken agenda is this snapshot's plan, never the current one, in text and page"
+  },
+  {
+    "name": "backlog #1044: the two agendas are compared by their time alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if mine == held[-1]:\n",
+        "    if mine and mine[1] == held[-1][1]:\n"
+      ]
+    ],
+    "expect": "⛔ backlog #1044: two agendas recorded in one minute are told apart, by the id, not the time"
+  },
+  {
+    "name": "backlog #1044: every newest agenda is called newer",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if mine in held else \"the newest agenda\"",
+        "if True else \"the newest agenda\""
+      ]
+    ],
+    "expect": "⛔ backlog #1044: a snapshot with no agenda, one from before agendas, one whose agenda was not read, and one whose agenda the log does not hold each say the log's newest is not in it, and claim `newer` only where the log shows it"
+  },
+  {
+    "name": "backlog #1044: only a malformed agenda log is caught, any other error ends the print",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except Exception as exc:      # noqa: BLE001 - said, never raised: the snapshot is still worth reading\n",
+        "    except Malformed as exc:\n"
+      ]
+    ],
+    "expect": "⛔ backlog #1044: an agenda log that is malformed, unreadable, absent or empty takes neither the print nor the page down, and each says it was not read or holds none, so a newer agenda may exist"
+  },
+  {
+    "name": "backlog #1044: an agenda log with no agenda reads as nothing newer",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return None if kind in AGENDA_UNHELD else \"the agenda log is missing",
+        "return None if True else \"the agenda log is missing"
+      ]
+    ],
+    "expect": "⛔ backlog #1044: an agenda log that is malformed, unreadable, absent or empty takes neither the print nor the page down, and each says it was not read or holds none, so a newer agenda may exist"
+  },
+  {
+    "name": "backlog #1044: an empty agenda log is warned of over a snapshot that holds none",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return None if kind in AGENDA_UNHELD else \"the agenda log is missing or holds no agenda, so",
+        "return None if False else \"the agenda log is missing or holds no agenda, so"
+      ]
+    ],
+    "expect": "⛔ backlog #1044: with nothing newer the replay is as before: the snapshot's own agenda, one ticked since, and no agenda with no log"
+  },
+  {
+    "name": "backlog #1044 r1 CL-1: over a newer agenda the STALE line says to record one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{'; '.join(why)}\" + (\".\" if gap else",
+        "{'; '.join(why)}\" + (\".\" if False else"
+      ]
+    ],
+    "expect": "⭐ backlog #1044 r1 CL-1: a finished, stale plan over a newer agenda keeps both facts and advises recording none, in text and page; with nothing newer both remedies are there"
+  },
+  {
+    "name": "backlog #1044: the page is silent under a heading that holds no agenda",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{agenda_unheld(snap, kind)}</h2>{gap}<p class=\"lede\">Recorded with ",
+        "{agenda_unheld(snap, kind)}</h2><p class=\"lede\">Recorded with "
+      ]
+    ],
+    "expect": "⛔ backlog #1044: the page says it under each of those headings too"
+  },
+  {
+    "name": "backlog #1044 r1 CL-1: over a newer agenda the done line says to record the next one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (\".\" if gap else \" — the plan is finished.",
+        "+ (\".\" if False else \" — the plan is finished."
+      ]
+    ],
+    "expect": "⭐ backlog #1044 r1 CL-1: a finished, stale plan over a newer agenda keeps both facts and advises recording none, in text and page; with nothing newer both remedies are there"
+  },
+  {
+    "name": "backlog #1109: a ~ in --record-agenda is taken as a folder name",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"--record-agenda\", type=page_chrome.home_path",
+        "\"--record-agenda\", type=pathlib.Path"
+      ]
+    ],
+    "expect": "⛔ backlog #1109: --record-agenda reads a ~ path from the home folder"
+  },
+  {
+    "name": "backlog #1109: a ~ in --landed is taken as a folder name",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "path = page_chrome.home_path(given).absolute()",
+        "path = pathlib.Path(given).absolute()"
+      ]
+    ],
+    "expect": "⛔ backlog #1109: --landed reads a ~ path from the home folder, and prints it as it was given"
   }
 ]
