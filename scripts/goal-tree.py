@@ -17448,8 +17448,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _c1_register(r)
         _served = r / "pages-610" / "goal-tree.html"
         _served.parent.mkdir()
-        _saved_610 = {k: os.environ.pop(k, None) for k in ("EXPLAINER_SERVE_ROOT", _SS.MAIN_CHECKOUT_ENV)}
-        os.environ["EXPLAINER_SERVE_ROOT"] = str(_served.parent)
+        _saved_610 = {k: os.environ.pop(k, None) for k in _C1_ENV}
+        os.environ["HOME"], os.environ["EXPLAINER_SERVE_ROOT"] = str(r / "home-610"), str(_served.parent)
         try:
             for _argv610 in ([], ["--page"], ["--snapshot", "--page"]):
                 _b610 = io.StringIO()

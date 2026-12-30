@@ -1192,8 +1192,8 @@ def _self_test_cases() -> int:
     # ⛔ ...and the rule's premise, from an INDEPENDENT literal: every generator's default destination, and the
     # server's GENERATED_DIR, are `pathlib.Path.home() / "explainers"` — if a generator moves its output, the marker
     # would be written beside a page nothing serves, and this goes red.
-    # gen-backlog-page, gen-features-page and goal-tree have no DEFAULT_OUT — their destination is `default_out()`, brief-compose's
-    # `served_root`, read when they run. So each is ASKED (`--print-out`, EXPLAINER_SERVE_ROOT removed, this process's
+    # gen-backlog-page, gen-features-page and goal-tree have no DEFAULT_OUT — their destination is `default_out()`,
+    # brief-compose's `served_root`, read when they run. So each is ASKED (`--print-out`, EXPLAINER_SERVE_ROOT removed, this process's
     # HOME), and must answer the same literal. With EXPLAINER_SERVE_ROOT SET they write under that root, and the
     # server's `generated_page` (SERVED_ROOT_PAGES) says so — held by the next two cases, which ask with it set.
     def _assigned(path, name):
