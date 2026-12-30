@@ -12,6 +12,16 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # ⛔ stdin is NOT read: the payload is not needed, and draining it blocked the hook when the pipe was held
 # open (PR #410 r2: 60 s, empty output). The python child gets /dev/null for every subprocess it starts.
 python3 "$REPO_ROOT/scripts/session-state.py" </dev/null 2>&1 || echo "=== IN FLIGHT: CANNOT RUN — session-state.py exited $? ==="
+# backlog #1120: one line on how old the handoff file is and what merged on origin/master after it was written. HERE because
+# this hook runs at every start (no matcher), while `compaction-print.sh` runs only after a compaction. Local git only, under
+# one 4 s bound; what it cannot read is NOT READ, never "no merge".
+HANDOFF_LEFT=$((55 - SECONDS))
+if [ "$HANDOFF_LEFT" -ge 6 ]; then
+  python3 "$REPO_ROOT/scripts/compaction-state.py" --handoff-age </dev/null 2>&1 \
+    || echo "=== HANDOFF AGE: NOT READ — compaction-state.py exited $? ==="
+else
+  echo "=== HANDOFF AGE: NOT READ — only ${HANDOFF_LEFT}s of the hook's 60 s were left ==="
+fi
 # backlog #650: the Owed items that are IDLE — no reason recorded, or a blocker that is already done — one line each,
 # at most 6 then a count. It reads the goal tree's newest LOGGED snapshot (one local file, no network, no `gh`), so
 # it costs milliseconds and can be as old as the last `/goal-tree`; the header says which snapshot. A log it cannot

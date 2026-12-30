@@ -1909,5 +1909,421 @@
     "expect": [
       "⭐ #1106 r1: any agent's call removes a mark dated in the future, an unreadable one and a temporary file STALE_AFTER old; a young temporary file is another hook's and stays"
     ]
+  },
+  {
+    "name": "#1120: a merge in the file's own second is not newer",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if when >= int(written)",
+        "if when > int(written)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a merge in the same second as the file counts as newer"
+    ]
+  },
+  {
+    "name": "#1120: the file's fraction of a second counts",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "int(written)]",
+        "written]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a merge in the same second as the file counts as newer"
+    ]
+  },
+  {
+    "name": "#1120: text before the first record is accepted",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if head.strip() or not",
+        "if not"
+      ]
+    ],
+    "expect": [
+      "#1120: a log line with no time in it is refused, and so is a log with no line; a good one is read"
+    ]
+  },
+  {
+    "name": "#1120: an empty log is no merge",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "strip() or not records:",
+        "strip():"
+      ]
+    ],
+    "expect": [
+      "#1120: a log line with no time in it is refused, and so is a log with no line; a good one is read"
+    ]
+  },
+  {
+    "name": "#1120: the oldest newer merge is named",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "newer[0] if newer",
+        "newer[-1] if newer"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the line gives the handoff's age, how many merges on origin/master are newer, and the newest one's subject"
+    ]
+  },
+  {
+    "name": "#1120: no merge is said as a count of 0",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "on origin/master, the newest \"{clean(newest, 120)}\"'\n              if count else",
+        "on origin/master, the newest \"{clean(newest, 120)}\"'\n              if True else"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the line gives the handoff's age, how many merges on origin/master are newer, and the newest one's subject"
+    ]
+  },
+  {
+    "name": "#1120: a full read is said as a count",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\" or more\" if count == commits else \"\"",
+        "\"\""
+      ]
+    ],
+    "expect": [
+      "#1120: as many newer merges as were read is said as `or more`; fewer is a count"
+    ]
+  },
+  {
+    "name": "#1120: the number of commits read is fixed",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"-n\", str(commits)",
+        "\"-n\", \"300\""
+      ]
+    ],
+    "expect": [
+      "#1120: as many newer merges as were read is said as `or more`; fewer is a count"
+    ]
+  },
+  {
+    "name": "#1120: the commits of a merged branch are counted",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"--first-parent\", ",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1120: a merge commit counts once, without the commits of the branch it brought in"
+    ]
+  },
+  {
+    "name": "#1120: the subject is not cleaned",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "clean(newest, 120)",
+        "newest"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a subject is untrusted text: one line, no control character, no `===` of its own, bounded in length"
+    ]
+  },
+  {
+    "name": "#1120: the subject is barely bounded",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "newest, 120)",
+        "newest, 1200)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a subject is untrusted text: one line, no control character, no `===` of its own, bounded in length"
+    ]
+  },
+  {
+    "name": "#1120: a file from the future is given an age",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if written > now + CLOCK_SLACK:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a handoff that is missing, unreadable, empty, no file or dated in the future is NOT READ with the reason, and so is a place git cannot name; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: no clock slack",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "now + CLOCK_SLACK:\n        return line(",
+        "now:\n        return line("
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a handoff that is missing, unreadable, empty, no file or dated in the future is NOT READ with the reason, and so is a place git cannot name; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: an empty handoff is given an age",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if not size:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a handoff that is missing, unreadable, empty, no file or dated in the future is NOT READ with the reason, and so is a place git cannot name; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: a file that cannot be opened reads as no merge",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if fd is None:\n        return line(f\"{NR} — {why}\")",
+        "if fd is None:\n        return line(\"No merge on origin/master is newer\")"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a handoff that is missing, unreadable, empty, no file or dated in the future is NOT READ with the reason, and so is a place git cannot name; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: without a main checkout the current folder is read",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if home is None:\n        return line(f\"{NR} — {why}\")",
+        "if home is None:\n        home = root"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a handoff that is missing, unreadable, empty, no file or dated in the future is NOT READ with the reason, and so is a place git cannot name; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: the current checkout's handoff is read",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "_open_regular(home / HANDOFF_REL",
+        "_open_regular(root / HANDOFF_REL"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a session in a linked worktree is told about the MAIN checkout's handoff, not a file of its own"
+    ]
+  },
+  {
+    "name": "#1120: a failed git log is parsed",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if rc:\n        return line(f\"{age}",
+        "    if False:\n        return line(f\"{age}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a git that fails leaves the age and says that the merges were NOT READ, and why; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: a ref with no record is said to have moved",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if at else f\"last moved: {NR}\"",
+        "if at else \"last moved 0 min ago\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the line says when this checkout's origin/master last moved, and NOT READ when git keeps no record of it"
+    ]
+  },
+  {
+    "name": "#1120: the ref's age is always 0",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "_ago(now - int(at.group(1)))",
+        "_ago(0)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the line says when this checkout's origin/master last moved, and NOT READ when git keeps no record of it"
+    ]
+  },
+  {
+    "name": "#1120: each git call gets the whole bound",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "root, max(0.1, deadline - time.monotonic()))",
+        "root, bound)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the git calls share ONE bound, none is made after one that ran out, and the line says NOT READ for what is missing"
+    ]
+  },
+  {
+    "name": "#1120: the main checkout is looked for without the bound",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "find_main(root, bound)",
+        "find_main(root, 60.0)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the git calls share ONE bound, none is made after one that ran out, and the line says NOT READ for what is missing"
+    ]
+  },
+  {
+    "name": "#1120: a file just ahead of the clock gets a negative age",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "int(max(seconds, 0) // 60)",
+        "int(seconds // 60)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a handoff that is missing, unreadable, empty, no file or dated in the future is NOT READ with the reason, and so is a place git cannot name; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: an hour is said in minutes",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if minutes < 60:\n",
+        "    if minutes <= 60:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a git that fails leaves the age and says that the merges were NOT READ, and why; never `no merge`"
+    ]
+  },
+  {
+    "name": "#1120: two days are said in hours",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if minutes < 24 * 60:",
+        "if minutes < 240 * 60:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the line gives the handoff's age, how many merges on origin/master are newer, and the newest one's subject"
+    ]
+  },
+  {
+    "name": "#1120: the hours beside the days are not taken modulo a day",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "minutes % 1440 // 60",
+        "minutes // 60"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the line gives the handoff's age, how many merges on origin/master are newer, and the newest one's subject"
+    ]
+  },
+  {
+    "name": "#1120: the minutes beside the hours are not taken modulo an hour",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{minutes % 60} min",
+        "{minutes} min"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the line gives the handoff's age, how many merges on origin/master are newer, and the newest one's subject"
+    ]
+  },
+  {
+    "name": "#1120: a raise says nothing",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "print(f\"=== HANDOFF AGE: {NR} — {exc.__class__",
+        "(f\"=== HANDOFF AGE: {NR} — {exc.__class__"
+      ]
+    ],
+    "expect": [
+      "#1120: a `--handoff-age` that raises exits 0 and says NOT READ with the error"
+    ]
+  },
+  {
+    "name": "#1120: the mode prints nothing",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "print(handoff_line(root,",
+        "(handoff_line(root,"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the start-up hook prints the line once, with the merge that is newer than the handoff; with no time left, or with its script gone, it says NOT READ"
+    ]
+  },
+  {
+    "name": "#1119: the summary is told nothing",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "print(SUMMARY_KEEPS, flush=True)",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "⭐ #1119: on an allowed automatic compaction, a manual one and a subagent's, the hook's own stdout begins with the text for the summary, and no hook decision can be read in it"
+    ]
+  },
+  {
+    "name": "#1119: a restore prints the summary's instructions",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if args.snapshot:   # FIRST, whatever",
+        "if True:   # FIRST, whatever"
+      ]
+    ],
+    "expect": [
+      "#1119: a payload that cannot be used still tells the summary what to keep; a restore's print is not told"
+    ]
+  },
+  {
+    "name": "#1119: one kind of thing is left out of the text",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "- every decision that waits on the owner;\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1119: the text names each thing to keep, holds no `{` and never opens like a decision"
+    ]
   }
 ]
