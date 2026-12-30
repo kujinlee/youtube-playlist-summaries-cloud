@@ -17,7 +17,7 @@ THE DECISION, for a Stop payload (the first that applies wins):
     BLOCK        (watch, backlog #848) a LIVE background AGENT is listed (`type` subagent or teammate), and an
                  in-flight builder of the ledger has no FRESH watchdog HEARTBEAT naming its worktree's realpath
                  exactly — or the ledger could not be read whole (whatever any heartbeat says). The message says
-                 each fact with its own remedy (`watch_message`); a watchdog is advised by name.
+                 each fact, then one constant remedy (`watch_message`, `WATCH_DO`).
     allow        (a) the harness lists a background task whose status is LIVE (`background_tasks`)
     allow        (c) an open PR of this repo has a check that has STARTED and not finished (`gh pr list`)
     BLOCK        otherwise — and a signal that could NOT be read is "otherwise": the reason names it
@@ -135,7 +135,8 @@ named as `transcript_path` cannot hold the hook.
   * (watch) one directory listing already begun is not cut off, so the pass can end late: 0.36 s measured for 200,000
     entries, inside the 0.5 s kept for the heartbeats.
   * (watch) ONE heartbeat file that is there and cannot be opened or parsed, and any past the first BEAT_MAX_FILES
-    entries of the folder, cover nothing and are not named: the refusal then says that no fresh heartbeat was found.
+    entries of the folder, cover nothing and are not named: the refusal then says that no heartbeat that counts names
+    the builder.
   * (watch) a DIRTY worktree untouched for STALE_DIRTY_S (24 h, agent-watchdog) is abandoned, not in flight (r1
     M2): a builder held longer than a day by a wait is not seen.
 
@@ -156,7 +157,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -291,46 +291,41 @@ def _unwatched(builders, beats) -> tuple[list[tuple[str, str, str]], str | None,
     return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem, unread
 
 
+# The watch refusal's ONE remedy, the same in every state (backlog #1128).
+WATCH_DO = (
+    " DO: (1) Settle what the ledger has wrong: give an entry its worktree, or correct it (python3 "
+    "scripts/session-state.py --set-worktree <ID> <PATH>), and close a finished builder's entry (python3 "
+    "scripts/session-state.py --done=<ID>). (2) Then run `python3 scripts/agent-watchdog.py 30 --from-ledger` as ONE "
+    "BACKGROUND Bash job (run_in_background); if that exact command is already your running job, read its output "
+    "instead of starting a second. It reads the main checkout's ledger itself and watches every builder in flight "
+    "there. (3) If it exits at once, its output says what it could not watch or read: correct that as in (1), or in "
+    "the main checkout's .claude/inflight.jsonl, and run (2) again; while a builder stays unwatchable, run the command "
+    "that the output gives for the others.")
+
+
 def watch_message(found: list, problem: str | None, unread: str | None = None) -> str:
-    """The watch rule's refusal: each fact with its own remedy, which depends on no other fact (backlog #1128). A
-    watchdog is advised by NAME, never `--from-ledger`, which needs the whole ledger; a builder that was not read gets
-    a command of its own, because one worktree that cannot be watched ends the watch of all in its command. `end the
-    turn` is said only when unread heartbeats are the ONE obstacle: no running watchdog settles the others."""
-    def watch(builders):
-        return "python3 scripts/agent-watchdog.py 30 " + " ".join(shlex.quote(f"{b[0]}={b[1]}") for b in builders)
-    ledger = "python3 scripts/session-state.py"
+    """The watch rule's refusal (backlog #1128): each fact that holds, from its own input only, then `WATCH_DO`.
+
+    BOUND (Phase 6, 2026-12-30). The remedy is one constant text, not fitted to the facts: while the ledger cannot be
+    read whole its command exits 2 at once and names the fault, and that exit is the report. A watchdog that runs but
+    cannot write its heartbeat, or has stopped polling, says so only in its own output, so the refusal repeats; and the
+    by-name command the watchdog prints for the others cannot carry a path with a colon or an id with `=`: it exits 2
+    naming that builder, and only `--from-ledger` watches it."""
     blind = [b[0] for b in found if not b[1]]
     missed = [b for b in found if b[1] and b[2].startswith("NOT ")]
-    seen = [b for b in found if b[1] and b not in missed]
-    facts, todo = [], []
-    if seen:
-        facts.append(f"In flight (uncommitted changes or a recent change): {', '.join(b[0] for b in seen)}.")
-        todo.append(watch(seen))
-    for b in missed:
-        facts.append(f"{b[0]}: {b[2]}; may be in flight.")
-        todo.append(f"{watch([b])} — if that answers CANNOT RUN, correct the path ({ledger} --set-worktree "
-                    f"{shlex.quote(b[0])} <PATH>) and watch that one, or close its entry ({ledger} --done "
-                    f"{shlex.quote(b[0])})")
+    seen = [b[0] for b in found if b[1] and b not in missed]
+    facts = [f"In flight (uncommitted changes or a recent change): {', '.join(seen)}."] if seen else []
+    facts += [f"{b[0]}: {b[2]}; may be in flight." for b in missed]
     if blind:
         facts.append(f"NOT WATCHABLE: {', '.join(blind)} (a live agent bears the id; its ledger entry has no worktree).")
-        todo.append(f"{ledger} --set-worktree <ID> <PATH>, then python3 scripts/agent-watchdog.py 30 <ID>=<PATH>")
     if problem:
         facts.append(f"The in-flight ledger was NOT READ whole: {problem}; a builder may be missing here.")
-        todo.append(f"correct what that problem names (a spent time budget needs nothing), then read the ledger "
-                    f"({ledger}; the `worktree` key in the file it names is each builder's path) and "
-                    "watch by name each builder it lists that is not named here")
     if unread is not None:
         facts.append(f"The heartbeats were NOT READ ({unread}), so whether a watchdog runs is not known.")
     elif seen or missed:
-        facts.append(f"No fresh heartbeat names the worktree of {', '.join(b[0] for b in found if b[1])}.")
-    if found:
-        todo.append(f"if a builder is finished, close its entry instead: {ledger} --done <ID>")
-    only_unread = unread is not None and not (missed or blind or problem)
+        facts.append(f"No heartbeat that counts names the worktree of {', '.join(seen + [b[0] for b in missed])}.")
     return ("⛔ IDLE STOP REFUSED (backlog #848): a background agent is live, and one that goes idle wakes no one. "
-            + " ".join(facts)
-            + (" If a running watchdog names EVERY builder listed here, say so in one line and end the turn. Otherwise"
-               if only_unread else "") + " DO (each watchdog as its own BACKGROUND Bash job, run_in_background): "
-            + "; ".join(f"({i}) {t}" for i, t in enumerate(todo, 1)) + ".")
+            + " ".join(facts) + WATCH_DO)
 
 
 def decide(doc: object, now: float, cache_text: str | None, gh, builders=None, beats=None) -> tuple[str, str]:
@@ -559,7 +554,6 @@ def _self_test() -> int:
 def _self_test_body() -> int:
     import contextlib
     import io
-    import re
     import shutil
     import tempfile
     import threading
@@ -1219,7 +1213,7 @@ def _self_test_body() -> int:
     verdict, msg, why = vb(payload(T0229, mate))
     case("⭐ #848 replay 13:44: a running teammate, the ledger's builder has uncommitted changes, NO watchdog → BLOCK, "
          "naming the builder and the one-line arm command",
-         (verdict, "build-811-s1b-t11" in msg, f"agent-watchdog.py 30 build-811-s1b-t11={WT}" in msg, why.get("rule")),
+         (verdict, "build-811-s1b-t11" in msg, "agent-watchdog.py 30 --from-ledger" in msg, why.get("rule")),
          (BLOCK, True, True, "watch"))
     case("⭐ #848 identity: the SAME stop with no in-flight builder in the ledger → ALLOW by (a), as before",
          vb(payload(T0229, mate), ([], "/m", None))[0], ALLOW)
@@ -1247,45 +1241,53 @@ def _self_test_body() -> int:
              "l": "ledger line 4 unreadable (no id) — kept, NOT SHOWN",
              "d": ".claude/inflight.jsonl is not a regular file — NOT READ (a pipe would block the hook)",
              "u": "the main checkout could not be named (exit 124: the budget was spent)"}
-    # A sentence of the refusal, by its letter: capitals are remedies.
-    sentences = {"s": "recent change): s1", "m": "m1: NOT MEASURED within", "r": "r1: NOT READ (CannotRun: the walk",
-                 "b": "NOT WATCHABLE: b1 ", "l": "NOT READ whole: ledger line 4", "d": "NOT READ whole: .claude/inflight",
-                 "u": "NOT READ whole: the main", "h": "heartbeats were NOT READ (OSError: EACCES)",
-                 "n": "No fresh heartbeat names", "E": "names EVERY builder listed here, say so in one line and end the turn",
-                 "M": "--set-worktree m1 <PATH>) and watch that one, or close its entry (python3 "
-                      "scripts/session-state.py --done m1)",
-                 "R": "--set-worktree r1 <PATH>) and watch that one, or close its entry (python3 "
-                      "scripts/session-state.py --done r1)",
-                 "W": "--set-worktree <ID> <PATH>, then", "D": "--done <ID>",
-                 "C": "correct what that problem names (a spent time budget needs nothing), then read the ledger "
-                      "(python3 scripts/session-state.py; the `worktree` key in the file it names is each builder's "
-                      "path) and watch by name each builder it lists that is not named here"}
+    # The refusal's own words, each a literal here and not the constant the code prints: the head, one sentence for
+    # each fact by its letter ("n" is followed by the ids it names), and the ONE remedy.
+    head = "⛔ IDLE STOP REFUSED (backlog #848): a background agent is live, and one that goes idle wakes no one. "
+    whole, missing = "The in-flight ledger was NOT READ whole: ", "; a builder may be missing here."
+    said = {"s": "In flight (uncommitted changes or a recent change): s1.",
+            "st": "In flight (uncommitted changes or a recent change): s1, t1.",
+            "m": "m1: NOT MEASURED within the ledger pass's time budget; may be in flight.",
+            "r": "r1: NOT READ (CannotRun: the walk of /w/r1 passed its time budget); may be in flight.",
+            "b": "NOT WATCHABLE: b1 (a live agent bears the id; its ledger entry has no worktree).",
+            "l": whole + "ledger line 4 unreadable (no id) — kept, NOT SHOWN" + missing,
+            "d": whole + ".claude/inflight.jsonl is not a regular file — NOT READ (a pipe would block the hook)" + missing,
+            "u": whole + "the main checkout could not be named (exit 124: the budget was spent)" + missing,
+            "h": "The heartbeats were NOT READ (OSError: EACCES), so whether a watchdog runs is not known."}
+    remedy = (" DO: (1) Settle what the ledger has wrong: give an entry its worktree, or correct it (python3 "
+              "scripts/session-state.py --set-worktree <ID> <PATH>), and close a finished builder's entry (python3 "
+              "scripts/session-state.py --done=<ID>). (2) Then run `python3 scripts/agent-watchdog.py 30 --from-ledger` "
+              "as ONE BACKGROUND Bash job (run_in_background); if that exact command is already your running job, read "
+              "its output instead of starting a second. It reads the main checkout's ledger itself and watches every "
+              "builder in flight there. (3) If it exits at once, its output says what it could not watch or read: "
+              "correct that as in (1), or in the main checkout's .claude/inflight.jsonl, and run (2) again; while a "
+              "builder stays unwatchable, run the command that the output gives for the others.")
 
     def told(given):
-        """The letters of the sentences said when the facts `given` hold ("h": the heartbeats could not be read), and
-        what each watchdog command in them is given to watch."""
+        """What is said when the facts `given` hold ("h": the heartbeats could not be read), with the head and the
+        remedy, where they are word for word the literals above, shown as `<HEAD>` and `<DO>`."""
         doc_v, m, _w = vb(payload(T0229, mate),
                           ([facts[k] for k in given if k in "stmrb"], "/m",
                            next((facts[k] for k in given if k in "ldu"), None)),
                           beats=cover(OSError("EACCES")) if "h" in given else cover())
-        return (doc_v, "".join(k for k, text in sentences.items() if text in m),
-                re.findall(r"agent-watchdog\.py 30((?: [^ ;,=]+=[^ ;,]+)*)", m))
-    S, M, R, W = " s1=/w/s1", " m1=/w/m1", " r1=/w/r1", " <ID>=<PATH>"
-    table = {"s": ("snD", [S]), "m": ("mnMD", [M]), "r": ("rnRD", [R]), "b": ("bWD", [W]),
-             "l": ("lC", []), "d": ("dC", []), "u": ("uC", []),
-             "sh": ("shED", [S]), "mh": ("mhMD", [M]), "rh": ("rhRD", [R]), "bh": ("bhWD", [W]),
-             "lh": ("lhC", []), "dh": ("dhC", []), "uh": ("uhC", []),
-             "st": ("snD", [" s1=/w/s1 t1=/w/t1"]), "sm": ("smnMD", [S, M]), "sr": ("srnRD", [S, R]),
-             "mr": ("mrnMRD", [M, R]), "sb": ("sbnWD", [S, W]), "sl": ("slnDC", [S]), "sd": ("sdnDC", [S]),
-             "ml": ("mlnMDC", [M]), "bl": ("blWDC", [W]),
-             "sth": ("shED", [" s1=/w/s1 t1=/w/t1"]), "smh": ("smhMD", [S, M]), "srh": ("srhRD", [S, R]),
-             "sbh": ("sbhWD", [S, W]), "slh": ("slhDC", [S]), "sdh": ("sdhDC", [S]), "blh": ("blhWDC", [W])}
-    case("⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one "
-         "command by name for the builders seen, one of its own for each that was not read, `end the turn` only when "
-         "unread heartbeats are the one obstacle",
-         {k: told(k) for k in table}, {k: (BLOCK, *v) for k, v in table.items()})
+        return doc_v, m.replace(head, "<HEAD>").replace(remedy, "<DO>")
+
+    def says(*parts):
+        return BLOCK, "<HEAD>" + " ".join(said[k] if k in said else
+                                          f"No heartbeat that counts names the worktree of {k}." for k in parts) + "<DO>"
+    table = {"s": ("s", "s1"), "m": ("m", "m1"), "r": ("r", "r1"), "b": ("b",), "l": ("l",), "d": ("d",), "u": ("u",),
+             "sh": ("s", "h"), "mh": ("m", "h"), "rh": ("r", "h"), "bh": ("b", "h"),
+             "lh": ("l", "h"), "dh": ("d", "h"), "uh": ("u", "h"),
+             "st": ("st", "s1, t1"), "sm": ("s", "m", "s1, m1"), "ms": ("s", "m", "s1, m1"),
+             "sr": ("s", "r", "s1, r1"), "mr": ("m", "r", "m1, r1"), "sb": ("s", "b", "s1"), "sl": ("s", "l", "s1"), "sd": ("s", "d", "s1"),
+             "ml": ("m", "l", "m1"), "bl": ("b", "l"), "smbl": ("s", "m", "b", "l", "s1, m1"),
+             "sth": ("st", "h"), "smh": ("s", "m", "h"), "srh": ("s", "r", "h"),
+             "sbh": ("s", "b", "h"), "slh": ("s", "l", "h"), "sdh": ("s", "d", "h"), "blh": ("b", "l", "h")}
+    case("⭐ backlog #1128: the refusal says each fact that holds, the same alone and beside others, and then ONE "
+         "remedy, word for word the same in every state",
+         {k: told(k) for k in table}, {k: says(*v) for k, v in table.items()})
     case("backlog #1128: heartbeats that could not be read, over a ledger read whole with no builder in flight → ALLOW",
-         told("h"), (ALLOW, "", []))
+         told("h"), (ALLOW, ""))
     asked.clear()
     case("⭐ #848 no live agent → the ledger is never read: a running shell alone still ALLOWS, 0 ledger reads",
          (vb(payload(T0229, shell))[0], len(asked)), (ALLOW, 0))
@@ -1294,13 +1296,14 @@ def _self_test_body() -> int:
          (vb(payload(T0229, [{**mate[0], "status": "completed"}]))[2].get("rule"), len(asked)), ("block", 0))
     verdict, msg, why = vb(payload(T0229, mate), ([], "/m", "ledger line 4 unreadable"))
     case("⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem "
-         "and the repair, never recommending `--from-ledger` (it exits CANNOT RUN on that ledger)",
-         (verdict, "ledger line 4 unreadable" in msg, "correct what" in msg, "--from-ledger" in msg, why.get("rule")),
-         (BLOCK, True, True, False, "watch"))
+         "and the file to correct, and recommending `--from-ledger` (it exits at once on that ledger, naming the fault)",
+         (verdict, "ledger line 4 unreadable" in msg, "the main checkout's .claude/inflight.jsonl" in msg,
+          "agent-watchdog.py 30 --from-ledger" in msg, why.get("rule")),
+         (BLOCK, True, True, True, "watch"))
     verdict, msg, why = vb(payload(T0229, mate), (B848[0], "/m", "ledger line 4 unreadable"), beats=cover("/m/x"))
     case("⭐ #848 r1 H3 probe: the same unread ledger with an UNRELATED watchdog's heartbeat → BLOCK; the advice "
-         "watches the readable builder BY NAME (a command that runs on this ledger), never `--from-ledger`",
-         (verdict, f"agent-watchdog.py 30 build-811-s1b-t11={WT}" in msg, "--from-ledger" in msg, why.get("builders")),
+         "is `--from-ledger`, and no command by name",
+         (verdict, "agent-watchdog.py 30 --from-ledger" in msg, WT in msg, why.get("builders")),
          (BLOCK, True, False, ["build-811-s1b-t11"]))
     case("⭐ #848 r1 H3: an unread ledger with a heartbeat covering EVERY builder it could read → still BLOCK",
          vb(payload(T0229, mate), (B848[0], "/m", "ledger line 4 unreadable"), beats=cover(WT))[0], BLOCK)
@@ -1373,7 +1376,7 @@ def _self_test_body() -> int:
         rows = logged(home)
         case("⭐ #848 main: a teammate + a ledger builder with an uncommitted file → exit 2, the arm command on stderr, "
              "and the log names rule `watch` and the builder",
-             (rc, f"agent-watchdog.py 30 build-x={led848}" in err, rows[-1].get("rule") if rows else None,
+             (rc, "agent-watchdog.py 30 --from-ledger" in err, rows[-1].get("rule") if rows else None,
               rows[-1].get("builders") if rows else None), (2, True, "watch", ["build-x"]))
         beat()
         covered = drive(payload(T0229, mate))
@@ -1431,7 +1434,7 @@ def _self_test_body() -> int:
             with contextlib.redirect_stderr(io.StringIO()) as e:
                 code = main(["--hook"], json.dumps(payload(T0229, mate)).encode(), NOW, home, repo, gh_says(),
                             clock=lambda: t1128[0], **kw)
-            return code, "heartbeats were NOT READ" in e.getvalue(), "No fresh heartbeat" in e.getvalue()
+            return code, "heartbeats were NOT READ" in e.getvalue(), "No heartbeat that counts" in e.getvalue()
 
         def read_at(t):
             """main started at 1000 s, with a ledger pass that ends `t` seconds later."""
@@ -1453,7 +1456,7 @@ def _self_test_body() -> int:
         not_a_folder = main_1128()
         os.remove(beats_dir)
         beat()
-        case("backlog #1128 main: no heartbeat folder → exit 2, no fresh heartbeat; something there that cannot be "
+        case("backlog #1128 main: no heartbeat folder → exit 2, no heartbeat that counts; something there that cannot be "
              "listed → exit 2, saying NOT READ", [no_folder, not_a_folder], [(2, False, True), (2, True, False)])
         slow_calls: "list[float]" = []
 
@@ -1555,7 +1558,7 @@ def _self_test_body() -> int:
         rc, err = launcher(payload(T0229, mate + wd_from))
         case("⭐ #848 END TO END: the launcher over a live teammate, a watchdog SHELL but no heartbeat, and the copied "
              "repo's ledger naming a dirty worktree → exit 2, naming the builder and the arm command (the watchdog and "
-             "session-state load beside the hook)", (rc, "build-e2e" in err, f"agent-watchdog.py 30 build-e2e={wt848}" in err),
+             "session-state load beside the hook)", (rc, "build-e2e" in err, "agent-watchdog.py 30 --from-ledger" in err),
              (2, True, True))
         beat(at=time.time(), d=WD.beat_dir(e2e))
         case("#848 END TO END: the same launcher once a fresh heartbeat whose lock is held names the worktree exits 0, "

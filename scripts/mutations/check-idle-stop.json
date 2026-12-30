@@ -1131,7 +1131,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem and the repair, never recommending `--from-ledger` (it exits CANNOT RUN on that ledger)"
+      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem and the file to correct, and recommending `--from-ledger` (it exits at once on that ledger, naming the fault)"
     ]
   },
   {
@@ -1252,19 +1252,6 @@
     ]
   },
   {
-    "name": "backlog #1128: a builder that was not read shares the seen builders' command",
-    "file": "scripts/check-idle-stop.py",
-    "edits": [
-      [
-        "        todo.append(watch(seen))",
-        "        todo.append(watch(seen + missed))"
-      ]
-    ],
-    "expect": [
-      "⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one command by name for the builders seen, one of its own for each that was not read, `end the turn` only when unread heartbeats are the one obstacle"
-    ]
-  },
-  {
     "name": "#848 r2 M1: the hook names no live agent to the ledger pass",
     "file": "scripts/check-idle-stop.py",
     "edits": [
@@ -1308,8 +1295,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "        todo.append(f\"{ledger} --set-worktree <ID> <PATH>",
-        "        _ = (f\"{ledger} --set-worktree <ID> <PATH>"
+        "or correct it (python3 \"\n    \"scripts/session-state.py --set-worktree <ID> <PATH>)",
+        "or correct it (python3 \"\n    \"scripts/session-state.py)"
       ]
     ],
     "expect": [
@@ -1352,20 +1339,20 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one command by name for the builders seen, one of its own for each that was not read, `end the turn` only when unread heartbeats are the one obstacle"
+      "⭐ backlog #1128: the refusal says each fact that holds, the same alone and beside others, and then ONE remedy, word for word the same in every state"
     ]
   },
   {
-    "name": "backlog #1128: a running watchdog is said to settle what no watchdog covers",
+    "name": "backlog #1128: the constant remedy advises a watchdog by name again",
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "unread is not None and not (missed or blind or problem)",
-        "unread is not None"
+        "`python3 scripts/agent-watchdog.py 30 --from-ledger` as ONE \"\n    \"BACKGROUND",
+        "`python3 scripts/agent-watchdog.py 30 <ID>=<PATH>` as ONE \"\n    \"BACKGROUND"
       ]
     ],
     "expect": [
-      "⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one command by name for the builders seen, one of its own for each that was not read, `end the turn` only when unread heartbeats are the one obstacle"
+      "⭐ backlog #1128: the refusal says each fact that holds, the same alone and beside others, and then ONE remedy, word for word the same in every state"
     ]
   }
 ]
