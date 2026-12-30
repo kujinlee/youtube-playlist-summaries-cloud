@@ -507,7 +507,7 @@ the task that turns it.
 | `w4-qbox-first-page` | P5 (b) | the plain command in a world whose page root holds no other page | no `id="qbox"` | Task 5 |
 | `w4-features-links` | P6 | the goal tree built first, then the features page, with both exit codes and both pages newer than the start | an exit code not 0; a page not newer; not four links, or one names an id the goal tree page lacks | Task 3 |
 | `w4-no-sweep-lines` | P10 (a), (b) | `session-state.py` in the world and in this tree, with both exit codes | an exit code not 0; a run that does not print the report's own first and last lines; a line begins `SWEEP-RED ISSUES` or `FULL SWEEP` in the world; either is absent here | Task 11 |
-| `w4-backlog-page-unchanged` | risk "cut 3" of spec §4 | the backlog page built by `WAVE4_PAGE_BASE`'s scripts and by this tree's, over one repository with one history and one working backlog, the two build stamps set aside | an exit code not 0; a page absent or without a row; the two differ | Task 3 |
+| `w4-backlog-page-unchanged` | risk "cut 3" of spec §4 | the backlog page built by `WAVE4_PAGE_BASE`'s scripts and by this tree's, over one repository with one history and one working backlog, the two build stamps and the words of each row's age set aside | an exit code not 0; a page absent or without a row; the two differ | Task 3 |
 
 Further suite cases: `explain wave 4 P1: the run step is pinned` (pin W4-2, by `pin_red`); the set
 `W4_NOT_YET_REQUIRED` equals the target ids not in `WAVE4_REQUIRED`; a rule given an observation with no exit code
@@ -527,9 +527,10 @@ component of the subset.
 - **"Newer"** is never one comparison of the newest time. The builder takes the list of files with their contents'
   digests before and after the run: a file is written when it is new or its digest or its time changed.
 - **`w4-backlog-page-unchanged`** reuses the history and the archive step of `fetch_w3_home`, not its set-aside
-  rule, which belongs to the features page. Only the two build stamps of `gen-backlog-page.py` are set aside, each
-  matched as a whole; a page where a stamp is not found is NOT MET. An age shown as "N days ago" can differ over
-  midnight: the two builds take one clock, or the pair is built again once.
+  rule, which belongs to the features page. The two build stamps of `gen-backlog-page.py` are set aside, each
+  matched as a whole; a page where a stamp is not found is NOT MET. So are the words of a row's age ("N days ago"),
+  which count whole days up to the build and can differ at any hour. The day, the time and the seconds an age is made
+  from are compared. A wrong count of days in the words is not seen.
 - **Joining `WAVES`.** Five cases print or list the known waves as `1, 2, 3` (`wave 2 Task 5 behaviour 3`,
   `behaviour 4`, `r1 Info`, `r2 Codex M`, and `wave 2 Task 5: WAVES holds wave 1 …`). They become four waves, and
   every entry whose `expect` names a case that is renamed is re-bound. They keep their names where they can.

@@ -1264,7 +1264,7 @@
         "    if False:\n        raise NotRun(f\"no wave {n}"
       ]
     ],
-    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, waves 2 and 3; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and waves 2, 3 and 4; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
   },
   {
     "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
@@ -4471,15 +4471,15 @@
     "expect": "explain wave 4 P3: w4-page-nodes-threads is MET when every node has its id and the thread is under its goal, and NOT MET when a build fails, a node is absent, or the thread is under another goal, under none, under two, or absent"
   },
   {
-    "name": "explain wave 4 P3: w4-backlog-page-unchanged compares the old page with itself, so no change to the backlog page is said",
+    "name": "explain wave 4 P3: w4-backlog-page-unchanged sets a row's whole age aside, its day and time too, so a row that changed on another day passes",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "pages_differ(bare[\"before\"], bare[\"after\"])",
-        "pages_differ(bare[\"before\"], bare[\"before\"])"
+        "W4_AGE.sub(r\"\\1age\\2\", bare[side])",
+        "W4_AGE.sub(\"age\", bare[side])"
       ]
     ],
-    "expect": "explain wave 4 P3: w4-backlog-page-unchanged is MET when the two pages differ in their build stamps alone, and NOT MET when a row differs or is gone, a build fails, a page is absent or has no row, or a stamp is not found or is there twice"
+    "expect": "explain wave 4 P3: w4-backlog-page-unchanged is MET when two pages of one day differ in the words of a row's age alone, and NOT MET when the day, the time or the second that age is made from differs, or its words are no age"
   },
   {
     "name": "explain wave 4 P5: w4-served does not judge the request without its header, so a server that answers any page passes",
@@ -4490,6 +4490,6 @@
         "elif False:"
       ]
     ],
-    "expect": "explain wave 4 P5: w4-served is MET when the server gives the page and answers the page's own request, and NOT MET when the page is not 200 or another page, the answer is not JSON or not ok, or the same request without the page's header is answered too"
+    "expect": "explain wave 4 P5: w4-served is MET when the server gives the page and answers the page's own request, and NOT MET when either is not 200, the page is another, the answer is not JSON or not ok, the same request without the page's header is answered too, or the server asked `gh` what had no answer"
   }
 ]
