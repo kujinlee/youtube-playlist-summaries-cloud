@@ -1252,16 +1252,16 @@
     ]
   },
   {
-    "name": "#848 r1 H3: the advice over an unread ledger recommends --from-ledger",
+    "name": "backlog #1128: a builder that was not read shares the seen builders' command",
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "    if missed or (bad_line and seen):",
-        "    if missed:"
+        "        todo.append(watch(seen))",
+        "        todo.append(watch(seen + missed))"
       ]
     ],
     "expect": [
-      "⭐ #848 r1 H3 probe: the same unread ledger with an UNRELATED watchdog's heartbeat → BLOCK; the advice watches the readable builder BY NAME (a command that runs on this ledger), never `--from-ledger`"
+      "⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one command by name for the builders seen, one of its own for each that was not read, `end the turn` only when unread heartbeats are the one obstacle"
     ]
   },
   {
@@ -1308,8 +1308,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "    if blind:\n        todo.append(",
-        "    if False:\n        todo.append("
+        "        todo.append(f\"{ledger} --set-worktree <ID> <PATH>",
+        "        _ = (f\"{ledger} --set-worktree <ID> <PATH>"
       ]
     ],
     "expect": [
@@ -1352,7 +1352,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1128: the refusal says each thing seen, and each thing NOT READ or NOT MEASURED, in its own sentence with its own remedy, alone and together; `end the turn` only when unread heartbeats are the one obstacle; `remove that line` only for a bad line; `--from-ledger` never over a bad line or an unmeasured builder"
+      "⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one command by name for the builders seen, one of its own for each that was not read, `end the turn` only when unread heartbeats are the one obstacle"
     ]
   },
   {
@@ -1365,7 +1365,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1128: the refusal says each thing seen, and each thing NOT READ or NOT MEASURED, in its own sentence with its own remedy, alone and together; `end the turn` only when unread heartbeats are the one obstacle; `remove that line` only for a bad line; `--from-ledger` never over a bad line or an unmeasured builder"
+      "⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one command by name for the builders seen, one of its own for each that was not read, `end the turn` only when unread heartbeats are the one obstacle"
     ]
   }
 ]
