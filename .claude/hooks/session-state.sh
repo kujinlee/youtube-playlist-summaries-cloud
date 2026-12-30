@@ -14,7 +14,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 "$REPO_ROOT/scripts/session-state.py" </dev/null 2>&1 || echo "=== IN FLIGHT: CANNOT RUN — session-state.py exited $? ==="
 # backlog #1120: one line on how old the handoff file is and what merged on origin/master after it was written. HERE because
 # this hook runs at every start (no matcher), while `compaction-print.sh` runs only after a compaction. Local git only, under
-# one 4 s bound; what it cannot read is NOT READ, never "no merge".
+# one 4 s bound for all its calls (a call whose pipe is still held adds at most 1 s); what it cannot read is NOT READ.
 HANDOFF_LEFT=$((55 - SECONDS))
 if [ "$HANDOFF_LEFT" -ge 6 ]; then
   python3 "$REPO_ROOT/scripts/compaction-state.py" --handoff-age </dev/null 2>&1 \

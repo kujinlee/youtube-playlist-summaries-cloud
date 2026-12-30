@@ -1967,8 +1967,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "newer[0] if newer",
-        "newer[-1] if newer"
+        "max(newer, key",
+        "min(newer, key"
       ]
     ],
     "expect": [
@@ -1980,8 +1980,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "on origin/master, the newest \"{clean(newest, 120)}\"'\n              if count else",
-        "on origin/master, the newest \"{clean(newest, 120)}\"'\n              if True else"
+        "              if count else f\"None of",
+        "              if True else f\"None of"
       ]
     ],
     "expect": [
@@ -1993,8 +1993,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "\" or more\" if count == commits else \"\"",
-        "\"\""
+        "part = read == commits or git(",
+        "part = git("
       ]
     ],
     "expect": [
@@ -2098,7 +2098,7 @@
     "edits": [
       [
         "if fd is None:\n        return line(f\"{NR} — {why}\")",
-        "if fd is None:\n        return line(\"No merge on origin/master is newer\")"
+        "if fd is None:\n        return line(\"None of the 3 commits read on origin/master is newer\")"
       ]
     ],
     "expect": [
@@ -2175,8 +2175,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "root, max(0.1, deadline - time.monotonic()))",
-        "root, bound)"
+        "min(timeout, left))",
+        "timeout)"
       ]
     ],
     "expect": [
@@ -2188,8 +2188,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "find_main(root, bound)",
-        "find_main(root, 60.0)"
+        "find_main(root, bound, run)",
+        "find_main(root, bound)"
       ]
     ],
     "expect": [
@@ -2324,6 +2324,188 @@
     ],
     "expect": [
       "#1119: the text names each thing to keep, holds no `{` and never opens like a decision"
+    ]
+  },
+  {
+    "name": "#1120: a call is made after the bound ran out",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if left > 0 else",
+        "if True else"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the git calls share ONE bound, none is made after one that ran out, and the line says NOT READ for what is missing"
+    ]
+  },
+  {
+    "name": "#1120: a shallow repository counts as read whole",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        " or git(\"rev-parse\", \"--is-shallow-repository\")[1].strip() != \"false\"",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a shallow repository is one read in part, however few its commits: `None of the N read`, and `or more`"
+    ]
+  },
+  {
+    "name": "#1120: a git that does not say whether it is shallow counts as whole",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        ".strip() != \"false\"",
+        ".strip() == \"true\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the git calls share ONE bound, none is made after one that ran out, and the line says NOT READ for what is missing"
+    ]
+  },
+  {
+    "name": "#1120: a history read in part names its newest as the newest",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{\" read\" if part else \"\"}",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a newer commit behind older-dated ones is counted when it is read; when it is not, the line says how many commits were read and that there may be more, and a count is `or more`"
+    ]
+  },
+  {
+    "name": "#1120: none newer in a part is said as if all was read",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{' (there may be older ones, not read)' if part else ''}",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: a newer commit behind older-dated ones is counted when it is read; when it is not, the line says how many commits were read and that there may be more, and a count is `or more`"
+    ]
+  },
+  {
+    "name": "#1120: the first in the chain is the newest",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "max(newer, key=lambda c: c[0])[1]",
+        "newer[0][1]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the newest merge is the one with the latest time, not the first in the chain; of two with one time, the first"
+    ]
+  },
+  {
+    "name": "#1120: of two with one time the subject decides",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "max(newer, key=lambda c: c[0])",
+        "max(newer)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1120: the newest merge is the one with the latest time, not the first in the chain; of two with one time, the first"
+    ]
+  },
+  {
+    "name": "#1120: the log may print signatures",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"--first-parent\", \"--no-show-signature\", ",
+        "\"--first-parent\", "
+      ]
+    ],
+    "expect": [
+      "#1120: with `log.showSignature` set, what is said of a signature is in neither of git's answers"
+    ]
+  },
+  {
+    "name": "#1120: the ref's record may print signatures",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"-1\", \"--no-show-signature\", ",
+        "\"-1\", "
+      ]
+    ],
+    "expect": [
+      "#1120: with `log.showSignature` set, what is said of a signature is in neither of git's answers"
+    ]
+  },
+  {
+    "name": "#1120: the last fetch is not named",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "; a merge after the last fetch is not counted\")",
+        "\")"
+      ]
+    ],
+    "expect": [
+      "#1120: the line ends by saying that a merge after the last fetch is not counted, whatever was read of the ref's last move"
+    ]
+  },
+  {
+    "name": "#1120: git's words on a failure are not cleaned",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "{clean(log, 160)}",
+        "{log}"
+      ]
+    ],
+    "expect": [
+      "#1120: git's own words on a failure are untrusted text too: one line, no `===` of their own, bounded in length"
+    ]
+  },
+  {
+    "name": "#1119: a print that fails ends the snapshot",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "except OSError:   # nobody reads it",
+        "except KeyError:   # nobody reads it"
+      ]
+    ],
+    "expect": [
+      "⭐ #1119: a stdout nobody reads costs the summary its text, never the receipt or the capture"
+    ]
+  },
+  {
+    "name": "#1119: a later line is still printed to the lost reader",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "sys.stdout = open(os.devnull, \"w\", encoding=\"utf-8\")",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "⭐ #1119: a stdout nobody reads costs the summary its text, never the receipt or the capture"
+    ]
+  },
+  {
+    "name": "#1119: the text asks for what there is",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "in full; if this conversation shows none of a kind, say that it shows none:",
+        "in full; if there is none of a kind, say so:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1119: the text asks for what the conversation shows, not for what there is, and gives a subagent's brief to its launcher"
     ]
   }
 ]
