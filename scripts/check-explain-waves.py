@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 437 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 438 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -2878,9 +2878,9 @@ WAVE3_HELD_WORDS = (
     "scripts/gen-features-page.py", "Send", "shared · counted under", "Theme", "Total", "Tree:", "Trunk",
     ("A necessary feature that does not exist has no spec, no row and no code; a page that only rendered what "
      "exists could never show it. The one-line"),
-    ("A review attaches when its filename stem contains the node slug; a commit attaches when the slug, or two"
-     " of its identifying words, appear in the subject. Neither can claim completeness — they are shown as "
-     "links rather than as a count, so what matched is visible and judgeable."),
+    ("A review is matched to a node by its file name, and a commit by its subject, where one word of the node’s slug can "
+     "be enough. A commit can be matched only if it is among the most recent and its subject ends in “(#N)”, the form of "
+     "a pull request number. Of the commits matched to a node, at most five are shown."),
     "Derived from docs/features.md · nothing here is a second copy",
     ("; everything beneath it — gaps, decisions, specs, reviews, changes — is derived from declarations those "
      "fragments already carry."),
@@ -2889,7 +2889,7 @@ WAVE3_HELD_WORDS = (
     "One folded card per node of the feature tree, indexed below.",
     "Open backlog rows, by trunk and severity — each row counted once, under its primary node ·",
     "This page is as old as that. Build it again with",
-    "Two of the six sources are keyword matches, and are lower bounds.",
+    "Two of the six sources are keyword matches: each can miss one, or attach one that belongs elsewhere.",
 )
 # `mkdir` and `cp`: the refusal's own command is `mkdir -p … && cp …` when there is no docs folder, and it is run unchanged.
 WAVE3_ALLOW = (*WAVE2_ALLOW, "cp", "mkdir")
@@ -3806,7 +3806,8 @@ W3_SET_ASIDE = (      # P7 (c)'s exclusions, in its order; each is what BOTH pag
     (re.compile(r'(<p class="built"><strong>Built )\S+?(\.</strong>)'), r"\1\2"),
     (re.compile(r"\d+( PR subjects?\s+(?:was|were) read)"), r"\1"),
     (re.compile(r" ?⚠ The capitalisation here is load-bearing: the self-test(?:(?!</p>).)*?measured, it did\.", re.S), ""),
-    (re.compile(r'<p class="legend">Tree: .*?</p>', re.S), ""))
+    (re.compile(r'<p class="legend">Tree: .*?</p>', re.S), ""),
+    (re.compile(r'(<p class="legend"><strong>Two of the six sources are keyword matches).*?(</p>)', re.S), r"\1\2"))
 
 
 def set_aside(text: str) -> str:
@@ -9345,6 +9346,17 @@ def _self_test_wave3(case):
              "a space left where it was": {**same, "after": new.replace("<p>Note.</p>", "<p>Note. </p>")},
              "a sentence more": {**same, "after": new.replace("<p>Note.</p>", "<p>Note. Another one.</p>")},
              "a sentence gone": {**same, "before": old.replace("measured, it did.", "measured, it did. Another one.")}}), READS)
+    def noted(note, after="<p class=\"legend\">A second note.</p>"):
+        return {side: same[side].replace("</body>", f"{text}{after}</body>") for side, text in (
+            ("before", '<p class="legend"><strong>Two of the six sources are keyword matches, once.</strong>\n  Old.</p>'),
+            ("after", note))}
+    said = '<p class="legend"><strong>Two of the six sources are keyword matches: now.</strong> New, and\n longer.</p>'
+    case("explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and "
+         "nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone",
+         lambda: _stay_met(w3_home_rule, {**same, **noted(said)}, {
+             "the next note": {**same, **noted(said), "after": noted(said, '<p class="legend">A new note.</p>')["after"]},
+             "a sentence after it": {**same, **noted(said + "<p>One more.</p>")}, "gone": {**same, **noted("")},
+             "the note twice": {**same, **noted(said + said)}}), READS)
     case("explain wave 3 P7: a tree whose history lacks the base commit is NOT RUN naming it, for the page and for the "
          "mutations both, never a comparison",
          lambda: [(lambda e: (type(e).__name__, WAVE3_BASE[:9] in str(e)))(_raised_by(

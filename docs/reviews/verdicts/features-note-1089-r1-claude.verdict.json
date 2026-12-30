@@ -1,0 +1,25 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/features-note-1089-r1-claude.md": "100644 2b2d1737a25224b904b645047501e819f568e16d",
+    "docs/reviews/codex/features-note-1089-r1-codex.md": "100644 d93c708511cb1dfd68374ba0bc484f3a796f7bcf",
+    "docs/reviews/verdicts/features-note-1089-r1-codex.verdict.json": "100644 5e3d3f44ef00eebd3369e21971f7ed80eeee130c",
+    "scripts/check-explain-waves.py": "100644 1f03f81aecd499defa28690fb50f6ebd5b6ad3ed",
+    "scripts/gen-features-page.py": "100644 b66dff907ae9a77e2c8b2011b9e8122a31d71488"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ebfaf87dbdd75e655f2ddb124910b429d41ad455",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-features-note-1089-r1.txt",
+  "reason": "claude half filed: 6028 chars, names ebfaf87dbdd7",
+  "refused": false,
+  "review": "features-note-1089-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/features-note-1089",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
