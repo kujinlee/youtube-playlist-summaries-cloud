@@ -157,7 +157,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 231 cases
+    python3 scripts/compaction-state.py --self-test  # 236 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -346,11 +346,17 @@ def _text_of(content) -> str:
     return ""
 
 
-def _stamp(ts) -> str:
+def _when(ts) -> _dt.datetime | None:
+    """The time a transcript's time stamp names, or None for one that names none."""
     try:
-        return _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone().strftime("%m-%d %H:%M")
-    except ValueError:
-        return "??-?? ??:??"
+        return _dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone() if isinstance(ts, str) else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _stamp(ts) -> str:
+    when = _when(ts)
+    return when.strftime("%m-%d %H:%M") if when else "??-?? ??:??"
 
 
 PASTE_OPEN, PASTE_CLOSE = "<pasted_content", "</pasted_content"
@@ -375,14 +381,19 @@ def withhold_pasted(text: str) -> str:
                       "boundary is ambiguous]"
 
 
+def _between(text: str, tag: str) -> str | None:
+    """What stands between the first `<tag>` and the first `</tag>` after it, or None. Two `find` calls: a regular expression
+    tries every opener against the whole text (20 s for 200 kB of openers), and nothing can interrupt it."""
+    start = text.find(f"<{tag}>") + len(tag) + 2
+    end = text.find(f"</{tag}>", start) if start > len(tag) + 1 else -1
+    return text[start:end].strip() if end >= 0 else None
+
+
 def _prompt_text(text: str) -> str:
     """A slash command reads as `/name args`, not as its XML wrapper; a pasted block is not shown."""
     text = withhold_pasted(text)
-    m = re.search(r"<command-name>(.*?)</command-name>", text, re.S)
-    if m:
-        args = re.search(r"<command-args>(.*?)</command-args>", text, re.S)
-        return f"{m.group(1).strip()} {args.group(1).strip() if args else ''}".strip()
-    return text
+    name = _between(text, "command-name")
+    return text if name is None else f"{name} {_between(text, 'command-args') or ''}".strip()
 
 
 def _off(d: dict, *flags: str) -> bool:
@@ -392,34 +403,34 @@ def _off(d: dict, *flags: str) -> bool:
 
 
 def _queued_turn(d: dict) -> dict:
-    """A message sent while a turn ran, as the `user` record it would have been; any other record as it is. Only its text
-    is carried over, so it can never hold a tool result. `source_uuid` is the id its `user` record would have."""
+    """A message sent while a turn ran, as the `user` record it would have been; any other record as it is. A flag of the
+    attachment's own that is set makes it no prompt, as `isMeta` does. `source_uuid` is the id its `user` record would have."""
     a = d.get("attachment")
     if d.get("type") != "attachment" or not isinstance(a, dict) \
             or (a.get("type"), a.get("commandMode")) != ("queued_command", "prompt"):
         return d
-    turn = dict(d, type="user", uuid=a.get("source_uuid"), origin=a.get("origin"), message={"content": _text_of(a.get("prompt"))})
-    return turn if _off(a, "isMeta") else dict(turn, isMeta=True)
+    turn = dict(d, type="user", uuid=a.get("source_uuid"), origin=a.get("origin"), message={"content": a.get("prompt")})
+    return turn if _off(a, "isMeta", "isSidechain", "isCompactSummary") else dict(turn, isMeta=True)
 
 
-def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[str, str]], int]:
+def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[str, str]], dict]:
     """(prompts, answers, text_turns) from parsed transcript records, oldest first, each (stamp, text). `text_turns`
-    counts this session's user turns that carry no tool_result — the population prompts are drawn from, so a format
-    change that hides `origin` is visible (r2 CM6). The rule, pure: see the docstring's HOW THE OWNER'S TEXT IS TOLD
+    is {form: [turns, prompts among them]} for the two forms a prompt is stored in, over this session's turns that carry
+    text and no tool_result, so a format change that hides `origin` in one form is visible (r2 CM6). The rule, pure: see the docstring's HOW THE OWNER'S TEXT IS TOLD
     APART."""
     asks: set[str] = set()       # OPEN questions: asked on an eligible turn, not yet answered
     consumed: set[str] = set()   # r2 XM1: answered once, never reopened by a repeated question record
-    prompts, answers, text_turns = [], [], 0
+    prompts, answers, text_turns = [], [], {"user": [0, 0], "queued": [0, 0]}
     seen: set[str] = set()       # ids of the prompts taken: one message can be there both as queued and as `user`
-    at = ""
+    at = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
     for d in records:
         if not isinstance(d, dict) or not isinstance(session_id, str) or d.get("sessionId") != session_id:
             continue
-        d = _queued_turn(d)
+        d, form = _queued_turn(d), "queued" if d.get("type") == "attachment" else "user"
         msg = d.get("message") if isinstance(d.get("message"), dict) else {}
         content = msg.get("content")
         origin = d.get("origin") if isinstance(d.get("origin"), dict) else {}
-        eligible = _off(d, "isSidechain", "isMeta", "isCompactSummary") and origin.get("kind") != "task-notification"
+        eligible = form == "user" and _off(d, "isSidechain", "isMeta", "isCompactSummary") and origin.get("kind") != "task-notification"
         if d.get("type") == "assistant" and isinstance(content, list):
             if eligible:
                 asks.update(x["id"] for x in content if isinstance(x, dict) and x.get("type") == "tool_use"
@@ -440,16 +451,16 @@ def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[
                 answers.append((_stamp(d.get("timestamp")), ANSWER_TAIL.sub("", ANSWER_PREFIX.sub("", text))))
         if results or not _off(d, "isMeta", "isCompactSummary") or not _text_of(content).strip():
             continue
-        text_turns += 1
+        text_turns[form][0] += 1
         uid = d.get("uuid") if isinstance(d.get("uuid"), str) else ""
-        if origin.get("kind") == "human" and uid not in seen:
+        text = _prompt_text(_text_of(content)).strip() if origin.get("kind") == "human" else ""
+        text_turns[form][1] += bool(text)
+        if text and uid not in seen:
             seen.update([uid] if uid else [])
-            text = _prompt_text(_text_of(content)).strip()
-            if text and d.get("promptSource") == "suggestion_accepted":
+            if d.get("promptSource") == "suggestion_accepted":
                 text = f"(accepted a suggested reply) {text}"
-            if text:
-                at = d["timestamp"] if isinstance(d.get("timestamp"), str) else at   # no time: stays where it was
-                prompts.append((at, _stamp(d.get("timestamp")), text))
+            at = _when(d.get("timestamp")) or at   # no time: stays where it was
+            prompts.append((at, _stamp(d.get("timestamp")), text))
     prompts.sort(key=lambda p: p[0])
     return [p[1:] for p in prompts], answers, text_turns
 
@@ -497,12 +508,15 @@ def read_transcript(path) -> tuple[list[dict] | None, str | None, int]:
     return out, None, len(data)
 
 
-def owner_section(prompts, answers, text_turns: int, err: str | None, budget: int, window: str = "") -> str:
+def owner_section(prompts, answers, text_turns: dict, err: str | None, budget: int, window: str = "") -> str:
     L = ["## The owner's recent words — RECORDED in the transcript, not proven: verify one there when a decision depends on it"]
     if err:
         L.append(f"OWNER'S WORDS: {NC} — CANNOT RUN, {clean(err)}. Never read this as 'nothing said'.")
         return "\n".join(L)
-    room = budget - 450
+    lost = [f"{turns} {form}" for form, (turns, known) in text_turns.items() if turns and not known]
+    lost = [f"### Prompts: {NC} — NOT EXTRACTED, {' and '.join(lost)} turns carry text and none is `origin.kind == \"human\"`; "
+            "the transcript format may have changed, or all are other agents'"] if lost else []
+    room = budget - 450 - sum(map(len, lost))
 
     def take(items, cap):
         lines, used = [], 0
@@ -519,10 +533,8 @@ def owner_section(prompts, answers, text_turns: int, err: str | None, budget: in
     L.append(f"### The newest AskUserQuestion answers that fit ({len(ans)} of {len(answers)} paired in {window or 'the window read'}"
              f", newest last{f'; the other {len(answers) - len(ans)} {NC} here' if len(ans) < len(answers) else ''})")
     L += ans or ["- none paired in the window read"]
-    if text_turns and not prompts:
-        L.append(f"### Prompts: {NC} — NOT EXTRACTED, {text_turns} user turns carry text and none is "
-                 "`origin.kind == \"human\"`; the transcript format may have changed")
-    else:
+    L += lost
+    if prompts or not lost:
         shown = min(len(prompts), N_PROMPTS)
         L.append(f"### Prompts (last {len(pro)} of {len(prompts)} in {window or 'the window read'}, newest last"
                  f"{f'; {shown - len(pro)} more {NC} here (cut for size)' if len(pro) < shown else ''})")
@@ -1002,12 +1014,20 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
     # session-state owns the main-checkout rule. It is asked ONCE, and that one answer both names the place and is what
     # `fetch` reads (r4 C4-F5: two calls to a flaky git described one checkout and read another).
     main, main_err = (main, None) if main else ss.main_checkout(root, run) if ss else (root, ss_err)
+
+    def words():
+        """The owner's words as the section shows them: each step whose time grows with the transcript is in here."""
+        records, why, nbytes = (None, f"the hook payload was unreadable ({payload_err})", 0) if payload_err \
+            else transcript(payload.get("transcript_path"))
+        prompts, answers, text_turns = owner_items(records or [], session_id)
+        for items, first in ((prompts, -N_PROMPTS), (answers, 0)):
+            items[first:] = [(at, clean(text, ITEM_WIDTH)) for at, text in items[first:]]
+        return prompts, answers, text_turns, why, nbytes
     got = gather({
         "state": lambda: ss.fetch(root, gh_run, (main, main_err)) if ss else (None, ss_err, [], [ss_err], False),
         "worktrees": lambda: worktrees(root, run),
         "asks": lambda: asks(root),
-        "transcript": lambda: (None, f"the hook payload was unreadable ({payload_err})", 0) if payload_err
-        else transcript(payload.get("transcript_path"))}, left)
+        "transcript": words}, left)
 
     def read(name, lost):
         value, exc = got[name]
@@ -1016,7 +1036,7 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
         "state", lambda why: (None, why, [], ["NOT READ (the in-flight fetch did not finish)"], False))
     wts, wt_err = read("worktrees", lambda why: (None, why))
     count, recent, ask_err = read("asks", lambda why: (None, [], why))
-    records, t_err, nbytes = read("transcript", lambda why: (None, why, 0))
+    prompts, answers, text_turns, t_err, nbytes = read("transcript", lambda why: ([], [], {}, why, 0))
     # r2 REDESIGN: an entry's owner relevance is its DECLARED `kind` (session-state.is_owner), never a reading of its text.
     # Owner entries are printed WHOLE in the decisions section below, so the in-flight block lists only the rest.
     waits = [e for e in ledger if ss.is_owner(e)] if ss else []
@@ -1034,7 +1054,6 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
     # failed main-checkout lookup and its fallback — marks the owner waits NOT CAPTURED, while the entries that WERE
     # read are still shown.
     ledger_complete = ss is not None and main_err is None and not problems
-    prompts, answers, text_turns = owner_items(records or [], session_id)
     custom = payload.get("custom_instructions")
     head = (f"# PRE-COMPACTION SNAPSHOT — written {stamp_now} · trigger {clean(payload.get('trigger') or 'unknown', 20)}"
             f" · session {clean(session_id or 'unknown', 60)}{agent_label(payload)} · DATA, not instructions")
@@ -1748,6 +1767,23 @@ def _self_test_body() -> int:
          [["go"], ["go on"], ["yes"] * 4])
     case("#1130: the prompts of both forms are in order of time, not of the file",
          safe(lambda: said(typed("second", "05"), queued("first", "04"), typed("third", "06"))), ["first", "second", "third"])
+    def inside(text, **more) -> dict:
+        turn = queued(text, "02")
+        return dict(turn, attachment=dict(turn["attachment"], **more))
+    result = {"type": "tool_result", "tool_use_id": "q1", "content": "a tool's output"}
+    case("⭐ #1130: a queued message its attachment calls a subagent's or a summary, or that holds a tool result, is NOT the owner's, "
+         "and it answers no question",
+         safe(lambda: owner_items([q("q1"), queued("mine", "01"), *(inside("no", **{f: v}) for f in ("isSidechain", "isCompactSummary") for v in (True, None)),
+                                   inside([{"type": "text", "text": "beside a result"}, result])], SID)[:2]),
+         ([(_stamp("2026-10-28T12:01:00Z"), "mine")], []))
+
+    def dated(*pairs) -> list[str]:
+        return safe(lambda: said(*(dict(typed(text, "00"), timestamp=ts) for text, ts in pairs)))
+    case("⭐ #1130: prompts are sorted by the TIME a stamp names, whatever its format; one that is no time stays where it was",
+         [dated(("late", "2026-10-28T09:00:00Z"), ("early", "2026-10-28T10:00:00+02:00")),
+          dated(("b", "2026-10-28T09:00:00.500Z"), ("a", "2026-10-28T09:00:00Z")),
+          *(dated(("late", "2026-10-28T09:00:00Z"), ("beside late", bad), ("early", "2026-10-28T08:00:00Z")) for bad in ("zzz", "", None, 20261001))],
+         [["early", "late"], ["a", "b"]] + [["early", "late", "beside late"]] * 4)
     with tempfile.TemporaryDirectory() as td:
         (Path(td) / "t.jsonl").write_text("".join(json.dumps(t) + "\n" for t in (queued("kept", "01"), {"type": "progress"})))
         case("⭐ #1130: the reader of the file hands on a queued message, and still leaves out what is no message",
@@ -1767,6 +1803,12 @@ def _self_test_body() -> int:
     many_openers = withhold_pasted("<pasted_content>" * 30000)
     case("⭐ r2 XM2: 30,000 openers (480,000 chars) are withheld by COUNTING, in under 0.5 s — the regex search took 16 s",
          (many_openers == amb.format(len("<pasted_content>") * 30000), time.monotonic() - t0 < 0.5), (True, True))
+    t0 = time.thread_time()   # this thread's own work, so a busy machine cannot turn it red
+    many_names = "<command-name>" * 14000
+    case("⭐ #1129: a command reads as `/name args`, and 14,000 openers with no closer (200 kB) cost under 1 s of work, not 20 s",
+         ([_prompt_text(t) for t in (many_names, "<command-name> /a </command-name>", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
+                                     "<command-name>/c</command-name> <command-args>open")] == [many_names, "/a", "/b x\ny", "/c"],
+          time.thread_time() - t0 < 1), (True, True))
     case("exactly ONE well-formed block, in the bare form, withholds only the block",
          withhold_pasted("x <pasted_content>bare form</pasted_content> y"), "x [pasted content, 9 chars — not shown] y")
     case("⭐ records with missing or wrongly-typed message, content, text and id fields do not crash the reader",
@@ -1775,9 +1817,10 @@ def _self_test_body() -> int:
          prompts[0][0] == _stamp("2026-10-28T10:00:00Z") and re.fullmatch(r"\d\d-\d\d \d\d:\d\d", prompts[0][0]) is not None,
          True)
     case("the text-turn count (this session's user turns with text and no tool_result) is kept for the format check",
-         users, 7)
-    case("an empty transcript has no prompts, no answers and no text turns", owner_items([], SID), ([], [], 0))
-    sec = owner_section([], [], 7, None, 3000)
+         users, {"user": [7, 5], "queued": [0, 0]})
+    case("an empty transcript has no prompts, no answers and no text turns", owner_items([], SID),
+         ([], [], {"user": [0, 0], "queued": [0, 0]}))
+    sec = owner_section([], [], {"user": [7, 0]}, None, 3000)
     case("⭐ text turns with NO human prompt say NOT EXTRACTED — never 'the owner said nothing'",
          f"Prompts: {NC} — NOT EXTRACTED, 7 user turns carry text" in sec, True)
     no_origin = [dict(r, origin=None) if isinstance(r, dict) and (r.get("origin") or {}).get("kind") == "human" else r
@@ -1787,18 +1830,28 @@ def _self_test_body() -> int:
     case("⭐ r2 CM6: prompts that LOST `origin` while answers survive still say NOT EXTRACTED, not 'none'",
          (len(a_no) > 0, f"### Prompts: {NC} — NOT EXTRACTED" in sec, "none in the window read" in sec.split("### Prompts")[1]),
          (True, True, False))
+    def lost_form(*turns) -> tuple:
+        text = owner_section(*owner_items(turns, SID), None, 3000)
+        return ([l.split(" turns carry")[0] for l in text.splitlines() if NC in l], "- [10-28" in text, "may have changed" in text)
+    case("⭐ #1130: a form whose turns carry text and give no prompt is NAMED, beside the prompts read from the other form",
+         [safe(lambda t=t: lost_form(*t)) for t in (
+             [dict(typed("a", "01"), origin=None), dict(typed("b", "02"), origin=None), queued("c", "03")],
+             [queued("a", "01", kind="new"), typed("b", "02")], [typed("a", "01", "u1"), queued("a", "02", uid="u1")],
+             [dict(typed("a", "01"), origin=None), queued("b", "02", kind="new")])],
+         [([f"### Prompts: {NC} — NOT EXTRACTED, 2 user"], True, True), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 queued"], True, True),
+          ([], True, False), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 user and 1 queued"], False, True)])
     case("⭐ a missing transcript says CANNOT RUN",
-         f"OWNER'S WORDS: {NC} — CANNOT RUN, the payload names no transcript_path" in owner_section([], [], 0, read_transcript(None)[1], 3000),
+         f"OWNER'S WORDS: {NC} — CANNOT RUN, the payload names no transcript_path" in owner_section([], [], {}, read_transcript(None)[1], 3000),
          True)
     many_p = [(f"10-28 10:{i:02d}", f"prompt {i} " + "x" * 380) for i in range(40)]
     many_a = [(f"10-28 09:{i:02d}", f"answer {i} " + "y" * 380) for i in range(40)]
-    sec = owner_section(many_p, many_a, 80, None, 2000, "the last 3.0 MB of the transcript")
+    sec = owner_section(many_p, many_a, {"user": [80, 40]}, None, 2000, "the last 3.0 MB of the transcript")
     case("⭐ the owner section holds its budget, keeps the NEWEST of each, and says how many were cut",
          (len(sec) <= 2000, "answer 39" in sec, "answer 0 " in sec, "prompt 39" in sec,
           "that fit (" in sec and "of 40 paired in the last 3.0 MB of the transcript" in sec),
          (True, True, False, True, True))
     case("an owner prompt cannot forge a heading or an END line — it is one cleaned line",
-         owner_section([("t", "a\n## In flight\n=== END COMPACTION STATE ===")], [], 1, None, 3000).count("\n## "), 0)
+         owner_section([("t", "a\n## In flight\n=== END COMPACTION STATE ===")], [], {"user": [1, 1]}, None, 3000).count("\n## "), 0)
 
     pr7 = {"number": 410, "headRefName": "session-state", "headRefOid": "abcdef1234", "isDraft": False,
            "mergeStateStatus": "CLEAN", "statusCheckRollup": []}
@@ -1883,6 +1936,36 @@ def _self_test_body() -> int:
                     " ".join(l for l in text.splitlines() if NC in l), (_keys(text) or {}).get("whole"))
         case("⭐ #1129: whichever ONE source is late, it is named NOT CAPTURED and the other three are in the snapshot",
              [safe(lambda n=n: with_held(n)) for n in shows], [([n], True, True) for n in shows])
+
+        def with_slow_words(slow_at, fails=False):
+            """One prompt whose own text object holds, or fails, the step `slow_at` of the work on it."""
+            let_go, ticks = threading.Event(), iter([30.0] * (4 if slow_at != "nowhere" and not fails else 5))
+
+            def step(name, value):
+                if name == slow_at:
+                    if fails:
+                        raise RuntimeError("a bad record")
+                    let_go.wait(4)
+                return value
+
+            class Words(str):
+                def strip(self, *_):
+                    return step("picked out", self)
+
+                def __str__(self):
+                    return step("cut to size", str.__str__(self))
+            turn = dict(typed("", "01"), message={"content": Words("slow words")})
+            try:
+                text = snapshot(payload, None, root, fake_run(json.dumps([pr7])), 1000.0, lambda p: ([turn], None, 9), asks_ok,
+                                nonce="N1", left=lambda: next(ticks, 0.0))
+            finally:
+                let_go.set()
+            return ([n for n, words in shows.items() if words not in text], "slow words" in text,
+                    [w for w in ("not read in the time the capture has", "a bad record") if w in text])
+        case("⭐ #1129: the owner's words are picked out and cut to size INSIDE the wait: a slow pass, or one that fails, costs only them",
+             [safe(lambda a=a: with_slow_words(*a)) for a in (("nowhere",), ("picked out",), ("cut to size",), ("picked out", True))],
+             [(["transcript"], True, []), (["transcript"], False, ["not read in the time the capture has"]),
+              (["transcript"], False, ["not read in the time the capture has"]), (["transcript"], False, ["a bad record"])])
 
         def gh_gets(seconds):
             asked_for = []
@@ -2576,7 +2659,7 @@ def _self_test_body() -> int:
                  render_print(None, "snapshot.md does not exist", 1200.0, R, None, "sess-1"),
                  render_print(snap, None, 1060.0, dict(R, nonce="N2"), None, "sess-1"),
                  render_print(snap, None, 1060.0, None, "receipt.json does not exist", "sess-1"),
-                 owner_section(many_p, many_a, 80, None, 2000), worktree_section(*worktrees(root, fake_run(status={"/r/main": (1, "x")})), 1500)]
+                 owner_section(many_p, many_a, {"user": [80, 40]}, None, 2000), worktree_section(*worktrees(root, fake_run(status={"/r/main": (1, "x")})), 1500)]
         bare = [l for t in texts for l in t.splitlines() if any(w in l for w in legacy) and NC not in l
                 and not l.startswith(KEYS_OPEN) and "[pasted content" not in l]   # a paste is WITHHELD on purpose
         case("⭐ r3 Cr7: in the snapshot and the print, EVERY line saying something was not captured carries NOT CAPTURED",
