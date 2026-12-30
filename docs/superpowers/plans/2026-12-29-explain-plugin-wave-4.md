@@ -569,12 +569,12 @@ target that is red today is reported MET before its cut; or the builder writes o
 | Target | Done item | Observes | NOT MET when | Required from |
 |---|---|---|---|---|
 | `w4-missing-input-R<n>`, thirteen | P4 (a) to (d) | the row's world made by removing or damaging one input; the plain command run with no snapshot, and again after a build and a second thread; the page's bytes and time before and after each run | the exit code or a word differs; a traceback; an absent script named; "new" with a page that is not newer than the start, without the second thread where one was added, or with "could NOT run"; "none" with changed bytes, or with a page that was absent before and is there after; "earlier" with a page that is not newer than the start, without the first thread, without "could NOT run", or with the second | Task 4, but R1 from Task 9 and R7 from Task 8 |
-| `w4-main-page` | P4 (e), the page | a world whose only branch is `main`: the plain command, then the page | no page newer than the start; or its text holds the word `master` | Task 8 |
+| `w4-main-page` | P4 (e), the page | a world whose only branch is `main`: the plain command with its exit code, then the page | the exit code absent or not 0; no page newer than the start; the page without the thread; or its text holds the word `master` | Task 8 |
 | `w4-main-state-report` | P4 (e), the report | `session-state.py --add` twice, then `--done` for each: a thread that is in the committed threads file and one that is not | exit not 0; `NOT CHECKED` or `master` printed; no "on NO tracked goal" and `main` for the second; a line beginning `⚠` for the first | Task 8 |
 | `w4-command-shipped` | P7 (a) | the map and `shipping-sets.json` | the file is in no component of the subset, or not in its package's files | Task 10 |
-| `w4-command-text` | P7 (b), (d) | the file's text | a script outside the subset, a port number or a backlog row number; or one of the four kept things is absent | Task 10 |
+| `w4-command-text` | P7 (b), (d) | the file's text | a script outside the subset, a port number or a backlog row number, each found by the pattern written below; or one of the four kept things is absent | Task 10 |
 | `w4-command-followed` | P7 (c) | `follow_command_file` in the world: its start, each command it ran with its exit code, the page's time | the end is not exit 0; a command exited 2 naming a command, and that command is not the next one run or did not exit 0; a command exited otherwise than 0 or such a 2; the thread's line is not printed; the page is not newer than the follower's own start; the start or an exit code is absent | Task 10 |
-| `w4-conventions` | P9 (a) to (d) | the page's owner, its text, its two fenced examples run in the world, then `--snapshot --print` | not in the subset; an input of the table or `.gitkeep` unnamed; an example absent; the first exits other than 0; the second is refused; the entry is not shown as declared in the ledger; the thread is not under its goal | Task 12 |
+| `w4-conventions` | P9 (a) to (d) | the page's owner, its text, its two fenced examples run in the world, then `--snapshot --print` | not in the subset; an input of the table with no line of its own that says what is seen without it; no sentence that names both `docs/asks/` and `.gitkeep`; an example absent; the first exits other than 0; the second is refused; the entry is not shown as declared in the ledger; the thread is not under its goal | Task 12 |
 
 How each part of P4 is made able to fail (coordinator round 4, points CX-3 and CX-4): every run's observation
 carries the page's bytes and modification time before and after, the run's start time, the exit code and the
@@ -594,6 +594,43 @@ with their exit codes; the follower given an exit of 1 ends as a failure. For `w
 observation whose page was written before the follower's start, whose commands hold the refusal and not the
 command it named, and whose last command printed the thread's line, is NOT MET. It is what a follower that skips
 the rebuild gives after an earlier run left a page.
+
+**Corrected 2026-12-30, after the review of this list (`explain-w4-task4-behaviours`), before the build:**
+
+- **A page the run wrote** has a modification time, read in nanoseconds, that is not before the start AND differs
+  from the time read before the run. A page dated in the future by an earlier step therefore does not count. What
+  this cannot see, and the docstring says so: a file written by another process during the run.
+- **Each row proves its own damage.** `make` returns what it changed, read back from the disk: the input before and
+  after. A row whose input is the same after `make` is NOT MET. The first build's page holds the first thread and not
+  the second, read before the second is added; otherwise the row is NOT MET, for its "earlier snapshot" is not one.
+- **A control for the words.** Each word of the row must be ABSENT from the output of the same world's successful
+  build before the damage. A word that an undamaged world prints too shows nothing, and the row is NOT MET.
+- **The world holds no `master` of its own** for `w4-main-page` and `w4-main-state-report`: a case reads every text the
+  world builder writes for them and finds the word in none. The spec's plain search is then exact there.
+- **The follower.** It reads the FIRST fenced block marked `bash`; no such block, or two, ends as a failure that says
+  so. A blank line and a line that begins `#` are skipped. A line that holds `;`, `|`, `&`, `$`, `<`, `>`, a backtick or a
+  trailing backslash ends as a failure that names the line: the shipped file needs none, so the follower has no shell.
+  After an exit 2 it takes the commands between backticks that begin `python3 scripts/`; none, or more than one
+  different one, ends as a failure. A named command that this run has already run ends as a failure, so it always ends.
+  Today's file (one line with `;`) ends as a failure for that reason until Task 10.
+- **The patterns of `w4-command-text`.** A script: every name that ends in `.py` or `.sh`, with or without a folder,
+  is one of the subset's files. A port: `127.0.0.1` or `localhost`, a `:` followed by two to five digits, or `port` followed
+  by a number. A row: `#` followed by a digit. So the four numbered rules, `PR #N` and `backlog #N` as
+  placeholders, and `[mm-dd hh:mm]` pass; a case holds each of them, and one refused text for each pattern that
+  is not today's `7391` or `#363`.
+- **`w4-conventions`** does not judge whether a sentence is true: a reader of Task 12's review does, sentence by
+  sentence against the code. The target holds what a program can: every input has its line, and both examples run.
+- **Rows, one by one.** One case loops over the thirteen records: it builds the MET observation from the record
+  itself, and then changes one field at a time (the exit code; each word taken away in turn; a traceback; an absent
+  script's name; the page's state of each of the two runs; the damage not made; the first page holding the second
+  thread), and each change is NOT MET and names the field. A second case compares `W4_ROWS` with the spec's table,
+  read from the spec file in this repository, cell by cell; where that file is absent the case says NOT RUN.
+- **The five entries** and the case that kills each: the page's time compared with the time before (the future-dated
+  page); "none" comparing the bytes (a page changed under "none"); every word and not any word (the loop over the
+  records); the named command must be the next one run (the follower that skips the rebuild); the exit code of
+  `w4-main-page` (a failed build that left a page).
+- **Time.** Job `verify-2` took 17 min 48 s of its 30 minutes on `PR #828`. The builder measures the eleven rows
+  locally. If the pull request's `verify-2` takes more than 25 minutes, stop and report: the job's cap is not raised here.
 
 - [ ] Write `W4_ROWS` from the spec's table, cell by cell; a reviewer compares it with the spec, row by row.
 - [ ] Write the suite cases; they fail. Build the row runner, then the follower, then the targets.
