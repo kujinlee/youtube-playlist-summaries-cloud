@@ -10162,26 +10162,30 @@ def _w4_world_cases(case):
            "threads": "## GOAL site-pages\n"}))
     def three_runs():
         """The records of three runs in one new project: one that writes, one that writes a file again as it was, one that
-        only prints."""
+        only prints; and of one in another tree under the same world, started in a folder of that tree."""
         with tempfile.TemporaryDirectory(prefix="w4-runs-") as td:
             d = Path(td).resolve()
             p = wave4_world(Ctx(_commit(_map_files(d / "src")), d), "runs")
+            other = dataclasses.replace(p, tree=d / "src")
             write = "import os, pathlib as P, subprocess; P.Path('a.txt').write_text('x'); "
             return [w4_run(p, ["-c", write + "P.Path(os.environ['HOME'], 'b.txt').write_text('y'); P.Path('__pycache__').mkdir(); "
                                              "P.Path('__pycache__/c').write_text('z'); subprocess.run(['gh', 'api', 'user']); print(1)"]),
-                    w4_run(p, ["-c", write + "print(2); raise SystemExit(3)"]), w4_run(p, ["-c", "print(3)"])]
+                    w4_run(p, ["-c", write + "print(2); raise SystemExit(3)"]), w4_run(p, ["-c", "print(3)"]),
+                    w4_run(other, ["-c", write + "print(4)"], cwd=other.tree / "scripts")]
     case("explain wave 4: a run's record holds its exit code and output, each file it wrote in the project and in the home "
          "folder, one written again as it was among them and Python's caches not, and its own unanswered calls to `gh`",
          three_runs, [_w4_ran("1\n", wrote=["a.txt"], home=["b.txt"], calls=["api user"]), _w4_ran("2\n", rc=3, wrote=["a.txt"]),
-                      _w4_ran("3\n")])
+                      _w4_ran("3\n"), _w4_ran("4\n", wrote=["scripts/a.txt"])])
 
     def asked_of_a_stub():
-        """What a server that answers every GET with one id and the header it was sent says to `request` and `follow_links`."""
+        """What two servers, which answer every GET with one id, the port and path asked, and the header they were sent, say
+        to `request` and `follow_links`: `one` and `two` stand for their ports."""
         import http.server
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                body = f'<p id="{self.path[1:]}">{self.headers.get("X-Page")}</p>'.encode()
+                name = "one" if self.server is first else "two"
+                body = f'<p id="{name}{self.path}">{self.headers.get("X-Page")}</p>'.encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -10189,19 +10193,23 @@ def _w4_world_cases(case):
 
             def log_message(self, *a):
                 pass
-        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) as srv:
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            port = srv.server_address[1]
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) as first, \
+                http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) as second:
+            for srv in (first, second):
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+            one, two = first.server_address[1], second.server_address[1]
             try:
-                return (request(port, "GET", "/one", headers={"X-Page": "yes"}), request(port, "GET", "/two"),
-                        follow_links(port, '<a href="/goals#g">g</a><a href="/features">f</a>'),
-                        follow_links(port, '<a href="/goals#h">g</a><a href="#top">t</a><a href="/other">o</a>', every=True))
+                return (request(one, "GET", "/a", headers={"X-Page": "yes"}), request(two, "GET", "/b"),
+                        follow_links(one, '<a href="/goals#g">g</a><a href="/features">f</a>'),
+                        follow_links(two, '<a href="/goals#h">g</a><a href="#top">t</a><a href="/other">o</a>', every=True))
             finally:
-                srv.shutdown()
+                first.shutdown()
+                second.shutdown()
     case("explain wave 4 P5: a request carries the header it is given, and following a page's links reads the ids of the "
          "features and backlog pages alone, or of every page when it is told to", asked_of_a_stub,
-         ((200, '<p id="one">yes</p>'), (200, '<p id="two">None</p>'), {"/goals": (200, None), "/features": (200, {"features"})},
-          {"/goals": (200, {"goals"}), "/other": (200, {"other"})}))
+         ((200, '<p id="one/a">yes</p>'), (200, '<p id="two/b">None</p>'),
+          {"/goals": (200, None), "/features": (200, {"one/features"})},
+          {"/goals": (200, {"two/goals"}), "/other": (200, {"two/other"})}))
     case("explain wave 4: the acceptance of wave 4 is CANNOT RUN, exit 2, and names the record",
          lambda: said_by("--wave", "4", "--acceptance", "--world", "/nowhere/w4"),
          (2, "CANNOT RUN: NotRun: wave 4 has no acceptance run: every target runs in CI under pin W4-2, and the record is "
@@ -10254,11 +10262,11 @@ def _w4_target_cases(case):
                 (f"{name}: asked `gh api user`", {**obs, key: {**r, "calls": ["api user"]}})]
 
     # ---- P1
-    whole = {"rc": 0, "lines": ["0 gaps"]}
+    closed = {"rc": 0, "lines": ["0 gaps"]}
     case("explain wave 4 P1: w4-closure is MET on `0 gaps`, and NOT MET on a gap, another exit code, or no such last line",
-         lambda: _told_why(rules["w4-closure"], whole, [
-             ("1 gaps", {"rc": 1, "lines": ["1 gaps"]}), ("rc 1", {**whole, "rc": 1}),
-             ("no output", {**whole, "lines": []}), ("10 gaps", {**whole, "lines": ["10 gaps"]})]), READS)
+         lambda: _told_why(rules["w4-closure"], closed, [
+             ("1 gaps", {"rc": 1, "lines": ["1 gaps"]}), ("rc 1", {**closed, "rc": 1}),
+             ("no output", {**closed, "lines": []}), ("10 gaps", {**closed, "lines": ["10 gaps"]})]), READS)
     # Typed whole, never read from `WAVE4_COMPONENTS`: a list that lost an id is red here.
     ids = ["agent-watchdog", "ask-answerer", "backlog-status", "backlog-vocab", "brief-compose", "check-anchors",
            "check-dashboard-entry", "check-docs", "check-features", "check-goal-status", "check-reference-namespace",
@@ -10283,8 +10291,10 @@ def _w4_target_cases(case):
         comps = [{"id": "goal-tree", "files": list(entries)}, {"id": "outside", "files": files}]
         return list(w4_owners(comps, ["goal-tree"]).values())
     case("explain wave 4 P1: a file is owned by a component of the subset that lists it, or a folder it is in, and never by "
-         "a component outside the subset", lambda: [owners(), owners(files[1]), owners("scripts/"), owners("script")],
-         [[[], [], []], [[], ["goal-tree"], []], [[], ["goal-tree"], ["goal-tree"]], [[], [], []]])
+         "a component outside the subset",
+         lambda: [owners(), owners(files[1]), owners("scripts/"), owners("script"),
+                  list(w4_owners([{"id": "a", "files": files[:1]}, {"id": "b", "files": files}], ["b", "a"]).values())],
+         [[[], [], []], [[], ["goal-tree"], []], [[], ["goal-tree"], ["goal-tree"]], [[], [], []], [["a", "b"], ["b"], ["b"]]])
 
     # ---- P2
     built = {"run": _w4_ran(f"goal tree page -> {page}\nrun scripts/goal-tree.py again", wrote=[rel, "x"]), "page": page,
@@ -10467,6 +10477,8 @@ def _w4_target_cases(case):
              ("the after page: the stamp `Built` is there 2 times",
               {**pair, "after": table() + " <b>Built</b> 2026-12-30 08:22 PST\n</div>"})]), READS)
 
+    has_base = lambda src, commit: (src, commit) == (REPO, WAVE4_PAGE_BASE)  # noqa: E731 — whose history holds the base
+
     def built_over(*days):
         """(the verdict, whether the last pair is judged, what was asked for, the pairs built) when the pairs are built on
         `days`, `(before, after)` each."""
@@ -10476,8 +10488,8 @@ def _w4_target_cases(case):
             before, after = days[len(made)]
             made.append((commit, script, slug))
             return {**pair, "before": table(before), "after": table(after)}
-        obs = fetch_w4_backlog(types.SimpleNamespace(src=REPO, cache={}), present=lambda src, commit: True, build=build)
-        return w4_backlog_rule(obs)[0], obs["after"] == table(days[len(made) - 1][1]), set(made), len(made)
+        obs = fetch_w4_backlog(types.SimpleNamespace(src=REPO), present=has_base, build=build)
+        return rules["w4-backlog-page-unchanged"](obs)[0], obs["after"] == table(days[len(made) - 1][1]), set(made), len(made)
     late, early = "2026-12-30 23:59", "2026-12-31 00:01"
     asked = {(WAVE4_PAGE_BASE, "scripts/gen-backlog-page.py", "backlog-table")}
     case("explain wave 4 P3: the pair of backlog pages is built again, once, when midnight fell between the two builds, for an "
@@ -10487,7 +10499,7 @@ def _w4_target_cases(case):
     case("explain wave 4 P3: a tree whose history lacks the backlog page's base commit is NOT RUN naming it and wave 4, never a "
          "comparison",
          lambda: (lambda e: (type(e).__name__, WAVE4_PAGE_BASE[:9] in str(e), "wave 4 is compared" in str(e)))(_raised_by(
-             lambda: fetch_w4_backlog(types.SimpleNamespace(src=REPO, cache={}), present=lambda src, commit: False))),
+             lambda: fetch_w4_backlog(types.SimpleNamespace(src=Path("/w/shallow")), present=lambda src, commit: False))),
          ("NotRun", True, True))
 
     # ---- every target
@@ -10498,7 +10510,7 @@ def _w4_target_cases(case):
         if isinstance(x, tuple):
             return tuple(emptied(v) for v in x)
         return x if isinstance(x, int) else type(x)()
-    good = {"w4-closure": whole, "w4-subset-holds": owned, "w4-plain-builds": built, "w4-print-out": printed,
+    good = {"w4-closure": closed, "w4-subset-holds": owned, "w4-plain-builds": built, "w4-print-out": printed,
             "w4-here-refuses": refused, "w4-page-nodes-threads": tree, "w4-page-waiting": waits, "w4-page-words": worded,
             "w4-page-links": linked(*both), "w4-served": served_, "w4-qbox-first-page": first, "w4-features-links": linking,
             "w4-no-sweep-lines": lines, "w4-backlog-page-unchanged": pair}
