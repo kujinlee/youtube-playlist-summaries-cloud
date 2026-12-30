@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 355 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 356 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -1374,8 +1374,8 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
             if tok not in _BS.STATUSES:
                 found = f"`{tok[:40]}`" if tok else "nothing"
                 raise ShapeError(f"backlog #{num}: its Status cell starts with {found}, which is not a status word; "
-                                 f"begin the cell with one of these ({', '.join(_BS.STATUSES)}), and any text can "
-                                 "follow it")
+                                 f"begin the cell with one of these ({', '.join(_BS.STATUSES)}), then put a "
+                                 "space before any other text")
             state = tok
             prose = status[len(tok):].lstrip()
             closed = state in _BS.CLOSED
@@ -4755,13 +4755,19 @@ def _self_test_body() -> int:
          == [True, True])
 
     def _case_6_5() -> list:
-        write = ("which is not a status word; begin the cell with one of these (open, parked, needs-you, done), and any "
-                 "text can follow it")
-        said = [_refusal6([_r5(n, "🟡 **T**", s)]) for n, s in ((7, "BUILT in PR 3"), (8, ""))]
+        write = ("which is not a status word; begin the cell with one of these (open, parked, needs-you, done), then "
+                 "put a space before any other text")
+        said = [_refusal6([_r5(n, "🟡 **T**", s)]) for n, s in ((7, "BUILT in PR 3"), (8, ""), (9, "parked, later"))]
         return [said[0] == f"backlog #7: its Status cell starts with `BUILT`, {write}",
-                said[1] == f"backlog #8: its Status cell starts with nothing, {write}"]
-    case("the refusal says what to write, for a cell in an older form and for an empty one",
-         lambda: _case_6_5() == [True, True])
+                said[1] == f"backlog #8: its Status cell starts with nothing, {write}",
+                said[2] == f"backlog #9: its Status cell starts with `parked,`, {write}"]
+    case("the refusal says what to write, for a cell in an older form, an empty one and a word with a comma",
+         lambda: _case_6_5() == [True, True, True])
+
+    case("a cell repaired as the refusal says is read",
+         lambda: [r["state"] for r in _parse5([_r5(7, "🟡 **T**", "done BUILT in PR 3"), _r5(8, "🟡 **T**", "open"),
+                                               _r5(9, "🟡 **T**", "parked , later")])]
+         == ["done", "open", "parked"])
 
     case("the prose after the value does not change the state",
          lambda: [(r["state"], r["closed"]) for r in _parse5([_r5(1, "🟡 **T**", "open ✅ merged in PR 12"),

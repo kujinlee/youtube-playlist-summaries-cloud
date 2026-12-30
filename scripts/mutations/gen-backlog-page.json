@@ -1183,8 +1183,8 @@
         "            if tok not in (\"open\", \"parked\", \"needs-you\", \"done\"):\n"
       ],
       [
-        "f\"begin the cell with one of these ({', '.join(_BS.STATUSES)}), and any text can \"",
-        "f\"begin the cell with one of these ({', '.join((\"open\", \"parked\", \"needs-you\", \"done\"))}), and any text can \""
+        "f\"begin the cell with one of these ({', '.join(_BS.STATUSES)}), then put a \"",
+        "f\"begin the cell with one of these ({', '.join((\"open\", \"parked\", \"needs-you\", \"done\"))}), then put a \""
       ]
     ],
     "expect": "the refusal follows the one vocabulary"

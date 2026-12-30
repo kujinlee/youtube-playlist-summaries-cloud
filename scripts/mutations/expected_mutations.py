@@ -3414,9 +3414,9 @@ EXPECTED_MUTATIONS = {
     "scripts/backlog_status.py": 120,
     # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
     # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
-    # 2026-12-30, backlog #1115 cut 3: 8 -> 10. 2 in — the pending rows of a present record ignored, a link that
-    # leads nowhere read as no record; the entry for an absent record inverted, since no record now means no pending row.
-    "scripts/backlog_vocab.py": 10,
+    # 2026-12-30, backlog #1115 cut 3: 8 -> 11. 3 in — the pending rows of a present record ignored, a link that
+    # leads nowhere and a folder read as no record; the entry for an absent record inverted, since no record now means no pending row.
+    "scripts/backlog_vocab.py": 11,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).

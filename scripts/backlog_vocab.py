@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's vocabulary: its four values, and the pending set (backlog #471), in ONE file.
 
-    python3 scripts/backlog_vocab.py --self-test  # 12 cases
+    python3 scripts/backlog_vocab.py --self-test  # 13 cases
 
 Split from `backlog_status.py` by explain wave 2, Task 5b (`docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`):
 the readers that ship (the backlog page's generator, `check-docs.py`) import THIS file, and the CLI's module answers
@@ -245,8 +245,8 @@ def _self_test_body() -> int:
     # Explain wave 4 cut 3: what `PENDING` is, beside each state of the record file.
     def _beside(*records):
         """`PENDING` as a child reads it from a copy of this file, once for each of `records`: the bytes of the record
-        file beside the copy, a path that a link in its place names, or None for no file. An import that raises
-        answers with the exception's type."""
+        file beside the copy, a path that a link in its place names, `dict` for a folder in its place, or None for no
+        file. An import that raises answers with the exception's type."""
         probe = ("import sys; sys.path.insert(0, sys.argv[1])\n"
                  "try:\n"
                  "    import backlog_vocab as b\n"
@@ -260,6 +260,8 @@ def _self_test_body() -> int:
                 beside = pathlib.Path(td) / "backlog-status-migration.json"
                 if isinstance(body, pathlib.Path):
                     beside.symlink_to(body)
+                elif body is dict:
+                    beside.mkdir()
                 elif body is not None:
                     beside.write_bytes(body)
                 p = subprocess.run([sys.executable, "-c", probe, td], cwd=td, capture_output=True, text=True,
@@ -287,6 +289,8 @@ def _self_test_body() -> int:
 
     case("explain wave 4 cut 3: a link in the record's place is read, and one that leads nowhere raises", _linked,
          ["{8: 'ffffffffffff'}", "FileNotFoundError"])
+    case("explain wave 4 cut 3: a folder in the record's place raises, and is not an absent record",
+         lambda: _beside(dict, None), ["IsADirectoryError", "{}"])
 
     # With no record nothing is pending, so our own could be lost with every page unchanged: this case is what says so.
     own = "explain wave 4 cut 3: our own record file is present"
@@ -328,8 +332,8 @@ def _self_test_body() -> int:
 
     not_run = fixture_git.report_not_run()
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail + not_run != 12:
-        print(f"  [DRIFT] the docstring declares 12 cases; the suite ran {ok + fail}, with {not_run} NOT RUN")
+    if ok + fail + not_run != 13:
+        print(f"  [DRIFT] the docstring declares 13 cases; the suite ran {ok + fail}, with {not_run} NOT RUN")
         return 1
     return fixture_git.suite_rc(ok, ok + fail, not_run)
 

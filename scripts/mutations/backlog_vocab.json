@@ -108,5 +108,16 @@
       ]
     ],
     "expect": "explain wave 4 cut 3: a link in the record's place is read, and one that leads nowhere raises"
+  },
+  {
+    "name": "explain wave 4 cut 3: a folder in the record's place counts as no record",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "\nPENDING = _initial_pending()\n",
+        "\nPENDING = {} if RECORD_PATH.is_dir() else _initial_pending()\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 3: a folder in the record's place raises, and is not an absent record"
   }
 ]
