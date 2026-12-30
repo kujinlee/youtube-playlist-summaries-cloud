@@ -4988,7 +4988,8 @@ def _accept_wave3(world_dir, port, judged=None) -> Accepted:
 
 # ------------------------------------------------------------------------------------------------- wave 4: the goal tree
 WAVE4_SUBSET = "explain-wave-4"
-# The commit wave 4's new mutations are counted from: master before any cut of wave 4. Written once, never moved.
+# The commit wave 4's new mutations are counted from: the last master merged here before Task 1 landed, which holds no cut
+# of wave 4. Fixed from that landing on.
 WAVE4_BASE = "024d25dbc0d068f3bd7596188d964c446ea1b109"
 # The subset, WRITTEN OUT and never derived from the map: wave 3's components, and the ten the goal tree reaches beyond them.
 WAVE4_COMPONENTS = (*WAVE3_COMPONENTS, "agent-watchdog", "backlog-status", "check-dashboard-entry", "check-goal-status",
@@ -10858,7 +10859,7 @@ def _harness_cases(case):
         def groups_run():
             """(the parts, the groups of cases they run between them), each group replaced by one that only says its name."""
             names = ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
-                     "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]
+                     "_self_test_wave4", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]
             real, ran = {n: globals()[n] for n in names}, []
             globals().update({n: lambda _case, n=n: ran.append(n) for n in names})
             try:
@@ -10870,7 +10871,7 @@ def _harness_cases(case):
         case("backlog #1107: the four parts hold every group of cases, each once", groups_run,
              (["rules", "accept", "tray", "wave3"],
               ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
-               "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]))
+               "_self_test_wave4", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]))
 
         def blocks():
             """Two blocks asked for at the same place: (their ports are in the range, no port is in both, one round of the first
