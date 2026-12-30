@@ -11,8 +11,9 @@
 **Status:** 🟠 current — DRAFT plan, written 2026-12-29 from the approved spec
 `docs/superpowers/specs/2026-12-29-explain-plugin-wave-4-design.md` (owner approved 2026-12-29 with every recommended
 answer: Q1 B, Q2 A, Q3 A). Phase 2: dual adversarial review to convergence or the round cap
-(`docs/review-method.md` §0 Q4c) before any task is dispatched. No review round has run. Nothing is built.
-**Four points are reported, not chosen** (*Points that would change the spec, and points reported*).
+(`docs/review-method.md` §0 Q4c) before any task is dispatched. Review round 1 folded
+(`docs/reviews/coordinator/explain-w4-plan-r1-coordinator.md`, 21 findings, none refuted). Nothing is built.
+**Seven points are reported, not chosen** (*Points that would change the spec, and points reported*).
 
 **Goal of the build:** in a project that holds only the `explain-wave-4` subset, `python3 scripts/goal-tree.py`
 builds the goal tree page into the project's page root, the page is right for that project, it is served beside the
@@ -39,8 +40,10 @@ shape.
 
 Every row was run on 2026-12-29 in a scratch copy of `2c9ceca9c` (`git archive HEAD`), with a scratch home folder
 and a stand-in `gh`. "World" is the world of spec §1, built by a scratch builder from wave 3's 14 components and
-the ten of [F1]. Nothing in the repository was changed. What was NOT run is in *What was run for this plan, and what
-was not*.
+the ten of [F1]. The rows named "Branch lookup" were run in scratch repositories that a scratch script built, under
+a scratch home folder, on git 2.49.0; "the record" is `git symbolic-ref -q refs/remotes/origin/HEAD` and "the
+remote" is `git ls-remote --symref origin HEAD`. Nothing in the repository was changed. What was NOT run is in
+*What was run for this plan, and what was not*.
 
 | What | Number or words | How |
 |---|---|---|
@@ -54,15 +57,23 @@ was not*.
 | The `needs-you` row of the template backlog | not listed: `NEEDS YOU — nothing waits on you` | `--snapshot --print` |
 | A world on `main` | exit 2, `couldn't find remote ref refs/heads/master` | `--snapshot --print` |
 | The default branch, asked of git 2.49.0 | `git symbolic-ref -q refs/remotes/origin/HEAD` answers after `remote add` and a fetch; after `git remote set-head origin -d` it exits 1, and `git ls-remote --symref origin HEAD` answers `ref: refs/heads/main` | run in the `main` world |
+| Branch lookup: a plain clone, as the main checkout is | the record answers `refs/remotes/origin/master`, exit 0 | `git clone <origin>`, then the record |
+| Branch lookup: a worktree | the record answers `refs/remotes/origin/master`, exit 0: a worktree shares the refs of its main checkout | `git worktree add <path> -b side`, then the record there |
+| Branch lookup: a depth-1 fetch checkout, as CI makes | the record exits 1; the remote answers `ref: refs/heads/master HEAD`, exit 0. With an origin whose branch is `main` the remote answers `refs/heads/main` | `git init`, `git remote add origin <origin>`, `git fetch --no-tags --prune --depth=1 origin +<sha>:refs/remotes/pull/7/merge`, then both |
+| Branch lookup: the private clone of a source that is on another branch | the record answers `refs/remotes/origin/feature2`, exit 0, which is wrong: it is the branch the source had checked out. A fetch of that branch from the real origin exits 128, `couldn't find remote ref`. After `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master` the record answers `refs/remotes/origin/master` | `git clone --shared --no-checkout <source on feature2>`, then the steps of `clone_tree` in `scripts/regen-pages.py`, then the record |
+| Branch lookup: no record, and a remote that cannot be reached | the record exits 1; the remote exits 128. Today's `git fetch origin` of `master` exits 128 there too, so nothing that works today is lost | `git remote set-head origin -d`, `git remote set-url origin <a path that is absent>`, then both, then the fetch |
+| Branch lookup: no remote | the record exits 1; the remote exits 128, `'origin' does not appear to be a git repository`; `git remote set-head origin -a` exits 128 too; today's fetch exits 128 | `git init`, a commit, then each command |
+| Branch lookup: a record that names a branch the remote no longer has | the record answers `refs/remotes/origin/old`, exit 0; the fetch of it exits 128, `couldn't find remote ref refs/heads/old` | the origin's branch renamed after the clone, then the record and the fetch |
+| Branch lookup: a record, and a remote that cannot be reached | the record answers `refs/remotes/origin/master`; the remote is not asked (asked by hand it exits 128) | a plain clone, `git remote set-url origin <a path that is absent>`, then both |
 | `session-state.py` in the world | prints `SWEEP-RED ISSUES: …` and `FULL SWEEP: …`; asks `gh` for issues labelled `sweep-red` and for the artifact `full-sweep-green` | run; the stand-in's log |
-| Workflow files that hold `full-sweep-green` or `sweep-red` here | 18 lines, in `ci.yml` and `nightly-sweep.yml` | `grep` |
+| Workflow files that hold `full-sweep-green` or `sweep-red` here | 18 lines, all in `.github/workflows/ci.yml`: `full-sweep-green` 7, `sweep-red` 11. No other workflow file holds either | `grep -c` over `.github/workflows/` |
 | The goal tree built first, then the features page | 4 links `/goal-tree#goal-<slug>`, 4 ids, each link names one | run |
 | A correct answers file | exit 0; the page holds the question and the answer in one `<details class="qa` (0 before) | run, with `{"answers": [{"key": "goal:welcome-screen", "asked": …, "q": …, "a": …}]}` |
 | `check-ask-store.py` plain in the world | exit 1, `REFUSED — L1: docs/dashboard-entries.md is missing at HEAD` | run |
 | Cut 3 at its root: `_initial_pending` returns an empty map when the record file is absent | the world lists `backlog #3`; here 3 cases change in 2 suites (`backlog_vocab.py` 6 of 7, `backlog_status.py` 104 of 106) and 7 suites are unchanged (`goal-tree.py` 1127, `gen-backlog-page.py` 354, `check-features.py` 157, `check-docs.py` 22, `gen-features-page.py` 132, `session-state.py` 197, `check-explain-waves.py` 435) | the edit applied in the copy, nine suites run; baseline of five run first, all green |
 | The same cut in its caller only (`needs_owner` of `goal-tree.py`) | the world lists `backlog #3`, with the word `needs-you` left in its text; no case of `goal-tree.py` changes | a prototype in a world |
 | The nightly sweep's fit | 11,339 mutations in 132 shards; worst shard 1,955 s; 4,075 s of 4,080 s used, 5 s to spare | `python3 scripts/sweep-costs.py --fit` |
-| What moves the worst shard | the worst shards hold `ci-capacity.py`'s entries, not the goal tree's; goal-tree +15, +27, +60, +150 entries leave it at 1,955 s; +400 moves it to 1,981 s and no longer fits; this plan's whole mix leaves it at 1,955 s | the partition of `check-plan-code.py` run in memory over edited counts (a scratch script; INFERRED from it, CI has not run it) |
+| What moves the worst shard | the worst shards hold `ci-capacity.py`'s entries, not the goal tree's; goal-tree +15, +27, +60, +150 entries leave it at 1,955 s; +400 moves it to 1,981 s and no longer fits. This plan's 50 entries (goal-tree 24, the instrument 16, session-state 6, regen-pages 2, explainer-serve 1, backlog_vocab 1) leave it at 1,955 s over 11,389 mutations; with the 15 of `agenda-lows-1229` too, 1,955 s over 11,404 | `sweep_partition` of `check-plan-code.py` run in memory over edited counts (a scratch script; INFERRED from it, CI has not run it) |
 
 ## Global Constraints
 
@@ -106,12 +117,13 @@ was not*.
 | any task that adds entries | `python3 scripts/sweep-costs.py --fit` is run after `master` is merged in, and its last line is quoted in the pull request. It has 5 s to spare today. If it says the sweep no longer fits, the task stops and reports: raising the nightly limit or retiring entries is not this plan's to choose |
 | a mutation whose anchor line a task moved or re-indented | the entry is re-bound, then `python3 scripts/check-plan-code.py --anchors .` |
 | a new mutation TARGET, a script with no list today | a new list file, a new row in `sweep-costs.json` and the script's name in the pinned script list of `scripts/check-plan-code.py`. **Every script this plan edits has a list today** (`ls scripts/mutations/`: `goal-tree.json`, `session-state.json`, `explainer-serve.json`, `backlog_vocab.json`, `backlog_status.json`, `regen-pages.json`, `check-explain-waves.json`), **so no task does this.** A task that finds it needs one stops and reports |
-| a cut adds its first entry to a script | the task's **Register** step puts the script in `WAVE4_CUTS` once Task 13 has built `w4-mutations-grew`; before that, Task 13 reads the lists against `WAVE4_BASE` and names every cut that has none |
+| a cut adds its first entry to a script | nothing more in that task: `WAVE4_CUTS` is written whole by Task 13, which every cut's task merges before. Task 13 reads each list against `WAVE4_BASE`, the literal Task 1 wrote, and names every pair of a cut and a script that has no new entry |
+| an entry a task re-binds or inverts | it keeps its name and its place; it is not a new entry and moves no count. Its `expect` names a case that the task shows red by hand |
 
 **What new entries in `goal-tree.json` need.** A count line (shared with `agenda-lows-1229`, which moves it by 15),
-a growth line of the entries × 12.9 s, and the fit read again. This plan estimates 19 entries there (245 s) and 44
-entries in all, about 740 s (INFERRED from the estimates in *Prices*); the exact numbers are the ones each task
-writes.
+a growth line of the entries × 12.9 s, and the fit read again. This plan estimates 24 entries there (310 s) and 50
+entries in all, 942 s as the sum of the rows of *Prices* (INFERRED from the estimates there); the exact numbers are
+the ones each task writes.
 
 ### Wiring pins
 
@@ -133,7 +145,8 @@ wave 4 is NOT MEASURED; Task 3 sets the first cap from its first CI run.
 Every task ends with: the suite of each script it edited, run and quoted; the checks of *Before every push*; the
 **Register** step; a dual review (round 1 both halves, later rounds alternating, the round cap of
 `docs/review-method.md` §0 Q4c). Review ids: `explain-w4-task<N>-r<k>-claude`, `-codex`, `-coordinator`. A behaviours
-review (`explain-w4-task<N>-behaviours-r1-codex`) runs for Tasks 2, 3, 4 and 8, whose tables have more than 8 rows.
+review (`explain-w4-task<N>-behaviours-r1-codex`) runs for Tasks 2, 3, 4 and 8, whose case and target tables have
+more than 8 rows.
 
 ## Review Focus
 
@@ -152,17 +165,17 @@ Reviewers are asked to REFUTE, with a command and its output:
 | Task | What | Spec part | Merged first | Scripts it edits |
 |---|---|---|---|---|
 | 1 | the subset, pin W4-1 | A | none | the instrument, `ci.yml`, the map |
-| 2 | cut 1: the plain command builds the page | B | `agenda-lows-1229` | `goal-tree.py`, `explainer-serve.py`, `regen-pages.py` |
-| 3 | the world, pin W4-2, targets for P2, P3, P5, P6, P10 | J | Tasks 1 and 2 | the instrument, `ci.yml` |
+| 2 | cut 1: the plain command builds the page | B | Task 1 and `agenda-lows-1229` | `goal-tree.py`, `explainer-serve.py`, `regen-pages.py` |
+| 3 | the world, pin W4-2, targets for P1, P2, P3, P5, P6, P10 | J | Tasks 1 and 2 | the instrument, `ci.yml` |
 | 4 | targets for P4, P7, P9 | J | Task 3 | the instrument, `ci.yml` |
 | 5 | cut 2: the question box on a first page | C | Task 3 | `goal-tree.py` |
 | 6 | cut 3: the `needs-you` row is listed | D | Task 3 | `backlog_vocab.py`, `backlog_status.py` (cases only) |
 | 7 | cut 4: the page names only what exists | E | Task 3 | `goal-tree.py` |
-| 8 | cut 5: the branch is read from the remote | F | Task 4 | `session-state.py`, `goal-tree.py` |
+| 8 | cut 5: the branch is read from the remote | F | Task 4 | `session-state.py`, `goal-tree.py`, `regen-pages.py` |
 | 9 | cut 6: the threads template | G | Task 4 | `goal-tree.py`, the map |
 | 10 | cut 7: the command file | H | Task 4 | none (a text file, the map) |
 | 11 | cut 8: no line about a run the project lacks | I | Task 3 | `session-state.py` |
-| 12 | part K: the conventions page | K | Tasks 4, 8, 9 and 11 | none (a text file, the map) |
+| 12 | part K: the conventions page | K | Tasks 4, 8, 9, 10 and 11 | none (a text file, the map) |
 | 13 | the clone, P8, the required list complete | J | Tasks 5 to 12 | the instrument, `ci.yml` |
 | 14 | the acceptance run and its record | J | Task 13 | the instrument |
 
@@ -185,13 +198,15 @@ So no task that edits `goal-tree.py` starts before that branch has merged. Task 
 the growth log, and every task from 3 to 13 writes the instrument's required list. What the table states is which share
 no SCRIPT; the shared places below have a merge rule.
 
-- Task 1 beside Task 2: they share only the pin file (different lines) and the append-only growth log.
+- Task 2 follows Task 1: Task 1 writes `WAVE4_BASE`, a commit of `master` that holds no cut, so no cut merges
+  before it.
 - Tasks 3 and 4 follow one another: both write the instrument's targets.
 - After Task 3: one of the goal-tree cuts (Task 5 or 7), Task 6 and Task 11 share no script with each other.
 - After Task 4: one of the goal-tree cuts (Task 5, 7 or 9) beside Task 6, Task 10 and Task 11. Tasks 9 and 10
   each add a file to component `goal-tree` in the map, as Task 12 does later: 9 and 10 can be built side by side,
   and merge one after another.
 - Task 8 edits `goal-tree.py` and `session-state.py`, so it is built beside neither a goal-tree cut nor Task 11.
+  It also edits `regen-pages.py`, which only Task 2 edits before it, and Task 2 has merged by then.
 - The four cuts in `goal-tree.py` after cut 1 (Tasks 5, 7, 8, 9) are built one at a time, in any order.
 - The spec's *Staging* says cuts 2 to 8 are built one at a time. Side by side is a saving this plan offers on file
   grounds; merging is always one at a time.
@@ -220,49 +235,73 @@ and the checks of *Before every push*, and reads `T` from a CI run of the merged
 | `.github/workflows/ci.yml` | 1, 3, and every task that grows W4-2's list |
 | `scripts/check-explain-waves.py`, `scripts/mutations/check-explain-waves.json` | 1, 3, 4, 13, 14; a Register step in 5 to 12 |
 | `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json` | 2, 5, 7, 8, 9 |
-| `scripts/explainer-serve.py`, `scripts/regen-pages.py` and their lists | 2 |
+| `scripts/explainer-serve.py`, `scripts/mutations/explainer-serve.json` | 2 |
+| `scripts/regen-pages.py`, `scripts/mutations/regen-pages.json` | 2, 8 |
 | `scripts/backlog_vocab.py`, `scripts/backlog_status.py` and their lists | 6 |
 | `scripts/session-state.py`, `scripts/mutations/session-state.json` | 8, 11 |
 | `scripts/goal-threads-template.md` (new) | 9 |
 | `.claude/commands/goal-tree.md` | 10 |
 | `scripts/goal-tree-conventions.md` (new) | 12 |
 | `scripts/mutations/expected_mutations.py`, `scripts/sweep-growth.jsonl`, `docs/marketplace/spend-log.md` | every task that adds entries; the spend log, every task |
-| `docs/reviews/…`, the acceptance record | 14 |
+| `docs/marketplace/wave-4-acceptance.md` (new), the acceptance record, beside wave 3's | 14 |
 
 ## Prices, stated before any work
 
 **Two numbers.** The spec argues **15.0 hours** and prices them at **25 to 32 hours** (× 1.67 to × 2.11, the
-measured ratios of `docs/marketplace/spend-log.md` that spec §2 cites). This plan keeps both. Each task's argued
-hours are the spec's hours for its part, plus its share of part L's 1.5 hours, which the spec prices as one line and
-this plan spends inside each task that adds entries.
+measured ratios of `docs/marketplace/spend-log.md` that spec §2 cites). Those are the spec's figures and they stand
+in the spec. Review round 1 found work the spec's argument did not hold, and this plan argues it: **3.15 hours
+more, 18.15 hours in all, priced at 30 to 38 hours** by the same ratios. Both pairs are written in Task 14's record.
+That the plan's hours pass the spec's is point 6 of *Points that would change the spec, and points reported*.
+Each task's argued hours are the spec's hours for its part, plus its share of part L's 1.5 hours, which the spec
+prices as one line and this plan spends inside each task that adds entries, plus what round 1 added.
 
-| Task | Spec part, argued h | Share of part L, h | Argued h | Priced h (× 1.67 to × 2.11) | New entries (estimate) | Sweep seconds |
-|---|---|---|---|---|---|---|
-| 1 | A 0.75 | 0.10 | 0.85 | 1.4 to 1.8 | instrument 1 | 27 |
-| 2 | cut 1, 2.0 | 0.40 | 2.40 | 4.0 to 5.1 | goal-tree 4, explainer-serve 1, regen-pages 1 | 146 |
-| 3 | J 1.25 | 0.10 | 1.35 | 2.3 to 2.8 | instrument 5 | 135 |
-| 4 | J 1.0 | 0.10 | 1.10 | 1.8 to 2.3 | instrument 4 | 108 |
-| 5 | cut 2, 0.5 | 0.10 | 0.60 | 1.0 to 1.3 | goal-tree 2 | 26 |
-| 6 | cut 3, 1.0 | 0.15 | 1.15 | 1.9 to 2.4 | backlog_vocab 2 | 2 |
-| 7 | cut 4, 1.0 | 0.10 | 1.10 | 1.8 to 2.3 | goal-tree 5 | 65 |
-| 8 | cut 5, 2.0 | 0.20 | 2.20 | 3.7 to 4.6 | goal-tree 6, session-state 3 | 123 |
-| 9 | cut 6, 1.0 | 0.10 | 1.10 | 1.8 to 2.3 | goal-tree 2 | 26 |
-| 10 | cut 7, 0.5 | 0 | 0.50 | 0.8 to 1.1 | none | 0 |
-| 11 | cut 8, 0.5 | 0.10 | 0.60 | 1.0 to 1.3 | session-state 2 | 31 |
-| 12 | K 0.5 | 0 | 0.50 | 0.8 to 1.1 | none | 0 |
-| 13 | J 1.0 | 0.05 | 1.05 | 1.8 to 2.2 | instrument 2 | 54 |
-| 14 | J 0.5 | 0 | 0.50 | 0.8 to 1.1 | none | 0 |
-| | **A 0.75, cuts 8.5, J 3.75, K 0.5** | **1.5** | **15.0** | **25 to 32** | **44** | **743** |
+| Task | Spec part, argued h | Share of part L, h | Added by review round 1, h | Argued h | Priced h (× 1.67 to × 2.11) | New entries (estimate) | Sweep seconds |
+|---|---|---|---|---|---|---|---|
+| 1 | A 0.75 | 0.10 | 0.05 | 0.90 | 1.5 to 1.9 | instrument 1 | 27 |
+| 2 | cut 1, 2.0 | 0.40 | 0.25 | 2.65 | 4.4 to 5.6 | goal-tree 6, explainer-serve 1, regen-pages 1 | 172 |
+| 3 | J 1.25 | 0.10 | 0.10 | 1.45 | 2.4 to 3.1 | instrument 6 | 162 |
+| 4 | J 1.0 | 0.10 | 0.15 | 1.25 | 2.1 to 2.6 | instrument 5 | 135 |
+| 5 | cut 2, 0.5 | 0.10 | 0 | 0.60 | 1.0 to 1.3 | goal-tree 2 | 26 |
+| 6 | cut 3, 1.0 | 0.15 | 0.10 | 1.25 | 2.1 to 2.6 | backlog_vocab 1, and 1 entry inverted | 1 |
+| 7 | cut 4, 1.0 | 0.10 | 0.10 | 1.20 | 2.0 to 2.5 | goal-tree 5 | 65 |
+| 8 | cut 5, 2.0 | 0.20 | 2.00 | 4.20 | 7.0 to 8.9 | goal-tree 9, session-state 4, regen-pages 1 | 189 |
+| 9 | cut 6, 1.0 | 0.10 | 0 | 1.10 | 1.8 to 2.3 | goal-tree 2 | 26 |
+| 10 | cut 7, 0.5 | 0 | 0 | 0.50 | 0.8 to 1.1 | none | 0 |
+| 11 | cut 8, 0.5 | 0.10 | 0 | 0.60 | 1.0 to 1.3 | session-state 2 | 31 |
+| 12 | K 0.5 | 0 | 0 | 0.50 | 0.8 to 1.1 | none | 0 |
+| 13 | J 1.0 | 0.05 | 0.25 | 1.30 | 2.2 to 2.7 | instrument 3 | 81 |
+| 14 | J 0.5 | 0 | 0.15 | 0.65 | 1.1 to 1.4 | instrument 1 | 27 |
+| | **A 0.75, cuts 8.5, J 3.75, K 0.5** | **1.5** | **3.15** | **18.15** | **30 to 38** | **50** | **942** |
 
 Where the numbers come from: the argued hours are spec §2's, split by this plan where a part became more than one
 task (part J into 1.25, 1.0, 1.0 and 0.5; INFERRED, the spec gives one figure). The entries are estimates of this
-plan, one for each rule a task adds. The seconds are entries × the price of `scripts/sweep-costs.json`.
+plan, one for each rule a task adds: goal-tree 24, the instrument 16, session-state 6, regen-pages 2,
+explainer-serve 1, backlog_vocab 1. The seconds are entries × the price of `scripts/sweep-costs.json`, rounded in
+each row; 942 is the sum of the rows.
+
+**What round 1 added, task by task** (INFERRED: argued, not measured).
+
+| Task | Hours | For what |
+|---|---|---|
+| 1 | 0.05 | `WAVE4_BASE` as a literal, and two more negative inputs of the subset case |
+| 2 | 0.25 | a prefixed case in each of `explainer-serve.py` and `regen-pages.py`; one entry re-bound; four cases of the guard's exceptions; two more entries in `goal-tree.json` |
+| 3 | 0.10 | `w4-subset-holds` compares whole sets and three owners, with a case for each part; `WAVE4_PAGE_BASE` |
+| 4 | 0.15 | the page's time in the verdict of "new" and "earlier", "absent stays absent" in "none", and their cases |
+| 6 | 0.10 | one entry inverted, the docstring and the comment, three boundary cases |
+| 7 | 0.10 | the case of a page root that is a link to the tree's own pages |
+| 8 | 2.00 | 1.0 for the suite's fakes and fixtures, which must answer a question they are not asked today (about 20 places, named in the task); 0.5 for five constants that become functions and their call sites, and four places in `session-state.py`; 0.25 for `clone_tree` in `regen-pages.py` with its case, entry and list; 0.25 for how a failed lookup travels, the case of no remote and the case of a record that names a gone branch |
+| 13 | 0.25 | the clone built from a bare repository at the commit under test, the link of its page root, and two more cases |
+| 14 | 0.15 | CI's runs written in the record, and the rule that refuses a record without them |
 
 **Where the price is weakest.** Spec §2 says part J's 3.75 hours were argued when P4 named two refusals and were
 not argued again when P4 grew to a table run twice. Task 4 carries that: 26 runs of the plain command, each with
-its page read before and after. It is the task most likely to pass its price, and it says so here before any work.
-Cut 5 (Task 8) is the widest edit: `master` is on 89 lines of `goal-tree.py` above its suite and 37 of them hold
-`origin/master` [F19].
+its page read before and after. It is likely to pass its price, and it says so here before any work.
+Cut 5 (Task 8) is the widest edit and the weakest figure: `master` is on 89 lines of `goal-tree.py` above its suite
+and 37 of them hold `origin/master` [F19]. The spec argued 2.0 hours for it before the suite was read. With the
+shared lookup applied in a scratch copy and nothing else changed, the suite fell from 1127 cases to 403 passing of
+407 run (review round 1, finding CL-4 of the Claude half; not run again for this fold). So more than half of
+Task 8's hours are the suite's fakes, not the rule. 4.20 hours is still an argument: if the fakes take more than
+the hour given to them, the task says so in the spend log and does not cut a case to fit.
 
 ## The tasks
 
@@ -280,7 +319,9 @@ is expected; each row fails for the one reason its last column names.
   (`agent-watchdog`, `backlog-status`, `check-dashboard-entry`, `check-goal-status`, `check-reference-namespace`,
   `gen-status-ask-page`, `gen-work-lines`, `goal-tree`, `session-state`, `suite-stop`); `pin_red` of the instrument.
 - Produces: `subsets["explain-wave-4"] = {"package": "comprehensibility", "components": [the 24 ids]}`; the CI step
-  of pin W4-1; the constant `WAVE4_SUBSET = "explain-wave-4"` in the instrument.
+  of pin W4-1; the constant `WAVE4_SUBSET = "explain-wave-4"` in the instrument; the constant `WAVE4_BASE`, a full
+  commit id written as a literal: the commit of `master` this task's branch last merged in. No cut has merged at
+  that commit, because Task 2 waits for this task. Task 13 reads it and no task writes it again.
 
 The three files spec part A names (the command file, the threads template, the conventions page) join the map in
 the task that makes each one shippable (Tasks 10, 9 and 12), because two of them do not exist yet and the third
@@ -290,12 +331,14 @@ target `w4-subset-holds` is required from Task 12 on.
 | Case (in the instrument's suite) | Input | Expected | Fails for one reason |
 |---|---|---|---|
 | `explain wave 4 P1: the closure step is pinned` | `ci.yml` as written; then with the step's `run:` line removed | `pin_red` is empty; then names the command of W4-1 | the step is absent or its command differs by one token |
-| `explain wave 4 P1: the subset holds wave 3 and the ten` | the map; then a copy with `goal-tree` dropped from the subset | 24 ids, a superset of wave 3's; then the case names `goal-tree` | a component of [F1] or of wave 3 is not in the subset |
+| `explain wave 4 P1: the subset holds wave 3 and the ten` | the map; then three copies: `goal-tree` dropped from the subset, `suite-stop` dropped, wave 3's `page-chrome` dropped | 24 ids, equal to wave 3's 14 and the ten; then each copy's case names the id it lacks | a component of [F1] or of wave 3 is not in the subset |
 
 - [ ] Write both cases; run the instrument's suite; both fail (no subset, no step).
 - [ ] Add the subset to `components.json`: wave 3's 14 ids in their order, then the ten in alphabetical order.
 - [ ] Run `python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-4`; expected `0 gaps`, exit 0 (measured on a scratch map for this plan).
 - [ ] Add the step to job `verify-2` of `ci.yml`, after the step named `shipping subset explain-wave-3 is closed (W3-1)`.
+- [ ] Write `WAVE4_BASE`: `git rev-parse origin/master` after the last merge of `master` into this branch, as a
+  literal. Show that no list at that commit holds an entry whose `expect` begins `explain wave 4 cut`.
 - [ ] Add one mutation entry (the pin case's comparison) and the places of *What every new mutation entry updates*.
 - [ ] Footer. **Register:** nothing yet; wave 4 has no required list until Task 3.
 - [ ] Commit: `Explain wave 4: the subset of 24 components is closed, and CI checks it (backlog #1115)`.
@@ -330,20 +373,45 @@ gains `goal-tree` among the pages asked with `--print-out`.
 | `explain wave 4 cut 1: --print-out prints the home and writes nothing` | two page roots, one after the other | each run prints that root's `goal-tree.html`; no file is created | the path differs from today's home | the path is a literal, or the flag writes |
 | `explain wave 4 cut 1: the home is the features page's rule` | `EXPLAINER_SERVE_ROOT` unset, then set | equal to `gen-features-page.py --print-out` with the file name replaced, in both | same | a second rule for the page root |
 | `explain wave 4 cut 1: the plain build names no absent script` | the first case's output | no `scripts/<name>` that the fixture lacks | n/a | a message names the runner |
-| `regen-pages.py`: `goal-tree` is written where the server reads it | the suite's served-root case, with `goal-tree` in the list | the runner asks `--print-out` and writes there | our page moves under the page root | `goal-tree` is absent from `SERVED_ROOT_PAGES` |
+| `explain wave 4 cut 1: the runner's own run is let through` | the runner fixture, with `REGEN_MAIN_CHECKOUT` set as `regen-pages.py` sets it | exit 0; the page is written to `default_out()` | holds today | the exemption of the runner is dropped |
+| `explain wave 4 cut 1: an explicit --out that is the served path is still refused` | the runner fixture; `--page --out` given the path `--print-out` prints | exit 2, today's refusal | holds today | the guard asks whether `--out` was given, not where it points |
+| `explain wave 4 cut 1: a malformed registration is refused in words` | `explainer-pages.json` holds text that is not JSON; then JSON of the wrong shape | exit 2 each time; the message names the file; no traceback; no page is written | n/a | `BadRegistration` is not caught, or is read as "no runner" |
+| `explain wave 4 cut 1: a mode that writes no page asks for no page root` | `EXPLAINER_SERVE_ROOT` names a file, not a directory; `--snapshot --print`, then `--page` | the first exits 0 and prints the tree; the second is refused in the words of `served_root` and writes nothing | same | the page root is read for every mode, or when the script is loaded |
+| `explain wave 4 cut 1: a worktree refuses as its main checkout does` | the runner fixture committed, and a `git worktree add` of it | the plain command exits 2 with the refusal in both | holds today | the rule reads a file that is not tracked, or asks a running server |
+| `explain wave 4 cut 1: the server reads the goal tree page from the page root` (suite of `explainer-serve.py`) | the suite's served-root fixture, a `goal-tree.html` in the page root and another in the home folder | `/goal-tree` answers the page root's bytes | our page is read from the page root | `goal-tree` is absent from `SERVED_ROOT_PAGES` |
+| `explain wave 4 cut 1: the runner writes the goal tree page where the server reads it` (suite of `regen-pages.py`) | the suite's served-root case, with `goal-tree` in the list | the runner asks `--print-out` and writes there | our page moves under the page root | the runner writes `goal-tree` to the home folder |
+
+**What the guard keeps.** Three things hold after the cut as they hold today, and each has a case above.
+The runner is let through: `regen-pages.py` sets `REGEN_MAIN_CHECKOUT`, and with it set the page is written even
+where a runner is registered. The guard reads the path, not the flag: `--page --out <the served path>` is refused
+where a runner is registered. A registration file that cannot be read as one makes `register_pages` raise
+`BadRegistration`; `runner_registered()` lets that reach `main`, which exits 2 with words. It is never read as
+"no runner". `register_pages` reads the checkout's own `scripts/explainer-pages.json`, a tracked file; it does not
+ask a running server, so a worktree and the runner's private clone answer as the main checkout does.
+`default_out()` is called only by a mode that writes or prints the page (`--page`, the plain command,
+`--print-out`): `served_root` exits for a root that is not a directory, and `--snapshot` or `--print` alone must
+not meet that.
 
 - [ ] Merge `master` in after `agenda-lows-1229` has merged; read its change to `main` first.
 - [ ] Write the cases; run `python3 scripts/goal-tree.py --self-test`; the new cases fail, the 1127 (plus that branch's) pass.
 - [ ] Make the edit in `goal-tree.py`; every reader of `DEFAULT_OUT` (search the symbol; do not trust a count) calls `default_out()`.
 - [ ] Add `goal-tree` to `SERVED_ROOT_PAGES`; update `_home_lit` and the case that pins the set in both suites.
+- [ ] Re-bind the entry `explain wave 3 cut J: the server looks for the features page in the home folder again` of
+  `scripts/mutations/explainer-serve.json`: its anchor is the line of `SERVED_ROOT_PAGES`, which this task edits.
+  Run `python3 scripts/check-plan-code.py --anchors .`, and show the entry red by hand.
 - [ ] Run the three suites; quote the counts. Run `python3 scripts/check-vocabulary-collisions.py` and `python3 scripts/check-docs.py`.
 - [ ] Search `docs/`, `.claude/commands/` and `scripts/` for the old home (`explainers/goal-tree.html` under the home folder) and correct each sentence that states it.
-- [ ] Entries: one per rule above (estimate 4, 1, 1); the places of the mutation table; `sweep-costs.py --fit`.
+- [ ] Entries (estimate 6, 1, 1). In `goal-tree.json`: the refusal's condition; the runner's exemption; the guard
+  on the path; the malformed registration; `--print-out` writing nothing; the page root read only by a mode that
+  needs it. In `explainer-serve.json` and `regen-pages.json`: one each, whose `expect` is that suite's case above.
+  Then the places of the mutation table and `sweep-costs.py --fit`.
 - [ ] Footer. **Register:** nothing; Task 3 follows.
 - [ ] Commit: `Goal tree: the plain command builds the page where no runner is registered (backlog #1115, cut 1)`.
 
 **FAILS IF** in a project with no runner the plain command exits other than 0 or writes under the home folder; or
-here the plain command stops refusing; or `--print-out` writes a file; or the suite of `regen-pages.py` fails.
+here the plain command stops refusing; or the runner's own run is refused; or a malformed registration ends in a
+traceback or in a page; or `--print-out` writes a file; or `explainer-serve.py` or `regen-pages.py` has no case
+that begins `explain wave 4 cut 1:`; or either suite fails.
 
 ### Task 3: The world, pin W4-2, and the targets for P1, P2, P3, P5, P6 and P10 (part J, first)
 
@@ -358,7 +426,8 @@ here the plain command stops refusing; or `--print-out` writes a file; or the su
   lines this plan's probe used, written by the builder), `docs/asks/.gitkeep`, one commit, a bare origin made by
   `git clone --bare`, a stand-in `gh`, a scratch home, `EXPLAINER_SERVE_ROOT`; `w4_child(world, argv, …)` returning
   the exit code, the output and the start time; `WAVE4_TARGETS`, `WAVE4_REQUIRED`, `W4_NOT_YET_REQUIRED`,
-  `WAVES[4]`; the CI step of pin W4-2.
+  `WAVES[4]`; `WAVE4_PAGE_BASE`, a full commit id written as a literal, read only by `w4-backlog-page-unchanged`;
+  the CI step of pin W4-2.
 
 Each target is added with its rule and a suite case over a hand-built observation, in two forms: one that is MET
 and one that is NOT MET for the reason in the table. A target that is red today is in `W4_NOT_YET_REQUIRED` with
@@ -367,7 +436,7 @@ the task that turns it.
 | Target | Done item | Observes, in the world | NOT MET when | Required from |
 |---|---|---|---|---|
 | `w4-closure` | P1 (b) | the closure command's exit code and last line | not 0, or no `0 gaps` | Task 3 |
-| `w4-subset-holds` | P1 (a) | the subset; the owners of the command file, the template and the conventions page | one of the three files is in no component of the subset | Task 12 |
+| `w4-subset-holds` | P1 (a) | the subset's ids as a set; wave 3's 14 ids and the ten of [F1], each a literal in the instrument; the owners of the command file, the template and the conventions page | the set is not equal to the 14 and the ten (the id that is absent or extra is named); or one of the three files is in no component of the subset | Task 12 |
 | `w4-plain-builds` | P2 (a), (b), (c) | the plain command's exit code; modification times under the page root and the scratch home; script names in the output | exit not 0; the page not newer; a file under home newer; an absent script named | Task 3 |
 | `w4-print-out` | P2 (e) | `--print-out`'s exit code, its line, the newest modification time | exit not 0; another path; a file newer than the start | Task 3 |
 | `w4-here-refuses` | P2 (d) | in this repository's tree with a scratch home: the plain command | exit not 2, or no runner command between backticks | Task 3 |
@@ -379,18 +448,22 @@ the task that turns it.
 | `w4-qbox-first-page` | P5 (b) | the plain command in a world whose page root holds no other page | no `id="qbox"` | Task 5 |
 | `w4-features-links` | P6 | the goal tree built first, then the features page | not four links, or one names an id the goal tree page lacks | Task 3 |
 | `w4-no-sweep-lines` | P10 (a), (b) | `session-state.py` in the world and in this tree | a line begins `SWEEP-RED ISSUES` or `FULL SWEEP` in the world; either is absent here | Task 11 |
-| `w4-backlog-page-unchanged` | risk "cut 3" of spec §4 | the backlog page built over one fixed input by `WAVE4_BASE`'s tree and by this tree | the two differ | Task 3 |
+| `w4-backlog-page-unchanged` | risk "cut 3" of spec §4 | the backlog page built over one fixed input by `WAVE4_PAGE_BASE`'s tree and by this tree | the two differ | Task 3 |
 
 Further suite cases: `explain wave 4 P1: the run step is pinned` (pin W4-2, by `pin_red`); the set
 `W4_NOT_YET_REQUIRED` equals the target ids not in `WAVE4_REQUIRED`; a rule given an observation with no exit code
 answers NOT MET and names it; `wave4_world` writes nothing outside its own folder (the scratch home's listing
-before and after).
+before and after). For `w4-subset-holds`, five hand-built observations that are NOT MET, each for its own reason:
+the subset without wave 3's `page-chrome`; without `suite-stop`; and each of the three files owned by no
+component of the subset.
 
 - [ ] Read `wave3_world`, `w3_child`, `served`, `follow_links` and the fetch of `w3-home-page-unchanged` whole before writing; reuse them, do not copy them.
 - [ ] Write the suite cases; they fail. Build the world builder, then the targets, one commit each group.
-- [ ] `WAVE4_BASE` is the commit `master` is at when this task branches; write it as a literal.
+- [ ] `WAVE4_PAGE_BASE` is the commit of `master` this task's branch last merged in; write it as a literal. It holds
+  cut 1 and not cut 3, which is what the comparison needs. It is not `WAVE4_BASE` (Task 1), which holds no cut.
 - [ ] Add the step of pin W4-2 to job `verify-2` with the required ids; open a DRAFT pull request when `ci-capacity.py --status` allows; read `T`; set the cap.
-- [ ] Entries (estimate 5): one per rule whose inversion a case catches; the places of the mutation table.
+- [ ] Entries (estimate 6): one per rule whose inversion a case catches, the set comparison of `w4-subset-holds`
+  among them; the places of the mutation table.
 - [ ] Footer. **Register:** this task creates the lists.
 - [ ] Commit: `Explain wave 4: the instrument builds the new project and checks the page, the server and the links (backlog #1115)`.
 
@@ -410,22 +483,27 @@ target that is red today is reported MET before its cut; or the builder writes o
 
 | Target | Done item | Observes | NOT MET when | Required from |
 |---|---|---|---|---|
-| `w4-missing-input-R<n>`, thirteen | P4 (a) to (d) | the row's world made by removing or damaging one input; the plain command run with no snapshot, and again after a build and a second thread | the exit code or a word differs; a traceback; an absent script named; "new" without the second thread or with "could NOT run"; "none" with changed bytes; "earlier" without the first thread, without "could NOT run", or with the second | Task 4, but R1 from Task 9 and R7 from Task 8 |
-| `w4-main-page` | P4 (e), the page | a world whose only branch is `main` | the page text holds the word `master` | Task 8 |
+| `w4-missing-input-R<n>`, thirteen | P4 (a) to (d) | the row's world made by removing or damaging one input; the plain command run with no snapshot, and again after a build and a second thread; the page's bytes and time before and after each run | the exit code or a word differs; a traceback; an absent script named; "new" with a page that is not newer than the start, without the second thread where one was added, or with "could NOT run"; "none" with changed bytes, or with a page that was absent before and is there after; "earlier" with a page that is not newer than the start, without the first thread, without "could NOT run", or with the second | Task 4, but R1 from Task 9 and R7 from Task 8 |
+| `w4-main-page` | P4 (e), the page | a world whose only branch is `main`: the plain command, then the page | no page newer than the start; or its text holds the word `master` | Task 8 |
 | `w4-main-state-report` | P4 (e), the report | `session-state.py --add` twice, then `--done` for each: a thread that is in the committed threads file and one that is not | exit not 0; `NOT CHECKED` or `master` printed; no "on NO tracked goal" and `main` for the second; a line beginning `⚠` for the first | Task 8 |
 | `w4-command-shipped` | P7 (a) | the map and `shipping-sets.json` | the file is in no component of the subset, or not in its package's files | Task 10 |
 | `w4-command-text` | P7 (b), (d) | the file's text | a script outside the subset, a port number or a backlog row number; or one of the four kept things is absent | Task 10 |
 | `w4-command-followed` | P7 (c) | `follow_command_file` in the world | the end is not exit 0; the thread's line is not printed; the page is not newer | Task 10 |
-| `w4-conventions` | P9 (a) to (d) | the page's owner, its text, its two fenced examples run in the world, then `--snapshot --print` | not in the subset; an input of the table or `.gitkeep` unnamed; an example absent; the first exits other than 0; the entry or the thread is not shown | Task 12 |
+| `w4-conventions` | P9 (a) to (d) | the page's owner, its text, its two fenced examples run in the world, then `--snapshot --print` | not in the subset; an input of the table or `.gitkeep` unnamed; an example absent; the first exits other than 0; the second is refused; the entry is not shown as declared in the ledger; the thread is not under its goal | Task 12 |
 
 How each part of P4 is made able to fail (coordinator round 4, points CX-3 and CX-4): every run's observation
-carries the page's bytes and modification time before and after, the exit code and the output; "none" compares
-bytes, and is NOT MET if the before-read was not made; "earlier" requires a first build whose exit code 0 is in
-the observation. The earlier snapshot of P4 (d) is made by a successful plain build, then the second thread
-appended, then the row's input removed (spec §5, point 6).
+carries the page's bytes and modification time before and after, the run's start time, the exit code and the
+output; "new" and "earlier" compare the page's time with the start, and are NOT MET if either time is absent;
+"none" compares bytes, is NOT MET if the before-read was not made, and where no page was there before requires
+that none is there after; "earlier" requires a first build whose exit code 0 is in the observation. The earlier
+snapshot of P4 (d) is made by a successful plain build, then the second thread appended, then the row's input
+removed (spec §5, point 6).
 
 Suite cases: for each of (a) to (d), one hand-built observation that is MET and one NOT MET for that letter's
-reason; `W4_ROWS` has thirteen rows whose ids are R1 to R13; the follower run over a stand-in file with a block of
+reason. Then one NOT MET observation for each part of (b), (c) and (d) that the first set leaves out: "new" whose
+page holds the right words and is the old page, unchanged; "new" with no page time in the observation; "earlier"
+whose page holds the right words and is the old page, unchanged; "earlier" with no start time; "none" with no page
+before and a page after. `W4_ROWS` has thirteen rows whose ids are R1 to R13; the follower run over a stand-in file with a block of
 two commands, the first exiting 2 with a command in backticks, runs three commands in order; the follower given an
 exit of 1 ends as a failure.
 
@@ -433,12 +511,14 @@ exit of 1 ends as a failure.
 - [ ] Write the suite cases; they fail. Build the row runner, then the follower, then the targets.
 - [ ] Run each row once by hand in a scratch world, and quote the exit code and the message's first line beside the spec's cell. A cell that differs from the spec today, other than R1's template and R7, is reported, not adjusted.
 - [ ] Grow W4-2's list with the rows that hold today (eleven); read `T`; set the cap.
-- [ ] Entries (estimate 4); the places of the mutation table.
+- [ ] Entries (estimate 5), the comparison of the page's time with the start among them; the places of the
+  mutation table.
 - [ ] Footer. **Register:** the eleven rows.
 - [ ] Commit: `Explain wave 4: every missing input is run twice and compared with the spec's table (backlog #1115)`.
 
 **FAILS IF** a row of the spec's table has no target; or a target passes on an observation that lacks its
-before-read; or `W4_ROWS` differs from the spec's table in a cell; or the follower goes on after an exit that is
+before-read or a time it compares; or "new" or "earlier" is MET on a page the run did not write; or `W4_ROWS`
+differs from the spec's table in a cell; or the follower goes on after an exit that is
 neither 0 nor a 2 that names a command.
 
 ### Task 5: Cut 2, the question box on a first page
@@ -476,7 +556,9 @@ anchor moves); the pin file; the growth log; the instrument's lists (Register).
 - Consumes: `_initial_pending()`, `RECORD_PATH`, `EVERY_ROW`, `PENDING` and `bound_pending` of
   `scripts/backlog_vocab.py`; `fixture_git.not_run` and `is_source_repository`.
 - Produces: `_initial_pending()` returns an empty map when `RECORD_PATH` (`scripts/backlog-status-migration.json`,
-  a file of no component) is absent, and what it returns today when the file is present.
+  a file of no component) is absent, and what it returns today when the file is present, whatever the file holds.
+  The module's docstring and the comment above `RECORD_PATH` say today that an absent record means every row;
+  both are rewritten to the new rule.
 
 Why here and not in the caller: read for this plan, `_initial_pending` has one caller (the module's own
 `PENDING = _initial_pending()`), and the readers of `PENDING` are `gen-backlog-page.py` (`parse`),
@@ -484,13 +566,15 @@ Why here and not in the caller: read for this plan, `_initial_pending` has one c
 here, the backlog page and the goal tree of a new project agree about the row. Fixed in `needs_owner` only, the
 goal tree lists the row while the backlog page shows it as undecided. Measured: three cases change (below), seven
 suites do not. **This also changes a new project's backlog page** (each row shows its own status, no longer the
-`undecided` chip): it is reported under *Points*, and the fallback is the caller-only edit, which was prototyped.
+`undecided` chip). The edit at the root is this plan's own choice, made for that agreement; it is reported as
+point 1 of *Points*.
 
 | Case | Input | Expected | Here | Fails for one reason |
 |---|---|---|---|---|
 | `explain wave 4 cut 3: no record file, no row is pending` | the module loaded beside no record file | `PENDING` is empty | n/a | the absent file still means every row |
 | `explain wave 4 cut 3: a record file decides as before` | a record file naming two rows, then one naming three | exactly those rows, both times | same | the present-file path changed |
-| `explain wave 4 cut 3: our own record file is present` | this repository | the file exists and names at least one row; NOT RUN outside the source repository | holds | our file was moved or emptied, which would silently change our page |
+| `explain wave 4 cut 3: a record with nothing pending, and an empty file, are as today` | a record file that is valid and whose `pending` is empty; then a file of no bytes | an empty map; then `json.JSONDecodeError`, as today | same | the new branch reaches a present file |
+| `explain wave 4 cut 3: our own record file is present` | this repository | the file exists, is read without error, and its `decided` holds at least one row (today `pending` holds 0 rows and `decided` 92); NOT RUN outside the source repository | holds | our file was moved or emptied. Our page would not change today, since nothing is pending; the record of what was decided would be gone with no check red |
 | re-pinned: `the record is found from the script, not the current directory` (both suites) | as today | the absent-file half expects the empty map | — | — |
 | re-pinned: `the vocabulary's own suite passes beside only fixture_git.py` | as today | passes | — | — |
 
@@ -498,12 +582,17 @@ suites do not. **This also changes a new project's backlog page** (each row show
 - [ ] Read wave 2's after-side cases in the instrument, which bind `backlog_vocab.bound_pending(backlog_vocab.EVERY_ROW)` themselves; run the instrument's suite after the edit. If a wave 2 or wave 3 case changes, stop and report.
 - [ ] Write the cases; make the edit; run the nine suites named in *Measured for this plan*; quote each.
 - [ ] `python3 scripts/check-plan-code.py --mutate . --only scripts/backlog_vocab.py` (short); quote its last line.
-- [ ] Entries (estimate 2); the places of the mutation table.
+- [ ] Invert the entry `backlog #471: with no record PENDING is {} instead of EVERY_ROW` of
+  `scripts/mutations/backlog_vocab.json`: after the cut `{}` is the code, so the entry's edit puts `EVERY_ROW` back
+  and its `expect` names `explain wave 4 cut 3: no record file, no row is pending`. It keeps its place.
+- [ ] Entries (estimate 1 new: a present record's `pending` is ignored, caught by `a record file decides as
+  before`); the list goes from 8 to 9; the places of the mutation table.
 - [ ] Footer. **Register:** `w4-page-waiting` moves to `WAVE4_REQUIRED`; `w4-backlog-page-unchanged` stays MET.
 - [ ] Commit: `Backlog words: a project with no migration record reads each row's own status (backlog #1115, cut 3)`.
 
 **FAILS IF** in the world the template's `needs-you` row is not listed as waiting on the owner; or our own backlog
-page differs from the page `WAVE4_BASE` builds; or a suite other than the two named changes.
+page differs from the page `WAVE4_PAGE_BASE` builds; or a suite other than the two named changes; or a present
+record file, empty or not, is read otherwise than today.
 
 ### Task 7: Cut 4, the page names and links only what the project has
 
@@ -526,6 +615,7 @@ needs its page. `7391` is not on the page today and the case holds it there.
 | `explain wave 4 cut 4: the archive link needs its page` | a page root without, then with, `work-lines-archive.html` | no link and no `backlog #389`; then both | present | the link is unconditional |
 | `explain wave 4 cut 4: a goals link needs the goals page` | a page root without, then with, `goals.html` | no `href="/goals`; then four | present | the links are unconditional |
 | `explain wave 4 cut 4: a dropped link is reported` | the "without" renders | the report names each page not linked and the page root | n/a | a link vanishes silently |
+| `explain wave 4 cut 4: a page root that is a link keeps its links` | a page root that is a symbolic link to a tree's `docs/explainers`, which holds `work-lines-archive.html` | the archive link and `backlog #389` are on the page | n/a here; it is the page root of Task 13's clone | `page_exists` looks in another folder than the server reads, or refuses a link |
 | `explain wave 4 cut 4: our page is the same` | a fixture with a runner and both pages, rendered by the code before and after | equal bytes | equal | an edit reached a line it should not |
 
 - [ ] Locate every emitter by symbol (`WORK_LINES_ARCHIVE`, the refresh line, `/goals`) and list them in the pull request; the four `/goals` links were counted on the page, and their emitters were NOT READ for this plan.
@@ -539,38 +629,110 @@ on it answers other than 200; or our own page loses a line.
 
 ### Task 8: Cut 5, the branch is read from the remote
 
-**Files:** `scripts/session-state.py`, `scripts/goal-tree.py` and their lists; the pin file; the growth log; the
-instrument's lists (Register).
+**Files:** `scripts/session-state.py`, `scripts/goal-tree.py`, `scripts/regen-pages.py` and their three lists; the
+pin file (today `regen-pages` 93, at 11.7 s an entry); the growth log; the instrument's lists (Register).
 
 **Interfaces:**
-- Consumes: `MASTER_FETCH_REFSPEC` and `collect` of `goal-tree.py` (`git fetch --quiet origin` with that refspec);
-  `thread_handoff(entry, main, run, gt)` of `session-state.py`, which reads `origin/master:<threads file>` and
-  prints `thread NOT CHECKED` and `on NO tracked goal on origin/master`; the injected `run` both scripts already
-  take for git.
+- Consumes: `collect` of `goal-tree.py` (`git fetch --quiet origin` with two refspecs), which never raises and
+  writes a failed fetch as `errors["merged"]`; `thread_handoff(entry, main, run, gt)` of `session-state.py`, which
+  reads `origin/master:<threads file>` and prints `thread NOT CHECKED` and `on NO tracked goal on origin/master`;
+  the injected `run` both scripts already take for git; `clone_tree` of `regen-pages.py`, which builds the
+  runner's private clone and writes `refs/remotes/origin/master` there.
 - Produces: `default_branch(run, cwd) -> str` in `session-state.py`, the one rule: the local record
   (`git symbolic-ref -q refs/remotes/origin/HEAD`), else the remote's own answer (`git ls-remote --symref origin
-  HEAD`, under the time bound the callers' fetch already has), else a refusal whose message names
-  `git remote set-head origin -a`; `fetch_refspec(branch) -> str` in `goal-tree.py`, replacing the constant; every
-  word shown to a person that says `master` takes the branch's name.
+  HEAD`, under the time bound the callers' fetch already has), else it raises `NoDefaultBranch`, whose message names
+  `git remote set-head origin -a`. It never returns a guess.
+- Produces, in `goal-tree.py`, a function of the branch for each constant that holds `master` today:
+
+  | Today | After | Read by |
+  |---|---|---|
+  | `MASTER_FETCH_REFSPEC` | `fetch_refspec(branch)` | `collect`'s fetch |
+  | `MERGED_LOG_ARGS` | `merged_log_args(branch)` | `read_merged_log` |
+  | `BEHIND_COUNT` | `behind_count(branch)` | the behind line |
+  | `BEHIND_ANCESTOR` | `behind_ancestor(branch)` | the ancestor check |
+  | `ASK_SKIP_REFS` | `ask_skip_refs(branch)` | the asks collection |
+  | the two inline arguments `origin/master^{commit}` and `--no-merged=origin/master` | built from the branch | the asks collection |
+  | `NOT_ON_MASTER`, a word shown to a person | takes the branch's name | the page |
+
+  The branch is read once in `collect` and handed down; no function asks git for it a second time.
+- Produces, in `session-state.py`: `thread_handoff` reads `origin/<branch>:<threads file>` and names the branch in
+  its words. The line that compares a run's `head_branch` with `master` belongs to the nightly sweep's marker,
+  which cut 8 keeps for this repository only; it stays, with that reason beside it.
+- Produces, in `regen-pages.py`: `clone_tree` writes `refs/remotes/origin/HEAD` as a symbolic ref to
+  `refs/remotes/origin/master`, beside the ref it writes today. Without it the clone's record is the branch the
+  source had checked out (*Measured for this plan*). The runner is ours and outside the subset; `master` is a
+  literal there today and stays one.
+
+**How a failed lookup travels.** `collect` catches `NoDefaultBranch` and does not raise. It then runs the fetch
+without the branch's refspec. If that fetch fails, `errors["merged"]` is today's sentence, `git fetch origin exited
+<rc>: …`, and nothing more: this is the project with no remote `origin` (row R5 of spec §2, whose words stay) and
+the project that is offline with no record, and today's fetch fails in both (*Measured for this plan*). If that
+fetch works, `errors["merged"]` is the lookup's sentence with the repair. A record that names a branch the remote
+no longer has is believed; the fetch then fails with `couldn't find remote ref`, and `errors["merged"]` holds
+today's sentence followed by the repair. In every one of these the page of the earlier snapshot is still written,
+as for any other entry of `errors`. `thread_handoff` prints its `thread NOT CHECKED` line with the lookup's
+sentence.
+
+**What the rule does not see**, said in the docstring of `default_branch`: a record that names an older branch
+which the remote still has is believed, and the page is built from that branch until the owner runs
+`git remote set-head origin -a`.
+
+**What the shapes answer** (*Measured for this plan*): the main checkout and a worktree answer from the record;
+CI's depth-1 checkout has no record and the remote answers; the runner's private clone answers `master` once
+`clone_tree` writes the record; with a record, a remote that cannot be reached is not asked.
+
+**The suite's fakes and fixtures.** The suite of `goal-tree.py` answers git through stand-ins that do not know the
+new question. With the lookup added and nothing else changed, 403 of 407 cases run pass, where 1127 pass today
+(review round 1, CL-4). Each stand-in below answers the record with `refs/remotes/origin/master`, and each
+real-git fixture writes the record beside its ref:
+
+| Kind | Names, in the suite of `goal-tree.py` |
+|---|---|
+| stand-ins keyed by argument | the three functions named `fake(answers)`; `_t8_fake_world` and `_t8_main`; the `run_` stand-ins, the one inside `fake_net` among them; `run_br`, `run_ev`, `run_wt` |
+| builders of a world | the four functions named `world`; `_mark_worlds`; `_write_world` |
+| real-git fixtures that write `refs/remotes/origin/master` | five places, and one that deletes the ref |
+| cases that compare a constant | three compare `MERGED_LOG_ARGS`, one `BEHIND_ANCESTOR`: each calls the function with `master` |
+
+The builder finds each by its name, not by a line number, and lists the ones it changed in the pull request.
+**May change:** what a stand-in answers to git, and the ref a fixture writes. **May not change:** any expected
+message, any expected page, any count a case states. A case whose expected words would have to change is reported,
+not edited. The suite of `session-state.py` gets the same treatment for its stand-ins of `run`.
 
 | Case | Input | Expected | Here | Fails for one reason |
 |---|---|---|---|---|
 | `explain wave 4 cut 5: the local record answers` | `run` answering `refs/remotes/origin/main`, then `…/trunk` | `main`, then `trunk`; the remote is not asked | `master` | a literal |
 | `explain wave 4 cut 5: no local record, the remote answers` | the first call exits 1; `ls-remote` prints `ref: refs/heads/main` and a tab and `HEAD` | `main` | n/a | the fallback is absent or parses another line |
-| `explain wave 4 cut 5: neither answers, a refusal names the repair` | both fail | exit 2; the message holds `git remote set-head origin -a`; no traceback | n/a | a guess is returned |
+| `explain wave 4 cut 5: neither answers, a refusal names the repair` | both fail | `default_branch` raises `NoDefaultBranch`; the message holds `git remote set-head origin -a` | n/a | a guess is returned |
+| `explain wave 4 cut 5: a failed lookup is an error of the build, not a traceback` | `collect` over a project whose lookup fails and whose fetch works | `collect` returns; `errors["merged"]` holds the repair; the plain command exits 2 and writes the earlier snapshot's page | n/a | the exception leaves `collect` |
+| `explain wave 4 cut 5: no remote, today's words` | a real repository with no remote `origin` | `errors["merged"]` begins `git fetch origin exited 128`; it does not hold `set-head` | the same words as today | the lookup's sentence replaces row R5's |
+| `explain wave 4 cut 5: a record that names a gone branch` | a real clone whose origin's branch was renamed after the clone | `errors["merged"]` holds `couldn't find remote ref` and `git remote set-head origin -a` | n/a | the stale record ends in words with no repair |
+| `explain wave 4 cut 5: a worktree reads the record of its main checkout` | a real clone and a `git worktree add` of it | the branch is the same in both; the remote is not asked | `master` | the record is looked for under the worktree's own folder |
+| `explain wave 4 cut 5: a checkout made by a fetch alone asks the remote` | `git init`, `git remote add`, a depth-1 fetch of one commit, as CI makes | the record is absent; the answer is the remote's branch | n/a | the fallback needs a ref that such a checkout lacks |
+| `explain wave 4 cut 5: every git argument names the branch` | branch `main`, then `trunk` | `merged_log_args`, `behind_count`, `behind_ancestor`, `ask_skip_refs` and the two asks arguments name it; none holds `master` | today's arguments, whole | one reader still holds the literal |
+| `explain wave 4 cut 5: the private clone's record names master` (suite of `regen-pages.py`) | a source repository that has another branch checked out; `clone_tree` | `git symbolic-ref refs/remotes/origin/HEAD` in the clone answers `refs/remotes/origin/master` | our runner builds from `master` whatever the main checkout has checked out | the record is the source's branch |
 | `explain wave 4 cut 5: the fetch asks for that branch` | branch `main`, then `master` | the refspec names it on both sides | today's refspec, whole | the constant is still read |
 | `explain wave 4 cut 5: the state report names the branch` | `thread_handoff` over a `main` project: thread committed; thread not committed | no line beginning `⚠`; then `on NO tracked goal` and `main`, no `master`, no `NOT CHECKED` | today's words with `master` | a message keeps the literal |
 | `explain wave 4 cut 5: on master every message is byte for byte` | the suite's existing fixtures | unchanged | unchanged | the edit changed our words |
 
 - [ ] Enumerate first: every line above each suite that holds `master` (spec [F19] counts 89 and 18, of which 37 and 6 hold `origin/master`), each marked git argument, word shown, or comment, in a table in the pull request. A line left as `master` carries a reason.
-- [ ] Write the cases; make the edit in `session-state.py` first, then `goal-tree.py`; run both suites.
+- [ ] Teach the stand-ins and fixtures of both suites the record first, with no other edit; run both suites; every
+  case passes with its expected words untouched (1127, plus what has merged since, and 197).
+- [ ] Write the cases; make the edit in `session-state.py` first, then `goal-tree.py`, then `clone_tree`; run the
+  three suites.
 - [ ] Run the world on `main` by hand in a scratch folder; quote the exit code and `grep -c master` of the page.
-- [ ] Entries (estimate 6 and 3); the places of the mutation table.
+  Run `python3 scripts/regen-pages.py --page goal-tree` by hand under a scratch home, from a checkout that has
+  another branch checked out; quote the branch the clone's record names.
+- [ ] Entries (estimate 9, 4 and 1). In `goal-tree.json`: one for each of the five functions; the failed lookup
+  kept inside `collect`; today's words where there is no remote; the repair after a stale record; the shown word.
+  In `session-state.json`: the record's parse; the remote's parse; the refusal in place of a guess; the branch in
+  `thread_handoff`. In `regen-pages.json`: the record `clone_tree` writes. Then the places of the mutation table.
 - [ ] Footer. **Register:** `w4-missing-input-R7`, `w4-main-page`, `w4-main-state-report`.
 - [ ] Commit: `Goal tree and state report: the project's branch is read from the remote, not assumed to be master (backlog #1115, cut 5)`.
 
 **FAILS IF** a world on `main` gets no page, or a page or state report that says `master`; or a project whose
-branch cannot be read gets a guess; or one of our own messages changes.
+branch cannot be read gets a guess or a traceback; or a project with no remote gets other words than today's; or
+the runner's clone names another branch than `master`; or one of our own messages, or one expected message of
+either suite, changes.
 
 ### Task 9: Cut 6, the threads template, and a refusal that names it
 
@@ -631,7 +793,7 @@ copied as written does not give a tree.
 | `w4-command-followed` (CI) | the world | MET | the block does not end with exit 0 there |
 | by hand, in a scratch clone with a scratch home and a stand-in `gh` | the same file | the first command exits 2 and names the runner; the follower's end is exit 0 | the text works only in a new project |
 
-- [ ] Write the text; show the owner's quoted words and the two unobserved things (the note on the first line of `--print`, the reply's format) are still in it, by `diff` against today's file in the pull request.
+- [ ] Write the text. Cut 7 of the spec drops the owner's quoted words with the port and the row numbers. Show by `diff` against today's file in the pull request that the quotation is gone, and that the two kept things no target observes (the note on the first line of `--print`, the reply's format) are still there.
 - [ ] Add the file to component `goal-tree` in both maps; run the closure command. Whether closure reads a command file for script names was NOT PROBED: if it reports a gap, the gap is the finding, and it is reported.
 - [ ] Footer. **Register:** the three `w4-command-*` targets.
 - [ ] Commit: `Goal tree command: one text that works here and in a new project, and it ships (backlog #1115, cut 7)`.
@@ -679,9 +841,9 @@ exit 0 and a page; or following it in a clone of this repository does not.
 | Check | Input | Expected | Fails for one reason |
 |---|---|---|---|
 | `w4-conventions` (CI) | the page, the world | MET | an input unnamed, an example absent, or an example that does not run as written |
-| by hand in a scratch world | the two examples, as written | the first exits 0; `--snapshot --print` shows the entry and the thread | the example was written, not run |
+| by hand in a scratch world | the two examples, as written | the first exits 0; the second is accepted; `--snapshot --print` shows the entry as the ledger declares it and the thread under its goal | the example was written, not run |
 
-- [ ] Write the page after Tasks 8, 9 and 11 have merged, so each sentence states what the code does; run both examples in a scratch world and paste the output in the pull request.
+- [ ] Write the page after Tasks 8, 9, 10 and 11 have merged, so each sentence states what the code does and the last of the three files of P1 (a) is in the map before `w4-subset-holds` is required; run both examples in a scratch world and paste the output in the pull request.
 - [ ] Add the file to component `goal-tree` in both maps; run the closure command.
 - [ ] Footer. **Register:** `w4-conventions`, `w4-subset-holds`.
 - [ ] Commit: `Goal tree: one page says what a project must have and how the ledger and threads file are written (backlog #1115)`.
@@ -695,50 +857,91 @@ rule; or either example fails as written.
 
 **Interfaces:**
 - Consumes: every target of Tasks 3 and 4; `follow_command_file`; `w3-mutations-grew` and `WAVE3_CUTS` as the
-  pattern; `WAVE4_BASE`; the refusal of the plain command here.
-- Produces: `wave4_clone(ctx)`: `git clone` of the tree under test into the run's folder, run with an environment
-  built from nothing (a scratch `HOME`, a scratch `TMPDIR`, the stand-in `gh` first on `PATH`, no
-  `EXPLAINER_SERVE_ROOT`, no token), so the three places [F28] names (the home folder, the temp folder, the
-  clone's own `.claude/`) are all inside the run's folder; `WAVE4_CUTS`; the targets below; `W4_NOT_YET_REQUIRED`
-  empty.
+  pattern; `WAVE4_BASE` (the literal Task 1 wrote); the refusal of the plain command here; `clone_tree` of
+  `regen-pages.py` as Task 8 leaves it.
+- Produces: `wave4_clone(ctx)`, built in three steps inside the run's folder. First a bare repository that holds
+  one branch, `refs/heads/master`, at the commit under test (`git rev-parse HEAD` of the tree), with its `HEAD`
+  naming that branch. Then `git clone` of that bare repository: the clone's origin has `master` whatever branch
+  the tree under test has checked out, which is what the runner fetches. Then `<scratch home>/explainers` made as a
+  symbolic link to the clone's own `docs/explainers`: the runner writes to the home's page root, and our archive
+  link is written only where `work-lines-archive.html` is in that root (cut 4), a tracked file of ours. The clone
+  is run with an environment built from nothing (a scratch `HOME`, a scratch `TMPDIR`, the stand-in `gh` first on
+  `PATH`, no `EXPLAINER_SERVE_ROOT`, no token), so the three places [F28] names (the home folder, the temp folder,
+  the clone's own `.claude/`) are all inside the run's folder.
+- Produces: every observation of the clone carries the commit it was built from, and the instrument prints it.
+  Files that are not committed are not in the clone and are not tested; the instrument says so in the same line.
+- Produces: `WAVE4_CUTS`, written whole here: cut 1 `goal-tree.py`, `explainer-serve.py`, `regen-pages.py`; cut 2
+  `goal-tree.py`; cut 3 `backlog_vocab.py`; cut 4 `goal-tree.py`; cut 5 `goal-tree.py`, `session-state.py`,
+  `regen-pages.py`; cut 6 `goal-tree.py`; cut 8 `session-state.py`. Cut 7 edits no script. Cut 3 writes two cases
+  in `backlog_status.py` and no rule there (point 7 of *Points*). Also the targets below, and
+  `W4_NOT_YET_REQUIRED` empty.
 
 | Target | Done item | Observes | NOT MET when |
 |---|---|---|---|
 | `w4-suites-here` | P8 (a) | the suites of `goal-tree.py` (at least 1127 cases) and of every other script a cut edited | one exits other than 0, or the count is lower |
-| `w4-clone-runner` | P8 (b) | in the clone: the command the plain refusal names | exit not 0; no newer `goal-tree.html`; our archive link or refresh line absent |
-| `w4-clone-command` | P8 (c) | in the clone: `follow_command_file`; the file's bytes beside the world's copy | the end is not exit 0; no tree; no newer page under the scratch home; the bytes differ |
-| `w4-mutations-grew` | P8 (d) | each list against `WAVE4_BASE`, by the case-name prefix of each cut | a script a cut edits has no entry for that cut; the pin file disagrees with a list |
+| `w4-clone-runner` | P8 (b) | in the clone: the plain command, then the command its refusal names; the commit the clone was built from | the plain command names no command; the named command exits other than 0; no `goal-tree.html` newer than the start; our archive link or the refresh line absent; no commit in the observation, or another than the one under test |
+| `w4-clone-command` | P8 (c) | in the clone: `follow_command_file`; the file's bytes beside the world's copy | the end is not exit 0; the tree is not printed; no page under the scratch home newer than the start; the bytes differ |
+| `w4-mutations-grew` | P8 (d), the lists and the pin file | each list at this tree and at `WAVE4_BASE`; an entry counts for a cut when it is absent at the base and its `expect` begins `explain wave 4 cut <n>:` | a pair of `WAVE4_CUTS` has no such entry; the pin file disagrees with a list |
+
+The rest of P8 (d), CI's mutation sweep and `check-sweep-growth.py` on each pull request, is not a target: the
+instrument cannot read CI from inside CI's own run. Task 14 writes those runs in the record, as wave 3 did.
 
 Suite cases: the clone's environment holds no variable of the caller's but those named; a listing of the real
 home is not read at all (the builder is given the folder, and a case fails if it is outside the run's folder);
-`W4_NOT_YET_REQUIRED` is empty; W4-2's list equals `WAVE4_TARGETS`.
+`W4_NOT_YET_REQUIRED` is empty; W4-2's list equals `WAVE4_TARGETS`. For the clone: a hand-built observation whose
+page lacks the archive link is NOT MET, and it is what a clone without the link of its page root gives; a tree
+with an uncommitted edit gives a clone without that edit, and the observation names the commit; a tree that has
+another branch checked out gives a clone whose origin still has `master`. For the lists: at `WAVE4_BASE` no entry's
+`expect` begins `explain wave 4 cut`; an entry that is new and has another prefix counts for no cut.
 
-- [ ] Write the cases; build the clone, then the targets. Where the page root of the clone is (the scratch home, since the server's default root is under the home folder) is read from `--print-out` in the clone, not written as a literal.
+- [ ] Write the cases; build the clone, then the targets. The page root of the clone is read from `--print-out` in the clone, not written as a literal, and a case holds that it is the link.
 - [ ] Grow W4-2's list to every target; read `T`; set the cap.
-- [ ] Entries (estimate 2); the places of the mutation table.
+- [ ] Entries (estimate 3): the archive link in the rule of `w4-clone-runner`; the commit in the observation; the
+  prefix in `w4-mutations-grew`. Then the places of the mutation table.
 - [ ] Footer. **Register:** the four targets; the not-yet list is deleted with its case.
 - [ ] Commit: `Explain wave 4: a clone of this repository builds the same page as before, and every case is required (backlog #1115)`.
 
 **FAILS IF** a target of wave 4 is not in W4-2's list; or a run of the clone writes outside the run's folder; or
-P8 (c)'s two files differ.
+the clone holds another commit than the one under test; or `w4-clone-runner` is MET on a page without our archive
+link; or P8 (c)'s two files differ.
 
 ### Task 14: The acceptance run and its record (part J, last)
 
-**Files:** `scripts/check-explain-waves.py` (`accept_wave4`, after `accept_wave3`); the acceptance record under
-`docs/reviews/`; `docs/marketplace/spend-log.md`; `docs/roadmap-to-launch.md` and `docs/backlog.md` row 1115 (the
-tick rides in this pull request).
+**Files:** `scripts/check-explain-waves.py` (`accept_wave4`, after `accept_wave3`) and its list; the acceptance
+record `docs/marketplace/wave-4-acceptance.md`, beside wave 3's; `docs/marketplace/spend-log.md`;
+`docs/roadmap-to-launch.md` and `docs/backlog.md` row 1115 (the tick rides in this pull request); the pin file;
+the growth log.
 
 **Interfaces:**
-- Consumes: `accept_wave3` as the pattern; every target of wave 4; CI's run of pin W4-2 on this task's pull request.
-- Produces: `accept_wave4`; one record naming the commit, the CI run, each target with MET or NOT MET, and the
-  hours spent beside 15.0 and 25 to 32.
+- Consumes: `accept_wave3` as the pattern; every target of wave 4; CI's run of pin W4-2 on this task's pull
+  request; the section `The mutation sweep (C3 (f))` of `docs/marketplace/wave-3-acceptance.md` as the pattern
+  for CI's runs. There a person wrote the run's id, its pull request, its conclusion, its commit, that the
+  commit's tree is the merged one, and each list's length at the base and at the merge; `accept_wave3` does not
+  read CI.
+- Produces: one record naming the commit, the CI run of W4-2, and each target with MET or NOT MET. For P8 (d) it
+  holds one line for each pull request of Tasks 1 to 14 that added an entry: the pull request, the id and the
+  conclusion of its mutation sweep run, the id and the conclusion of the run that holds the step of
+  `check-sweep-growth.py`, and the commit both ran on. It holds each list's length at `WAVE4_BASE` and at the
+  merge. It holds the hours spent beside the spec's 15.0 and 25 to 32 and this plan's 18.15 and 30 to 38.
+- Produces: `accept_wave4`, which refuses a record with a target NOT MET, a record that names no run of W4-2, and
+  a record in which a pull request that added an entry has no line, a line without a run id, or a conclusion other
+  than `success`. It reads the record; it does not ask CI. A person copies each id from CI's own page of the run.
 
-- [ ] Write `accept_wave4` with one suite case: a record with one target NOT MET is refused.
+| Case (in the instrument's suite) | Input | Expected | Fails for one reason |
+|---|---|---|---|
+| `explain wave 4 P8: a record with a target NOT MET is refused` | a record, one target NOT MET | refused; the target is named | a NOT MET is counted |
+| `explain wave 4 P8: a record without CI's runs is refused` | a whole record; then one pull request's line removed; then a run id removed; then a conclusion `failure` | accepted; then refused three times, each naming the pull request | P8 (d)'s CI half is taken on trust |
+
+- [ ] Write `accept_wave4` with the two suite cases.
 - [ ] Open the pull request; when CI's W4-2 step is green, write the record from that run's output, not from memory.
-- [ ] Sum the spend log's section; state the ratio beside × 1.67 and × 2.11.
+- [ ] For each earlier pull request, read its two runs on CI's page and write its line. A run that cannot be found is written as NOT FOUND, and the record is then refused: that is reported, not worked around.
+- [ ] Sum the spend log's section; state the ratio beside × 1.67 and × 2.11, and the sum beside 18.15.
+- [ ] Entries (estimate 1): the refusal of a record without a run; the places of the mutation table.
 - [ ] Commit: `Explain wave 4 is accepted: the goal tree builds in a new project with one command (backlog #1115)`.
 
-**FAILS IF** the record names a target that CI's run did not report MET; or it names no run.
+**FAILS IF** the record names a target that CI's run did not report MET; or it names no run of W4-2; or a pull
+request that added an entry has no mutation sweep run and no `check-sweep-growth.py` run written with the
+conclusion `success`.
 
 ## Every done item, and what shows it
 
@@ -749,7 +952,7 @@ case of the named script. Every target is required by the end of Task 13.
 |---|---|---|
 | P1 (a) the subset holds wave 3, `goal-tree` and the owners of the three files | 1, then 9, 10, 12 | target `w4-subset-holds`; case `explain wave 4 P1: the subset holds wave 3 and the ten` |
 | P1 (b) closure exits 0 with `0 gaps` | 1 | pin W4-1; target `w4-closure` |
-| P1 (c) both CI steps, every case required | 1, 3, 13 | cases `explain wave 4 P1: the closure step is pinned` and `… the run step is pinned`; Task 13's case that W4-2's list equals `WAVE4_TARGETS` |
+| P1 (c) both CI steps, every case required | 1, 3, 13 | cases `explain wave 4 P1: the closure step is pinned` and `… the run step is pinned`; Task 13's case that W4-2's list equals `WAVE4_TARGETS`. These are suite cases, not targets: the instrument's suite is a step of CI, so CI shows them |
 | P2 (a), (b), (c) | 2 | target `w4-plain-builds`; case `explain wave 4 cut 1: no runner, the plain command builds` |
 | P2 (d) here the plain command refuses and names the runner | 2 (kept) | target `w4-here-refuses`; case `explain wave 4 cut 1: a runner, the plain command refuses` |
 | P2 (e) `--print-out` | 2 | target `w4-print-out`; case `explain wave 4 cut 1: --print-out prints the home and writes nothing` |
@@ -757,7 +960,7 @@ case of the named script. Every target is required by the end of Task 13.
 | P3 (c) | 6 | target `w4-page-waiting`; case `explain wave 4 cut 3: no record file, no row is pending` |
 | P3 (d) | 7 | target `w4-page-words`; the three "needs" cases of cut 4 |
 | P3 (e) | 7 | target `w4-page-links` |
-| P4 (a) to (d), rows R1 to R13, each run twice | 4; R1 by 9; R7 by 8 | targets `w4-missing-input-R1` to `-R13`; Task 4's MET and NOT MET cases for each letter |
+| P4 (a) to (d), rows R1 to R13, each run twice | 4; R1 by 9; R7 by 8 | targets `w4-missing-input-R1` to `-R13`; Task 4's MET and NOT MET cases for each letter, and for each part of (c): a page newer than the start, the second thread, and no page where none was |
 | P4 (e) the page on `main` | 8 | target `w4-main-page` |
 | P4 (e) the state report on `main` | 8 | target `w4-main-state-report`; case `explain wave 4 cut 5: the state report names the branch` |
 | P5 (a), (c) | holds once Task 2 writes the page into the page root | target `w4-served` |
@@ -767,9 +970,10 @@ case of the named script. Every target is required by the end of Task 13.
 | P7 (b), (d) | 10 | target `w4-command-text` |
 | P7 (c) | 10 | target `w4-command-followed` |
 | P8 (a) | every cut | target `w4-suites-here` |
-| P8 (b) | 2 (kept), 7 (kept) | target `w4-clone-runner` |
+| P8 (b) | 2 (kept), 7 (kept), 8 (the clone's record), 13 (the clone's page root) | target `w4-clone-runner`, which reads a clone of the commit under test whose page root holds our archive page |
 | P8 (c) | 10 | target `w4-clone-command` |
-| P8 (d) | every cut | target `w4-mutations-grew`; CI's mutation sweep and `check-sweep-growth.py` on each pull request |
+| P8 (d) the lists and the pin file | every cut | target `w4-mutations-grew` |
+| P8 (d) CI's mutation sweep and `check-sweep-growth.py` on each pull request | every cut | the acceptance record's line for each pull request, which `accept_wave4` refuses without a run id and `success` (Task 14) |
 | P9 (a) to (d) | 12 | target `w4-conventions` |
 | P10 (a), (b) | 11 | target `w4-no-sweep-lines`; the three cases of cut 8 |
 | spec §4, "cut 3 … the plan adds a case" | 6 | target `w4-backlog-page-unchanged`; case `explain wave 4 cut 3: our own record file is present` |
@@ -788,25 +992,26 @@ P3 (d), (e); cut 5 → R7 and P4 (e); cut 6 → P1 (a) and R1; cut 7 → P7 (b),
 | 4. `check-ask-store.py` run plain | left as it is. It is not on the path that builds the page; in the world it exits 1 and names our frozen record. The conventions page says so, and a backlog row is to be filed by the coordinator (this plan edits no row) | MEASURED: the run |
 | 5. A correct answers file | the page shows the question and the answer in one `<details class="qa` under the goal the key names; exit 0 | MEASURED |
 | 6. The earlier snapshot of P4 (d) | a successful plain build in the world, then a second thread appended, then the row's input removed | INFERRED: `--page` with no snapshot refuses with `holds no complete snapshot` (measured), and a live build writes one; the three steps in order were NOT RUN |
-| 7. How the state report knows the nightly run exists | a file under `.github/workflows/` of the main checkout holds `MARKER_NAME`; a project that copies the workflow gets the lines, one that does not gets neither, and no setting is added | MEASURED here (18 lines hold the two names); the world has no workflows folder |
-| 8. The clone of P8 | `git clone` into the run's folder, an environment built from nothing with a scratch `HOME` and `TMPDIR`; a case fails if the builder is given a folder outside the run's own | NOT RUN; [F28] is the spec's measurement of what the runner writes |
-| 9. The branch, when the remote's default is not recorded locally | the local record first; else `git ls-remote --symref origin HEAD`; else a refusal naming `git remote set-head origin -a` | MEASURED on git 2.49.0, both paths |
+| 7. How the state report knows the nightly run exists | a file under `.github/workflows/` of the main checkout holds `MARKER_NAME`; a project that copies the workflow gets the lines, one that does not gets neither, and no setting is added | MEASURED here (18 lines of `ci.yml` hold the two names, 7 and 11); the world has no workflows folder |
+| 8. The clone of P8 | a bare repository with `master` at the commit under test, a `git clone` of it into the run's folder, the scratch home's page root a link to the clone's own pages, an environment built from nothing; a case fails if the builder is given a folder outside the run's own | NOT RUN as a whole; the branch a clone records was MEASURED (*Measured for this plan*); [F28] is the spec's measurement of what the runner writes |
+| 9. The branch, when the remote's default is not recorded locally | the local record first; else `git ls-remote --symref origin HEAD`; else a refusal naming `git remote set-head origin -a`, kept inside `collect` as an error of the build; with no remote, today's words | MEASURED on git 2.49.0: eight shapes, each a row of *Measured for this plan* |
 
 ## Points that would change the spec, and points reported
 
 None of these was chosen where it would change the spec. Each is for the coordinator or the owner.
 
-1. **Cut 3 at its root changes a new project's backlog page too.** With no migration record, each row of a new
-   project's backlog shows its own status; today each shows the `undecided` chip. The spec's cut 3 speaks of the
-   goal tree only, and wave 2 accepted the backlog page of a new project as it is. This plan builds the root fix
-   because the two pages then agree, and because wave 2's own cases bind the old map themselves (READ, NOT RUN
-   against the edit beyond the instrument's suite, 435 of 435). If the owner wants a new project's backlog page
-   left exactly as wave 2 accepted it, Task 6 becomes the caller-only edit in `needs_owner`, at the same price.
+1. **Cut 3 at its root is this plan's own choice, and it changes a new project's backlog page too.** With no
+   migration record, each row of a new project's backlog shows its own status; today each shows the `undecided`
+   chip. The spec's cut 3 speaks of the goal tree only, and wave 2 accepted the backlog page of a new project as
+   it is. This plan builds the root fix because the two pages then agree, and because wave 2's own cases bind the
+   old map themselves (READ, NOT RUN against the edit beyond the instrument's suite, 435 of 435). The edit also
+   inverts one existing entry and rewrites two comments (Task 6). If the owner wants a new project's backlog page
+   left exactly as wave 2 accepted it, Task 6 becomes the caller-only edit in `needs_owner`.
 2. **Part J's hours are the spec's own open figure.** Spec §2 says the 3.75 hours were not argued again after P4
    grew. This plan does not re-argue them; it names Task 4 as the task that will show it.
 3. **The nightly sweep has 5 s to spare, and the two readings disagree.** The coordinator's working rule for branch
    `agenda-lows-1229` is "no net new mutations". The partition run in memory for this plan says the limit is the
-   worst shard, which holds another script's entries, and that this plan's 44 entries leave it where it is. That is
+   worst shard, which holds another script's entries, and that this plan's 50 entries leave it where it is. That is
    INFERRED from a simulation. Each task therefore runs `sweep-costs.py --fit` on its own merged tree and stops if
    it does not fit; what to do then (raise the limit, retire entries, re-price) is not this plan's choice.
 4. **P1 (a) cannot be true at the end of part A.** Two of the three files it names do not exist until Tasks 9 and
@@ -814,10 +1019,18 @@ None of these was chosen where it would change the spec. Each is for the coordin
    files join as they become shippable. No done item changes; the order inside part A does.
 5. **The spec's staging says cuts 2 to 8 are built one at a time.** This plan keeps one merge at a time and offers
    side-by-side building where two tasks edit no common script. The coordinator may ignore the offer.
+6. **This plan's hours pass the spec's.** The spec argues 15.0 hours and prices 25 to 32. Review round 1 showed
+   work the spec did not count: 3.15 hours, 2.00 of them in Task 8 (*Prices*). The plan argues 18.15 and prices 30
+   to 38. The spec's two figures are not edited; whether the spec is amended is the owner's.
+7. **P8 (d) is read by its purpose for one script.** P8 (d) asks for an entry in the list of every script a cut
+   edits. Cut 3 writes two suite cases in `backlog_status.py` and changes no rule there, so there is nothing an
+   entry could mutate. `WAVE4_CUTS` names `backlog_vocab.py` alone for cut 3. If the spec's sentence is to be
+   held to the letter, Task 6 needs an entry in a list whose script it does not change.
 
 ## Human steps
 
-None before Task 14. In Task 14 a person reads the acceptance record. P3 (e), P5 and the links are observed by a
+None before Task 14. In Task 14 a person copies each pull request's two run ids from CI's pages into the
+acceptance record, and reads the record. P3 (e), P5 and the links are observed by a
 trial server on its own port, never port 7391; a real browser is not claimed (spec, *Not claimed*).
 
 ## Before every push
@@ -840,7 +1053,8 @@ plan's commands. Reviewers are asked to REFUTE:
 3. Each cell of `W4_ROWS` as Task 4 will write it is the spec's cell.
 4. In this repository, after every cut, no command but the plain build's destination prints or writes differently.
 5. Two tasks named as buildable side by side edit no common script.
-6. The prices sum to 15.0 argued hours and no task is unpriced.
+6. The prices sum to 18.15 argued hours, 15.0 of them the spec's, and no task is unpriced; the entries sum to 50
+   and their seconds to 942, in every place that states them.
 7. No task adds a mutation target, a second NOT RUN mechanism, a script, or a second rule for the page root, the
    runner, a page's existence or the default branch.
 
@@ -850,7 +1064,10 @@ plan's commands. Reviewers are asked to REFUTE:
 |---|---|---|---|
 | Where the three new shipped files join the map | component `goal-tree`, each in the task that makes it shippable | the two templates already belong to their generators' components; a file that names absent scripts must not ship before cut 7 | structural |
 | How "no runner" is known (cut 1) | `register_pages` of `explainer-serve.py` returns None | it is the rule the server's own 400 answer already uses | structural |
-| The home of cut 3 | `_initial_pending` | point 3 above; reported as point 1 of the section before | structural |
+| The home of cut 3 | `_initial_pending` | point 3 above; the plan's own choice, reported as point 1 of the section before | structural |
+| How a failed branch lookup is shown (cut 5) | an entry of `errors` inside `collect`; with no remote, today's words | row R5 of the spec keeps its words; every other failure of `collect` travels this way | structural |
+| The clone's source and page root (P8) | a bare repository at the commit under test; the home's page root a link to the clone's pages | the runner fetches `master` from its origin, and our archive link needs our archive page in the root | structural |
+| Where CI's runs of P8 (d) are shown | the acceptance record, read by `accept_wave4` | wave 3 did the same by hand; the instrument cannot read CI from inside CI's run | structural |
 | The question box's source on a first page (cut 2) | the shipped seed page | it is already installed with the package and already named by the script's own advice | structural |
 | What decides a link (cut 4) | the page's file is in the page root at build time | the features page decides its own links this way and reports the same words | structural |
 | Where the branch rule lives (cut 5) | `session-state.py`, read by `goal-tree.py` | `goal-tree.py` already imports that script; the other direction would be a new import | structural |
@@ -869,6 +1086,13 @@ both prototypes of cut 3 with nine suites over the first; the two ways of readin
 page's four links after the goal tree; a correct answers file; `check-ask-store.py` plain; `session-state.py` in
 the world; `sweep-costs.py --fit`, and the partition in memory over edited counts.
 
+**Run for review round 1** (2026-12-29, real git 2.49.0 in a scratch folder, no network; the folder is deleted):
+the eight shapes of the branch lookup, each a row of *Measured for this plan* with its command; the partition in
+memory again, over the 50 entries. **Read for round 1:** every place the two reviews name, among them `collect`
+and its fetch, the constants of `goal-tree.py` that hold `master`, `clone_tree`, `served_root`, the guard of the
+plain command, the record file of cut 3 and its entry, and wave 3's acceptance record. The suite run of review
+finding CL-4 (403 of 407) was not repeated.
+
 **Read, not run:** the diff of branch `agenda-lows-1229` against `origin/master` (names of the functions it
 edits); `register_pages`, `SERVED_ROOT_PAGES`, `default_out` of the features page, `thread_handoff`, `render`,
 `_initial_pending` and its readers; wave 2's after-side cases in the instrument; the wave 3 plan; the four
@@ -882,6 +1106,8 @@ coordinator rulings on the spec.
 | any `--mutate` | the same | CI's sweep; Task 6 runs the one short list |
 | a trial server: P3 (e), P5 (a), (c), every answer of 200 or 404 | not needed to choose; [F15] and [F24] are the spec's measurements | Task 3's targets |
 | the clone of P8 (b), (c), and the runner | a clone that runs the runner writes three places; left to a builder with the isolation of Task 13 | Task 13 |
+| the runner over a clone whose page root is a link | the same | Task 7's link case, then Task 13 |
+| the two suites with their stand-ins taught the record | it is Task 8's first step | Task 8 |
 | the suite of `regen-pages.py` | not run for the spec either (its table says READ, NOT RUN) | Task 2 |
 | the emitters of the four `/goals` links | counted on the page, not located in the code | Task 7's first step |
 | the row runner over R1 to R13 | [F6] to [F32] are the spec's measurements; R1's refusal and R7 were re-run here | Task 4's third step |
@@ -894,14 +1120,17 @@ coordinator rulings on the spec.
 
 - **Coverage.** Every lettered observation of P1 to P10 has a row in *Every done item*; the spec's cut table and
   its "the plan adds a case" each have one.
-- **Names.** `default_out`, `runner_registered`, `page_exists`, `default_branch`, `fetch_refspec`,
-  `has_nightly_sweep`, `wave4_world`, `w4_child`, `W4_ROWS`, `follow_command_file`, `wave4_clone`, `accept_wave4`
+- **Names.** `default_out`, `runner_registered`, `page_exists`, `default_branch`, `NoDefaultBranch`,
+  `fetch_refspec`, `merged_log_args`, `behind_count`, `behind_ancestor`, `ask_skip_refs`, `has_nightly_sweep`,
+  `wave4_world`, `w4_child`, `W4_ROWS`, `WAVE4_PAGE_BASE`, `follow_command_file`, `wave4_clone`, `accept_wave4`
   are this plan's names. Searched in `scripts/*.py`: `default_out` exists in the page generators (not in
   `goal-tree.py`, where this plan adds it in the same shape); `default_branch` exists only as a parameter name in
   `scripts/push-command.py`; the others are free. `scripts/check-ci-watched.py` reads `refs/remotes/origin/HEAD`
   inline with a fallback to `origin/master`; it is outside the subset and Task 8 does not touch it (a second copy
   of the rule, reported, not folded here).
-- **Estimates.** The entry counts are estimates and are marked so; the hours are the spec's, and the split of part
-  J and part L is this plan's.
-- **Weakest places:** Task 4's price; cut 3's side effect (point 1); the sweep's 5 s (point 3); cut 4's emitters
-  not yet located.
+- **Estimates.** The entry counts are estimates and are marked so. Each task's estimate is the number in *Prices*
+  and in the mutation table: 50 in all, 942 s. Of the hours, 15.0 are the spec's and 3.15 are this plan's
+  (point 6); the split of part J and part L is this plan's.
+- **Weakest places:** Task 8's price, whose size rests on one suite run that was not repeated; Task 4's price;
+  cut 3's side effect (point 1); the sweep's 5 s (point 3); cut 4's emitters not yet located; the clone of Task
+  13, no part of which was run but the branch it records.
