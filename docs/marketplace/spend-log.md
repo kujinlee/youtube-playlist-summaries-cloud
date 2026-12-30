@@ -551,6 +551,9 @@ Times are read from the harness records, not typed live. Row is the plan's prici
 
 Coordinating session: `a2fd8c88-9b51-48f3-a7c3-f3cb8fc73c0c`.
 
+⚠ The Mac was asleep from 09:33 to 10:58 on 2026-12-30 (`pmset -g log`), except for one minute. The measured minutes of a run that
+spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85 minutes in which nothing ran.
+
 | Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
 |---|---|---|---|---|---|---|
 | Task 1 build | 1 | build | `abuild-w4-t1-568113b2d88bd9f8` | 2026-12-30 02:18 | 2026-12-30 02:40 | task 1 |
@@ -563,3 +566,10 @@ Coordinating session: `a2fd8c88-9b51-48f3-a7c3-f3cb8fc73c0c`.
 | Task 2 r1 review, Claude | 2 | review | `arev-w4-t2-r1-0f68ae6673ee9a8b` | 2026-12-30 04:10 | 2026-12-30 04:37 | task 2 |
 | Task 2 r1 fold | 2 | fold | `afold-w4-t2-r1-ee4f15998cf0a08b` | 2026-12-30 04:38 | 2026-12-30 04:59 | task 2 |
 | Task 2 r2 review, Codex | 2 | review | `explain-w4-task2-r2-codex` | 2026-12-30 05:00 | 2026-12-30 05:02 | task 2 |
+| Task 3 behaviours review, Codex | 3 | review | `explain-w4-task3-behaviours-r1-codex` | 2026-12-30 05:26 | 2026-12-30 05:32 | task 3 |
+| Task 3 build | 3 | build | `abuild-w4-t3-0920367550abb7c6` | 2026-12-30 08:17 | 2026-12-30 11:21 | task 3 |
+| Task 3 r1 review, Claude | 3 | review | `arev-w4-t3-r1-c80cb3bbaba76347` | 2026-12-30 11:29 | 2026-12-30 11:49 | task 3 |
+| Task 3 r1 review, Codex | 3 | review | `explain-w4-task3-r1-codex` | 2026-12-30 11:29 | 2026-12-30 11:32 | task 3 |
+| Task 3 r1 fold | 3 | fold | `afold-w4-t3-r1-c91cbd4e6d475bb6` | 2026-12-30 11:53 | 2026-12-30 12:25 | task 3 |
+| Task 3 r2 review, Codex | 3 | review | `explain-w4-task3-r2-codex` | 2026-12-30 12:28 | 2026-12-30 12:33 | task 3 |
+| Task 3 r3 review, Codex | 3 | review | `explain-w4-task3-r3-codex` | 2026-12-30 12:48 | 2026-12-30 12:54 | task 3 |
