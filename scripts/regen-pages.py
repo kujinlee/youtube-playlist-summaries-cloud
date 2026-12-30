@@ -2247,29 +2247,42 @@ def _self_test_cases() -> int:
          [own_root_run("docs/explainers"), own_root_run("docs/explainers", probe_rc=1),
           own_root_run("docs/explaners")[1], own_root_run("docs/explainers", script="gen-goals-page.py")[1]],
          [(0, ["docs/explainers", "docs/explainers/backlog-table.html"]), (1, ["docs/explainers"]), [], []])
-    # backlog #1115: the goal tree page THROUGH THE RUNNER. The tree's generator is a stand-in that asks the real one for
-    # its `--print-out`, with what `launch` hands it. Two roots, so a fixed answer fails.
+    # backlog #1115: the goal tree page THROUGH THE RUNNER. The tree's generator runs the real goal-tree.py's `main`, over
+    # that script's own fixture project, with the arguments and the environment `launch` hands it: the page and its
+    # fragment are written where the real one writes them. Two roots, so a fixed answer fails.
     (tmp / "gt1115" / "scripts").mkdir(parents=True)
     (tmp / "gt1115" / "scripts" / "goal-tree.py").write_text(
-        f"import runpy, sys\nsys.argv = [{str(SCRIPTS / 'goal-tree.py')!r}, '--print-out']\n"
-        "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        "import importlib.util, sys, tempfile\n"
+        f"spec = importlib.util.spec_from_file_location('gt', {str(SCRIPTS / 'goal-tree.py')!r})\n"
+        "gt = importlib.util.module_from_spec(spec); sys.modules['gt'] = gt; spec.loader.exec_module(gt)\n"
+        "root, run, _ = gt._t8_fake_world(tempfile.mkdtemp(dir='.'))\n"
+        "gt._git_batch = gt._missing_batch\n"
+        "sys.exit(gt.main(sys.argv[1:], root=root, run=run, now='2026-11-04 12:02'))\n")
 
     def goal_tree_page_at(name):
-        """(rc, the path the generator says it writes to, the server's `generated_page`), with the page root `name`."""
-        served = pathlib.Path(tempfile.mkdtemp()).resolve() / name
+        """(rc, every file then under a new folder that holds the page root `name` and the home folder, the page the
+        server names), after one launch and the failure marker the runner leaves for that page."""
+        base = pathlib.Path(tempfile.mkdtemp(dir=tmp)).resolve()
+        served = base / name
         served.mkdir()
-        saved = os.environ.get("EXPLAINER_SERVE_ROOT"), _srv_t11.ROOT
+        (base / "home" / "explainers").mkdir(parents=True)      # a page sent home lands here, never in the real one
+        saved = {k: os.environ.get(k) for k in ("EXPLAINER_SERVE_ROOT", "HOME")}, _srv_t11.ROOT
         try:
-            os.environ["EXPLAINER_SERVE_ROOT"], _srv_t11.ROOT = str(served), served
-            rc, said = launch("goal-tree.py", 60, tmp / "gt1115")
-            return (rc, said == str(served / "goal-tree.html"), _srv_t11.generated_page("goal-tree") == served / "goal-tree.html")
+            os.environ["EXPLAINER_SERVE_ROOT"], os.environ["HOME"], _srv_t11.ROOT = str(served), str(base / "home"), served
+            rc, _said = launch("goal-tree.py", 60, tmp / "gt1115")
+            mark_pages([{"page": "goal-tree", "rc": 1, "tail": "x"}])
+            return (rc, sorted(str(p.relative_to(base)) for p in base.rglob("*") if p.is_file()),
+                    str(_srv_t11.generated_page("goal-tree").relative_to(base)))
         finally:
-            os.environ.pop("EXPLAINER_SERVE_ROOT", None)
-            if saved[0] is not None:
-                os.environ["EXPLAINER_SERVE_ROOT"] = saved[0]
+            for k, v in saved[0].items():
+                os.environ.pop(k, None)
+                if v is not None:
+                    os.environ[k] = v
             _srv_t11.ROOT = saved[1]
     case("explain wave 4 cut 1: the runner writes the goal tree page where the server reads it",
-         [goal_tree_page_at("served-a"), goal_tree_page_at("served-b")], [(0, True, True)] * 2)
+         [goal_tree_page_at("served-a"), goal_tree_page_at("served-b")],
+         [(0, [f"{s}/goal-tree.fragment.html", f"{s}/goal-tree.html", f"{s}/goal-tree.html.regen-failed"],
+           f"{s}/goal-tree.html") for s in ("served-a", "served-b")])
     (tmp / "gt2" / "scripts" / "fds.py").write_text(
         "import os, sys\nfor fd in map(int, sys.argv[1:] or os.environ['FDS'].split()):\n"
         "    os.fstat(fd)\nprint('held')\n")

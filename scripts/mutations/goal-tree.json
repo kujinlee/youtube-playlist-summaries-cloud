@@ -15067,7 +15067,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                       and runner_registered(root / \"scripts\"))\n",
+        "                       and runner_tree(root, main_root))\n",
         "                       )\n"
       ]
     ],
@@ -15079,7 +15079,7 @@
     "edits": [
       [
         "            refused = (direct and",
-        "            refused = (runner_registered(root / \"scripts\") and direct and"
+        "            refused = (runner_tree(root, main_root) and direct and"
       ]
     ],
     "expect": "explain wave 4 cut 1: only the guarded run reads the registration"
@@ -15127,5 +15127,60 @@
       ]
     ],
     "expect": "explain wave 4 cut 1: the home folder's page is still refused when the page root is elsewhere"
+  },
+  {
+    "name": "explain wave 4 cut 1: the main checkout's registration is not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    trees.setdefault(main_root.resolve(), f\"the main checkout {main_root}\")\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: a runner in the main checkout alone, or in the worktree alone, refuses the worktree's run"
+  },
+  {
+    "name": "explain wave 4 cut 1: the running tree's registration is not read, only the main checkout's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    trees = {root.resolve(): \"this tree\"}\n",
+        "    trees = {}\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: a runner in the main checkout alone, or in the worktree alone, refuses the worktree's run"
+  },
+  {
+    "name": "explain wave 4 cut 1: a refused registration does not say which tree it is in",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "raise ValueError(f\"{exc} (in {name})\") from None",
+        "raise"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: a malformed registration is refused by the name of its tree"
+  },
+  {
+    "name": "explain wave 4 cut 1: the project's own page root is made before the build is known to be ready",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        a.out = a.out or served\n        try:\n",
+        "        a.out = a.out or served\n        a.out.parent.mkdir(parents=True, exist_ok=True)\n        try:\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: the project's own page root is made on the first build"
+  },
+  {
+    "name": "explain wave 4 cut 1: one folder that is both trees is named as the main checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    trees.setdefault(main_root.resolve(), f\"the main checkout {main_root}\")",
+        "    trees[main_root.resolve()] = f\"the main checkout {main_root}\""
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: a malformed registration is refused in words"
   }
 ]

@@ -718,5 +718,16 @@
       ]
     ],
     "expect": "explain wave 4 cut 1: the runner writes the goal tree page where the server reads it"
+  },
+  {
+    "name": "explain wave 4 cut 1: the runner tells the goal tree to write its page somewhere else",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "[sys.executable, str(tree / \"scripts\" / script)], cwd=tree",
+        "[sys.executable, str(tree / \"scripts\" / script)] + ([\"--out\", env[\"HOME\"] + \"/p.html\"] if script == \"goal-tree.py\" else []), cwd=tree"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: the runner writes the goal tree page where the server reads it"
   }
 ]

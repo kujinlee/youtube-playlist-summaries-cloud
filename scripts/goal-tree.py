@@ -6,12 +6,13 @@
     python3 scripts/goal-tree.py --agenda                    # the current agenda alone, read now (it fetches, as
                                                              # --snapshot does) and logged nowhere (backlog #1032)
     python3 scripts/goal-tree.py                             # log a snapshot and build the page, where no page runner
-                                                             # is registered (backlog #1115); refused where one is,
-                                                             # unless REGEN_MAIN_CHECKOUT is set (backlog #610)
+                                                             # is registered (backlog #1115); refused where this tree
+                                                             # or its main checkout registers one, unless
+                                                             # REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1154 cases
+    python3 scripts/goal-tree.py --self-test                 # 1157 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -474,6 +475,21 @@ def runner_registered(scripts: pathlib.Path = SCRIPTS) -> bool:
     """True when `scripts/explainer-pages.json` registers a page runner, as `register_pages` of `explainer-serve.py` reads
     it. A registration it refuses raises its `ValueError`: that is never "no runner"."""
     return _sibling("explainer-serve").register_pages(scripts) is not None
+
+
+def runner_tree(root: pathlib.Path, main_root: pathlib.Path) -> str:
+    """Which tree registers a page runner, in words: the one that runs (`root`), else its main checkout; "" when neither
+    does. A worktree's branch may lack the registration its main checkout has. One folder is read once. A registration
+    that is refused raises `register_pages`' own words and the name of its tree."""
+    trees = {root.resolve(): "this tree"}
+    trees.setdefault(main_root.resolve(), f"the main checkout {main_root}")
+    for folder, name in trees.items():
+        try:
+            if runner_registered(folder / "scripts"):
+                return name
+        except ValueError as exc:
+            raise ValueError(f"{exc} (in {name})") from None
+    return ""
 
 
 _SS = _sibling("session-state")   # clean(), check_summary(), read_ledger(), _run()
@@ -6734,9 +6750,11 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         print(f"CANNOT RUN — the log lives in the MAIN checkout's {LOG_REL}, and {why}.")
         return 2
     # ⛔ backlog #610: where a page runner is registered, the SERVED page is built only from a fresh origin/master, by
-    # regen-pages.py's private clone (backlog #408), which alone sets REGEN_MAIN_CHECKOUT. A direct run here would
-    # overwrite it from WHATEVER tree runs it. An explicit --out (a test, a preview) is still allowed: it does not
-    # replace what the owner opens. Where none is registered, a direct run is the only builder (backlog #1115).
+    # regen-pages.py's private clone (backlog #408), which alone sets REGEN_MAIN_CHECKOUT. A direct run would overwrite
+    # it from WHATEVER tree runs it, so a runner registered in that tree OR in its main checkout refuses the run. An
+    # --out that is no served path (a test, a preview) is allowed. Where neither registers one, a direct run builds the
+    # page (backlog #1115). ⚠ Only this project is asked: with no page root set the page is in the home folder, which the
+    # projects of one machine share, and a run there replaces it whoever built it.
     # The order is the rule: a page is to be written, the run is direct, the path is a served one, a runner is there.
     if a.page:
         direct = not os.environ.get(_SS.MAIN_CHECKOUT_ENV)
@@ -6749,13 +6767,13 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         try:
             # a server started without EXPLAINER_SERVE_ROOT opens the home folder's page, so that one is served too
             refused = (direct and a.out.resolve() in [p.resolve() for p in (served, default_out({}))]
-                       and runner_registered(root / "scripts"))
+                       and runner_tree(root, main_root))
         except ValueError as exc:                # a malformed registration, as `register_pages` words it
             print(f"CANNOT RUN — {exc}. Nothing was logged or written.")
             return 2
         if refused:
             print(f"CANNOT RUN — the served page {a.out} is built only from a fresh origin/master: run "
-                  f"`python3 scripts/regen-pages.py --page goal-tree`. Nothing was logged or written. (A preview: "
+                  f"`python3 scripts/regen-pages.py --page goal-tree` in {refused}. Nothing was logged or written. (A preview: "
                   f"add --out <file>.)")
             return 2
     log_path = main_root / LOG_REL
@@ -10276,12 +10294,14 @@ def _cases_1115_c1(case) -> None:
 
     with tempfile.TemporaryDirectory() as d:
         base, r, run = _c1_world(d, runner=False)
+        no_prs = lambda cmd, cwd, timeout: (1, "no network") if cmd[:1] == ["gh"] else run(cmd, cwd, timeout)
+        failed = (_c1_main([], base, r, no_prs, serve="project/docs/explainers", cwd=r)[::2], (r / "docs" / "explainers").exists())
         own = _c1_main([], base, r, run, serve="project/docs/explainers", cwd=r)
         rc, said, wrote = _c1_main([], base, r, run, serve="project/docs/explaners", cwd=r)
         case("explain wave 4 cut 1: the project's own page root is made on the first build",
-             (own[::2], rc, f"EXPLAINER_SERVE_ROOT names no directory: {r / 'docs' / 'explaners'} " in said, wrote,
+             (failed, own[::2], rc, f"EXPLAINER_SERVE_ROOT names no directory: {r / 'docs' / 'explaners'} " in said, wrote,
               (r / "docs" / "explaners").exists()),
-             ((0, [log, *page("project/docs/explainers")]), 2, True, [], False))
+             (((2, []), False), (0, [log, *page("project/docs/explainers")]), 2, True, [], False))
         want = []
         for serve in (None, "pages"):
             env = {k: v for k, v in os.environ.items() if k not in _C1_ENV} | {"HOME": str(base / "home")}
@@ -10310,8 +10330,9 @@ def _cases_1115_c1(case) -> None:
         for kind in ("not json", '{"runners": []}', "", "a folder", "a dangling link"):
             malformed(kind)
             rc, said, wrote = _c1_main([], base, r, run)
-            got[kind] = (rc, said.startswith(f"CANNOT RUN — {reg}: "), said.count("\n"), wrote)
-        case("explain wave 4 cut 1: a malformed registration is refused in words", got, dict.fromkeys(got, (2, True, 1, [])))
+            got[kind] = (rc, said.startswith(f"CANNOT RUN — {reg}: "), " (in this tree). Nothing" in said, said.count("\n"), wrote)
+        case("explain wave 4 cut 1: a malformed registration is refused in words",
+             got, dict.fromkeys(got, (2, True, True, 1, [])))
         malformed("still not json")
         case("explain wave 4 cut 1: only the guarded run reads the registration",
              [_c1_main(["--snapshot", "--page", "--out", str(base / "pages-b" / "p.html")], base, r, run)[::2],
@@ -10362,9 +10383,9 @@ def _cases_1115_c1(case) -> None:
                        capture_output=True, text=True, timeout=60)
             if p.returncode != 0:
                 raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:200]}")
-        (m / "docs").mkdir(parents=True)
+        _r, fake, _goals = _t8_fake_world(str(m))
         git("init", "-q")
-        _write_world(m, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+        (m / ASKS_REL / ".gitkeep").write_text("", encoding="utf-8")   # so the worktree has the folder too
         _c1_register(m)
         git("add", "-A")
         git("commit", "-q", "-m", "the project")
@@ -10373,6 +10394,29 @@ def _cases_1115_c1(case) -> None:
         got = [_c1_main([], base, root, no_gh) for root in (m, side)]
         case("explain wave 4 cut 1: a worktree refuses as its main checkout does",
              [(rc, _C1_ASK in said, wrote) for rc, said, wrote in got], [(2, True, [])] * 2)
+
+        # real git names the main checkout; everything else is read from the fixture, so a run let through DOES build
+        live = lambda cmd, cwd, timeout: (_SS._run if "--git-common-dir" in cmd else fake)(cmd, cwd, timeout)
+
+        def from_side(registered=(), broken=()):
+            """The plain command run in the worktree, with a runner in each of `registered`, a malformed one in `broken`."""
+            for t in (m, side):
+                (t / reg).unlink(missing_ok=True)
+            for t in registered:
+                _c1_register(t)
+            for t in broken:
+                (t / reg).write_text("not json", encoding="utf-8")
+            return _c1_main([], base, side, live)
+        names = (f"the main checkout {m}", "this tree")
+        got = [from_side([t]) for t in (m, side)]
+        case("explain wave 4 cut 1: a runner in the main checkout alone, or in the worktree alone, refuses the worktree's run",
+             [(rc, f"{_C1_ASK} in {name}. " in said, wrote) for (rc, said, wrote), name in zip(got, names)], [(2, True, [])] * 2)
+        got = [from_side(broken=[t]) for t in (m, side)]
+        case("explain wave 4 cut 1: a malformed registration is refused by the name of its tree",
+             [(rc, said.startswith(f"CANNOT RUN — {reg}: "), f" (in {name}). Nothing" in said, wrote)
+              for (rc, said, wrote), name in zip(got, names)], [(2, True, True, [])] * 2)
+        case("explain wave 4 cut 1: no runner in the worktree or in its main checkout, the worktree builds",
+             from_side()[::2], (0, [*page("pages"), log]))
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
