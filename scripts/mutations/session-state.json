@@ -1136,7 +1136,7 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "                  ledger_path=str(main[0] / LEDGER_REL), sweep_red=fetch_sweep_red(root, run),",
+        "                  ledger_path=str(main[0] / LEDGER_REL), sweep_red=fetch_sweep_red(root, run) if nightly else None,",
         "                  ledger_path=str(main[0] / LEDGER_REL),"
       ]
     ],
@@ -1754,7 +1754,7 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "                  full_sweep=green_sweep_status(*fetch_green_markers(root, run), clock()))",
+        "                  full_sweep=green_sweep_status(*fetch_green_markers(root, run), clock()) if nightly else None)",
         "                  )"
       ]
     ],
@@ -1767,8 +1767,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "green_sweep_status(*fetch_green_markers(root, run), clock()))",
-        "green_sweep_status(*fetch_green_markers(root, run), time.time()))"
+        "green_sweep_status(*fetch_green_markers(root, run), clock()) if nightly else None)",
+        "green_sweep_status(*fetch_green_markers(root, run), time.time()) if nightly else None)"
       ]
     ],
     "expect": [
@@ -2431,6 +2431,84 @@
     ],
     "expect": [
       "backlog #996 r1 CL-L2: the plan-task refusal is case-blind — `task 3` and `TASK3` are refused BY NAME too (exit 2, the text names backlog #999), nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: gh is asked for sweep-red issues in a project without the nightly sweep",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "fetch_sweep_red(root, run) if nightly else None",
+        "fetch_sweep_red(root, run)"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: no workflow holds the marker, no line and no call"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: gh is asked for the green markers in a project without the nightly sweep",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "clock()) if nightly else None",
+        "clock())"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: no workflow holds the marker, no line and no call"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: a project with no workflows folder counts as having the nightly sweep",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    except FileNotFoundError:\n        return False\n    except OSError:\n        return True\n",
+        "    except OSError:\n        return True\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: no workflow holds the marker, no line and no call"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: a workflows folder that cannot be read counts as no nightly sweep",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    except FileNotFoundError:\n        return False\n    except OSError:",
+        "    except FileNotFoundError:\n        return False\n    except NotADirectoryError:\n        return False\n    except OSError:"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: a workflows folder that cannot be read keeps both lines"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: the workflow is searched for a second copy of the marker's name",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "MARKER_NAME.encode() in f.read_bytes()",
+        "b\"full-sweep-green\" in f.read_bytes()"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: the name read is the marker's own"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 8: the workflows are read from this checkout, not from the main one",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "has_nightly_sweep(main[0])",
+        "has_nightly_sweep(root)"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 8: a linked worktree reads the main checkout's workflows"
     ]
   }
 ]

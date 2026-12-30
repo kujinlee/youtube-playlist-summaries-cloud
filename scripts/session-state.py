@@ -13,7 +13,8 @@ WHAT IT PRINTS, as one block of DATA, every PR keyed by its NUMBER and read from
   - number, branch, head, draft, mergeability, a check summary (`NO CHECKS` when none ran), and the
     NAMES of failing checks;
   - the open `sweep-red` issues (PR #496 r1 C4) — a red FULL mutation sweep on master opens one, and a green one only
-    comments on it (PR #496 r3: closing is a person's act); a `gh` failure here is CANNOT READ, never "none";
+    comments on it (PR #496 r3: closing is a person's act); a `gh` failure here is CANNOT READ, never "none". This
+    line and FULL SWEEP below appear only where the project has that nightly run (`has_nightly_sweep`);
   - the IN-FLIGHT LEDGER, `.claude/inflight.jsonl` (gitignored) IN THE MAIN CHECKOUT — `main_checkout`, so a
     linked worktree reads and writes the one ledger every session sees (backlog #361's PR): one line per background job, added with
     `--add ID WHAT ON_DONE` and removed with `--done ID`. It is written BY HAND, so an empty ledger reads
@@ -64,7 +65,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 197 cases
+    python3 scripts/session-state.py --self-test  # 202 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -109,6 +110,7 @@ HOOK_MARGIN = 5
 # summary job `mutation-sweep-complete` uploads an artifact of THIS name only on a GREEN dispatched sweep on master,
 # first attempt (.github/workflows/ci.yml). The block reads that one fact; it never reads a run, a job or a shard.
 MARKER_NAME = "full-sweep-green"
+WORKFLOWS_REL = ".github/workflows"   # `has_nightly_sweep` looks here for the workflow that uploads the marker
 MARKER_KEPT_DAYS = 7     # the upload's retention-days: no marker at all after 7 days without a green sweep
 MARKER_FIELDS = frozenset({"created_at", "head_branch", "head_sha", "run_id", "same_repo"})
 # gh projects each artifact to MARKER_FIELDS; `same_repo` is False for a fork's run (a fork's branch can be `master`).
@@ -1028,6 +1030,19 @@ def fetch(root: Path, run=_run, main: tuple[Path, str | None] | None = None
     return prs, pr_error, ledger, problems, prs is not None and len(prs) >= LIMIT
 
 
+def has_nightly_sweep(main: Path) -> bool:
+    """Does the project of the main checkout `main` have the nightly full sweep: a file of its .github/workflows/ holds
+    MARKER_NAME, the artifact that run uploads. Without it the block's two sweep lines say nothing true, so they are
+    not printed and `gh` is not asked (backlog #1115). A folder or file that cannot be read keeps them: unknown is
+    never "this project has no sweep"."""
+    try:
+        return any(MARKER_NAME.encode() in f.read_bytes() for f in (main / WORKFLOWS_REL).iterdir() if f.is_file())
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 def fetch_sweep_red(root: Path, run=_run) -> tuple[list[dict] | None, str | None]:
     """(open `sweep-red` issues, None), or (None, why). PR #496 r1 C4: a red FULL mutation sweep on master opens one
     (`ci.yml`, `mutation-sweep-complete`), and nothing in this repository read it — so the alert reached only whoever
@@ -1113,13 +1128,15 @@ def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
 
 
 def collect(root: Path, run=_run, now: str | None = None, clock=time.time) -> str:
-    """The hook's entry. Its bounded calls are COLLECT_BOUNDS, and a self-test case holds them to that list."""
+    """The hook's entry. Its bounded calls are COLLECT_BOUNDS, and a self-test case holds them to that list; a project
+    without the nightly sweep makes the first two only (`has_nightly_sweep`)."""
     now = now or time.strftime("%Y-%m-%d %H:%M %Z")
     main = main_checkout(root, run)
     prs, pr_error, ledger, problems, truncated = fetch(root, run, main)
+    nightly = has_nightly_sweep(main[0])
     return render(prs, pr_error, ledger, problems, now, truncated=truncated, compact=True,
-                  ledger_path=str(main[0] / LEDGER_REL), sweep_red=fetch_sweep_red(root, run),
-                  full_sweep=green_sweep_status(*fetch_green_markers(root, run), clock()))
+                  ledger_path=str(main[0] / LEDGER_REL), sweep_red=fetch_sweep_red(root, run) if nightly else None,
+                  full_sweep=green_sweep_status(*fetch_green_markers(root, run), clock()) if nightly else None)
 
 
 def _tree_world(root: Path, *slugs: str) -> None:
@@ -2148,6 +2165,44 @@ def _self_test_body() -> int:
             if cmd[:2] == ["gh", "api"]:   # backlog #651 redesign: the green markers, one page
                 return 0, _pgm([_m15])
             return 0, json.dumps(red if cmd[:3] == ["gh", "issue", "list"] else [pr])
+
+        def _workflows(where: Path, **files: str) -> Path:
+            """`where` with a .github/workflows/ that holds each `<name>.yml`."""
+            (where / WORKFLOWS_REL).mkdir(parents=True)
+            for name, text in files.items():
+                (where / WORKFLOWS_REL / f"{name}.yml").write_text(text)
+            return where
+
+        def _sweep_lines(where: Path, run=fake) -> tuple[list[str], list[str]]:
+            """(which of the nightly sweep's two lines collect() prints for `where`, the gh subcommands it ran)."""
+            asked: list = []
+            text = collect(where, run=lambda c, w, timeout=TIMEOUT: (asked.append(c), run(c, w, timeout))[1], now="T")
+            return ([p for p in ("SWEEP-RED ISSUES", "FULL SWEEP") if any(l.startswith(p) for l in text.splitlines())],
+                    [c[1] for c in asked if c[0] == "gh"])
+        _both8, _none8 = (["SWEEP-RED ISSUES", "FULL SWEEP"], ["pr", "issue", "api"]), ([], ["pr"])
+        _workflows(root, ci="name: full-sweep-green\n")   # this fixture root is a project that has the nightly sweep
+        (root / "cut8-none").mkdir()
+        case("explain wave 4 cut 8: no workflow holds the marker, no line and no call",
+             (_sweep_lines(root / "cut8-none"),
+              _sweep_lines(_workflows(root / "cut8-other", ci="name: tests\n", lint="name: full-sweep\n"))),
+             (_none8, _none8))
+        case("explain wave 4 cut 8: a workflow holds the marker, both lines",
+             (_sweep_lines(_workflows(root / "cut8-one", nightly="with:\n  name: full-sweep-green\n")),
+              _sweep_lines(_workflows(root / "cut8-second", a="name: tests\n", b="name: full-sweep-green\n"))),
+             (_both8, _both8))
+        _name8 = MARKER_NAME
+        try:
+            globals()["MARKER_NAME"] = "other-marker"
+            _renamed8 = (_sweep_lines(_workflows(root / "cut8-renamed", ci="name: other-marker\n")),
+                         _sweep_lines(root / "cut8-one"))
+        finally:
+            globals()["MARKER_NAME"] = _name8
+        case("explain wave 4 cut 8: the name read is the marker's own", _renamed8, (_both8, _none8))
+        (root / "cut8-file" / ".github").mkdir(parents=True)
+        (root / "cut8-file" / WORKFLOWS_REL).write_text("not a folder")
+        case("explain wave 4 cut 8: a workflows folder that cannot be read keeps both lines",
+             _sweep_lines(root / "cut8-file"), _both8)
+        seen.clear()
         out = collect(root, run=fake, now="T", clock=lambda: _at("2026-11-16T01:21:00"))
         first_calls = list(seen)
         git_calls = []
@@ -2406,6 +2461,12 @@ def _self_test_body() -> int:
              (f"full: {repo.resolve() / LEDGER_REL}" in out, f"full: {wt / LEDGER_REL}" in out), (True, False))
         case("collect() where git cannot name the main checkout SAYS the real ledger may not have been read",
              "in a linked worktree the real one was NOT READ" in collect(bare, run=NO_GIT, now="T"), True)
+        _wt_fake8 = lambda c, w, timeout=TIMEOUT: fake(c, w, timeout) if c[0] == "gh" else _run(c, w, timeout)  # noqa: E731
+        _workflows(wt, ci="name: full-sweep-green\n")
+        _in_wt8 = _sweep_lines(wt, _wt_fake8)
+        shutil.move(wt / ".github", repo)
+        case("explain wave 4 cut 8: a linked worktree reads the main checkout's workflows",
+             (_in_wt8, _sweep_lines(wt, _wt_fake8)), (_none8, _both8))
         _tree_world(wt)
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             wt_add = main(["--add", "wt-job", "CI watch PR #8", "read gh", "--goal", "g", "--thread", "fix · PR #8 · x", "--after", "none", "--done-when", "none"], root=wt, run=gh_only)
