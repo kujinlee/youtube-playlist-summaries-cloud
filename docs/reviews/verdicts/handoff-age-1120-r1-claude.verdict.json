@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/handoff-age-1120-r1-claude.md": "100644 23f534b507cf1ebbd7e7650f7c0204d9b6563505",
+    "docs/reviews/codex/handoff-age-1120-r1-codex.md": "100644 159acdd73ef42cb8d2da87a9bf9ca47840218323",
+    "docs/reviews/verdicts/handoff-age-1120-r1-codex.verdict.json": "100644 e5c7ada1ee6ff5a7579e712b342b2d0984c4de67"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "36052ff6e975195ed85a7c01d1e9be4f908e3c0d",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-handoff-1120-r1.txt",
+  "reason": "claude half filed: 8713 chars, names 36052ff6e975",
+  "refused": false,
+  "review": "handoff-age-1120-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/handoff-age-1120",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
