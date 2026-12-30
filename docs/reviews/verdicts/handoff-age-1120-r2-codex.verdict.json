@@ -1,0 +1,22 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5864 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-30T12:09:21Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "52459b4e8ed9a178c106aece2d6f559497508bef",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-handoff-age-1120-r2-codex.txt",
+  "reason": "5864 chars",
+  "refused": false,
+  "review": "handoff-age-1120-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-30T12:07:21Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/handoff-age-1120"
+}
