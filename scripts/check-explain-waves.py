@@ -2878,10 +2878,9 @@ WAVE3_HELD_WORDS = (
     "scripts/gen-features-page.py", "Send", "shared · counted under", "Theme", "Total", "Tree:", "Trunk",
     ("A necessary feature that does not exist has no spec, no row and no code; a page that only rendered what "
      "exists could never show it. The one-line"),
-    ("A review attaches when its filename stem contains the node slug. A commit attaches when its subject matches words "
-     "of the slug; for a short slug, one word can be enough. Only recent commits whose subject ends in a pull request "
-     "number, “(#N)”, are looked at, and at most five are shown for a node. The commit itself is not a link; a number "
-     "written “PR #N” inside it can be one, when the remote named “origin” is on GitHub."),
+    ("A review is matched to a node by its file name, and a commit by its subject, where one word of the node’s slug can "
+     "be enough. A commit can be matched only if it is among the most recent and its subject ends in “(#N)”, the form of "
+     "a pull request number. Of the commits matched to a node, at most five are shown."),
     "Derived from docs/features.md · nothing here is a second copy",
     ("; everything beneath it — gaps, decisions, specs, reviews, changes — is derived from declarations those "
      "fragments already carry."),

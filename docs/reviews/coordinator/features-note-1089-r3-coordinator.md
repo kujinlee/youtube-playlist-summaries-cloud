@@ -25,6 +25,10 @@ Codex read the tree at `7f374c2d1`: NOT CONVERGED, one finding, which it calls a
 
 **Thrashing or prose floor?** The words at fault came from the fold of round 2, and round 2 had one such finding too, so the rule asks for a Phase 6 review of the note. By its cause this is the prose floor: each round tested one more word of a paragraph that describes code. The review is to say what the note should tell a reader at all, and to give its last form. No words change before it.
 
+**The review's answer:** `docs/reviews/architecture-review-2026-12-30-keyword-note.md`, PROSE FLOOR. Its paragraph is taken word for word. It leaves out the sentence on links, from which four findings came. A later finding on the words is declined, unless it names an input at which a sentence is false about what the page shows.
+
+FOLD: coordinator — CX3-1, with the review's words, in `scripts/gen-features-page.py` and `WAVE3_HELD_WORDS`.
+
 **Loosening.** The exception that the owner agreed to, as ruled in round 1.
 
 Round 4 reads the words that the review gives, together with the merged tree. From round 4 on a finding is filed unless it is a Blocker.
