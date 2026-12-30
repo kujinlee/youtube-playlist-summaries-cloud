@@ -2178,7 +2178,11 @@ def _self_test_body() -> int:
             if cmd[0] == "git":   # `root` is the main checkout, so its own workflow decides the sweep's lines
                 (root / ".git").mkdir(exist_ok=True)
                 return 0, str(root / ".git")
-            return 0, json.dumps(red if cmd[:3] == ["gh", "issue", "list"] else [pr])
+            if cmd[:3] == ["gh", "issue", "list"]:
+                return 0, json.dumps(red)
+            if cmd[:3] == ["gh", "pr", "list"]:
+                return 0, json.dumps([pr])
+            raise AssertionError(f"the stand-in `fake` has no answer for {cmd[:3]}")
 
         def _workflows(where: Path, suffix: str = ".yml", **files: str) -> Path:
             """`where` with a .github/workflows/ that holds each `<name><suffix>`."""
