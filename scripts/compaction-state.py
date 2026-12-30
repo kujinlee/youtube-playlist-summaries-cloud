@@ -43,9 +43,13 @@ THE BOUNDS, STATED (r4 X4-1, X4-2):
   - ONE LATE SOURCE DOES NOT COST THE OTHERS (backlog #1129). The capture reads its four sources (the PRs with the ledger, the
     worktrees, the ask files, the transcript) at the same time, and stops waiting WRITE_MARGIN before the parent would kill
     it. A source that is late is named NOT CAPTURED in its own section. It is given up whole: one slow `git status` can cost
-    every worktree's line. A read in the capture's own process (the transcript, the ask files) cannot be interrupted; what
-    bounds it is that nothing waits for it and the process ends (`end`). If making the text itself takes longer than
-    WRITE_MARGIN, or Python is slower to load than the whole time, the snapshot is still CANNOT RUN.
+    every worktree's line. The transcript's source hands on the owner's words picked out and cut to size, so no step after the
+    wait grows with the transcript. A read in the capture's own process (the transcript, the ask files) cannot be interrupted;
+    what bounds it is that nothing waits for it and the process ends (`end`).
+    ⚠ BOUND: ONE VERY LARGE RECORD can still cost the whole snapshot. `json.loads` of one line holds the interpreter lock, so
+    the wait ends late: 0.35 s for one string of 165 MB, over the whole limit for a record of 229 MB. The largest record of
+    the real transcript measured was under 1 MB. If making the text itself takes longer than WRITE_MARGIN, or Python is
+    slower to load than the whole time, the snapshot is CANNOT RUN too.
   - CAPTURE CALLS ARE KILLED BY PROCESS GROUP. Every call inside the capture child stays in the child's group
     (`session-state._run(..., own_group=False)`), and the parent SIGKILLs that group at the deadline and again after
     the child ends, for any reason — a call in flight at the kill dies with it (r3 CR1).
@@ -121,9 +125,9 @@ branch or a ledger entry that merely contains a failure word is not marked.
 
 HOW THE OWNER'S TEXT IS TOLD APART (measured 2026-10-28 on this session's 83 MB transcript): a typed prompt is
   `type: user` with `origin.kind == "human"`. One sent WHILE A TURN RAN is `type: attachment` holding a `queued_command`
-  of `commandMode: prompt`, with its `origin` inside the attachment (backlog #1130); the two are read by the same rules,
-  and a message there in both forms (`source_uuid` is the other's `uuid`) counts once. Both kinds also hold what is not
-  the owner's: task notifications carry `origin.kind: task-notification`, teammate
+  of `commandMode: prompt`, with its `origin` inside the attachment (backlog #1130); the two are read by the same rules
+  (a flag below counts on the attachment as on the record), but a queued message never answers a question. A message there
+  in both forms (`source_uuid` is the other's `uuid`) counts once. Both kinds also hold what is not the owner's: task notifications carry `origin.kind: task-notification`, teammate
   messages carry no `origin`, and hook feedback, skill bodies and local-command caveats carry `isMeta`. The compaction
   summary itself is `isCompactSummary`. An AskUserQuestion ANSWER is the non-error `tool_result` whose `tool_use_id`
   names an `AskUserQuestion` tool use SEEN EARLIER IN THE WINDOW READ — and nothing else. Every turn used — question,
@@ -136,7 +140,8 @@ HOW THE OWNER'S TEXT IS TOLD APART (measured 2026-10-28 on this session's 83 MB 
   `<pasted_content>` block is withheld, `[pasted content, N chars — not shown]`, because pasted text is material the
   owner brought, not words the owner wrote, and it FAILS CLOSED: openers and closers are COUNTED first (r2 XM2), and
   unless there is exactly one of each with matching ids, everything from the first opener to the end is withheld.
-  ⚠ If turns of these two kinds carry text and NONE is `origin.kind == "human"`, the PROMPTS say NOT EXTRACTED (r2 CM6).
+  ⚠ The two kinds are counted apart. One whose turns carry text while NONE is `origin.kind == "human"` is named NOT EXTRACTED
+  (r2 CM6), beside the prompts read from the other. The line says "may": a window with only other agents' turns looks the same.
 
 ⛔ EVERY HOOK EXITS 0, AND NOTHING HERE EVER BLOCKS COMPACTION. PreCompact can block with exit 2 or
   `{"decision":"block"}`, and a blocked AUTO compaction near the context limit can fail the request. So the hooks
@@ -416,8 +421,8 @@ def _queued_turn(d: dict) -> dict:
 def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[str, str]], dict]:
     """(prompts, answers, text_turns) from parsed transcript records, oldest first, each (stamp, text). `text_turns`
     is {form: [turns, prompts among them]} for the two forms a prompt is stored in, over this session's turns that carry
-    text and no tool_result, so a format change that hides `origin` in one form is visible (r2 CM6). The rule, pure: see the docstring's HOW THE OWNER'S TEXT IS TOLD
-    APART."""
+    text and no tool_result, so a format change that hides `origin` in one form is visible (r2 CM6). The rule, pure:
+    see the docstring's HOW THE OWNER'S TEXT IS TOLD APART."""
     asks: set[str] = set()       # OPEN questions: asked on an eligible turn, not yet answered
     consumed: set[str] = set()   # r2 XM1: answered once, never reopened by a repeated question record
     prompts, answers, text_turns = [], [], {"user": [0, 0], "queued": [0, 0]}
