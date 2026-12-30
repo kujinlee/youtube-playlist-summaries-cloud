@@ -543,3 +543,23 @@ backlog #1102, and the fourth read the two answers to the red shards; both are c
 reviews of backlog #1096 and backlog #1100, which shipped in PR #817 as well, are not this plan's and have no row. Task 3's
 third review first cited its verdict file, which holds no times (28.0 minutes, `reconstructed`); it now cites its
 transcript (27.8 minutes, `measured`).
+
+## Wave 4 (goal tree)
+
+Plan `docs/superpowers/plans/2026-12-29-explain-plugin-wave-4.md`, Tasks 1–14; same rules as wave 2's section.
+Times are read from the harness records, not typed live. Row is the plan's pricing row: its task number.
+
+Coordinating session: `a2fd8c88-9b51-48f3-a7c3-f3cb8fc73c0c`.
+
+| Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
+|---|---|---|---|---|---|---|
+| Task 1 build | 1 | build | `abuild-w4-t1-568113b2d88bd9f8` | 2026-12-30 02:18 | 2026-12-30 02:40 | task 1 |
+| Task 1 r1 review, Claude | 1 | review | `arev-w4-t1-r1-45802ad87b7675ba` | 2026-12-30 02:42 | 2026-12-30 02:54 | task 1 |
+| Task 1 r1 review, Codex | 1 | review | `explain-w4-task1-r1-codex` | 2026-12-30 02:42 | 2026-12-30 02:48 | task 1 |
+| Task 1 r2 review, Codex | 1 | review | `explain-w4-task1-r2-codex` | 2026-12-30 02:59 | 2026-12-30 03:01 | task 1 |
+| Task 2 behaviours review, Codex | 2 | review | `explain-w4-task2-behaviours-r1-codex` | 2026-12-30 03:15 | 2026-12-30 03:18 | task 2 |
+| Task 2 build | 2 | build | `abuild-w4-t2-18f1d35f221ce3a6` | 2026-12-30 03:21 | 2026-12-30 04:09 | task 2 |
+| Task 2 r1 review, Codex | 2 | review | `explain-w4-task2-r1-codex` | 2026-12-30 04:09 | 2026-12-30 04:16 | task 2 |
+| Task 2 r1 review, Claude | 2 | review | `arev-w4-t2-r1-0f68ae6673ee9a8b` | 2026-12-30 04:10 | 2026-12-30 04:37 | task 2 |
+| Task 2 r1 fold | 2 | fold | `afold-w4-t2-r1-ee4f15998cf0a08b` | 2026-12-30 04:38 | 2026-12-30 04:59 | task 2 |
+| Task 2 r2 review, Codex | 2 | review | `explain-w4-task2-r2-codex` | 2026-12-30 05:00 | 2026-12-30 05:02 | task 2 |

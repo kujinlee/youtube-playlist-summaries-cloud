@@ -1,0 +1,25 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1954 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-30T11:01:16Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c54f66d25ff1d5cd46ebe79f90298fba282a8bb9",
+  "intrusions": [],
+  "loosening_answers": {
+    "26bbf4ff38f2": "not a loosening",
+    "aa344b387dbc": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-explain-w4-task1-r2-codex.txt",
+  "reason": "1954 chars",
+  "refused": false,
+  "review": "explain-w4-task1-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-30T10:59:05Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w4-t1"
+}
