@@ -40,6 +40,12 @@ THE BOUNDS, STATED (r4 X4-1, X4-2):
     no pipes, killed at whatever is left of the deadline, so the parent's own write still fits under the registered
     15 s. Every artifact is read by ONE reader, `read_in`: O_NONBLOCK and O_NOFOLLOW, a REGULAR file of at most
     ARTIFACT_CAP bytes.
+  - ONE LATE SOURCE DOES NOT COST THE OTHERS (backlog #1129). The capture reads its four sources (the PRs with the ledger, the
+    worktrees, the ask files, the transcript) at the same time, and stops waiting WRITE_MARGIN before the parent would kill
+    it. A source that is late is named NOT CAPTURED in its own section. It is given up whole: one slow `git status` can cost
+    every worktree's line. A read in the capture's own process (the transcript, the ask files) cannot be interrupted; what
+    bounds it is that nothing waits for it and the process ends (`end`). If making the text itself takes longer than
+    WRITE_MARGIN, or Python is slower to load than the whole time, the snapshot is still CANNOT RUN.
   - CAPTURE CALLS ARE KILLED BY PROCESS GROUP. Every call inside the capture child stays in the child's group
     (`session-state._run(..., own_group=False)`), and the parent SIGKILLs that group at the deadline and again after
     the child ends, for any reason — a call in flight at the kill dies with it (r3 CR1).
@@ -52,8 +58,8 @@ THE THREE HOOK MODES:
                ledger (`session-state.fetch`/`render`, the ledger read from the MAIN checkout, asked for ONCE); `git
                worktree list` with each worktree's branch, tip and clean/dirty state; pending OWNER decisions (ledger
                entries whose DECLARED `kind` is owner-wait or owner-instruction, printed whole; the open ask files, by the ask-store gate's `read_asks`); and the owner's recent PROMPTS and the
-               newest AskUserQuestion ANSWERS that fit, from `transcript_path`. Under SNAPSHOT_CAP. If the child does
-               not finish, the snapshot is `CANNOT RUN — capture timed out after N s and was killed`.
+               newest AskUserQuestion ANSWERS that fit, from `transcript_path`. Under SNAPSHOT_CAP. A source that
+               is late is NOT CAPTURED in its own section; if the child itself does not finish, the snapshot is `CANNOT RUN — capture timed out after N s and was killed`.
   --print      SessionStart, `compact` source (a matcher). Headed "NEWEST CAPTURE for this session, taken at T (N s
                before this session start)" and SESSION_NOT_COMPACTION. The snapshot is shown when its nonce equals the
                receipt's and the receipt's age is at least 0 and under STALE_AFTER seconds (r4 X4-5); otherwise it
@@ -151,7 +157,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 229 cases
+    python3 scripts/compaction-state.py --self-test  # 231 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -165,6 +171,7 @@ import functools
 import importlib.util
 import json
 import os
+import queue
 import re
 import select
 import shutil
@@ -173,6 +180,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -201,6 +209,7 @@ HOOK_DEADLINE = 13.5    # r4 X4-1: seconds from PROCESS START for the whole hook
 CAPTURE_TIMEOUT = 11.0  # r2 REDESIGN (A): the child is KILLED here (or at HOOK_DEADLINE's remainder, if sooner)
 AUX_TIMEOUT = 10.0      # r3 XR1: the print child, killed here (or at HOOK_DEADLINE's remainder, if sooner)
 PUBLISH_MARGIN = 0.5    # seconds kept back from the deadline for the parent's own write
+WRITE_MARGIN = 1.0      # seconds of the capture's own time kept back for making and writing the text, once it stops waiting
 ARTIFACT_CAP = 1024 * 1024   # an artifact over this is not read (r3 XR1)
 NC = "NOT CAPTURED"     # r3 Cr7: the ONE word every line about something not captured carries (CLAUDE.md names it)
 NR = "NOT READ"         # backlog #1120: what the start-up line says of a part it could not read; never an empty count
@@ -525,7 +534,7 @@ def owner_section(prompts, answers, text_turns: int, err: str | None, budget: in
 
 def worktrees(root: Path, run) -> tuple[list[dict] | None, str | None]:
     """[{path, branch, head, state}] from `git worktree list --porcelain` + one `git status` each. Per-call timeouts
-    only: the WHOLE capture is bounded by the parent killing this process (r2 REDESIGN (A))."""
+    only: `gather` stops waiting for this, and the parent's kill bounds the WHOLE capture (r2 REDESIGN (A))."""
     rc, out = run(["git", "worktree", "list", "--porcelain"], root, GIT_TIMEOUT)
     if rc != 0:
         return None, f"git worktree list exited {rc}: {out.strip()[:160]}"
@@ -952,10 +961,35 @@ def read_receipt(sdir: Path) -> tuple[dict | None, str | None]:
 
 # ─── the capture (runs in the CHILD) ────────────────────────────────────────────────────────────
 
+def gather(sources: dict, left) -> dict:
+    """{name: (value, None) or (None, the exception)}. All sources are read at the same time, and the wait for them ends when
+    `left()` seconds are gone: one that is late is a TimeoutError and costs the others nothing. A late one is not stopped
+    (a read in this process cannot be); its thread ends with the process (`end`)."""
+    done: queue.SimpleQueue = queue.SimpleQueue()
+
+    def read(name, source):
+        try:
+            done.put((name, source(), None))
+        except Exception as exc:  # noqa: BLE001 — handed to the caller, which says it in the source's own section
+            done.put((name, None, exc))
+    for name, source in sources.items():
+        threading.Thread(target=read, args=(name, source), daemon=True).start()
+    got = {name: (None, TimeoutError("not read in the time the capture has")) for name in sources}
+    try:
+        for _ in sources:
+            name, value, exc = done.get(timeout=max(0.0, left()))
+            got[name] = value, exc
+    except queue.Empty:
+        pass
+    return got
+
+
 def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now: float,
-             transcript=read_transcript, asks=pending_asks, nonce: str | None = None, main: Path | None = None) -> str:
-    """The snapshot file's text, pure but for `run`, `transcript` and `asks`, all injected. Run by the CHILD; the
-    parent's kill is what bounds it. `main` is the main checkout the parent already found; without it git is asked."""
+             transcript=read_transcript, asks=pending_asks, nonce: str | None = None, main: Path | None = None,
+             left=lambda: CAPTURE_TIMEOUT) -> str:
+    """The snapshot file's text, pure but for `run`, `transcript` and `asks`, all injected. Run by the CHILD.
+    `left()` is the seconds it may still wait for its sources; the parent's kill bounds the rest. `main` is the main
+    checkout the parent already found; without it git is asked."""
     payload = payload or {}
     session_id = payload.get("session_id")
     ss_err = None
@@ -963,23 +997,26 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
         ss = _session_state()
     except Exception as exc:  # noqa: BLE001
         ss, ss_err = None, f"session-state.py cannot load ({exc.__class__.__name__}: {clean(exc, 100)})"
-    gh_run = lambda cmd, cwd, timeout=GH_TIMEOUT: run(cmd, cwd, min(timeout, GH_TIMEOUT))  # noqa: E731
-    with ThreadPoolExecutor(2) as ex:
-        # session-state owns the main-checkout rule. It is asked ONCE, and that one answer both names the place and
-        # is what `fetch` reads (r4 C4-F5: two calls to a flaky git described one checkout and read another).
-        main, main_err = (main, None) if main else ss.main_checkout(root, run) if ss else (root, ss_err)
-        f_state = ex.submit(ss.fetch, root, gh_run, (main, main_err)) if ss else None
-        f_wts = ex.submit(worktrees, root, run)
-        try:
-            prs, pr_error, ledger, problems, truncated = (f_state.result() if f_state
-                                                          else (None, ss_err, [], [ss_err], False))
-        except Exception as exc:  # noqa: BLE001
-            prs, pr_error, ledger, problems, truncated = None, f"{exc.__class__.__name__}: {clean(exc, 120)}", [], \
-                ["NOT READ (the in-flight fetch raised)"], False
-        try:
-            wts, wt_err = f_wts.result()
-        except Exception as exc:  # noqa: BLE001
-            wts, wt_err = None, f"{exc.__class__.__name__}: {clean(exc, 120)}"
+    gh_cap = min(GH_TIMEOUT, max(0.1, left() - 1.5))   # a hung gh ends first, so the ledger read after it is not lost
+    gh_run = lambda cmd, cwd, timeout=GH_TIMEOUT: run(cmd, cwd, min(timeout, gh_cap))  # noqa: E731
+    # session-state owns the main-checkout rule. It is asked ONCE, and that one answer both names the place and is what
+    # `fetch` reads (r4 C4-F5: two calls to a flaky git described one checkout and read another).
+    main, main_err = (main, None) if main else ss.main_checkout(root, run) if ss else (root, ss_err)
+    got = gather({
+        "state": lambda: ss.fetch(root, gh_run, (main, main_err)) if ss else (None, ss_err, [], [ss_err], False),
+        "worktrees": lambda: worktrees(root, run),
+        "asks": lambda: asks(root),
+        "transcript": lambda: (None, f"the hook payload was unreadable ({payload_err})", 0) if payload_err
+        else transcript(payload.get("transcript_path"))}, left)
+
+    def read(name, lost):
+        value, exc = got[name]
+        return value if exc is None else lost(f"{exc.__class__.__name__}: {clean(exc, 120)}")
+    prs, pr_error, ledger, problems, truncated = read(
+        "state", lambda why: (None, why, [], ["NOT READ (the in-flight fetch did not finish)"], False))
+    wts, wt_err = read("worktrees", lambda why: (None, why))
+    count, recent, ask_err = read("asks", lambda why: (None, [], why))
+    records, t_err, nbytes = read("transcript", lambda why: (None, why, 0))
     # r2 REDESIGN: an entry's owner relevance is its DECLARED `kind` (session-state.is_owner), never a reading of its text.
     # Owner entries are printed WHOLE in the decisions section below, so the in-flight block lists only the rest.
     waits = [e for e in ledger if ss.is_owner(e)] if ss else []
@@ -993,15 +1030,10 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
                              owner_elsewhere=len(waits))
     else:
         inflight = f"OPEN PRS and IN-FLIGHT LEDGER: {NC} — CANNOT RUN, {ss_err}"
-    count, recent, ask_err = asks(root)
     # r2 XM5 + CM4: COMPLETENESS is tracked apart from what parsed. Any problem — a refusal, one corrupt line, a
     # failed main-checkout lookup and its fallback — marks the owner waits NOT CAPTURED, while the entries that WERE
     # read are still shown.
     ledger_complete = ss is not None and main_err is None and not problems
-    if payload_err:
-        records, t_err, nbytes = None, f"the hook payload was unreadable ({payload_err})", 0
-    else:
-        records, t_err, nbytes = transcript(payload.get("transcript_path"))
     prompts, answers, text_turns = owner_items(records or [], session_id)
     custom = payload.get("custom_instructions")
     head = (f"# PRE-COMPACTION SNAPSHOT — written {stamp_now} · trigger {clean(payload.get('trigger') or 'unknown', 20)}"
@@ -1242,7 +1274,7 @@ def run_child(mode: str, payload: dict | None, root: Path, timeout: float, now: 
         pfile, out = Path(td) / "payload.json", Path(td) / "out.txt"
         pfile.write_text(json.dumps(payload or {}), encoding="utf-8")
         cmd = child or [sys.executable, str(Path(__file__).resolve()), mode, "--payload-file", str(pfile),
-                        "--out", str(out), "--now", repr(now), "--root", str(root)] + (["--nonce", nonce] if nonce else []) \
+                        "--out", str(out), "--now", repr(now), "--root", str(root), "--until", repr(time.monotonic() + timeout)] + (["--nonce", nonce] if nonce else []) \
             + (["--main", str(main)] if main else [])
         rc, why = run_capture(cmd, timeout)
         label = {"--capture": "capture", "--print-child": "print"}.get(mode, mode)
@@ -1265,7 +1297,9 @@ def _child(args, root: Path) -> int:
             run = lambda c, w, timeout=GIT_TIMEOUT: ss._run(c, w, timeout, own_group=False)  # noqa: E731 — r3 CR1
         except Exception:  # noqa: BLE001
             run = _runner()
-        text = snapshot(payload, err, root, run, now, nonce=args.nonce, main=Path(args.main) if args.main else None)
+        until = args.until or time.monotonic() + CAPTURE_TIMEOUT   # one clock for the whole machine, so the parent's reading holds here
+        text = snapshot(payload, err, root, run, now, nonce=args.nonce, main=Path(args.main) if args.main else None,
+                        left=lambda: until - WRITE_MARGIN - time.monotonic())
     else:
         agent = agent_of(payload)[0]   # the parent refused a bad one
         dfd, why = open_session_dir(root, sid, create=False, agent=agent)
@@ -1300,6 +1334,7 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, stdin_text: str 
     for opt in ("--payload-file", "--out", "--nonce", "--root", "--main"):
         ap.add_argument(opt)
     ap.add_argument("--now", type=float)
+    ap.add_argument("--until", type=float, help="when the parent kills this child, on the monotonic clock")
     args = ap.parse_args(argv)
     if args.self_test:
         return self_test()
@@ -1825,6 +1860,37 @@ def _self_test_body() -> int:
               "36 unresolved ask(s)" in snap, "2026-10-28/3 — Merge the hooks PR?" in snap), (True, False, True, True))
         case("the keys line carries only what the print and the receipt read: nonce, time, session, whole — the audit is deferred",
              (sorted(keys), keys["nonce"], keys["session"]), (["epoch", "nonce", "session", "stamp", "whole", "written"], "N1", "sess-1"))
+        # backlog #1129: one source is HELD (an event, no clock) while the other three answer; `left` then says no time is left
+        shows = {"in flight": "PR #410 `session-state`", "worktrees": "3 worktrees,", "asks": "36 unresolved ask(s)",
+                 "transcript": "pause and finish the guards"}
+
+        def with_held(name):
+            let_go, quick = threading.Event(), fake_run(json.dumps([pr7]))
+
+            def hold(mine, answer):
+                if mine:
+                    let_go.wait(4)
+                return answer()
+            ticks = iter([30.0, 30.0, 30.0, 30.0])
+            try:
+                text = snapshot(payload, None, root, lambda c, w, t=GIT_TIMEOUT: hold(
+                                    {"in flight": c[0] == "gh", "worktrees": c[:3] == ["git", "worktree", "list"]}.get(name), lambda: quick(c, w, t)),
+                                1000.0, lambda p: hold(name == "transcript", lambda: transcript_ok(p)),
+                                lambda r: hold(name == "asks", lambda: asks_ok(r)), nonce="N1", left=lambda: next(ticks, 0.0))
+            finally:
+                let_go.set()
+            return ([n for n, words in shows.items() if words not in text], "not read in the time the capture has" in
+                    " ".join(l for l in text.splitlines() if NC in l), (_keys(text) or {}).get("whole"))
+        case("⭐ #1129: whichever ONE source is late, it is named NOT CAPTURED and the other three are in the snapshot",
+             [safe(lambda n=n: with_held(n)) for n in shows], [([n], True, True) for n in shows])
+
+        def gh_gets(seconds):
+            asked_for = []
+            snapshot(payload, None, root, lambda c, w, t=GIT_TIMEOUT: (asked_for.append(t) if c[0] == "gh" else None, fake_run()(c, w, t))[1],
+                     1000.0, transcript_ok, asks_ok, nonce="N1", left=lambda: seconds)
+            return asked_for
+        case("#1129: gh ends before the capture stops waiting, so a hung gh does not cost the ledger read after it",
+             [safe(lambda t=t: gh_gets(t)) for t in (30.0, 4.0, 0.0)], [[8], [2.5], [0.1]])
         big = [{"type": "user", "origin": {"kind": "human"}, "timestamp": "2026-10-28T10:00:00Z", "sessionId": SID,
                 "message": {"content": "p" * 5000}}] * 200
         many_prs = [dict(pr7, number=n, headRefName="b" * 80) for n in range(100)]
@@ -2179,7 +2245,6 @@ def _self_test_body() -> int:
         # #407 r1 (M1): the HOOK's wiring of its stdin deadline, in EVERY run. `main` reads fd 0 for `left(STDIN_WAIT)`
         # and no longer, so with its start set 0.6 s before HOOK_DEADLINE it must give up within ~0.1 s. The writer is
         # closed at 3 s, so a `main` that waits on any other bound (2 s, 40 s) is red within 3 s, never hung.
-        import threading
         rfd, wfd = os.pipe()
         saved_fd0, wfd_open = os.dup(0), [True]
 
@@ -2382,8 +2447,8 @@ def _self_test_body() -> int:
         fake.mkdir()
         straggler = root / "straggler-at-kill.pid"
         (root / "cr1").mkdir()
-        # 40 worktrees, 8 asked at a time, each `git status` hanging to its own 3 s: over 11 s, with calls in flight at the
-        # kill. (It was a slow `git rev-parse` before a hung gh; since #1105 the PARENT asks that, before the capture.)
+        # 40 worktrees, 8 asked at a time, each `git status` hanging to its own 3 s: over 11 s, with calls in flight when the
+        # capture ends. (It was a slow `git rev-parse` before a hung gh; since #1105 the PARENT asks that, before the capture.)
         many = "".join(f"worktree {root / 'cr1'}\nHEAD {'1' * 40}\n\n" for _ in range(40))
         (root / "many-worktrees").write_text(many)
         (fake / "git").write_text(f"#!/bin/sh\ncase \"$1\" in worktree) cat {root / 'many-worktrees'}; exit 0;; status) ;; *) exit 128;; esac\n"
@@ -2409,7 +2474,12 @@ def _self_test_body() -> int:
                 time.sleep(0.05)
             os.kill(pid, signal.SIGKILL)   # never leave it running past the case
             return False
-        cr1 = "⭐ r3 CR1: many hung `git status`, each backgrounding a sleep — killed at the REAL 11 s, and the sleep is GONE"
+
+        def late_worktrees(where: Path, sid: str) -> bool:
+            """A WHOLE snapshot (backlog #1129) in which the worktrees are late and the pull requests were read."""
+            text = _read(session_dir(where, sid) / "snapshot.md")[0] or ""
+            return (_keys(text) or {}).get("whole") is True and f"WORKTREES: {NC}" in text and "OPEN PRS: none" in text
+        cr1 = "⭐ r3 CR1: many hung `git status`, each backgrounding a sleep — the snapshot is written within the REAL 11 s, and the sleep is GONE"
         if real_time:
             os.environ["PATH"] = f"{fake}:{saved_path}"
             try:
@@ -2420,28 +2490,27 @@ def _self_test_body() -> int:
             finally:
                 os.environ["PATH"] = saved_path
             cr1_gone = gone_pid(straggler)
-            case(cr1, (took_cr1 < CAPTURE_TIMEOUT + 1.5, "CANNOT RUN, capture timed out after 11 s"
-                       in (_read(session_dir(root / "cr1", "S-cr1") / "snapshot.md")[0] or ""), cr1_gone), (True, True, True))
+            case(cr1, (took_cr1 < CAPTURE_TIMEOUT + 1.5, late_worktrees(root / "cr1", "S-cr1"), cr1_gone), (True, True, True))
         else:
             skip(cr1)
 
-        # ─── #407: the same kill on an EVENT-ordered deadline, in every run ────────────────────────────────────────
-        # The property is that a call IN FLIGHT at the kill dies with the capture's group. The deadline starts at 0.5 s and
-        # DOUBLES while the event has not happened — gh had not yet written its straggler's pid when the kill came, as
-        # under heavy load — so the case asserts only on a run where the call WAS in flight, and never needs the 11 s.
+        # ─── #407, backlog #1129: the same on an EVENT-ordered deadline, in every run ──────────────────────────────
+        # The real child, with 40 `git status` calls that hang: the snapshot is whole but for the worktrees, and a call IN
+        # FLIGHT when the capture ends dies with its group. The deadline grows while a call had not yet written its
+        # straggler's pid, or the child had not finished, as under heavy load; it never needs the 11 s.
         ev_bin = root / "evbin"
         ev_bin.mkdir()
-        ev_gh, ev_straggler = root / "ev-gh.pid", root / "ev-straggler.pid"
-        (ev_bin / "git").write_text("#!/bin/sh\nexit 128\n")
-        (ev_bin / "gh").write_text(f"#!/bin/sh\necho $$ > {ev_gh}\nsleep 60 >/dev/null 2>&1 &\n"
-                                   f"echo $! > {ev_straggler}\nsleep 60\n")
+        ev_git, ev_straggler = root / "ev-git.pid", root / "ev-straggler.pid"
+        (ev_bin / "git").write_text(f"#!/bin/sh\ncase \"$1\" in worktree) cat {root / 'many-worktrees'}; exit 0;; status) ;; *) exit 128;; esac\n"
+                                    f"echo $$ > {ev_git}\nsleep 60 >/dev/null 2>&1 &\necho $! > {ev_straggler}\nsleep 60\n")
+        (ev_bin / "gh").write_text("#!/bin/sh\necho '[]'\n")
         for f in ("git", "gh"):
             os.chmod(ev_bin / f, 0o755)
         ev_at, ev_root = None, None
         os.environ["PATH"] = f"{ev_bin}:{saved_path}"
         try:
-            for i, t in enumerate((0.5, 1.0, 2.0, 4.0, 8.0)):
-                for f in (ev_gh, ev_straggler):
+            for i, t in enumerate((2.0, 3.0, 5.0, 8.0)):
+                for f in (ev_git, ev_straggler):
                     f.unlink(missing_ok=True)
                 ev_root = root / f"ev-{i}"
                 ev_root.mkdir()
@@ -2453,17 +2522,17 @@ def _self_test_body() -> int:
                 except (OSError, ValueError):
                     continue   # the event had not happened by the deadline: a longer one, never a verdict
                 ev_at = t
-                break
+                if late_worktrees(ev_root, "S-ev"):
+                    break
         finally:
             os.environ["PATH"] = saved_path
         ev_gone = gone_pid(ev_straggler) if ev_at else False
         try:
-            os.kill(int(ev_gh.read_text()), signal.SIGKILL)   # cleanup: under a mutant the gh itself outlives the kill
+            os.kill(int(ev_git.read_text()), signal.SIGKILL)   # cleanup: under a mutant the git itself outlives the kill
         except (OSError, ValueError):
             pass
-        case("⭐ r3 CR1 (#407, event-ordered): a gh IN FLIGHT at the capture's kill — its backgrounded sleep dies with the group",
-             (ev_at is not None, ev_at is not None and f"CANNOT RUN, capture timed out after {ev_at:g} s"
-              in (_read(session_dir(ev_root, "S-ev") / "snapshot.md")[0] or ""), ev_gone), (True, True, True))
+        case("⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group",
+             (ev_at is not None, late_worktrees(ev_root, "S-ev"), ev_gone), (True, True, True))
         esc_bin = root / "escbin"
         esc_bin.mkdir()
         escaped = root / "setpgid.pid"
@@ -3717,5 +3786,13 @@ def _self_test_body() -> int:
     return 1 if failures else 0
 
 
+def end(code: int, argv: list[str]) -> None:
+    """End the process. The capture ends AT ONCE: Python would first wait for the pool of a late `worktrees`, until the
+    parent killed the child and its finished text was lost. The parent then kills the calls still in flight."""
+    if "--capture" in argv:
+        os._exit(code)
+    sys.exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main(started=STARTED))
+    end(main(started=STARTED), sys.argv)

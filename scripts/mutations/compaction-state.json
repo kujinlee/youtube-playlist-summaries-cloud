@@ -594,7 +594,7 @@
       ]
     ],
     "expect": [
-      "⭐ r3 CR1 (#407, event-ordered): a gh IN FLIGHT at the capture's kill — its backgrounded sleep dies with the group"
+      "⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group"
     ]
   },
   {
@@ -641,8 +641,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        f_state = ex.submit(ss.fetch, root, gh_run, (main, main_err)) if ss else None",
-        "        f_state = ex.submit(ss.fetch, root, gh_run) if ss else None"
+        "ss.fetch(root, gh_run, (main, main_err)) if ss else",
+        "ss.fetch(root, gh_run) if ss else"
       ]
     ],
     "expect": [
@@ -2584,6 +2584,58 @@
     ],
     "expect": [
       "⭐ #1130: the reader of the file hands on a queued message, and still leaves out what is no message"
+    ]
+  },
+  {
+    "name": "#1129: the capture waits for a late source with no limit",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "done.get(timeout=max(0.0, left()))",
+        "done.get()"
+      ]
+    ],
+    "expect": [
+      "⭐ #1129: whichever ONE source is late, it is named NOT CAPTURED and the other three are in the snapshot"
+    ]
+  },
+  {
+    "name": "#1129: gh keeps its 8 s when less time is left",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "min(GH_TIMEOUT, max(0.1, left() - 1.5))",
+        "GH_TIMEOUT"
+      ]
+    ],
+    "expect": [
+      "#1129: gh ends before the capture stops waiting, so a hung gh does not cost the ledger read after it"
+    ]
+  },
+  {
+    "name": "#1129: the capture child waits at its end for the calls of a late source",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if \"--capture\" in argv:\n        os._exit(code)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group"
+    ]
+  },
+  {
+    "name": "#1129: the child is not told when the parent kills it",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        ", \"--until\", repr(time.monotonic() + timeout)]",
+        "]"
+      ]
+    ],
+    "expect": [
+      "⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group"
     ]
   }
 ]
