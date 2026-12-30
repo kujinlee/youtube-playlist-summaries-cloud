@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5601 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-30T23:55:41Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "03ef5bdc5d4403d2cfc5f5627696895272bee183",
+  "intrusions": [],
+  "loosening_answers": {
+    "038f1d0549a3": "not a loosening",
+    "0b4ac06911d5": "not a loosening",
+    "0d64286ecb18": "not a loosening",
+    "95854d3e9c5e": "not a loosening",
+    "ec7a3ce54b17": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-idle-stop-1128-r4-codex.txt",
+  "reason": "5601 chars",
+  "refused": false,
+  "review": "idle-stop-1128-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-30T23:53:47Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/idle-stop-1128"
+}
