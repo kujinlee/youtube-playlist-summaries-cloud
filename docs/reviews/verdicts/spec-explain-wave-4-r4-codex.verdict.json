@@ -1,0 +1,22 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 6637 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-29T12:08:41Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "30e62c5211171098c9b42c6238f768290d5b5352",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-spec-explain-wave-4-r4-codex.txt",
+  "reason": "6637 chars",
+  "refused": false,
+  "review": "spec-explain-wave-4-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-29T12:02:17Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w4-spec"
+}
