@@ -4505,7 +4505,7 @@ W3_SUITE_LISTS: dict = {
         ),
     },
     FEATURES_GEN: {
-        "written": 132,
+        "written": 133,
         "not_run": (
             "every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
             "over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node",
@@ -4689,7 +4689,9 @@ W3_SUITE_LISTS: dict = {
             "explain wave 3 cut M: --out and --fragment-only link to all three pages, each right after a build in the "
             "same process that linked to none",
             "explain wave 3 cut M: in one process each build links by its own root, and after each, one that raised "
-            "too, key_link gives every link to the other scripts that call it")},
+            "too, key_link gives every link to the other scripts that call it",
+            "backlog #1089: the note on keyword matches gives the number of commits a card shows: all of 3 that match, "
+            "and of 9 as many as the note says")},
 }
 
 
