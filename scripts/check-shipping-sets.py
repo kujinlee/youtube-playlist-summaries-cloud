@@ -3712,7 +3712,9 @@ def _self_test_body() -> int:
         # four parts). Lost: 0.
         # 2026-12-28 backlog #1105 (compact-warn): 489 + 1 = 490. Gained: `compaction-state.py` -> `check-compaction-boundary.py`
         # (the capture asks its `session_checkout` which checkout the session is in). Lost: 0.
-        pinned = (490, "8de2f7fbbb4bfd54")
+        # 2026-12-30 backlog #1120 and #1119 (handoff-age-1120): 490 + 3 = 493. Gained: `compaction-state.py` -> `goal-tree.py`,
+        # `prune-merged-worktrees.py` (empty stand-ins) and `check-plan-progress.py` (a copy): its suite's scratch projects. Lost: 0.
+        pinned = (493, "f1d50274dba63b3d")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
