@@ -16,13 +16,35 @@ THE DECISION, in this order (the first that applies wins):
                        hook that blocks on its own error would wedge the session. The reason goes to the log.
     allow-ceiling      context >= the ceiling: min(1.5 x W, 90% of the model's context limit L). The hard bound: a
                        signal that never clears (a stale sentinel, a lost notification) delays compaction to here and
-                       no further. L is not readable from a hook, so it is the SMALLEST documented window that can
-                       hold W — 200k, else 1M — because Claude Code caps W at the model's window (r1, Codex 2): a
-                       W of 180k on a 1M model gets the 200k bound, which is early, never late. ⚠ The table is the
-                       documented windows, NOT MEASURED per model; the coordinator's transcript peaked at 966,673.
+                       no further. L comes from the last row that names the model (`row_gives`; `native_limit`, backlog
+                       #1118): 1M for Opus 4.7 and later, Sonnet 5 and later, Fable, Haiku 5.5, and any `claude-` id
+                       ending `[1m]`. DOCUMENTED (Claude Code's model configuration page, read 2026-12-29), NOT
+                       MEASURED per model. So a W of 200k on such a model holds up to 300k, the owner's decision of 2026-11-06
+                       (backlog #537); taking L from W alone gave 180k and held nothing. ⚠ The first offer comes BEFORE
+                       W: at W 200k the main sessions' 682 auto compactions ran at 160,429-187,920 tokens (12-29).
+                       Any other id of that shape (`MODEL_RE`: older or undocumented) is 200k, so a model run at 1M
+                       with no `[1m]` in its id is compacted early. An id of another shape (a cloud provider's
+                       spelling, absent) keeps the older rule: the SMALLEST documented window that can
+                       hold W, 200k else 1M; ⚠ at a W above 200k that is LATE if the model takes only 200k.
+                       TWO kinds of row name the model (`row_gives`): a REPLY, and the harness's MODEL NOTICE (an
+                       `attachment` row of type `model`, `identity.modelId`). A `/model` SWITCH is read from that notice, so
+                       L is the NEW model's own. MEASURED 12-29: all 695 notices in the main thread name the model of the
+                       next reply; the 1 switch on disk wrote one with the next prompt, 3.8 s before the call. ⚠ BOUND:
+                       a switch with no notice before the offer is judged by the old model until the first reply; with
+                       the old one 1M and the new one 200k that hold is LATE. NOT OBSERVED live.
+                       A row whose model is `<synthetic>` is no call's reply and gives NOTHING: size and model stay. Of
+                       the 99 on disk (12-29), 94 are the harness's own end of a quiet turn and 5 a failed call (rate
+                       limit, sign-in, server); none says anything about the size or the model.
+                       `CLAUDE_CODE_DISABLE_1M_CONTEXT` makes L 200k for every model. The hook
+                       reads it from its OWN environment; that Claude Code passes it on to a hook is NOT MEASURED. Its
+                       documented value is 1; anything but empty, 0, false, no or off counts as set (the early side).
+                       A SUBAGENT's offer also keeps the older rule: its payload carries `agent_id` while
+                       `transcript_path` is the PARENT's (measured 12-28, `compaction-state.py`), so the model, `ctx`
+                       and signals read here are not its own. ⚠ BOUND: with a W whose older rule leaves headroom
+                       (300k), a subagent's offer is still judged by its parent's size and signals, as before.
                        The margin also covers the tool results after the last usage, which `ctx` does not see.
-                       When that ceiling is not above W (r3 Codex 1: a W of 190k-200k or 900k-1M has no room under 90%
-                       of L), the hook NEVER defers: every auto compaction is allowed and the log says
+                       When that ceiling is not above W (r3 Codex 1: a W of 180k or more under a 200k L, or of 900k or more
+                       under a 1M L, has no room under 90% of L), the hook NEVER defers: every auto compaction is allowed and the log says
                        `ceiling_by: no-headroom`, so --summary's drop metric can exclude those rows. The ceiling is never
                        above 90% of L, whatever W is — flooring it at W (r2) put it at the hard limit.
     allow-idle         nothing has happened for >= 5 min — the newest assistant, user (tool results, prompts) or
@@ -73,8 +95,8 @@ THE DECISION, in this order (the first that applies wins):
 
 W, READ, NEVER HARD-CODED. In precedence order: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; then the project's
 `.claude/settings.local.json`, `.claude/settings.json`, and `~/.claude/settings.json`, each read as
-`modelSettings[<model>].autoCompactWindow` before the top-level `autoCompactWindow`, where <model> is the last
-assistant message's model. The first file that SETS it decides; a file that exists but does not parse, or a value
+`modelSettings[<model>].autoCompactWindow` before the top-level `autoCompactWindow`, where <model> is the one that
+last row names. The first file that SETS it decides; a file that exists but does not parse, or a value
 outside 100000..1000000, is CANNOT RUN (the effective value is then unknown). ⚠ This precedence is the documented
 settings order, NOT MEASURED for this key; `--autocompact` on the command line cannot be seen from a hook at all.
 
@@ -89,7 +111,7 @@ snapshot directly. If this script dies, `.claude/hooks/compaction-boundary.sh` r
 
     python3 scripts/check-compaction-boundary.py --hook < payload.json   # what the PreCompact hook runs
     python3 scripts/check-compaction-boundary.py --summary               # verdict counts from the log
-    python3 scripts/check-compaction-boundary.py --self-test  # 107 cases
+    python3 scripts/check-compaction-boundary.py --self-test  # 120 cases
 
 EVERY FILE IS OPENED NON-BLOCKING AND MUST BE A REGULAR FILE: a FIFO at the transcript or the log hung `open()`
 past the hook's own bounds (r1 Codex 6), and the runner's timeout then allows the compaction with NO snapshot.
@@ -118,7 +140,12 @@ MAX_STDIN = 1_000_000
 STDIN_WAIT = 2.0
 SNAPSHOT_TIMEOUT = 15
 W_RANGE = (100_000, 1_000_000)
-CONTEXT_LIMITS = (200_000, 1_000_000)   # the documented windows; the smallest that holds W is the model's (above)
+CONTEXT_LIMITS = (200_000, 1_000_000)   # the documented windows; for an id that does not parse, the smallest that holds W
+NATIVE_1M_FROM = {"opus": (4, 7), "sonnet": (5, 0), "fable": (0, 0)}   # documented 2026-12-29: this version and later
+NATIVE_1M_ONLY = {("haiku", (5, 5))}                                   # documented for this version alone
+MODEL_RE = re.compile(r"claude-([a-z]+)-([0-9]{1,2})(?:-([0-9]{1,2}))?(?:-[0-9]{8})?")   # a date is never a minor
+SUFFIX_1M_RE = re.compile(r"claude-[a-z0-9-]+\[1m\]")
+ENV_NO_1M = "CLAUDE_CODE_DISABLE_1M_CONTEXT"
 LIMIT_SHARE = 0.9
 LAUNCHED = "Async agent launched"   # a background launch's result BEGINS so (65 of 65 measured); a report may quote it
 SPAWNED = "Spawned successfully"    # a teammate spawn BEGINS so (189 of 189 measured)
@@ -129,6 +156,8 @@ ENV_W = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 END_TYPES = ("idle_notification", "shutdown_response")
 
 NOTE_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+NO_CALL = "<synthetic>"   # the model name of a row the harness wrote itself; 99 on disk 12-29: 94 end a quiet turn, 5 a failed call
+MODEL_NOTICE = "model"    # the attachment type that names the model in use (695 of 695 name the next reply's, 12-29)
 TEAM_RE = re.compile(r'<teammate-message teammate_id="([^"]+)"[^>]*>(.*?)</teammate-message>', re.S)
 EXPIRES_RE = re.compile(r"expires in (\d+)m")
 # The explainer QUESTION WATCHER (explainer-delivery.md §5), judged by EXACT TEMPLATES (r2, backlog #537). It waits on
@@ -185,11 +214,26 @@ def _tag(block: str, name: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+def row_gives(d: dict) -> tuple[int | None, object]:
+    """(the context size, the model) that ONE transcript row gives; None for what it does not give. PURE. The only place
+    a row's kind is judged for the size and the model (#1118): a REPLY (an assistant row with a usage, whose model is not
+    `NO_CALL`) gives both; the harness's MODEL NOTICE gives the model; every other row gives nothing."""
+    m = d.get("message") if isinstance(d.get("message"), dict) else {}
+    u, a = m.get("usage"), d.get("attachment")
+    if d.get("type") == "assistant" and isinstance(u, dict) and m.get("model") != NO_CALL:
+        return sum(int(u.get(k) or 0) for k in
+                   ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")), m.get("model")
+    if d.get("type") == "attachment" and isinstance(a, dict) and a.get("type") == MODEL_NOTICE:
+        return None, a["identity"].get("modelId") if isinstance(a.get("identity"), dict) else None
+    return None, None
+
+
 def scan(lines: list[str]) -> dict:
     """Read transcript records IN ORDER into what the decision needs. PURE.
 
     -> {"ctx", "model", "last_at", "malformed", "agents": {tool_use_id: state}, "monitors": {tool_use_id: state}}.
-    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`), `ctx` the last assistant usage. `malformed` counts records
+    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`); `ctx` is the last size and `model` the last non-empty name that a
+    row gave (`row_gives`, #1118). `malformed` counts records
     that are not a JSON object — the caller fails open on any, since one may be the completion that clears a signal
     (r1 Codex 5; measured 0 in the coordinator's 74,195 lines, so this costs nothing in practice). `lines` holds whole
     records only: `read_tail` drops a cut first line. Completion evidence is read only from non-assistant records, so
@@ -213,12 +257,12 @@ def scan(lines: list[str]) -> dict:
             out["last_at"] = at
         m = d.get("message") if isinstance(d.get("message"), dict) else {}
         content = m.get("content")
+        size, named = row_gives(d)
+        if size is not None:
+            out["ctx"] = size
+        if isinstance(named, str) and named:   # a row that names no model keeps the last one named
+            out["model"] = named
         if d.get("type") == "assistant":
-            u = m.get("usage")
-            if isinstance(u, dict):
-                out["ctx"] = sum(int(u.get(k) or 0) for k in
-                                 ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-                out["model"] = m.get("model") or out["model"]
             for x in content if isinstance(content, list) else []:
                 if not (isinstance(x, dict) and x.get("type") == "tool_use"):
                     continue
@@ -341,19 +385,38 @@ def sentinel_armed(fields: dict, session: str | None) -> bool:
     return not (armed_in and session and armed_in != session)
 
 
-def ceiling(w: int) -> tuple[int, int]:
-    """(the ceiling, the context limit L it assumed). PURE. L is the smallest documented window holding W."""
-    limit = min((n for n in CONTEXT_LIMITS if n >= w), default=CONTEXT_LIMITS[0])
+def native_limit(model, no_1m: str | None) -> int | None:
+    """The context limit of `model`: 1M when documented so, 200k for any other id `MODEL_RE` parses, None for an id it
+    cannot parse. PURE. `no_1m` is `ENV_NO_1M`'s value. Whole ids only: a loose match that gave 1M to a 200k model would hold it past its hard limit."""
+    if (no_1m or "").strip().lower() not in ("", "0", "false", "no", "off"):
+        return CONTEXT_LIMITS[0]
+    if not isinstance(model, str):
+        return None
+    if SUFFIX_1M_RE.fullmatch(model):
+        return CONTEXT_LIMITS[1]
+    m = MODEL_RE.fullmatch(model)
+    if not m:
+        return None
+    family, version = m.group(1), (int(m.group(2)), int(m.group(3) or 0))
+    since = NATIVE_1M_FROM.get(family)
+    return CONTEXT_LIMITS[1] if (since and version >= since) or (family, version) in NATIVE_1M_ONLY else CONTEXT_LIMITS[0]
+
+
+def ceiling(w: int, native: int | None = None) -> tuple[int, int]:
+    """(the ceiling, the context limit L it assumed). PURE. L is `native`, the model's own limit; when that is unknown,
+    the smallest documented window holding W."""
+    limit = native or min((n for n in CONTEXT_LIMITS if n >= w), default=CONTEXT_LIMITS[0])
     return min(int(CEILING_FACTOR * w), int(LIMIT_SHARE * limit)), limit   # never above 90% of L; <= W means no headroom (r3 Codex 1)
 
 
-def decide(trigger, w: int | None, ctx: int | None, last_at: float | None, now: float, sigs: list[str]) -> str:
-    """The verdict. PURE. A None `w`, `ctx` or `last_at` means it could not be read: fail OPEN."""
+def decide(trigger, w: int | None, ctx: int | None, last_at: float | None, now: float, sigs: list[str],
+           native: int | None = None) -> str:
+    """The verdict. PURE. `native` is the model's own limit (`native_limit`). A None `w`, `ctx` or `last_at` means it could not be read: fail OPEN."""
     if trigger != "auto":
         return "allow-manual"
     if w is None or ctx is None or last_at is None:
         return "allow-cannot-run"
-    top = ceiling(w)[0]
+    top = ceiling(w, native)[0]
     if top <= w or ctx >= top:   # no headroom above W: never defer (r3 Codex 1)
         return "allow-ceiling"
     if now - last_at >= IDLE_S:
@@ -468,11 +531,14 @@ def evaluate(payload_text: str, env: dict, home: Path, now: float) -> tuple[str,
         sentinel = read_regular((checkout or project) / ".claude/executing-plan") if (checkout or project) else None
         armed = sentinel is not None and sentinel_armed(pp.parse_sentinel(sentinel), pp.current_session(env))
         sigs = signals(scanned, now, armed)
-        top, limit = ceiling(w)
+        # a subagent's payload names its PARENT's transcript, so the model read there is not the one compacting
+        subagent = bool(str(payload.get("agent_id") or "").strip())
+        native = native_limit(None if subagent else scanned["model"], env.get(ENV_NO_1M))
+        top, limit = ceiling(w, native)
         rec.update(ctx=scanned["ctx"], w=w, ceiling=top, limit=limit,
                    ceiling_by=("no-headroom" if top <= w else "1.5W" if top == int(CEILING_FACTOR * w) else "limit"),
                    idle_s=int(now - scanned["last_at"]), signals=sigs)
-        return decide("auto", w, scanned["ctx"], scanned["last_at"], now, sigs), rec
+        return decide("auto", w, scanned["ctx"], scanned["last_at"], now, sigs, native), rec
     except Exception as exc:  # noqa: BLE001 - FAIL OPEN by design: a hook that blocks on its own error wedges the session
         rec["cannot_run"] = f"{type(exc).__name__}: {exc}"
         return "allow-cannot-run", rec
@@ -879,6 +945,32 @@ def _self_test_body() -> int:
     case("⭐ a 900k window at 999,999 tokens is past its ceiling — never deferred into the hard limit",
          decide("auto", 900_000, 999_999, T0, T0 + 1, ["plan"]), "allow-ceiling")
 
+    # ── the limit, read from the model (backlog #1118) ──
+    case("⭐ #1118: at W 200k a documented 1M model has a 300k ceiling and an older one 180k, two models in one case",
+         lambda: [ceiling(200_000, native_limit(m, None)) for m in ("claude-opus-5-6", "claude-haiku-4-5-20251001")],
+         [(300_000, 1_000_000), (180_000, 200_000)])
+    case("⭐ #1118: the documented 1M ids, a dated one and a [1m] suffix are 1M",
+         lambda: [native_limit(m, None) for m in (
+             "claude-opus-4-7", "claude-opus-5", "claude-opus-4-10", "claude-sonnet-5-6", "claude-fable-5-2",
+             "claude-haiku-5-5-20260901", "claude-sonnet-4-5[1m]", "claude-opus-4-6[1m]", "claude-sonnet-5",
+             "claude-fable-5")], [1_000_000] * 10)
+    case("⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match",
+         lambda: [native_limit(m, None) for m in (
+             "claude-opus-4-6", "claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-sonnet-4-5-20250929",
+             "claude-sonnet-4-6", "claude-haiku-4-5", "claude-haiku-5-4", "claude-haiku-5-6", "claude-nova-5-1",
+             "claude-3-7-sonnet-20250219", "claude-opus-5-6-preview", "my-claude-opus-5-6", "claude-opus-5-6\n",
+             "gpt-5[1m]", "claude-opus-5-6[1m]x", "claude-Opus 5.6[1m]", "<synthetic>", "", None, 5)],
+         [200_000] * 9 + [None] * 11)
+    case("⭐ #1118: CLAUDE_CODE_DISABLE_1M_CONTEXT makes every model 200k, whatever W; unset, empty or a false value does not",
+         lambda: ([native_limit(m, v) for m in ("claude-opus-5-6", "claude-opus-5-6[1m]", "m1", None) for v in ("1", "TRUE")],
+                  [native_limit("claude-opus-5-6", v) for v in (None, "", "0", "false", "no", " Off ")],
+                  ceiling(300_000, native_limit("claude-opus-5-6", "1"))),
+         ([200_000] * 8, [1_000_000] * 6, (180_000, 200_000)))
+
+    case("⭐ #1118: decide judges by the model's own limit: at W 200k and 299,999 a 1M model holds, a 200k one does not",
+         lambda: [decide("auto", 200_000, 299_999, T0, T0 + 1, ["agent"], n) for n in (1_000_000, 200_000, None)],
+         ["block-agent", "allow-ceiling", "allow-ceiling"])
+
     # ── window ──
     case("the env var decides first", _try(lambda: window("250000", [("local", '{"autoCompactWindow": 300000}')], "m1")), 250000)
     case("modelSettings for THIS model beats the same file's top level",
@@ -1090,6 +1182,79 @@ def _self_test_body() -> int:
     rc, printed = _drive_main(payload, {"CLAUDE_PROJECT_DIR": str(d), "HOME": str(d)}, T0 + 30, snap)
     case("main --hook: reads the payload from stdin, prints the BLOCK decision, exits 0",
          (rc, decision(printed)), (0, "block"))
+
+    def offers(rows, env=None, w=200_000, after=(), sizes=None, home=None, **extra):
+        """Each (model, ctx) offered at W with an agent running, through main(): stdin, a transcript file (that row,
+        then the lines of `after`) and the scratch HOME's settings. -> [(rc, the decision or the snapshot's word, verdict, ceiling, ceiling_by)];
+        the logged size of each goes to `sizes`."""
+        got = []
+        for model, ctx in rows:
+            d, payload, snap = world([asst(T0, ctx, model=model, uses=[A]), *after], settings=None, armed=False)
+            (d / "home/.claude").mkdir(parents=True)
+            (d / "home/.claude/settings.json").write_text(json.dumps(home or {"autoCompactWindow": w}))
+            rc, out = _drive_main(json.dumps({**json.loads(payload), **extra}),
+                                  {"CLAUDE_PROJECT_DIR": str(d), "HOME": str(d / "home"), **(env or {})}, T0 + 30, snap)
+            rec = json.loads((d / ".claude" / LOG_NAME).read_text())
+            got.append((rc, decision(out), rec["verdict"], rec["ceiling"], rec["ceiling_by"]))
+            if sizes is not None:
+                sizes.append(rec["ctx"])
+        return got
+    HELD, FORCED = (0, "block", "block-agent", 300_000, "1.5W"), (0, "SNAPPED\n", "allow-ceiling", 300_000, "1.5W")
+    NO_ROOM = (0, "SNAPPED\n", "allow-ceiling", 180_000, "no-headroom")
+    case("⭐ #1118 main --hook: W 200k, an agent running — a 1M model is held at 299,999 and forced at exactly 300,000; "
+         "an older and an unknown model are never held",
+         lambda: offers([("claude-opus-5-6", 299_999), ("claude-opus-5-6", 300_000), ("claude-haiku-4-5-20251001", 199_000),
+                         ("m1", 199_000)]), [HELD, FORCED, NO_ROOM, NO_ROOM])
+    case("⭐ #1118 main --hook: CLAUDE_CODE_DISABLE_1M_CONTEXT in the hook's environment holds nothing on a 1M model",
+         lambda: offers([("claude-opus-5-6", 199_000)], env={ENV_NO_1M: "1"}), [NO_ROOM])
+    case("⭐ #1118 main --hook: a SUBAGENT's offer (agent_id) is not judged by its parent's model; a blank agent_id is the main agent",
+         lambda: offers([("claude-opus-5-6", 199_000)], agent_id="aq1") + offers([("claude-opus-5-6", 199_000)], agent_id=" ")
+         + offers([("claude-opus-5-6", 199_000)], agent_type="builder"), [NO_ROOM, HELD, HELD])
+    HELD_450 = (0, "block", "block-agent", 450_000, "1.5W")
+    case("⭐ #1118 main --hook: W 300k — a 200k model is never held; a 1M model, and an id no rule can parse, are held to 450k",
+         lambda: offers([("claude-haiku-4-5-20251001", 199_000), ("claude-opus-4-6", 199_000), ("claude-opus-5-6", 199_000),
+                         ("m1", 199_000)], w=300_000), [NO_ROOM, NO_ROOM, HELD_450, HELD_450])
+    CMD = "<command-name>/model</command-name>\n            <command-message>model</command-message>"
+    SET = "<local-command-stdout>Set model to `Haiku 4.5` and saved as your default for new sessions</local-command-stdout>"
+    SAID = note(T0 + 20, "go on")
+    BIG = [("claude-opus-5-6", 250_000)]
+    OLD, NEW = "claude-haiku-4-5", "claude-fable-5-2"   # a 200k model and another 1M one
+
+    def notice(model, kind="model", **more):
+        return json.dumps({"type": "attachment", "timestamp": stamp(T0 + 5), **more,
+                           "attachment": {"type": kind, "identity": {"modelId": model}}})
+    case("⭐ #1118 main --hook: the model is the one the LAST naming row names — a model notice after a reply, a reply after a notice",
+         lambda: [offers([first], after=[*rows, SAID])[0] for first, rows in (
+             (BIG[0], [notice(OLD)]), (BIG[0], [notice(NEW)]), ((OLD, 199_000), [notice(NEW)]),
+             (BIG[0], [notice(OLD), asst(T0 + 6, 250_000, model=NEW)]), (BIG[0], [notice(NEW), asst(T0 + 6, 199_000, model=OLD)]))],
+         [NO_ROOM, HELD, HELD, HELD, NO_ROOM])
+    case("⭐ #1118 main --hook: what is no model notice names nothing — another attachment, no id, a sidechain row, the text of /model",
+         lambda: [offers(BIG, after=[row, SAID])[0] for row in (
+             notice(OLD, kind="queued_command"), notice(None), notice([OLD]), notice(""), notice(OLD, isSidechain=True),
+             json.dumps({"type": "attachment", "timestamp": stamp(T0 + 5), "attachment": {"type": "model", "identity": OLD}}),
+             note(T0 + 5, CMD), note(T0 + 5, SET), result(T0 + 5, "tB", SET))], [HELD] * 9)
+
+    def unnamed(model, ctx=301_000):
+        row = json.loads(asst(T0 + 25, ctx))
+        row["message"].pop("model", None)
+        row["message"].update({} if model is None else {"model": model})
+        return json.dumps(row)
+
+    def unnamed_reply():
+        sizes = []
+        return [offers(BIG, after=[unnamed(m)], sizes=sizes)[0] for m in (None, "", [OLD])], sizes
+    case("⭐ #1118 main --hook: a reply that names no model (absent, empty, a list) gives its size and keeps the model",
+         unnamed_reply, ([FORCED] * 3, [301_000] * 3))
+
+    def not_a_call():
+        sizes, mark = [], lambda **keys: json.dumps({**json.loads(asst(T0 + 25, 10, model="<synthetic>")), **keys})
+        rows = (mark(isApiErrorMessage=False, closesQuietTurn=True), mark(isApiErrorMessage=True, error="rate_limit"), mark())
+        own = {"modelSettings": {"claude-opus-5-6": {"autoCompactWindow": 200_000}}}
+        got = [offers(BIG, after=[row, SAID], sizes=sizes)[0] for row in rows]
+        got += offers([("claude-opus-5-6", 300_000)], after=[rows[0]], sizes=sizes) + offers(BIG, after=[rows[0]], sizes=sizes, home=own)
+        return got, sizes
+    case("⭐ #1118 main --hook: a `<synthetic>` row gives nothing, however it is marked — the size, the model and its own setting stay",
+         not_a_call, ([HELD] * 3 + [FORCED, HELD], [250_000] * 3 + [300_000, 250_000]))
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1

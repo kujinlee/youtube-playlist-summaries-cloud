@@ -894,5 +894,279 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "the CALL SITE is severed: the verdict is not given the model's limit (backlog #1118)",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "now, sigs, native), rec",
+        "now, sigs), rec"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: W 200k, an agent running — a 1M model is held at 299,999 and forced at exactly 300,000; an older and an unknown model are never held"
+    ]
+  },
+  {
+    "name": "the CALL SITE is severed: the logged ceiling is not given the model's limit",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "top, limit = ceiling(w, native)",
+        "top, limit = ceiling(w)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: W 200k, an agent running — a 1M model is held at 299,999 and forced at exactly 300,000; an older and an unknown model are never held"
+    ]
+  },
+  {
+    "name": "decide takes the limit it is given and drops it",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "top = ceiling(w, native)[0]",
+        "top = ceiling(w)[0]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: decide judges by the model's own limit: at W 200k and 299,999 a 1M model holds, a 200k one does not",
+      "⭐ #1118 main --hook: W 200k, an agent running — a 1M model is held at 299,999 and forced at exactly 300,000; an older and an unknown model are never held"
+    ]
+  },
+  {
+    "name": "the hook judges every session as one 1M model, whatever the transcript names",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "None if subagent else scanned[\"model\"]",
+        "None if subagent else \"claude-opus-5-6\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: W 200k, an agent running — a 1M model is held at 299,999 and forced at exactly 300,000; an older and an unknown model are never held"
+    ]
+  },
+  {
+    "name": "a subagent's offer is judged by its parent's model",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "native_limit(None if subagent else scanned[\"model\"]",
+        "native_limit(scanned[\"model\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a SUBAGENT's offer (agent_id) is not judged by its parent's model; a blank agent_id is the main agent"
+    ]
+  },
+  {
+    "name": "a blank agent_id is read as a subagent",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "bool(str(payload.get(\"agent_id\") or \"\").strip())",
+        "bool(payload.get(\"agent_id\"))"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a SUBAGENT's offer (agent_id) is not judged by its parent's model; a blank agent_id is the main agent"
+    ]
+  },
+  {
+    "name": "the hook does not read the variable that disables the 1M window",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "env.get(ENV_NO_1M))",
+        "None)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: CLAUDE_CODE_DISABLE_1M_CONTEXT in the hook's environment holds nothing on a 1M model"
+    ]
+  },
+  {
+    "name": "the disabling variable set to a false value disables",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "not in (\"\", \"0\", \"false\", \"no\", \"off\")",
+        "not in (\"\",)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: CLAUDE_CODE_DISABLE_1M_CONTEXT makes every model 200k, whatever W; unset, empty or a false value does not"
+    ]
+  },
+  {
+    "name": "Opus 4.6 is taken for a native 1M model",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "\"opus\": (4, 7)",
+        "\"opus\": (4, 6)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match"
+    ]
+  },
+  {
+    "name": "Sonnet 4.6 is taken for a native 1M model",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "\"sonnet\": (5, 0)",
+        "\"sonnet\": (4, 6)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match"
+    ]
+  },
+  {
+    "name": "every Haiku is taken for a native 1M model",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "(family, version) in NATIVE_1M_ONLY",
+        "family == \"haiku\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match"
+    ]
+  },
+  {
+    "name": "a model id is matched by its start only",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "MODEL_RE.fullmatch(model)",
+        "MODEL_RE.match(model)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match"
+    ]
+  },
+  {
+    "name": "a release date is read as the minor version",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "(?:-([0-9]{1,2}))?",
+        "(?:-([0-9]{1,8}))?"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match"
+    ]
+  },
+  {
+    "name": "a [1m] in the middle of an id counts as the suffix",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "SUFFIX_1M_RE.fullmatch(model)",
+        "SUFFIX_1M_RE.match(model)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: an older, undocumented, malformed or absent id is NOT 1M — no loose match"
+    ]
+  },
+  {
+    "name": "the [1m] suffix is not read",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "    if SUFFIX_1M_RE.fullmatch(model):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118: the documented 1M ids, a dated one and a [1m] suffix are 1M"
+    ]
+  },
+  {
+    "name": "a known 200k model is given the guess from the setting",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "in NATIVE_1M_ONLY else CONTEXT_LIMITS[0]",
+        "in NATIVE_1M_ONLY else None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: W 300k — a 200k model is never held; a 1M model, and an id no rule can parse, are held to 450k"
+    ]
+  },
+  {
+    "name": "the harness's model notice is not read",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "isinstance(a, dict) and a.get(\"type\") == MODEL_NOTICE:",
+        "isinstance(a, dict) and False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: the model is the one the LAST naming row names — a model notice after a reply, a reply after a notice"
+    ]
+  },
+  {
+    "name": "any attachment that carries an identity names the model",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        " and a.get(\"type\") == MODEL_NOTICE:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: what is no model notice names nothing — another attachment, no id, a sidechain row, the text of /model"
+    ]
+  },
+  {
+    "name": "a reply that names no model gives no size",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "isinstance(u, dict) and m.get(\"model\") != NO_CALL:",
+        "isinstance(u, dict) and m.get(\"model\") and m.get(\"model\") != NO_CALL:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a reply that names no model (absent, empty, a list) gives its size and keeps the model"
+    ]
+  },
+  {
+    "name": "a row that names no model replaces the model",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "        if isinstance(named, str) and named:   # a row that names no model keeps the last one named\n",
+        "        if d.get(\"type\") == \"assistant\" or named:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a reply that names no model (absent, empty, a list) gives its size and keeps the model"
+    ]
+  },
+  {
+    "name": "a `<synthetic>` row is read as a reply",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        " and m.get(\"model\") != NO_CALL:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a `<synthetic>` row gives nothing, however it is marked — the size, the model and its own setting stay"
+    ]
   }
 ]

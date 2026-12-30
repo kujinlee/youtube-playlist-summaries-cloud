@@ -277,7 +277,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:40px 0}
 <div class="wrap ex-body">
 
 <h1>Auto-compact and the handoff: what survives a full window, and what to improve</h1>
-<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-28 11:10 · 57fb8e7e3 · uncommitted changes</time></span></div></div>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-29 15:21 · 6f225e0b8 · uncommitted changes</time></span></div></div>
 <p class="horizon">As of 2026-12-28 11:10 PST. Numbers come from one session: 12-27 20:33 to 12-28 11:01, 32 automatic compactions.</p>
 
 <div class="reading"><b>The reading I chose:</b> how a long session here survives auto-compact, who must keep the handoff current and when, and what to improve.</div>
@@ -463,21 +463,51 @@ Stable address: <code>http://127.0.0.1:7391/latest</code> always points at the n
 
 <div class="scroll"><table>
 <tr><th>Rank</th><th>Enhancement</th><th>What it fixes</th><th>Cost</th><th>Kind</th><th>Backlog row</th></tr>
-<tr><td>1</td><td><b>Pass the warning on</b></td><td>stale handoff</td><td>small: one mark, one hook</td><td>structural</td><td>none found</td></tr>
-<tr><td>2</td><td><b>One snapshot place</b> in the main checkout, one file per agent, with the state read again at the switch</td><td>wrong, early and overwritten snapshots</td><td>small to medium</td><td>structural</td><td><a href="/backlog-table#i396">backlog #396</a>, open. It covers the age only; the wrong folder and the overwrite are new.</td></tr>
-<tr><td>3</td><td><b>Tell the summary what must survive</b>: open PRs, running jobs, waiting decisions</td><td>details the summary drops</td><td>very small: the hook's printed text already becomes the summary's instructions</td><td>structural</td><td>no open row; <a href="/backlog-table#i361">backlog #361</a> built the snapshot and is done</td></tr>
-<tr><td>4</td><td><b>Print the handoff's age</b> next to the last merge or push</td><td>trusting an old handoff</td><td>very small</td><td>safety net for rank 1</td><td>none found</td></tr>
+<tr><td>1</td><td><b>Pass the warning on</b></td><td>stale handoff</td><td>small: one mark, one hook</td><td>structural</td><td><a href="/backlog-table#i1106">backlog #1106</a>, <b>done</b> 12-29 (PR #820)</td></tr>
+<tr><td>2</td><td><b>One snapshot place</b> in the main checkout, one file per agent, with the state read again at the switch</td><td>wrong, early and overwritten snapshots</td><td>small to medium</td><td>structural</td><td><a href="/backlog-table#i396">backlog #396</a>, open: the age. <a href="/backlog-table#i1105">backlog #1105</a>, <b>done</b> 12-29 (PR #820): the wrong folder and the overwrite.</td></tr>
+<tr><td>3</td><td><b>Tell the summary what must survive</b>: open PRs, running jobs, waiting decisions</td><td>details the summary drops</td><td>very small: the hook's printed text already becomes the summary's instructions</td><td>structural</td><td><a href="/backlog-table#i1119">backlog #1119</a>, filed 12-29; <a href="/backlog-table#i361">backlog #361</a> built the snapshot and is done</td></tr>
+<tr><td>4</td><td><b>Print the handoff's age</b> next to the last merge or push</td><td>trusting an old handoff</td><td>very small</td><td>safety net for rank 1</td><td><a href="/backlog-table#i1120">backlog #1120</a>, filed 12-29</td></tr>
 <tr><td>5</td><td><b>Fill the ledger automatically</b> when a job starts</td><td>jobs nobody recorded</td><td>medium</td><td>structural</td><td><a href="/backlog-table#i366">backlog #366</a>. The live IN FLIGHT print, <a href="/backlog-table#i362">backlog #362</a>, is done.</td></tr>
-<tr><td>6</td><td><b>Shorter tool output</b>, more reading in agents</td><td>how often it happens: tool output is about 74% of the conversation text</td><td>ongoing habit</td><td>transitional</td><td><a href="/backlog-table#i457">backlog #457</a>, done: a hook guards large reads by agents. No open row for the main session found.</td></tr>
-<tr><td>7</td><td><b>Shrink the fixed load</b></td><td>the same: 10,000 tokens less gives about 16% more room per cycle</td><td>medium; risks losing rules</td><td>structural</td><td><a href="/backlog-table#i460">backlog #460</a>, for hook text only</td></tr>
+<tr><td>6</td><td><b>Shorter tool output</b>, more reading in agents</td><td>how often it happens: tool output is about 74% of the conversation text</td><td>ongoing habit</td><td>transitional</td><td><a href="/backlog-table#i457">backlog #457</a>, done: a hook guards large reads by agents. No row for the main session: it is a working habit, with nothing to build yet.</td></tr>
+<tr><td>7</td><td><b>Shrink the fixed load</b></td><td>the same: 10,000 tokens less gives about 16% more room per cycle</td><td>medium; risks losing rules</td><td>structural</td><td><a href="/backlog-table#i460">backlog #460</a>, for hook text only; <a href="/backlog-table#i1121">backlog #1121</a>, filed 12-29, for the rest</td></tr>
 </table></div>
 
 <p><b>Considered and not recommended:</b></p>
 <ul>
 <li><b>A threshold read from the status line.</b> Rank 1 uses a signal Claude Code already sends at about 75%. A second one would only have to be kept in step.</li>
-<li><b>Delaying the compaction while work runs.</b> <a href="/backlog-table#i440">backlog #440</a> built this, but at a 200,000 window it has no room: all 75 of this session's log rows say <code>no-headroom</code>. It needs a smaller compaction window, which means more compactions.</li>
+<li><b>Delaying the compaction while work runs.</b> <i>Corrected 12-29: this item was wrong, see the second answer below.</i> The delay needs no smaller window. A defect keeps it off (<a href="/backlog-table#i1118">backlog #1118</a>).</li>
 <li><b>Checking the summary afterwards.</b> <a href="/backlog-table#i391">backlog #391</a> is parked; matching a number in free text to a PR or a row proved unreliable.</li>
 </ul>
+
+
+<h3 id="qa-rows">You asked (12-29): should the enhancements without a row get one?</h3>
+<p><b>Yes, and they now have one.</b> Ranks 1 and 2 were built after this page was written. Ranks 3, 4 and 7 have new rows: <a href="/backlog-table#i1119">backlog #1119</a>, <a href="/backlog-table#i1120">backlog #1120</a> and <a href="/backlog-table#i1121">backlog #1121</a>. Rank 6 has none, because it is a working habit and there is nothing to build yet. The table above is up to date.</p>
+
+<h3 id="qa-elastic">You asked (12-29): can the window be elastic, or is it fixed at 200,000?</h3>
+<p><b>It is not fixed, and the elastic version is already built. A defect has kept it off since 11-06.</b> The model I run on, Opus 5.6, has a window of 1,000,000 tokens. The 200,000 is our own setting. On 11-06 you chose: compact at the first pause after 200,000, and force it at 300,000. Our hook works out the model's limit from the setting, so at 200,000 it believes that the model ends there too. It then never waits for a pause.</p>
+<figure class="fig">
+<svg viewBox="0 0 760 190" role="img" aria-label="Today a compaction is allowed at once near 150,000 tokens; after the repair it waits for a pause, up to 300,000">
+<text class="d-t" x="15" y="42">Today</text>
+<rect class="d-idle" x="130" y="18" width="225" height="38" rx="6"/><text class="d-t" x="242" y="42" text-anchor="middle">work</text>
+<rect class="d-warn" x="359" y="18" width="250" height="38" rx="6"/><text class="d-t" x="484" y="42" text-anchor="middle">compacts here, even mid-work</text>
+<line class="d-l" x1="15" y1="74" x2="745" y2="74"/>
+<text class="d-t" x="15" y="118">Repaired</text>
+<rect class="d-idle" x="130" y="94" width="225" height="38" rx="6"/><text class="d-t" x="242" y="118" text-anchor="middle">work</text>
+<rect class="d-ok" x="359" y="94" width="221" height="38" rx="6"/><text class="d-t" x="469" y="118" text-anchor="middle">waits for the first pause</text>
+<rect class="d-warn" x="584" y="94" width="130" height="38" rx="6"/><text class="d-t" x="649" y="118" text-anchor="middle">forced</text>
+<text class="d-s" x="357" y="160" text-anchor="middle">about 150,000</text>
+<text class="d-s" x="582" y="160" text-anchor="middle">300,000</text>
+</svg>
+<figcaption>Tokens in the conversation, left to right, not to scale. The stretch in the middle is what the defect takes away.</figcaption>
+</figure>
+<div class="scroll"><table>
+<tr><th>Claim</th><th>Status</th><th>Source</th></tr>
+<tr><td>At the 200,000 setting the hook held 0 of 2,498 offers; at 300,000 before it, 169 were held</td><td><span class="tag m">measured</span></td><td><code>.claude/compaction-boundary.log</code>, 12-29</td></tr>
+<tr><td>Claude Code runs on past the setting while the hook holds</td><td><span class="tag m">measured</span></td><td>the same log: held at 334,664 tokens with a setting of 300,000. Not yet seen at 200,000.</td></tr>
+<tr><td>Opus 4.7 and later have a 1,000,000 window</td><td><span class="tag m">documented</span></td><td>Claude Code's model configuration page, read 12-29</td></tr>
+<tr><td>Work past 200,000 costs more for each request, because the whole conversation is read again from the cache</td><td><span class="tag i">estimate</span></td><td>100,000 more tokens weigh about 10,000 per request, at one tenth of the normal price. Fewer compactions pay part of it back.</td></tr>
+</table></div>
+<p><b>What happens next:</b> <a href="/backlog-table#i1118">backlog #1118</a> is filed and the repair starts today. It needs no new decision, because it restores the one you made on 11-06. A window that is always larger is a separate choice: each request costs more, and I do not recommend it.</p>
 
 <h3>Where the fixed load goes</h3>
 <div class="scroll"><table>
