@@ -1122,7 +1122,7 @@
     "file": "scripts/check-compaction-boundary.py",
     "edits": [
       [
-        "                out[\"switched\"] = False\n",
+        "                    out[\"switched\"] = False\n",
         ""
       ]
     ],
@@ -1180,6 +1180,32 @@
     ],
     "expect": [
       "⭐ #1118 main --hook: W 300k — a 200k model is never held; a 1M model, and an id no rule can parse, are held to 450k"
+    ]
+  },
+  {
+    "name": "a usage row that names no model ends a model switch",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "                if isinstance(m.get(\"model\"), str) and m[\"model\"]:",
+        "                out[\"switched\"] = False\n                if isinstance(m.get(\"model\"), str) and m[\"model\"]:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a usage row that names no model (absent, empty, a list) does not end a switch; one that does, ends it (W 300k)"
+    ]
+  },
+  {
+    "name": "a system row's switch is read by the confirmation prefix only",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "isinstance(own, str) and",
+        "isinstance(own, str) and not (d[\"type\"] == \"system\" and own.startswith(SWITCH_STARTS[0])) and"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
     ]
   }
 ]

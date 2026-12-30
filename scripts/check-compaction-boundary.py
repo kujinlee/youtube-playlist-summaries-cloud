@@ -26,8 +26,8 @@ THE DECISION, in this order (the first that applies wins):
                        with no `[1m]` in its id is compacted early. An id of another shape (a cloud provider's
                        spelling, `<synthetic>`, absent) keeps the older rule: the SMALLEST documented window that can
                        hold W, 200k else 1M; ⚠ at a W above 200k that is LATE if the model takes only 200k.
-                       A `/model` SWITCH after the last usage (`scan`) makes L 200k until the next assistant usage:
-                       the model called next is not the one named, and a cancelled `/model` errs early. ⚠ BOUND: a
+                       A `/model` SWITCH after the last usage (`scan`) makes L 200k until an assistant usage that names
+                       a model: the model called next is not the one named, and a cancelled `/model` errs early. ⚠ BOUND: a
                        switch the transcript does not record, or records before the old model's last usage, is not
                        seen. Built from recorded rows; NOT OBSERVED live.
                        `CLAUDE_CODE_DISABLE_1M_CONTEXT` makes L 200k for every model. The hook
@@ -106,7 +106,7 @@ snapshot directly. If this script dies, `.claude/hooks/compaction-boundary.sh` r
 
     python3 scripts/check-compaction-boundary.py --hook < payload.json   # what the PreCompact hook runs
     python3 scripts/check-compaction-boundary.py --summary               # verdict counts from the log
-    python3 scripts/check-compaction-boundary.py --self-test  # 120 cases
+    python3 scripts/check-compaction-boundary.py --self-test  # 121 cases
 
 EVERY FILE IS OPENED NON-BLOCKING AND MUST BE A REGULAR FILE: a FIFO at the transcript or the log hung `open()`
 past the hook's own bounds (r1 Codex 6), and the runner's timeout then allows the compaction with NO snapshot.
@@ -212,8 +212,8 @@ def scan(lines: list[str]) -> dict:
     """Read transcript records IN ORDER into what the decision needs. PURE.
 
     -> {"ctx", "model", "switched", "last_at", "malformed", "agents": {tool_use_id: state}, "monitors": {tool_use_id: state}}.
-    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`), `ctx` the last assistant usage. `switched`: a user or system
-    row after that usage whose own text BEGINS as a `/model` switch does, so `model` is stale (#1118). `malformed` counts records
+    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`), `ctx` the last assistant usage, `model` the last one a usage row
+    named. `switched`: a user or system row after that row whose own text BEGINS as a `/model` switch does, so `model` is stale (#1118). `malformed` counts records
     that are not a JSON object — the caller fails open on any, since one may be the completion that clears a signal
     (r1 Codex 5; measured 0 in the coordinator's 74,195 lines, so this costs nothing in practice). `lines` holds whole
     records only: `read_tail` drops a cut first line. Completion evidence is read only from non-assistant records, so
@@ -245,8 +245,9 @@ def scan(lines: list[str]) -> dict:
             if isinstance(u, dict):
                 out["ctx"] = sum(int(u.get(k) or 0) for k in
                                  ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-                out["model"] = m.get("model") or out["model"]
-                out["switched"] = False
+                if isinstance(m.get("model"), str) and m["model"]:   # a row that names no model ends no switch
+                    out["model"] = m["model"]
+                    out["switched"] = False
             for x in content if isinstance(content, list) else []:
                 if not (isinstance(x, dict) and x.get("type") == "tool_use"):
                     continue
@@ -1206,10 +1207,20 @@ def _self_test_body() -> int:
         return json.dumps({"type": "system", "subtype": "local_command", "timestamp": stamp(T0 + 5), "content": text})
     case("⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row",
          lambda: [offers(BIG, after=[*rows, SAID])[0] for rows in (
-             [note(T0 + 5, CMD), note(T0 + 5, SET)], [note(T0 + 5, CMD)], [note(T0 + 5, SET)], [system(SET)])], [NO_ROOM] * 4)
+             [note(T0 + 5, CMD), note(T0 + 5, SET)], [note(T0 + 5, CMD)], [note(T0 + 5, SET)], [system(SET)], [system(CMD)])], [NO_ROOM] * 5)
     case("⭐ #1118 main --hook: an assistant row after the switch ends it: a 1M model is held again, a 200k one is not",
          lambda: [offers(BIG, after=[note(T0 + 5, CMD), note(T0 + 5, SET), SAID, asst(T0 + 25, 250_000, model=m)])[0]
                   for m in ("claude-fable-5-2", "claude-haiku-4-5")], [HELD, NO_ROOM])
+
+    def unnamed(model):
+        row = json.loads(asst(T0 + 25, 250_000))
+        row["message"].pop("model", None)
+        row["message"].update({} if model is None else {"model": model})
+        return json.dumps(row)
+    case("⭐ #1118 main --hook: a usage row that names no model (absent, empty, a list) does not end a switch; one that does, ends it (W 300k)",
+         lambda: [offers(BIG, w=300_000, after=[note(T0 + 5, SET), SAID, *rows])[0] for rows in (
+             [unnamed(None)], [unnamed("")], [unnamed(["claude-opus-5-6"])],
+             [unnamed(None), asst(T0 + 26, 250_000, model="claude-fable-5-2")])], [NO_ROOM] * 3 + [HELD_450])
     case("⭐ #1118 main --hook: text that only CONTAINS a switch is none — a tool result, a quotation, a sidechain row",
          lambda: [offers(BIG, after=[row, SAID])[0] for row in (
              result(T0 + 5, "tB", CMD), result(T0 + 5, "tB", SET), note(T0 + 5, f"the log says {CMD} and {SET}"),
