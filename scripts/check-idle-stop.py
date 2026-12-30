@@ -1242,7 +1242,7 @@ def _self_test_body() -> int:
              "d": ".claude/inflight.jsonl is not a regular file — NOT READ (a pipe would block the hook)",
              "u": "the main checkout could not be named (exit 124: the budget was spent)"}
     # The refusal's own words, each a literal here and not the constant the code prints: the head, one sentence for
-    # each fact by its letter ("n" is followed by the ids it names), and the ONE remedy.
+    # each fact by its letter (`says` writes the one that names the ids no heartbeat covers), and the ONE remedy.
     head = "⛔ IDLE STOP REFUSED (backlog #848): a background agent is live, and one that goes idle wakes no one. "
     whole, missing = "The in-flight ledger was NOT READ whole: ", "; a builder may be missing here."
     said = {"s": "In flight (uncommitted changes or a recent change): s1.",
