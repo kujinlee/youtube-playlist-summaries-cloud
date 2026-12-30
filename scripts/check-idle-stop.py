@@ -317,8 +317,8 @@ def watch_message(found: list, problem: str | None, unread: str | None = None) -
     if problem:
         facts.append(f"The in-flight ledger was NOT READ whole: {problem}; a builder may be missing here.")
         todo.append(f"correct what that problem names (a spent time budget needs nothing), then read the ledger "
-                    f"({ledger}; the `worktree` key in the file it names is each builder's path) and watch by name each builder it "
-                    "lists that is not named here")
+                    f"({ledger}; the `worktree` key in the file it names is each builder's path) and "
+                    "watch by name each builder it lists that is not named here")
     if unread is not None:
         facts.append(f"The heartbeats were NOT READ ({unread}), so whether a watchdog runs is not known.")
     elif seen or missed:
@@ -1258,7 +1258,8 @@ def _self_test_body() -> int:
                       "scripts/session-state.py --done r1)",
                  "W": "--set-worktree <ID> <PATH>, then", "D": "--done <ID>",
                  "C": "correct what that problem names (a spent time budget needs nothing), then read the ledger "
-                      "(python3 scripts/session-state.py; the `worktree` key in the file it names is each builder's path) and watch by name "}
+                      "(python3 scripts/session-state.py; the `worktree` key in the file it names is each builder's "
+                      "path) and watch by name each builder it lists that is not named here"}
 
     def told(given):
         """The letters of the sentences said when the facts `given` hold ("h": the heartbeats could not be read), and
