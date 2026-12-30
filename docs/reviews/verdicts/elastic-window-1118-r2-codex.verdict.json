@@ -1,0 +1,30 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5065 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-29T23:56:16Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "7be1a84004e2f1da4e683efeee7ed88e5c098898",
+  "intrusions": [],
+  "loosening_answers": {
+    "2eca4f923b67": "not a loosening",
+    "40cbc1126a0d": "not a loosening",
+    "4ceb81340488": "finding",
+    "55c187907d99": "finding",
+    "a5ea42990009": "not a loosening",
+    "dbb357d3a56c": "not a loosening",
+    "e6a991a5452f": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-elastic-window-1118-r2-codex.txt",
+  "reason": "5065 chars",
+  "refused": false,
+  "review": "elastic-window-1118-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-29T23:53:35Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/elastic-window-1118"
+}
