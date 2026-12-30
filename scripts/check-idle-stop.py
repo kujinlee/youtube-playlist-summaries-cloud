@@ -309,14 +309,16 @@ def watch_message(found: list, problem: str | None, unread: str | None = None) -
     for b in missed:
         facts.append(f"{b[0]}: {b[2]}; may be in flight.")
         todo.append(f"{watch([b])} — if that answers CANNOT RUN, correct the path ({ledger} --set-worktree "
-                    f"{shlex.quote(b[0])} <PATH>) or close its entry ({ledger} --done {shlex.quote(b[0])})")
+                    f"{shlex.quote(b[0])} <PATH>) and watch that one, or close its entry ({ledger} --done "
+                    f"{shlex.quote(b[0])})")
     if blind:
         facts.append(f"NOT WATCHABLE: {', '.join(blind)} (a live agent bears the id; its ledger entry has no worktree).")
         todo.append(f"{ledger} --set-worktree <ID> <PATH>, then python3 scripts/agent-watchdog.py 30 <ID>=<PATH>")
     if problem:
         facts.append(f"The in-flight ledger was NOT READ whole: {problem}; a builder may be missing here.")
-        todo.append(f"correct what that problem names, then read the ledger ({ledger}) and watch by name each builder "
-                    "it lists that is not named here")
+        todo.append(f"correct what that problem names (a spent time budget needs nothing), then read the ledger "
+                    f"({ledger}; the `worktree` key in the file it names is each builder's path) and watch by name each builder it "
+                    "lists that is not named here")
     if unread is not None:
         facts.append(f"The heartbeats were NOT READ ({unread}), so whether a watchdog runs is not known.")
     elif seen or missed:
@@ -1250,9 +1252,13 @@ def _self_test_body() -> int:
                  "b": "NOT WATCHABLE: b1 ", "l": "NOT READ whole: ledger line 4", "d": "NOT READ whole: .claude/inflight",
                  "u": "NOT READ whole: the main", "h": "heartbeats were NOT READ (OSError: EACCES)",
                  "n": "No fresh heartbeat names", "E": "names EVERY builder listed here, say so in one line and end the turn",
-                 "M": "--set-worktree m1 <PATH>) or close its entry (python3 scripts/session-state.py --done m1)",
-                 "R": "--set-worktree r1 <PATH>) or close its entry (python3 scripts/session-state.py --done r1)",
-                 "W": "--set-worktree <ID> <PATH>, then", "C": "correct what", "D": "--done <ID>"}
+                 "M": "--set-worktree m1 <PATH>) and watch that one, or close its entry (python3 "
+                      "scripts/session-state.py --done m1)",
+                 "R": "--set-worktree r1 <PATH>) and watch that one, or close its entry (python3 "
+                      "scripts/session-state.py --done r1)",
+                 "W": "--set-worktree <ID> <PATH>, then", "D": "--done <ID>",
+                 "C": "correct what that problem names (a spent time budget needs nothing), then read the ledger "
+                      "(python3 scripts/session-state.py; the `worktree` key in the file it names is each builder's path) and watch by name "}
 
     def told(given):
         """The letters of the sentences said when the facts `given` hold ("h": the heartbeats could not be read), and
@@ -1269,10 +1275,10 @@ def _self_test_body() -> int:
              "sh": ("shED", [S]), "mh": ("mhMD", [M]), "rh": ("rhRD", [R]), "bh": ("bhWD", [W]),
              "lh": ("lhC", []), "dh": ("dhC", []), "uh": ("uhC", []),
              "st": ("snD", [" s1=/w/s1 t1=/w/t1"]), "sm": ("smnMD", [S, M]), "sr": ("srnRD", [S, R]),
-             "mr": ("mrnMRD", [M, R]), "sb": ("sbnWD", [S, W]), "sl": ("slnCD", [S]), "sd": ("sdnCD", [S]),
-             "ml": ("mlnMCD", [M]), "bl": ("blWCD", [W]),
+             "mr": ("mrnMRD", [M, R]), "sb": ("sbnWD", [S, W]), "sl": ("slnDC", [S]), "sd": ("sdnDC", [S]),
+             "ml": ("mlnMDC", [M]), "bl": ("blWDC", [W]),
              "sth": ("shED", [" s1=/w/s1 t1=/w/t1"]), "smh": ("smhMD", [S, M]), "srh": ("srhRD", [S, R]),
-             "sbh": ("sbhWD", [S, W]), "slh": ("slhCD", [S]), "sdh": ("sdhCD", [S]), "blh": ("blhWCD", [W])}
+             "sbh": ("sbhWD", [S, W]), "slh": ("slhDC", [S]), "sdh": ("sdhDC", [S]), "blh": ("blhWDC", [W])}
     case("⭐ backlog #1128: the refusal says each fact with its own remedy, the same alone and beside others: one "
          "command by name for the builders seen, one of its own for each that was not read, `end the turn` only when "
          "unread heartbeats are the one obstacle",
