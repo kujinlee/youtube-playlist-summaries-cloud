@@ -16,7 +16,7 @@ THE DECISION, in this order (the first that applies wins):
                        hook that blocks on its own error would wedge the session. The reason goes to the log.
     allow-ceiling      context >= the ceiling: min(1.5 x W, 90% of the model's context limit L). The hard bound: a
                        signal that never clears (a stale sentinel, a lost notification) delays compaction to here and
-                       no further. L comes from the model of the last assistant message (`native_limit`, backlog
+                       no further. L comes from the last row that names the model (`row_gives`; `native_limit`, backlog
                        #1118): 1M for Opus 4.7 and later, Sonnet 5 and later, Fable, Haiku 5.5, and any `claude-` id
                        ending `[1m]`. DOCUMENTED (Claude Code's model configuration page, read 2026-12-29), NOT
                        MEASURED per model. So a W of 200k on such a model holds up to 300k, the owner's decision of 2026-11-06
@@ -26,12 +26,15 @@ THE DECISION, in this order (the first that applies wins):
                        with no `[1m]` in its id is compacted early. An id of another shape (a cloud provider's
                        spelling, absent) keeps the older rule: the SMALLEST documented window that can
                        hold W, 200k else 1M; ⚠ at a W above 200k that is LATE if the model takes only 200k.
-                       A `/model` SWITCH after the last usage (`scan`) makes L 200k until an assistant usage that names
-                       a model: the model called next is not the one named, and a cancelled `/model` errs early. ⚠ BOUND: a
-                       switch the transcript does not record, or records before the old model's last usage, is not
-                       seen. Built from recorded rows; NOT OBSERVED live.
-                       A FAILED CALL's row (model `<synthetic>`, usage 0) is not a reply: size and model stay, and L is
-                       200k until a real reply, as after a switch.
+                       TWO kinds of row name the model (`row_gives`): a REPLY, and the harness's MODEL NOTICE (an
+                       `attachment` row of type `model`, `identity.modelId`). A `/model` SWITCH is read from that notice, so
+                       L is the NEW model's own. MEASURED 12-29: all 695 notices in the main thread name the model of the
+                       next reply; the 1 switch on disk wrote one with the next prompt, 3.8 s before the call. ⚠ BOUND:
+                       a switch with no notice before the offer is judged by the old model until the first reply; with
+                       the old one 1M and the new one 200k that hold is LATE. NOT OBSERVED live.
+                       A row whose model is `<synthetic>` is no call's reply and gives NOTHING: size and model stay. Of
+                       the 99 on disk (12-29), 94 are the harness's own end of a quiet turn and 5 a failed call (rate
+                       limit, sign-in, server); none says anything about the size or the model.
                        `CLAUDE_CODE_DISABLE_1M_CONTEXT` makes L 200k for every model. The hook
                        reads it from its OWN environment; that Claude Code passes it on to a hook is NOT MEASURED. Its
                        documented value is 1; anything but empty, 0, false, no or off counts as set (the early side).
@@ -92,8 +95,8 @@ THE DECISION, in this order (the first that applies wins):
 
 W, READ, NEVER HARD-CODED. In precedence order: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; then the project's
 `.claude/settings.local.json`, `.claude/settings.json`, and `~/.claude/settings.json`, each read as
-`modelSettings[<model>].autoCompactWindow` before the top-level `autoCompactWindow`, where <model> is the last
-assistant message's model. The first file that SETS it decides; a file that exists but does not parse, or a value
+`modelSettings[<model>].autoCompactWindow` before the top-level `autoCompactWindow`, where <model> is the one that
+last row names. The first file that SETS it decides; a file that exists but does not parse, or a value
 outside 100000..1000000, is CANNOT RUN (the effective value is then unknown). ⚠ This precedence is the documented
 settings order, NOT MEASURED for this key; `--autocompact` on the command line cannot be seen from a hook at all.
 
@@ -108,7 +111,7 @@ snapshot directly. If this script dies, `.claude/hooks/compaction-boundary.sh` r
 
     python3 scripts/check-compaction-boundary.py --hook < payload.json   # what the PreCompact hook runs
     python3 scripts/check-compaction-boundary.py --summary               # verdict counts from the log
-    python3 scripts/check-compaction-boundary.py --self-test  # 122 cases
+    python3 scripts/check-compaction-boundary.py --self-test  # 120 cases
 
 EVERY FILE IS OPENED NON-BLOCKING AND MUST BE A REGULAR FILE: a FIFO at the transcript or the log hung `open()`
 past the hook's own bounds (r1 Codex 6), and the runner's timeout then allows the compaction with NO snapshot.
@@ -153,8 +156,8 @@ ENV_W = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 END_TYPES = ("idle_notification", "shutdown_response")
 
 NOTE_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
-SWITCH_STARTS = ("<command-name>/model</command-name>", "<local-command-stdout>Set model to")   # the two rows of a switch
-FAILED_CALL = "<synthetic>"   # the model name of the row written for a failed call; its usage is 0 (98 of 98 measured 2026-12-29)
+NO_CALL = "<synthetic>"   # the model name of a row the harness wrote itself; 99 on disk 12-29: 94 end a quiet turn, 5 a failed call
+MODEL_NOTICE = "model"    # the attachment type that names the model in use (695 of 695 name the next reply's, 12-29)
 TEAM_RE = re.compile(r'<teammate-message teammate_id="([^"]+)"[^>]*>(.*?)</teammate-message>', re.S)
 EXPIRES_RE = re.compile(r"expires in (\d+)m")
 # The explainer QUESTION WATCHER (explainer-delivery.md §5), judged by EXACT TEMPLATES (r2, backlog #537). It waits on
@@ -211,18 +214,31 @@ def _tag(block: str, name: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+def row_gives(d: dict) -> tuple[int | None, object]:
+    """(the context size, the model) that ONE transcript row gives; None for what it does not give. PURE. The only place
+    a row's kind is judged for the size and the model (#1118): a REPLY (an assistant row with a usage, whose model is not
+    `NO_CALL`) gives both; the harness's MODEL NOTICE gives the model; every other row gives nothing."""
+    m = d.get("message") if isinstance(d.get("message"), dict) else {}
+    u, a = m.get("usage"), d.get("attachment")
+    if d.get("type") == "assistant" and isinstance(u, dict) and m.get("model") != NO_CALL:
+        return sum(int(u.get(k) or 0) for k in
+                   ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")), m.get("model")
+    if d.get("type") == "attachment" and isinstance(a, dict) and a.get("type") == MODEL_NOTICE:
+        return None, a["identity"].get("modelId") if isinstance(a.get("identity"), dict) else None
+    return None, None
+
+
 def scan(lines: list[str]) -> dict:
     """Read transcript records IN ORDER into what the decision needs. PURE.
 
-    -> {"ctx", "model", "switched", "last_at", "malformed", "agents": {tool_use_id: state}, "monitors": {tool_use_id: state}}.
-    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`), `ctx` the last assistant usage, `model` the last one a usage row
-    named; a failed call's row (`FAILED_CALL`) gives neither. `switched`: after the row that named `model` came a failed call, or a user or
-    system row whose own text BEGINS as a `/model` switch does, so `model` may not be the one called next (#1118). `malformed` counts records
+    -> {"ctx", "model", "last_at", "malformed", "agents": {tool_use_id: state}, "monitors": {tool_use_id: state}}.
+    `last_at` is the newest ACTIVITY (`ACTIVITY_TYPES`); `ctx` is the last size and `model` the last non-empty name that a
+    row gave (`row_gives`, #1118). `malformed` counts records
     that are not a JSON object — the caller fails open on any, since one may be the completion that clears a signal
     (r1 Codex 5; measured 0 in the coordinator's 74,195 lines, so this costs nothing in practice). `lines` holds whole
     records only: `read_tail` drops a cut first line. Completion evidence is read only from non-assistant records, so
     the model quoting a notification is not one."""
-    out = {"ctx": None, "model": None, "switched": False, "last_at": None, "malformed": 0, "agents": {}, "monitors": {}}
+    out = {"ctx": None, "model": None, "last_at": None, "malformed": 0, "agents": {}, "monitors": {}}
     agents, monitors = out["agents"], out["monitors"]
     for line in lines:
         if not line.strip():
@@ -241,19 +257,12 @@ def scan(lines: list[str]) -> dict:
             out["last_at"] = at
         m = d.get("message") if isinstance(d.get("message"), dict) else {}
         content = m.get("content")
-        own = d.get("content") if d.get("type") == "system" else content
-        if d.get("type") in ("user", "system") and isinstance(own, str) and own.startswith(SWITCH_STARTS):
-            out["switched"] = True
+        size, named = row_gives(d)
+        if size is not None:
+            out["ctx"] = size
+        if isinstance(named, str) and named:   # a row that names no model keeps the last one named
+            out["model"] = named
         if d.get("type") == "assistant":
-            u = m.get("usage")
-            if m.get("model") == FAILED_CALL:
-                out["switched"] = True   # not a reply: the size and the model stay
-            elif isinstance(u, dict):
-                out["ctx"] = sum(int(u.get(k) or 0) for k in
-                                 ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-                if isinstance(m.get("model"), str) and m["model"]:   # a row that names no model ends no switch
-                    out["model"] = m["model"]
-                    out["switched"] = False
             for x in content if isinstance(content, list) else []:
                 if not (isinstance(x, dict) and x.get("type") == "tool_use"):
                     continue
@@ -525,8 +534,6 @@ def evaluate(payload_text: str, env: dict, home: Path, now: float) -> tuple[str,
         # a subagent's payload names its PARENT's transcript, so the model read there is not the one compacting
         subagent = bool(str(payload.get("agent_id") or "").strip())
         native = native_limit(None if subagent else scanned["model"], env.get(ENV_NO_1M))
-        if scanned["switched"] and not subagent:   # the model called next is not the one read
-            native = CONTEXT_LIMITS[0]
         top, limit = ceiling(w, native)
         rec.update(ctx=scanned["ctx"], w=w, ceiling=top, limit=limit,
                    ceiling_by=("no-headroom" if top <= w else "1.5W" if top == int(CEILING_FACTOR * w) else "limit"),
@@ -1176,7 +1183,7 @@ def _self_test_body() -> int:
     case("main --hook: reads the payload from stdin, prints the BLOCK decision, exits 0",
          (rc, decision(printed)), (0, "block"))
 
-    def offers(rows, env=None, w=200_000, after=(), sizes=None, **extra):
+    def offers(rows, env=None, w=200_000, after=(), sizes=None, home=None, **extra):
         """Each (model, ctx) offered at W with an agent running, through main(): stdin, a transcript file (that row,
         then the lines of `after`) and the scratch HOME's settings. -> [(rc, the decision or the snapshot's word, verdict, ceiling, ceiling_by)];
         the logged size of each goes to `sizes`."""
@@ -1184,7 +1191,7 @@ def _self_test_body() -> int:
         for model, ctx in rows:
             d, payload, snap = world([asst(T0, ctx, model=model, uses=[A]), *after], settings=None, armed=False)
             (d / "home/.claude").mkdir(parents=True)
-            (d / "home/.claude/settings.json").write_text(json.dumps({"autoCompactWindow": w}))
+            (d / "home/.claude/settings.json").write_text(json.dumps(home or {"autoCompactWindow": w}))
             rc, out = _drive_main(json.dumps({**json.loads(payload), **extra}),
                                   {"CLAUDE_PROJECT_DIR": str(d), "HOME": str(d / "home"), **(env or {})}, T0 + 30, snap)
             rec = json.loads((d / ".claude" / LOG_NAME).read_text())
@@ -1211,39 +1218,43 @@ def _self_test_body() -> int:
     SET = "<local-command-stdout>Set model to `Haiku 4.5` and saved as your default for new sessions</local-command-stdout>"
     SAID = note(T0 + 20, "go on")
     BIG = [("claude-opus-5-6", 250_000)]
+    OLD, NEW = "claude-haiku-4-5", "claude-fable-5-2"   # a 200k model and another 1M one
 
-    def system(text):
-        return json.dumps({"type": "system", "subtype": "local_command", "timestamp": stamp(T0 + 5), "content": text})
-    case("⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row",
-         lambda: [offers(BIG, after=[*rows, SAID])[0] for rows in (
-             [note(T0 + 5, CMD), note(T0 + 5, SET)], [note(T0 + 5, CMD)], [note(T0 + 5, SET)], [system(SET)], [system(CMD)])], [NO_ROOM] * 5)
-    case("⭐ #1118 main --hook: an assistant row after the switch ends it: a 1M model is held again, a 200k one is not",
-         lambda: [offers(BIG, after=[note(T0 + 5, CMD), note(T0 + 5, SET), SAID, asst(T0 + 25, 250_000, model=m)])[0]
-                  for m in ("claude-fable-5-2", "claude-haiku-4-5")], [HELD, NO_ROOM])
+    def notice(model, kind="model", **more):
+        return json.dumps({"type": "attachment", "timestamp": stamp(T0 + 5), **more,
+                           "attachment": {"type": kind, "identity": {"modelId": model}}})
+    case("⭐ #1118 main --hook: the model is the one the LAST naming row names — a model notice after a reply, a reply after a notice",
+         lambda: [offers([first], after=[*rows, SAID])[0] for first, rows in (
+             (BIG[0], [notice(OLD)]), (BIG[0], [notice(NEW)]), ((OLD, 199_000), [notice(NEW)]),
+             (BIG[0], [notice(OLD), asst(T0 + 6, 250_000, model=NEW)]), (BIG[0], [notice(NEW), asst(T0 + 6, 199_000, model=OLD)]))],
+         [NO_ROOM, HELD, HELD, HELD, NO_ROOM])
+    case("⭐ #1118 main --hook: what is no model notice names nothing — another attachment, no id, a sidechain row, the text of /model",
+         lambda: [offers(BIG, after=[row, SAID])[0] for row in (
+             notice(OLD, kind="queued_command"), notice(None), notice([OLD]), notice(""), notice(OLD, isSidechain=True),
+             json.dumps({"type": "attachment", "timestamp": stamp(T0 + 5), "attachment": {"type": "model", "identity": OLD}}),
+             note(T0 + 5, CMD), note(T0 + 5, SET), result(T0 + 5, "tB", SET))], [HELD] * 9)
 
-    def unnamed(model):
-        row = json.loads(asst(T0 + 25, 250_000))
+    def unnamed(model, ctx=301_000):
+        row = json.loads(asst(T0 + 25, ctx))
         row["message"].pop("model", None)
         row["message"].update({} if model is None else {"model": model})
         return json.dumps(row)
-    case("⭐ #1118 main --hook: a usage row that names no model (absent, empty, a list) does not end a switch; one that does, ends it (W 300k)",
-         lambda: [offers(BIG, w=300_000, after=[note(T0 + 5, SET), SAID, *rows])[0] for rows in (
-             [unnamed(None)], [unnamed("")], [unnamed(["claude-opus-5-6"])],
-             [unnamed(None), asst(T0 + 26, 250_000, model="claude-fable-5-2")])], [NO_ROOM] * 3 + [HELD_450])
-    def failed_call():
-        sizes, lost, back = [], asst(T0 + 25, 0, model="<synthetic>"), asst(T0 + 26, 250_000, model="claude-opus-5-6")
-        got = [offers([("claude-opus-5-6", ctx)], w=w, after=after, sizes=sizes)[0] for ctx, w, after in (
-            (250_000, 300_000, [lost]), (460_000, 300_000, [lost]), (250_000, 300_000, [lost, back]), (250_000, 200_000, [lost]))]
+
+    def unnamed_reply():
+        sizes = []
+        return [offers(BIG, after=[unnamed(m)], sizes=sizes)[0] for m in (None, "", [OLD])], sizes
+    case("⭐ #1118 main --hook: a reply that names no model (absent, empty, a list) gives its size and keeps the model",
+         unnamed_reply, ([FORCED] * 3, [301_000] * 3))
+
+    def not_a_call():
+        sizes, mark = [], lambda **keys: json.dumps({**json.loads(asst(T0 + 25, 10, model="<synthetic>")), **keys})
+        rows = (mark(isApiErrorMessage=False, closesQuietTurn=True), mark(isApiErrorMessage=True, error="rate_limit"), mark())
+        own = {"modelSettings": {"claude-opus-5-6": {"autoCompactWindow": 200_000}}}
+        got = [offers(BIG, after=[row, SAID], sizes=sizes)[0] for row in rows]
+        got += offers([("claude-opus-5-6", 300_000)], after=[rows[0]], sizes=sizes) + offers(BIG, after=[rows[0]], sizes=sizes, home=own)
         return got, sizes
-    case("⭐ #1118 main --hook: a failed call's row (`<synthetic>`, usage 0) keeps the real size and is judged by 200k until a real reply",
-         failed_call, ([NO_ROOM, NO_ROOM, HELD_450, NO_ROOM], [250_000, 460_000, 250_000, 250_000]))
-    case("⭐ #1118 main --hook: text that only CONTAINS a switch is none — a tool result, a quotation, a sidechain row",
-         lambda: [offers(BIG, after=[row, SAID])[0] for row in (
-             result(T0 + 5, "tB", CMD), result(T0 + 5, "tB", SET), note(T0 + 5, f"the log says {CMD} and {SET}"),
-             json.dumps({**json.loads(note(T0 + 5, SET)), "isSidechain": True}))], [HELD] * 4)
-    case("⭐ #1118 main --hook: a switch in the PARENT's transcript does not change a subagent's offer (W 300k)",
-         lambda: offers(BIG, w=300_000, after=[note(T0 + 5, SET), SAID], agent_id="aq1")
-         + offers(BIG, w=300_000, after=[note(T0 + 5, SET), SAID]), [HELD_450, NO_ROOM])
+    case("⭐ #1118 main --hook: a `<synthetic>` row gives nothing, however it is marked — the size, the model and its own setting stay",
+         not_a_call, ([HELD] * 3 + [FORCED, HELD], [250_000] * 3 + [300_000, 250_000]))
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1

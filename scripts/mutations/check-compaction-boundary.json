@@ -1092,84 +1092,6 @@
     ]
   },
   {
-    "name": "the CALL SITE is severed: a model switch is noted and not passed on",
-    "file": "scripts/check-compaction-boundary.py",
-    "edits": [
-      [
-        "if scanned[\"switched\"] and not subagent:",
-        "if False:"
-      ]
-    ],
-    "expect": [
-      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
-    ]
-  },
-  {
-    "name": "a switch in the parent's transcript judges a subagent's offer",
-    "file": "scripts/check-compaction-boundary.py",
-    "edits": [
-      [
-        " and not subagent:",
-        ":"
-      ]
-    ],
-    "expect": [
-      "⭐ #1118 main --hook: a switch in the PARENT's transcript does not change a subagent's offer (W 300k)"
-    ]
-  },
-  {
-    "name": "an assistant usage does not end a model switch",
-    "file": "scripts/check-compaction-boundary.py",
-    "edits": [
-      [
-        "                    out[\"switched\"] = False\n",
-        ""
-      ]
-    ],
-    "expect": [
-      "⭐ #1118 main --hook: an assistant row after the switch ends it: a 1M model is held again, a 200k one is not"
-    ]
-  },
-  {
-    "name": "a row that only contains a switch counts as one",
-    "file": "scripts/check-compaction-boundary.py",
-    "edits": [
-      [
-        "own.startswith(SWITCH_STARTS)",
-        "any(t in own for t in SWITCH_STARTS)"
-      ]
-    ],
-    "expect": [
-      "⭐ #1118 main --hook: text that only CONTAINS a switch is none — a tool result, a quotation, a sidechain row"
-    ]
-  },
-  {
-    "name": "only the command row of a switch is read",
-    "file": "scripts/check-compaction-boundary.py",
-    "edits": [
-      [
-        "(\"<command-name>/model</command-name>\", \"<local-command-stdout>Set model to\")",
-        "(\"<command-name>/model</command-name>\",)"
-      ]
-    ],
-    "expect": [
-      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
-    ]
-  },
-  {
-    "name": "a system row's switch is not read",
-    "file": "scripts/check-compaction-boundary.py",
-    "edits": [
-      [
-        "in (\"user\", \"system\") and isinstance(own",
-        "in (\"user\",) and isinstance(own"
-      ]
-    ],
-    "expect": [
-      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
-    ]
-  },
-  {
     "name": "a known 200k model is given the guess from the setting",
     "file": "scripts/check-compaction-boundary.py",
     "edits": [
@@ -1183,55 +1105,68 @@
     ]
   },
   {
-    "name": "a usage row that names no model ends a model switch",
+    "name": "the harness's model notice is not read",
     "file": "scripts/check-compaction-boundary.py",
     "edits": [
       [
-        "                if isinstance(m.get(\"model\"), str) and m[\"model\"]:",
-        "                out[\"switched\"] = False\n                if isinstance(m.get(\"model\"), str) and m[\"model\"]:"
+        "isinstance(a, dict) and a.get(\"type\") == MODEL_NOTICE:",
+        "isinstance(a, dict) and False:"
       ]
     ],
     "expect": [
-      "⭐ #1118 main --hook: a usage row that names no model (absent, empty, a list) does not end a switch; one that does, ends it (W 300k)"
+      "⭐ #1118 main --hook: the model is the one the LAST naming row names — a model notice after a reply, a reply after a notice"
     ]
   },
   {
-    "name": "a system row's switch is read by the confirmation prefix only",
+    "name": "any attachment that carries an identity names the model",
     "file": "scripts/check-compaction-boundary.py",
     "edits": [
       [
-        "isinstance(own, str) and",
-        "isinstance(own, str) and not (d[\"type\"] == \"system\" and own.startswith(SWITCH_STARTS[0])) and"
+        " and a.get(\"type\") == MODEL_NOTICE:",
+        ":"
       ]
     ],
     "expect": [
-      "⭐ #1118 main --hook: a /model switch after the last usage is judged by 200k — both rows, either alone, a system row"
+      "⭐ #1118 main --hook: what is no model notice names nothing — another attachment, no id, a sidechain row, the text of /model"
     ]
   },
   {
-    "name": "the context size is taken from a failed call's row",
+    "name": "a reply that names no model gives no size",
     "file": "scripts/check-compaction-boundary.py",
     "edits": [
       [
-        "            elif isinstance(u, dict):\n",
-        "                out[\"ctx\"] = 0\n            elif isinstance(u, dict):\n"
+        "isinstance(u, dict) and m.get(\"model\") != NO_CALL:",
+        "isinstance(u, dict) and m.get(\"model\") and m.get(\"model\") != NO_CALL:"
       ]
     ],
     "expect": [
-      "⭐ #1118 main --hook: a failed call's row (`<synthetic>`, usage 0) keeps the real size and is judged by 200k until a real reply"
+      "⭐ #1118 main --hook: a reply that names no model (absent, empty, a list) gives its size and keeps the model"
     ]
   },
   {
-    "name": "a failed call's row does not put the limit at 200k",
+    "name": "a row that names no model replaces the model",
     "file": "scripts/check-compaction-boundary.py",
     "edits": [
       [
-        "                out[\"switched\"] = True   # not a reply: the size and the model stay\n",
-        "                pass\n"
+        "        if isinstance(named, str) and named:   # a row that names no model keeps the last one named\n",
+        "        if d.get(\"type\") == \"assistant\" or named:\n"
       ]
     ],
     "expect": [
-      "⭐ #1118 main --hook: a failed call's row (`<synthetic>`, usage 0) keeps the real size and is judged by 200k until a real reply"
+      "⭐ #1118 main --hook: a reply that names no model (absent, empty, a list) gives its size and keeps the model"
+    ]
+  },
+  {
+    "name": "a `<synthetic>` row is read as a reply",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        " and m.get(\"model\") != NO_CALL:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "⭐ #1118 main --hook: a `<synthetic>` row gives nothing, however it is marked — the size, the model and its own setting stay"
     ]
   }
 ]
