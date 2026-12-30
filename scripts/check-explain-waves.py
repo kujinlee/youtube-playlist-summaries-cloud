@@ -2879,10 +2879,11 @@ WAVE3_HELD_WORDS = (
     ("A necessary feature that does not exist has no spec, no row and no code; a page that only rendered what "
      "exists could never show it. The one-line"),
     ("A review attaches when its filename stem contains the node slug. A commit attaches when its subject ends in a "
-     "pull request number, written “(#N)”, and holds the slug or two of its identifying words; a slug with one "
-     "identifying word attaches on that word alone. At most five commits are shown for a node. A commit is plain text; "
-     "a pull request number inside it is a link only where the subject writes “PR #N” and the project has a GitHub "
-     "remote."),
+     "pull request number, written “(#N)”, and holds the slug, with its hyphens or with spaces, or words that begin "
+     "with two of its identifying words; a slug with one identifying word attaches on that word alone. An identifying "
+     "word is a part of the slug with three letters or more, small words such as “the” left out. At most five commits "
+     "are shown for a node. The commit itself is not a link; a pull request number inside it becomes one where the "
+     "subject writes “PR #N” and the remote named “origin” is on GitHub."),
     "Derived from docs/features.md · nothing here is a second copy",
     ("; everything beneath it — gaps, decisions, specs, reviews, changes — is derived from declarations those "
      "fragments already carry."),
@@ -9357,7 +9358,8 @@ def _self_test_wave3(case):
          "nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone",
          lambda: _stay_met(w3_home_rule, {**same, **noted(said)}, {
              "the next note": {**same, **noted(said), "after": noted(said, '<p class="legend">A new note.</p>')["after"]},
-             "a sentence after it": {**same, **noted(said + "<p>One more.</p>")}, "gone": {**same, **noted("")}}), READS)
+             "a sentence after it": {**same, **noted(said + "<p>One more.</p>")}, "gone": {**same, **noted("")},
+             "the note twice": {**same, **noted(said + said)}}), READS)
     case("explain wave 3 P7: a tree whose history lacks the base commit is NOT RUN naming it, for the page and for the "
          "mutations both, never a comparison",
          lambda: [(lambda e: (type(e).__name__, WAVE3_BASE[:9] in str(e)))(_raised_by(
