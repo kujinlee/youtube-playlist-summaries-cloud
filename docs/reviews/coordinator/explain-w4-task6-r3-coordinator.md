@@ -18,4 +18,4 @@ Codex read the tree at `13209fa91`: CONVERGED, no finding. It repaired cells of 
 
 **Not checked by Codex, and by whom it is:** the mutation sweep and the affected suites as a whole run in CI, before the merge.
 
-The review of Task 6 ends here. What is left is the Register step after Task 3, which is new code and gets its own reading.
+The review of Task 6 is not over: `check-review-decision.py` asks for two clean rounds in a row and this is the first. The second is round 4, which reads the Register step after Task 3 together with the merged tree.
