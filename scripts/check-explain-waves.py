@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 437 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 439 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -3143,18 +3143,27 @@ def world_tree_text(src: Path) -> str:
 def wave3_world(ctx, name, files=None, allow=WAVE3_ALLOW):
     """(world, tree): a fresh `build_world` world allowing `allow` — its HOME inside the world — and beside it a
     wave-3 tree: the subset's files, plus `files` (by default the template tree and the template backlog)."""
-    if files is None:
-        files = {FEATURES: world_tree_text(ctx.src), BACKLOG: (ctx.src / TEMPLATE).read_text(encoding="utf-8")}
+    return new_project(ctx, name, 3, two_documents(ctx.src) if files is None else files, allow)
+
+
+def two_documents(src: Path) -> dict:
+    """The two documents a new project starts from, `{path: text}`: the template tree and the template backlog."""
+    return {FEATURES: world_tree_text(src), BACKLOG: (src / TEMPLATE).read_text(encoding="utf-8")}
+
+
+def new_project(ctx, name, wave, files, allow):
+    """(world, tree) in a new folder of the scratch: a world that allows `allow`, and beside it wave `wave`'s tree with
+    `files`."""
     iso = _mkt_isolate()
     base = Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch)).resolve()
     try:
         world = iso.build_world(base / "world", list(allow))
     except iso.CannotRun as e:
-        raise NotRun(f"the wave-3 world cannot be built: {e}") from e
-    return world, wave_tree(3, ctx.src, base / "tree", files=files)
+        raise NotRun(f"the wave-{wave} world cannot be built: {e}") from e
+    return world, wave_tree(wave, ctx.src, base / "tree", files=files)
 
 
-def w3_child(world, tree, argv, root="own", home=None, cwd=None, timeout=240):
+def w3_child(world, tree, argv, root="own", home=None, cwd=None, timeout=240, wave=3):
     """(rc, output) of the world's `python3 <argv>`: `root` is the value of `EXPLAINER_SERVE_ROOT` — "own" is the
     tree's own page root, None leaves the variable unset — `home` and `cwd` the world's HOME and the tree if not given.
     Each is a generator, which names its page or says why not: one that prints nothing is NotRun."""
@@ -3163,7 +3172,7 @@ def w3_child(world, tree, argv, root="own", home=None, cwd=None, timeout=240):
         env["HOME"] = str(home)
     if root is not None:
         env["EXPLAINER_SERVE_ROOT"] = str(tree / PAGE_ROOT) if root == "own" else root
-    return _child(world.bindir / "python3", argv, cwd or tree, env, timeout, " in the wave-3 world", speaks=True)
+    return _child(world.bindir / "python3", argv, cwd or tree, env, timeout, f" in the wave-{wave} world", speaks=True)
 
 
 def _read(p: Path) -> str:
@@ -4997,12 +5006,72 @@ WAVE4_COMPONENTS = (*WAVE3_COMPONENTS, "agent-watchdog", "backlog-status", "chec
                     "suite-stop")
 W4_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE4_SUBSET)
+THREADS = "docs/goal-threads.md"
+ASKS = "docs/asks"
+# The world's threads file: one goal of the template tree, one line of its owner's words, one thread.
+W4_THREADS = """## GOAL welcome-screen
+
+> 2026-12-29 09:00 "A new reader should see what this project is for."
+
+- fix · backlog #1 · the welcome screen says what the project is for
+"""
+# The world's `gh`: each command the goal tree and the state report ask, answered in its own shape for a project with no
+# pull request, no issue and no artifact. Any other call is written to a log, and fails.
+W4_GH = """#!/bin/sh
+case "$1 $2" in
+"repo view") echo '{"nameWithOwner": "world/project"}' ;;
+"pr list"|"issue list") echo '[]' ;;
+"api repos/{owner}/{repo}/actions/artifacts"*) echo '{"t": 0, "a": []}' ;;
+*) echo "$*" >> LOG; exit 1 ;;
+esac
+"""
+
+
+@dataclass(frozen=True)
+class Project:
+    """Wave 4's new project: its `world`, its `tree`, and the log of the `gh` calls the world has no answer for."""
+    world: typing.Any
+    tree: Path
+    gh_log: Path
+
+
+def wave4_world(ctx, name, *, branch="master", files=None) -> Project:
+    """A new project that ships wave 4: the subset's files, the two template documents, a threads file and an empty folder
+    of asks, with `files` over them (`{path: text}`), in one commit on `branch`; its bare origin, fetched, so that
+    `origin/<branch>` is there; and a `gh` of its own. All of it is in a new folder of the scratch."""
+    given = {**two_documents(ctx.src), THREADS: W4_THREADS, f"{ASKS}/.gitkeep": "", **(files or {})}
+    world, tree = new_project(ctx, name, 4, given, WAVE3_ALLOW)
+    log, origin = tree.parent / "gh.log", str(tree.parent / "origin.git")
+    for argv in (["branch", "-M", branch], ["clone", "-q", "--bare", str(tree), origin], ["remote", "add", "origin", origin],
+                 ["fetch", "-q", "origin"]):
+        r = subprocess.run(["git", *argv], cwd=tree, env=_fixture_git().env(), capture_output=True, text=True)
+        if r.returncode:
+            raise NotRun(f"`git {argv[0]}` failed in the wave-4 world: {r.stderr.strip()[:200]}")
+    gh = world.bindir / "gh"
+    gh.write_text(W4_GH.replace("LOG", shlex.quote(str(log))))
+    gh.chmod(0o755)
+    return Project(world, tree, log)
+
+
+def w4_child(project, argv, **how) -> tuple:
+    """(exit code, output, start time) of the project's `python3 <argv>`; `how` is `w3_child`'s."""
+    started = time.time()
+    return (*w3_child(project.world, project.tree, argv, wave=4, **how), started)
+
+
+def no_acceptance_run(world_dir, port, judged):
+    raise NotRun("wave 4 has no acceptance run: every target runs in CI under pin W4-2, and the record is "
+                 "docs/marketplace/wave-4-acceptance.md")
+
+
+WAVE4_TARGETS: list[Target] = []
 
 
 WAVES: dict[int, Wave] = {
     1: Wave(SUBSET, tuple(TARGETS), functools.partial(wave_tree, 1), _accept_wave1),
     2: Wave(WAVE2, tuple(WAVE2_TARGETS), functools.partial(wave_tree, 2), _accept_wave2),
     3: Wave(WAVE3, tuple(WAVE3_TARGETS), functools.partial(wave_tree, 3), _accept_wave3),
+    4: Wave(WAVE4_SUBSET, tuple(WAVE4_TARGETS), functools.partial(wave_tree, 4), no_acceptance_run),
 }
 
 
@@ -7723,27 +7792,27 @@ def _self_test_rules(case):
             return rc, err.getvalue().strip(), out.getvalue()
         case("wave 2 Task 5 behaviour 3: --run or --acceptance without --wave is rc 2 naming the flag, and runs nothing",
              lambda: [main_io(*a) for a in (["--run"], ["--run", "--require", "a"], ["--acceptance"])],
-             [(2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3)", ""),
-              (2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3)", ""),
-              (2, "CANNOT RUN: --acceptance needs --wave N first (the waves are 1, 2, 3)", "")])
+             [(2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3, 4)", ""),
+              (2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3, 4)", ""),
+              (2, "CANNOT RUN: --acceptance needs --wave N first (the waves are 1, 2, 3, 4)", "")])
         case("wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves",
              lambda: [main_io(*a) for a in (["--wave", "9", "--run"], ["--wave", "x", "--run"],
                                             ["--wave", "9", "--acceptance", "--world", str(work / "never")])],
-             [(2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3)", ""),
-              (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1, 2, 3)", ""),
-              (2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3)", "")])
+             [(2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3, 4)", ""),
+              (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1, 2, 3, 4)", ""),
+              (2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3, 4)", "")])
         case("wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic "
              "digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run",
              lambda: [main_io("--wave", w, "--run", "--require", "a")[:2] for w in ("01", "١", " 1", "0_1")],
-             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1, 2, 3)") for w in ("١", " 1", "0_1")])
+             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1, 2, 3, 4)") for w in ("١", " 1", "0_1")])
         nines = "9" * 5000
         case("wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and "
              "--acceptance; '00' is no wave 0",
              lambda: [main_io(*a)[:2] for a in (["--wave", nines, "--run"],
                                                 ["--wave", nines, "--acceptance", "--world", str(work / "never")],
                                                 ["--wave", "00", "--run"])],
-             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2, 3)")] * 2
-             + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2, 3)")])
+             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2, 3, 4)")] * 2
+             + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2, 3, 4)")])
 
         def accept_io(rc, raises=None):
             """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
@@ -7789,7 +7858,7 @@ def _self_test_rules(case):
              "waves 2 and 3; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
              lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
                       len(WAVES[1].targets), str(_raises(lambda: wave_tree(9, src, work / "w9")))),
-             ([1, 2, 3], "explain-wave-1", True, 18, "no wave 9 (the waves are 1, 2, 3)"))
+             ([1, 2, 3, 4], "explain-wave-1", True, 18, "no wave 9 (the waves are 1, 2, 3, 4)"))
 
         def old_name_in():
             """Every live file that named the instrument before the rename, and the instrument and its manifest: the
@@ -9040,6 +9109,14 @@ def _stay_met(rule, good, broken: dict):
     return rule(good)[0], [name for name, obs in broken.items() if rule(obs)[0]]
 
 
+def said_by(*argv):
+    """(exit code, everything printed) of this instrument's `main` over this repository."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = main(list(argv), REPO)
+    return rc, (out.getvalue() + err.getvalue()).strip()
+
+
 def _self_test_wave3(case):
     """Explain wave 3, plan Task 1: each target's rule at one met observation, and not met when ANY ONE of the
     observations its row lists is broken alone; then the readers, the registration and the pins."""
@@ -9566,11 +9643,6 @@ def _self_test_wave3(case):
     _w3_accept_cases(case)
 
     # ---- the wave and its pins
-    def said_by(*argv):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = main(list(argv), REPO)
-        return rc, (out.getvalue() + err.getvalue()).strip()
     case("explain wave 3: WAVES holds wave 3, its subset and twenty-seven targets, and every one of them is "
          "required; an unknown --require id is rc 2 naming it, and nothing runs",
          lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}),
@@ -9621,6 +9693,69 @@ def _self_test_wave3(case):
          [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 4)
 
 
+def _w4_world_cases(case):
+    """Explain wave 4, plan Task 3: the new project the targets run in."""
+    def beside(d, scratch):
+        """Every file of `d` outside `scratch`, with the time it was written."""
+        return {str(p): p.lstat().st_mtime_ns for p in d.rglob("*") if p.is_file() and scratch not in p.parents}
+
+    def holds(p, branch):
+        """What the project `p`, built on `branch`, holds and does."""
+        git = lambda *a: subprocess.run(["git", *a], cwd=p.tree, env=_fixture_git().env(), capture_output=True,  # noqa: E731
+                                        text=True).stdout.split()
+        gh = lambda *a: _child(p.world.bindir / "gh", a, p.tree, p.world.env, 30)  # noqa: E731
+        answers = [gh("repo", "view", "--json", "x"), gh("pr", "list"), gh("issue", "list", "--state", "open"),
+                   gh("api", "repos/{owner}/{repo}/actions/artifacts?per_page=1")]
+        quiet = not p.gh_log.exists()
+        unknown = [gh("api", "user"), gh("pr", "merge", "7")]
+        return {"branch": git("branch", "--show-current"),
+                "its origin holds it": git("rev-parse", f"origin/{branch}") == git("rev-parse", "HEAD") != [],
+                "commits": git("rev-list", "--count", "HEAD"), "clean": git("status", "--porcelain"),
+                "asks": [f for f in git("ls-files") if f.startswith(ASKS)], "threads": _read(p.tree / THREADS),
+                "has": [(p.tree / f).is_file() for f in ("scripts/goal-tree.py", "scripts/session-state.py", BACKLOG, FEATURES)],
+                "answers": [(code, json.loads(said)) for code, said in answers], "known calls not logged": quiet,
+                "unknown": unknown, "log": _read(p.gh_log).splitlines()}
+
+    def two_projects():
+        """Two projects built on two branches with two sets of files, by a process whose own home is an empty folder."""
+        with tempfile.TemporaryDirectory(prefix="w4-world-") as td:
+            d = Path(td).resolve()
+            src, home = _commit(_map_files(d / "src")), os.environ.get("HOME")
+            for name in ("home", "one", "two"):
+                (d / name).mkdir()
+            os.environ["HOME"] = str(d / "home")
+            try:
+                before = beside(d, d / "one")
+                one = wave4_world(Ctx(src, d / "one"), "p", branch="master")
+                same = [beside(d, d / "one") == before and list((d / "one").iterdir()) == [one.tree.parent]]
+                before = beside(d, d / "two")
+                two = wave4_world(Ctx(src, d / "two"), "other", branch="trunk",
+                                  files={f"{ASKS}/2026-12-29-x.md": "# x?\n", THREADS: "## GOAL site-pages\n"})
+                same.append(beside(d, d / "two") == before and list((d / "two").iterdir()) == [two.tree.parent])
+                t0 = time.time()
+                rc, out, at = w4_child(one, ["-c", "import os; print(os.environ['HOME'], os.environ['EXPLAINER_SERVE_ROOT'])"])
+                asked = w4_child(two, ["-c", "import os; print(os.getcwd()); raise SystemExit(3)"], cwd=two.world.tmpdir)
+                child = [(rc, out.split() == [str(one.world.home), str(one.tree / PAGE_ROOT)], t0 <= at <= time.time()),
+                         (asked[0], asked[1].split() == [str(two.world.tmpdir)])]
+                return same, child, holds(one, "master"), holds(two, "trunk")
+            finally:
+                os.environ.pop("HOME") if home is None else os.environ.update(HOME=home)
+    one = {"branch": ["master"], "its origin holds it": True, "commits": ["1"], "clean": [],
+           "asks": ["docs/asks/.gitkeep"], "threads": W4_THREADS, "has": [True] * 4,
+           "answers": [(0, {"nameWithOwner": "world/project"}), (0, []), (0, []), (0, {"t": 0, "a": []})],
+           "known calls not logged": True, "unknown": [(1, ""), (1, "")], "log": ["api user", "pr merge 7"]}
+    case("explain wave 4: a new project is one commit on its branch, which its origin holds, with the documents given it; its "
+         "`gh` answers each known call in its own shape, logs any other and fails it; its programs run in its own home and "
+         "page root; and nothing is written beside it", two_projects,
+         ([True, True], [(0, True, True), (3, True)], one,
+          {**one, "branch": ["trunk"], "asks": ["docs/asks/.gitkeep", "docs/asks/2026-12-29-x.md"],
+           "threads": "## GOAL site-pages\n"}))
+    case("explain wave 4: the acceptance of wave 4 is CANNOT RUN, exit 2, and names the record",
+         lambda: said_by("--wave", "4", "--acceptance", "--world", "/nowhere/w4"),
+         (2, "CANNOT RUN: NotRun: wave 4 has no acceptance run: every target runs in CI under pin W4-2, and the record is "
+             "docs/marketplace/wave-4-acceptance.md"))
+
+
 def _self_test_wave4(case):
     """Explain wave 4, plan Task 1: the closure step of ci.yml, and the map's subset."""
     # ---- P1
@@ -9655,6 +9790,7 @@ def _self_test_wave4(case):
                    "check-reference-namespace, gen-status-ask-page, gen-work-lines, goal-tree, session-state, suite-stop"],
           ["missing from the map: goal-tree"], ["missing from the map: suite-stop"],
           ["missing from the map: page-chrome"]))
+    _w4_world_cases(case)
 
 
 def _standin_told(names, missing=(), extra="", why="no such file here", count=None, total=None):
