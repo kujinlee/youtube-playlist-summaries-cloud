@@ -2080,5 +2080,18 @@
     "expect": [
       "⭐ #848 r2 H2: a heartbeat read begun past its deadline is CANNOT RUN and probes no lock"
     ]
+  },
+  {
+    "name": "backlog #1128: a heartbeat folder that cannot be listed is no cover",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except OSError as exc:   # the reason first: the hook cuts this text at 120 characters\n",
+        "    except OSError as exc:\n        return set()\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1128 fresh_watches: a heartbeat directory that is there and cannot be listed is CANNOT RUN with its reason, whatever the error; one that is gone is no cover"
+    ]
   }
 ]
