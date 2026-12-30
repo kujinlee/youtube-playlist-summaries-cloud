@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's vocabulary: its four values, and the pending set (backlog #471), in ONE file.
 
-    python3 scripts/backlog_vocab.py --self-test  # 11 cases
+    python3 scripts/backlog_vocab.py --self-test  # 12 cases
 
 Split from `backlog_status.py` by explain wave 2, Task 5b (`docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`):
 the readers that ship (the backlog page's generator, `check-docs.py`) import THIS file, and the CLI's module answers
@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import pathlib
 import posixpath
 import sys
@@ -40,8 +41,8 @@ def row_pin(line: str) -> str:
 
 
 # ── THE PENDING SET (Decisions 3, 6, 9 of the backlog #471 plan) ───────────────────────────────────────────────
-# `PENDING` is read at CALL time by `is_pending`. With no record on disk it is empty: the project never had the older
-# form of a status, so each row states its own. `EVERY_ROW` is bound only by a reader of the older form.
+# `PENDING` is read at CALL time by `is_pending`. With no record on disk it is empty: the project is taken to
+# have no row in the older form of a status, so each row states its own. `EVERY_ROW` is bound only by a reader of the older form.
 RECORD_PATH = pathlib.Path(__file__).resolve().parent / "backlog-status-migration.json"
 
 
@@ -94,8 +95,8 @@ def load_record(path) -> dict:
 
 def _initial_pending() -> dict:
     """The rows the record names, each with its pin; none when there is no record file. A file that is there is read,
-    whatever it holds: an empty or broken one raises."""
-    if RECORD_PATH.exists():
+    whatever it holds: an empty or broken one raises, and so does a link that leads nowhere."""
+    if os.path.lexists(RECORD_PATH):
         return {int(k): v for k, v in load_record(RECORD_PATH)["pending"].items()}
     return {}
 
@@ -244,19 +245,23 @@ def _self_test_body() -> int:
     # Explain wave 4 cut 3: what `PENDING` is, beside each state of the record file.
     def _beside(*records):
         """`PENDING` as a child reads it from a copy of this file, once for each of `records`: the bytes of the record
-        file beside the copy, or None for no file. An import that raises answers with the exception's type."""
+        file beside the copy, a path that a link in its place names, or None for no file. An import that raises
+        answers with the exception's type."""
         probe = ("import sys; sys.path.insert(0, sys.argv[1])\n"
                  "try:\n"
                  "    import backlog_vocab as b\n"
                  "    print(b.PENDING)\n"
-                 "except ValueError as e:\n"
+                 "except Exception as e:\n"
                  "    print(type(e).__name__)\n")
         said = []
         for body in records:
             with tempfile.TemporaryDirectory() as td:
                 (pathlib.Path(td) / "backlog_vocab.py").write_bytes(here.read_bytes())
-                if body is not None:
-                    (pathlib.Path(td) / "backlog-status-migration.json").write_bytes(body)
+                beside = pathlib.Path(td) / "backlog-status-migration.json"
+                if isinstance(body, pathlib.Path):
+                    beside.symlink_to(body)
+                elif body is not None:
+                    beside.write_bytes(body)
                 p = subprocess.run([sys.executable, "-c", probe, td], cwd=td, capture_output=True, text=True,
                                    timeout=120)
             said.append(p.stdout.strip() if p.returncode == 0 else f"rc {p.returncode}: {p.stderr[-200:]}")
@@ -271,7 +276,17 @@ def _self_test_body() -> int:
                          _pins(n4="cccccccccccc", n6="dddddddddddd", n9="eeeeeeeeeeee")),
          ["{3: 'aaaaaaaaaaaa', 5: 'bbbbbbbbbbbb'}", "{4: 'cccccccccccc', 6: 'dddddddddddd', 9: 'eeeeeeeeeeee'}"])
     case("explain wave 4 cut 3: a record with nothing pending, and an empty file, are as today",
-         lambda: _beside(_pins(), b""), ["{}", "JSONDecodeError"])
+         lambda: _beside(_pins(), b"", b'{"asks": {}, "decided": {}}', b'{"pending": {"3": "a"}, "pending": {}}'),
+         ["{}", "JSONDecodeError", "KeyError", "ValueError"])
+
+    def _linked():
+        with tempfile.TemporaryDirectory() as td:
+            real = pathlib.Path(td) / "real.json"
+            real.write_bytes(_pins(n8="ffffffffffff"))
+            return _beside(real, pathlib.Path(td) / "gone.json")
+
+    case("explain wave 4 cut 3: a link in the record's place is read, and one that leads nowhere raises", _linked,
+         ["{8: 'ffffffffffff'}", "FileNotFoundError"])
 
     # With no record nothing is pending, so our own could be lost with every page unchanged: this case is what says so.
     own = "explain wave 4 cut 3: our own record file is present"
@@ -313,8 +328,8 @@ def _self_test_body() -> int:
 
     not_run = fixture_git.report_not_run()
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail + not_run != 11:
-        print(f"  [DRIFT] the docstring declares 11 cases; the suite ran {ok + fail}, with {not_run} NOT RUN")
+    if ok + fail + not_run != 12:
+        print(f"  [DRIFT] the docstring declares 12 cases; the suite ran {ok + fail}, with {not_run} NOT RUN")
         return 1
     return fixture_git.suite_rc(ok, ok + fail, not_run)
 

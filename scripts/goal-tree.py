@@ -2333,7 +2333,8 @@ def legacy_needs_owner(row: dict) -> bool:
 #     class moves to a PR-time diff check, filed as its own backlog row. Nothing here reads git history.
 SETTLED_WORDS = re.compile(r"\bDECIDED\b|\banswered by the owner\b")
 NEGATED = _CHECK_GOAL_STATUS.NEGATED   # comprehensibility-suite Task 4: moved there verbatim, one object
-SETTLED_REMEDY = "if so, write `NEEDS-OWNER answered`"
+# What to do with a listed row that is already answered: the flag and the answered-ask mark both end with it.
+SETTLED_REMEDY = "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)"
 
 
 def settled_in_prose(status: str):
@@ -5543,7 +5544,7 @@ def _item_line(n: dict, now=None) -> str:
     if n.get("flag"):
         bits.append(f'⚠ {n["flag"]}')
     for stem in n.get("answered_by") or []:
-        bits.append(f"⚠ answered in {stem} — if so, write NEEDS-OWNER answered")
+        bits.append(f"⚠ answered in {stem} — {SETTLED_REMEDY}")
     if n.get("conflict"):
         bits.append(f'⚠ {n["conflict"]}')
     for a in n.get("also") or []:
@@ -5761,8 +5762,7 @@ def needs_html(snap: dict, now=None) -> str:
             if n.get("flag"):
                 extra += f' · <span class="warn">⚠ {html.escape(n["flag"])}</span>'
             for stem in n.get("answered_by") or []:
-                extra += (f' · <span class="warn">⚠ answered in {html.escape(stem)} — if so, write NEEDS-OWNER '
-                          f'answered</span>')
+                extra += f' · <span class="warn">⚠ answered in {html.escape(stem)} — {html.escape(SETTLED_REMEDY)}</span>'
             if n.get("conflict"):
                 extra += f' · <span class="warn">⚠ {html.escape(n["conflict"])}</span>'
             for a in n.get("also") or []:
@@ -14008,7 +14008,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          sorted(_cf), [2, 86, 198, 306, 307, 384])
     case("backlog #496 clause 1: the flag names the word it found and the remedy",
          _cf[306], "may already be settled: its status says “DECIDED” after the NEEDS-OWNER marker — "
-                   "if so, write `NEEDS-OWNER answered`")
+                   "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)")
 
     def _one(status):
         t = BACKLOG_FIXTURE.replace("NEEDS-OWNER — waits on you", status)
@@ -14016,7 +14016,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("backlog #496 clause 1: `answered by the owner` after the marker flags too",
          _one("NEEDS-OWNER — pick A or B ⟳ 2026-10-28: answered by the owner's card: A"),
          "may already be settled: its status says “answered by the owner” after the NEEDS-OWNER marker — "
-         "if so, write `NEEDS-OWNER answered`")
+         "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)")
     case("⛔ backlog #496 clause 1: a DECIDED BEFORE the last marker is an older question, never this one",
          _one("DECIDED 2026-10-20 by the owner: A ⟳ NEEDS-OWNER — a new question"), None)
     case("⛔ backlog #496 clause 1: a lower-case 'decided' is prose about a future call (backlog #384's own tail)",
@@ -14034,16 +14034,16 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("backlog #496 clause 1: a `not` FAR before the word does not negate it (adjacent to R4)",
          _one("NEEDS-OWNER — the owner was not sure, then DECIDED A"),
          "may already be settled: its status says “DECIDED” after the NEEDS-OWNER marker — "
-         "if so, write `NEEDS-OWNER answered`")
+         "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)")
     case("backlog #496 clause 1: a negated word does not hide a LATER un-negated one",
          _one("NEEDS-OWNER — not DECIDED on 10-20 ⟳ 10-28: answered by the owner: A"),
          "may already be settled: its status says “answered by the owner” after the NEEDS-OWNER marker — "
-         "if so, write `NEEDS-OWNER answered`")
+         "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)")
     # r1 Claude F6: clause 1 and a closed cross-reference both apply — the row's OWN words win.
     case("backlog #496: clause 1 wins over a cross-reference to a decided row (r1 Claude F6)",
          _one("NEEDS-OWNER — DECIDED by the owner, as backlog #11 recorded"),
          "may already be settled: its status says “DECIDED” after the NEEDS-OWNER marker — "
-         "if so, write `NEEDS-OWNER answered`")
+         "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)")
 
 
     case("the ledger source is session-state's WAITS-ON-OWNER predicate, marker stripped",
@@ -15160,7 +15160,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _a6 = r / ASKS_REL / "2026-12-09-ans.md"
         _bad6 = r / ASKS_REL / "Bad.md"
         _gate6 = _sibling("check-ask-store")
-        _M6 = "⚠ answered in 2026-12-09-ans — if so, write NEEDS-OWNER answered"
+        _M6 = ("⚠ answered in 2026-12-09-ans — if so, change its status word (only a row still in the older form takes "
+               "`NEEDS-OWNER answered`)")
 
         def _w6(ident_line, answer="yes", status=None):
             (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE if status is None else BACKLOG_FIXTURE.replace(

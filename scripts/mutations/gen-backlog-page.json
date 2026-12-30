@@ -1062,7 +1062,7 @@
         "pending = False"
       ]
     ],
-    "expect": "with no migration record every row is read by today's rule"
+    "expect": "with every row pending, each is read by today's rule"
   },
   {
     "name": "backlog #471 T5: a card's data-state is written from `closed`, not the status word",
@@ -1183,8 +1183,8 @@
         "            if tok not in (\"open\", \"parked\", \"needs-you\", \"done\"):\n"
       ],
       [
-        "f\"{', '.join(_BS.STATUSES)}, and the row is not pending\")",
-        "f\"{', '.join((\"open\", \"parked\", \"needs-you\", \"done\"))}, and the row is not pending\")"
+        "f\"begin the cell with one of these ({', '.join(_BS.STATUSES)}), and any text can \"",
+        "f\"begin the cell with one of these ({', '.join((\"open\", \"parked\", \"needs-you\", \"done\"))}), and any text can \""
       ]
     ],
     "expect": "the refusal follows the one vocabulary"

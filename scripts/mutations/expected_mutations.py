@@ -661,7 +661,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-12, backlog #475 S2 Task 3: 86 -> 90. attach_explainers kind-blind (3.9); the explained element
     # moved inside <details> (3.8); the unplaced sentence dropped (3.6); EXPLAINED_RULE emitted unconditionally (3.1).
     # ⟳ 2026-12-15, backlog #471 S2 Task 3: 90 -> 91. `parse`'s pending test reads `num in _BS.PENDING` instead of
-    # calling `_BS.is_pending`, so the no-record EVERY_ROW is not honoured (3.25).
+    # calling `_BS.is_pending`, so EVERY_ROW, where every row is pending, is not honoured (3.25).
     # ⟳ 2026-12-15, backlog #471 S2 Task 5: 91 -> 97. six new — data-state from `closed`, `parked` shown closed, stateShown from a literal list, the page's filter by equality, the counts from `sev`, the undecided badge on a worded row; killed by cases 5.1/5.2/5.3/5.14 on a copy by the worktree procedure (the full manifest does not fit locally). Two re-bound to the moved lines (the Status cell's prose; `parse`'s pending read), same intent.
     # ⟳ 2026-12-15, backlog #471 S2 Task 6: 97 -> 106. nine new — the membership test accepting any word (6.2), the
     # token lower-cased (6.3), an empty token defaulting to open (6.4), parked closed (6.7), a literal tuple for
@@ -3414,9 +3414,9 @@ EXPECTED_MUTATIONS = {
     "scripts/backlog_status.py": 120,
     # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
     # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
-    # 2026-12-30, backlog #1115 cut 3: 8 -> 9. 1 in — the pending rows of a present record ignored; the entry for an
-    # absent record inverted, since no record now means no pending row.
-    "scripts/backlog_vocab.py": 9,
+    # 2026-12-30, backlog #1115 cut 3: 8 -> 10. 2 in — the pending rows of a present record ignored, a link that
+    # leads nowhere read as no record; the entry for an absent record inverted, since no record now means no pending row.
+    "scripts/backlog_vocab.py": 10,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).

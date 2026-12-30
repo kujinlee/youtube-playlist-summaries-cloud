@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 354 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 355 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -1363,7 +1363,7 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
         m = re.search(r"\*\*(.+?)\*\*", rest[:400], re.S)
         title = m.group(1) if m and m.start() <= 60 else rest[:80]
 
-        # backlog #471 (Decisions 5, 6): a PENDING row (every row while no record exists) is read by today's rule, and
+        # backlog #471 (Decisions 5, 6): a PENDING row (none while no record exists) is read by today's rule, and
         # the pending test comes FIRST; every other row's state is its Status cell's first token, compared exactly
         # with the four values read from `_BS.STATUSES` at call time, and any other token, or none, is refused.
         pending = _BS.is_pending(int(num), line)
@@ -1373,8 +1373,9 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
             tok = (status.split() or [""])[0]
             if tok not in _BS.STATUSES:
                 found = f"`{tok[:40]}`" if tok else "nothing"
-                raise ShapeError(f"backlog #{num}: its Status cell starts with {found}, which is not one of "
-                                 f"{', '.join(_BS.STATUSES)}, and the row is not pending")
+                raise ShapeError(f"backlog #{num}: its Status cell starts with {found}, which is not a status word; "
+                                 f"begin the cell with one of these ({', '.join(_BS.STATUSES)}), and any text can "
+                                 "follow it")
             state = tok
             prose = status[len(tok):].lstrip()
             closed = state in _BS.CLOSED
@@ -4590,10 +4591,10 @@ def _self_test_body() -> int:
                 ["Title X" in el for *_x, el in _els], notes) == ([("i7", ["/a.html"])], [True], [False], [])
     real_case("3.11: a page whose <title> says X is linked from its row by its file name, never X", _case_3_11)
 
-    # backlog #471 Task 3 (case 3.25): with no migration record (`EVERY_ROW`) every row is read by today's rule, and
+    # backlog #471 Task 3 (case 3.25): with every row pending (`EVERY_ROW`) each is read by today's rule, and
     # `state` is None; a record binding rows 1 and 3 reads row 2 strictly (an unbound row with no word is refused under
     # the strict probe, Task 5, so row 3 is bound too). The case binds its own pins.
-    def _no_record_reads_today() -> tuple:
+    def _every_row_reads_today() -> tuple:
         _rs = ["| 1 | 🟡 **T** | x | S | — | OPEN ✅ x |", "| 2 | 🟡 **T** | x | S | — | open ✅ landed |",
                "| 3 | 🟡 **T** | x | S | — | BUILT |"]
         _src = ["## Items", "", "| # | Item | Touches | Size | Bundle | Status |", "|---|---|---|---|---|---|", *_rs]
@@ -4603,8 +4604,8 @@ def _self_test_body() -> int:
             some = [(r["closed"], r["state"]) for r in parse(_src)]
         today = [status_closed(s, "med") for s in ("OPEN ✅ x", "open ✅ landed", "BUILT")]
         return every, some, today
-    case("with no migration record every row is read by today's rule",
-         lambda: _no_record_reads_today() == ([(True, None), (True, None), (False, None)],
+    case("with every row pending, each is read by today's rule",
+         lambda: _every_row_reads_today() == ([(True, None), (True, None), (False, None)],
                                               [(True, None), (False, "open"), (False, None)], [True, True, False]))
 
     # ── backlog #471 Task 5: the page reads the status facet. Each case binds its own pending set (none, or its pins).
@@ -4752,6 +4753,15 @@ def _self_test_body() -> int:
     case("a missing status word is refused",
          lambda: [_names6(_refusal6([_r5(6, "🟡 **T**", s)]), 6, want) for s, want in (("", "nothing"), ("✅", "✅"))]
          == [True, True])
+
+    def _case_6_5() -> list:
+        write = ("which is not a status word; begin the cell with one of these (open, parked, needs-you, done), and any "
+                 "text can follow it")
+        said = [_refusal6([_r5(n, "🟡 **T**", s)]) for n, s in ((7, "BUILT in PR 3"), (8, ""))]
+        return [said[0] == f"backlog #7: its Status cell starts with `BUILT`, {write}",
+                said[1] == f"backlog #8: its Status cell starts with nothing, {write}"]
+    case("the refusal says what to write, for a cell in an older form and for an empty one",
+         lambda: _case_6_5() == [True, True])
 
     case("the prose after the value does not change the state",
          lambda: [(r["state"], r["closed"]) for r in _parse5([_r5(1, "🟡 **T**", "open ✅ merged in PR 12"),
