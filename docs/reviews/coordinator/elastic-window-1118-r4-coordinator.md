@@ -35,7 +35,7 @@ REVIEW GAP: claude — alternation
 
 Codex read `61502d6a2`, ran the suite (120 of 120), counted 697 of 697 main-thread notices naming the next reply's model, and saw all five new mutations go red by name. The round cap applies: findings are filed unless one is a Blocker.
 
-**CX4-1 was reported as a Blocker and is ruled a Minor.** The code does what the reviewer says. But its input was made up by the reviewer: counted on 12-29 16:57 over 1,352 transcript files, 0 of 2,345 model notices name `<synthetic>`; every id is a real model.
+**CX4-1 was reported as a Blocker and is ruled a Minor.** The code does what the reviewer says. But its input was made up by the reviewer: counted on 12-29 16:57 over 1,352 transcript files, 0 of 3,045 model notices name `<synthetic>`; every id is a real model.
 The harness writes `<synthetic>` on rows it makes itself in place of a reply, and a notice names the model in use. The case also needs a setting above 200,000; the owner's is 200,000. At that setting an id that does not parse gives a limit of 200,000 and no hold.
 
 **CX4-2 is declined.** `last_at` is the same line on `origin/master`; this branch does not touch it. The end of a quiet turn is activity: the five minutes are meant to start there. The claim the reviewer was given (such a row changes no decision) was too wide: it is about the size and the model.
