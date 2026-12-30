@@ -655,13 +655,13 @@ def handoff_line(root: Path, now: float, bound: float = HANDOFF_BOUND, commits: 
     def line(text: str) -> str:
         return f"=== HANDOFF AGE: {text} ==="
 
-    def run(cmd: list[str], cwd: Path, timeout: float = bound) -> tuple[int, str]:
+    def within(cmd: list[str], cwd: Path, timeout: float) -> tuple[int, str]:
         left = deadline - time.monotonic()
         return _session_state()._run(cmd, cwd, min(timeout, left)) if left > 0 else (124, f"timed out: the {bound:g} s for git were used up")
 
     def git(*args: str) -> tuple[int, str]:
-        return run(["git", *args], root)
-    home, why = find_main(root, bound, run)
+        return within(["git", *args], root, bound)
+    home, why = find_main(root, bound, within)
     if home is None:
         return line(f"{NR} — {why}")
     fd, size, why = _open_regular(home / HANDOFF_REL, 1 << 62)
