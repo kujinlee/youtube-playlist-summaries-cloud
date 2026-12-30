@@ -1,0 +1,30 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 16110 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-30T19:02:32Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a8794f26ad92be4d8cf39b1bfa9ffa00a7e09fe8",
+  "intrusions": [],
+  "loosening_answers": {
+    "0a3436a58749": "not a loosening",
+    "10e4d3fc6018": "finding",
+    "10f1d57f7a89": "finding",
+    "2ee3a62ea535": "finding",
+    "ba6e3033008f": "finding",
+    "cdf05f5af45b": "not a loosening",
+    "e625d61f4336": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-explain-w4-task8-behaviours-r1-codex.txt",
+  "reason": "16110 chars",
+  "refused": false,
+  "review": "explain-w4-task8-behaviours-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-30T18:58:42Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w4-t4"
+}
