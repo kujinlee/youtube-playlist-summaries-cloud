@@ -17299,9 +17299,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
         (r / THREADS_REL).write_text(_thr1032)
         case("⛔ backlog #1032 r1: --agenda over a MALFORMED threads file exits 1 with that and no agenda line; over a missing one "
              "it exits 2 and says so; neither writes",
-             [(rc_, [ln.split(" — ")[0] for ln in ls], "does not exist" in " ".join(ls), c)
+             [(rc_, [re.split(r" — | '?/", ln)[0] for ln in ls], "does not exist" in " ".join(ls), c)
               for rc_, ls, c in (_bad1032, _gone1032)],
-             [(1, ["MALFORMED"], False, []), (2, ["CANNOT RUN"], True, [])])
+             [(1, ["MALFORMED"], False, []), (2, ["CANNOT RUN", "cp -n"], True, [])])
         # argparse wraps by the terminal's width, so the words are compared with every space taken out
         _help1032 = "".join("".join(_run1032("--help")[1]).split()).split("--agendaprint")[-1].split("--owed-idle")[0]
         case("backlog #1032 r1: --agenda's help states its three exit codes, each with its causes",
