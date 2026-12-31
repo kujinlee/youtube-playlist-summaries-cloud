@@ -5475,11 +5475,11 @@ def _w4_there(p: Path):
 
 def _w4_changed(read, change):
     """A row's `make`: it changes one input of a project, and returns that input as read from the disk before and after."""
-    def make(p):
+    def changed(p):
         before = read(p)
         change(p)
         return before, read(p)
-    return make
+    return changed
 
 
 def _w4_gone(rel):
@@ -10932,15 +10932,16 @@ def _w4_row_cases(case):
             state = lambda q: (_files_now(q.tree), _w4_git(q.tree, "remote", "-v"), _w4_git(q.tree, "for-each-ref"),  # noqa: E731
                                _w4_git(q.tree.parent / "origin.git", "for-each-ref"), _read(q.world.bindir / "gh"))
             was, changed, refs = state(p), {}, None
+            again = w4_copy(w4_copy(p, "one"), "two")     # a copy is copied again, as the project with a page is
             for r in W4_ROWS:
                 q = w4_copy(p, r.row)
                 before, after = r.make(q)
                 changed[r.row] = before != after and bool(before)
                 refs = _w4_git(q.tree, "for-each-ref", "--format=%(refname)").split() if r.row == "R7" else refs
-            return changed, state(p) == was, [r for r in refs if not r.endswith("/HEAD")]     # which newer gits fetch
+            return changed, state(p) == was, state(again)[::2] == was[::2], [r for r in refs if not r.endswith("/HEAD")]     # which newer gits fetch
     case("explain wave 4 P4: each row changes its own input, read back from the disk, in a copy that leaves the project, its "
          "origin and its programs alone", damaged,
-         ({r: True for r in thirteen}, True, ["refs/heads/main", "refs/remotes/origin/main"]))
+         ({r: True for r in thirteen}, True, True, ["refs/heads/main", "refs/remotes/origin/main"]))
 
     def rows_run():
         """Two rows run whole over a stand-in generator whose page is its threads file, and which exits 2 with no asks."""
@@ -10955,8 +10956,7 @@ def _w4_row_cases(case):
                                              "P.Path('.claude/inflight.jsonl').write_text('{}\\n'); print('added')\n")
             ctx = Ctx(_commit(src), d)
             out = []
-            for n in (8, 4):
-                obs = fetch_w4_row(row(n), ctx)
+            for n, obs in ((8, fetch_w4_row(row(8), ctx)), (4, fetch_w4_row(row(4), Ctx(ctx.src, Path(tempfile.mkdtemp(dir=d)))))):
                 a, b = obs["with no page"], obs["after a snapshot"]
                 out.append([(a["rc"], b["rc"]), a["before"] is None, a["after"] and a["after"][0].decode() == W4_THREADS,
                             b["before"] == obs["first"]["after"], b["after"][0].decode() == W4_THREADS + (W4_SECOND if n == 8 else ""),
@@ -11056,8 +11056,9 @@ def _w4_words_cases(case):
                          "two": {"components": {"z": {"files": ["a"]}}}}}
     case("explain wave 4 P7: a package lists a component's file when the component's own files hold it, or a folder it is in, and "
          "so does the package's list of installed files where it has one",
-         lambda: [w4_packaged(sets, c, f) for c, f in (("x", "a"), ("x", "b"), ("y", "d/e"), ("z", "a"), ("z", "b"), ("w", "a"))],
-         [{"one": True}, {"one": False}, {"one": False}, {"two": True}, {"two": False}, {}])
+         lambda: [w4_packaged(sets, "x", "a"), w4_packaged(sets, "x", "b"), w4_packaged(sets, "y", "d/e"), w4_packaged(sets, "z", "a"),
+                  w4_packaged(sets, "z", "b"), w4_packaged(sets, "w", "a"), w4_packaged({"packages": {}}, "x", "a")],
+         [{"one": True}, {"one": False}, {"one": False}, {"two": True}, {"two": False}, {}, {}])
 
     def followed(*blocks):
         """What the follower gives for a file with `blocks`, over stand-in scripts of one project: `ok.py` says its words;
@@ -11069,6 +11070,14 @@ def _w4_words_cases(case):
         t0 = time.time_ns()
         got = follow_command_file(p, f)
         return got["at"] >= t0 and [(c.replace("scripts/", ""), rc, out.strip()) for c, rc, out in got["commands"]]
+
+    def elsewhere():
+        """A second file, followed in a copy of the project: the exit code, and where its command wrote."""
+        other, q = d / "other.md", w4_copy(p, "else")
+        other.write_text("```bash\npython3 scripts/make.py\n```\n")
+        (p.tree / "made").unlink(missing_ok=True)
+        rcs = [rc for _, rc, _ in follow_command_file(q, other)["commands"]]
+        return rcs, (q.tree / "made").exists(), (p.tree / "made").exists()
 
     def standins():
         make = "`python3 scripts/make.py`"
@@ -11085,12 +11094,13 @@ def _w4_words_cases(case):
         d = Path(td).resolve()
         p = attempt(lambda: wave4_world(Ctx(_commit(_map_files(d / "src")), d), "p"))
         case("explain wave 4 P7: the follower runs a block's commands in order; one that exits 2 with a command between backticks "
-             "is followed by that command, and then by the next of the block; blank lines, comments and other blocks are not run",
+             "is followed by that command, and then by the next of the block; blank lines, comments and other blocks are not run, "
+             "and it runs in the project it is given",
              lambda: (need(p), standins()) and [
                  followed(("text", "x; y"), ("bash", f"# first\n{py}needs.py\n\n{py}ok.py --print 'a b'"), ("", "no")),
-                 followed(("bash", f"{py}ok.py 7"))],
+                 followed(("bash", f"{py}ok.py 7")), elsewhere()],
              [[("python3 needs.py", 2, "run `python3 scripts/make.py` or `x`"), ("python3 make.py", 0, "made"),
-               ("python3 ok.py --print 'a b'", 0, "ok --print a b")], [("python3 ok.py 7", 0, "ok 7")]])
+               ("python3 ok.py --print 'a b'", 0, "ok --print a b")], [("python3 ok.py 7", 0, "ok 7")], ([0], True, False)])
         shell = [f"{py}ok.py{x}" for x in ("; ls", " | x", " & x", " $HOME", " < x", " > x", " `x`", " \\")]
         case("explain wave 4 P7: the follower ends at an exit of 1, at an exit 2 that names no command or two, at a named command it "
              "has run already, and before any command at a line only a shell can run, or at no bash block or two",
