@@ -2,7 +2,7 @@
 """Every CI job pins the Python interpreter, the pins agree, and the pin actually took effect.
 
     python3 scripts/check-python-pin.py              # in CI: asserts. locally: advises.
-    python3 scripts/check-python-pin.py --self-test  # 114 cases
+    python3 scripts/check-python-pin.py --self-test  # 116 cases
 
     exit 0 = pinned, agreeing, and (in CI) in effect   exit 1 = a real disagreement
     exit 2 = CANNOT RUN — no workflow or no pin found, which is never a pass
@@ -545,15 +545,15 @@ def declared_pins(text: str) -> list[str]:
     return pins
 
 
-def job_names(text: str) -> list[str]:
-    """PURE. The job keys of a workflow, in file order.
+def _job_starts(text: str) -> list[tuple[str, int]]:
+    """PURE. (job key, the index of its line) for each job of a workflow, in file order, repeats kept.
 
     Jobs are the two-space-indented keys under a top-level `jobs:`. Anything more clever needs a
     YAML parser; anything less cannot tell a job from a step key.
     """
-    out: list[str] = []
+    out: list[tuple[str, int]] = []
     in_jobs = False
-    for line in text.split("\n"):
+    for i, line in enumerate(text.split("\n")):
         # ⚠ a trailing comment on `jobs:` used to make EVERY job invisible — r1 High 2.
         if re.match(r"^jobs:\s*(#.*)?$", line):
             in_jobs = True
@@ -569,8 +569,13 @@ def job_names(text: str) -> list[str]:
             # opens and the two spaces stay.
             m = re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", line)
             if m:
-                out.append(m.group(1))
+                out.append((m.group(1), i))
     return out
+
+
+def job_names(text: str) -> list[str]:
+    """PURE. The job keys of a workflow, in file order."""
+    return [name for name, _ in _job_starts(text)]
 
 
 def unreadable_scalar_openers(text: str) -> list[str]:
@@ -648,15 +653,12 @@ def job_blocks(text: str) -> dict[str, str]:
     A file-level rule would have called that file pinned while the `schema-gates` job, which runs
     the fifteen gates, had no pin at all.
     """
-    names = job_names(text)
     blocks: dict[str, str] = {}
     lines = text.split("\n")
-    starts = {}
-    for i, line in enumerate(lines):
-        m = re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", line)
-        if m and m.group(1) in names and m.group(1) not in starts:
-            starts[m.group(1)] = i
-    ordered = sorted(starts.items(), key=lambda kv: kv[1])
+    starts: dict[str, int] = {}
+    for name, i in _job_starts(text):    # backlog #1043: only under `jobs:`, never a key of that name before it
+        starts.setdefault(name, i)
+    ordered = list(starts.items())
     for idx, (name, start) in enumerate(ordered):
         end = ordered[idx + 1][1] if idx + 1 < len(ordered) else len(lines)
         # ⟳ r6 (codex) High, second half — THE BLOCK IS THE JOB'S BODY, NOT ITS KEY LINE. It used
@@ -1322,6 +1324,14 @@ def _self_test_body() -> int:
     # the guard catching its own author, one day after backlog #137 closed for the same defect.
     case("...and a single-job workflow yields that job's block whole",
          "python-version" in job_blocks(PINNED)["verify"], True)
+    # backlog #1043: the blocks are looked for where the jobs are, not at the first line of the same name.
+    case("#1043: a key before `jobs:` that has a job's name does not open the job's block, for one job and for the second of two",
+         (job_blocks("other:\n  a:\n    x: 2\njobs:\n  a:\n    x: 1\n"),
+          job_blocks("env:\n  b:\n    y: 9\njobs:\n  a:\n    x: 3\n  b:\n    y: 4")),
+         ({"a": "    x: 1\n"}, {"a": "    x: 3", "b": "    y: 4"}))
+    case("#1043: ...so a pin under such a key does not pin the job",
+         unpinned_jobs({"w.yml": "other:\n" + PINNED.split("\n", 1)[1] + "jobs:\n  verify:\n    steps:\n      - run: x\n"}, {}),
+         ["w.yml:verify"])
     case("the running version is major.minor", running_version((3, 12)), "3.12")
     case("...and a two-digit minor is not truncated", running_version((3, 14)), "3.14")
 

@@ -1168,7 +1168,7 @@ EXPECTED_MUTATIONS = {
     # r1's inline-comment fix had no case and no entry, so deleting it left the suite green.
     # Low 2: three clauses of `pin_took_effect` were undriven and the first is FAIL-OPEN — an
     # EMPTY `pythonLocation` makes `startswith("/")` true for every absolute path on earth.
-    "scripts/check-python-pin.py": 53,  # ⟳ backlog #1021 r2 fold: 52 -> 53 (C2-1: the step opener accepts a bare dash)
+    "scripts/check-python-pin.py": 54,  # 53 -> 54 (backlog #1043: a job is looked for only under `jobs:`); ⟳ backlog #1021 r2 fold: 52 -> 53 (C2-1: the step opener accepts a bare dash)
     # ⟳ 2026-10-05, backlog #217: 77 -> 92. FIFTEEN entries, one per clause of `--shard I/N`,
     # ⟳⟳ 2026-10-06, ROUND 5 M2 — AND THE LINE ABOVE WAS LEFT NARRATING 92 WHILE THE VALUE
     # BELOW REACHED 95. Three later entries (the `.pyc` read/write pair and the stale-`expect`

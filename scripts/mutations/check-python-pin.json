@@ -603,5 +603,16 @@
     "expect": [
       "#1021 r2 C2-1: a bare-dash setup-python step (keys on the lines below the dash) is a step: its pin is read"
     ]
+  },
+  {
+    "name": "#1043: a job's block starts at the first line of its name, also one under a key before `jobs:`",
+    "file": "scripts/check-python-pin.py",
+    "edits": [
+      [
+        "    for name, i in _job_starts(text):    # backlog #1043: only under `jobs:`, never a key of that name before it",
+        "    for name, i in [(m.group(1), k) for k, ln in enumerate(lines) if (m := re.match(r\"^  ([A-Za-z_][\\w-]*):(\\s.*)?$\", ln)) and m.group(1) in job_names(text)]:"
+      ]
+    ],
+    "expect": "#1043: a key before `jobs:` that has a job's name does not open the job's block, for one job and for the second of two"
   }
 ]
