@@ -66,7 +66,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1169 cases
+    python3 scripts/ci-capacity.py --self-test  # 1170 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -7846,6 +7846,19 @@ def _task5_cases(case, part: str = "all") -> None:
         out = safe(hook, H("gh pr create"), run_of=no_runner, now=AT, limit=1, ci_yml=ci, home=str(w))
         case("T5 row 15c: a runner that crashes is the NOT RUN deny naming RuntimeError, not an unreadable command",
              (denies_naming(out, "NOT RUN", "RuntimeError"), NOT_READ in str(kind(out))), (True, False))
+
+        # this gate's own clone cannot be read (a folder that is no repository): no start is let through on that
+        no_repo = T / "no-repository"
+        no_repo.mkdir()
+        got = []
+        for home_ in (no_repo, w):
+            fresh(w)
+            got.append([kind(safe(hook, H(c), run_of=lambda c_: frun, now=AT, limit=1, ci_yml=ci, home=str(home_)))
+                        for c in ("gh pr create", "ALLOW_CI_OVER_CAPACITY=1 gh pr create")])
+        case("T5 row 15e: a home clone whose checkouts cannot be read is the NOT RUN deny saying so, and the override "
+             "admits it; with a home that can be read the same start is not denied",
+             ([k[0] for k in got[0]], all(x in str(got[0][0]) for x in ("NOT RUN", "checkouts could not be read")),
+              got[1][0][0] != "deny"), (["deny", "admit"], True, True))
 
         def counted_calls(cmd, resolve):
             calls = []

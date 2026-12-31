@@ -3231,12 +3231,25 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
+        "                    except CannotRun as exc:\n                        reason = \" \".join(str(exc).split())[:400]\n",
+        "                    except CannotRun as exc:\n                        return \"\"\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 15: an injected RuntimeError in the push classification, then in decide: the NOT RUN deny"
+    ]
+  },
+  {
+    "name": "T5: a home clone that cannot be read returns no output",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
         "                except CannotRun as exc:\n                    reason = \" \".join(str(exc).split())[:400]\n",
         "                except CannotRun as exc:\n                    return \"\"\n"
       ]
     ],
     "expect": [
-      "T5 row 15: an injected RuntimeError in the push classification, then in decide: the NOT RUN deny"
+      "T5 row 15e: a home clone whose checkouts cannot be read is the NOT RUN deny saying so, and the override admits it; with a home that can be read the same start is not denied"
     ]
   },
   {
