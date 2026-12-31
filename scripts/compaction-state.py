@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 240 cases
+    python3 scripts/compaction-state.py --self-test  # 241 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -1612,14 +1612,14 @@ def ci_runs_real_time(ci_text: str) -> str | None:
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
-    real = globals()["__file__"]
-    with fixture_git.isolated():
+    real, real_run = globals()["__file__"], run_capture
+    with fixture_git.isolated():   # its own folder for temporary files, so a failed `_light_scripts` leaves nothing behind
         light = _light_scripts(Path(real).resolve())
         globals()["__file__"] = str(light / Path(real).name)   # what `run_child` starts and `_load` loads, from here on
         try:
             return _self_test_body(Path(real).resolve(), light)
         finally:
-            globals()["__file__"] = real
+            globals()["__file__"], globals()["run_capture"] = real, real_run
             shutil.rmtree(light.parent, ignore_errors=True)
 
 
@@ -1637,6 +1637,7 @@ def _light_scripts(script: Path) -> Path:
     import py_compile
     text = script.read_text(encoding="utf-8")
     body = next(n for n in ast.parse(text).body if getattr(n, "name", "") == "_self_test_body")
+    start = min(n.lineno for n in (body, *body.decorator_list))   # a decorator left behind would take the next function
     lines = text.split("\n")   # not `splitlines`, which also cuts at a U+2028 that `ast` counts as text
     folder = Path(tempfile.mkdtemp(prefix="compaction-light-")).resolve() / "scripts"   # resolved, as `run_child` spells it
     folder.mkdir()
@@ -1644,7 +1645,7 @@ def _light_scripts(script: Path) -> Path:
         if f.name != script.name:
             (folder / f.name).symlink_to(f)
     code = script.stem + LIGHT_CODE
-    (folder / code).write_text("\n".join(lines[:body.lineno - 1] + lines[body.end_lineno:]), encoding="utf-8")
+    (folder / code).write_text("\n".join(lines[:start - 1] + lines[body.end_lineno:]), encoding="utf-8")
     (folder / script.name).write_text("from importlib.machinery import SourceFileLoader\n"
                                       f"exec(SourceFileLoader('code', __file__[:-3] + {LIGHT_CODE!r}).get_code('code'))\n")
     for n in (code, "session-state.py", "check-ask-store.py", "check-compaction-boundary.py", "check-plan-progress.py"):
@@ -1702,16 +1703,27 @@ def _self_test_body(script: Path, light: Path) -> int:
     def in_process(cmd, timeout):
         """`run_capture` for a case that is not about a process (backlog #1134): this script's own child mode runs through
         the same `main` and the same arguments, without starting Python. Any other command is a real process, as ever. What
-        only a process shows (its group, the kill at the deadline, a blocked read) is in the cases that do not use this."""
+        only a process shows (its group, the kill at the deadline, a blocked read) is in the cases that do not use this.
+        A child that took longer than `timeout` gives what a killed one gives; one that never ends is not ended here."""
         if cmd[:2] != [sys.executable, str(light / script.name)]:
             return real_run_capture(cmd, timeout)
+        began = time.monotonic()
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             try:
-                return own.main(cmd[2:]), ""
+                rc = own.main(cmd[2:])
             except SystemExit as exc:
-                return exc.code if isinstance(exc.code, int) else 1, ""
+                rc = exc.code if isinstance(exc.code, int) else 1
             except Exception:  # noqa: BLE001 — what a child's traceback is to its parent
-                return 1, ""
+                rc = 1
+        return (rc, "") if time.monotonic() - began <= timeout else (None, f"timed out after {timeout:g} s and was killed")
+    with tempfile.TemporaryDirectory() as td:
+        crafted = Path(td).resolve() / "crafted.py"
+        crafted.write_text("a = 1\n\n\n@print\ndef _self_test_body():\n    pass\n\n\ndef end():\n    return 2\n")
+        made = _light_scripts(crafted)
+        cut_text = (made / ("crafted" + LIGHT_CODE)).read_text()
+        shutil.rmtree(made.parent)
+    case("#1134: what the children run is this file without the suite's body and its decorators, and nothing else is cut",
+         cut_text, "a = 1\n\n\n\n\ndef end():\n    return 2\n")
     ask_id = "toolu_ASK1"
     records = [
         {"type": "user", "origin": {"kind": "human"}, "timestamp": "2026-10-28T10:00:00Z",
