@@ -2807,5 +2807,31 @@
     "expect": [
       "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
     ]
+  },
+  {
+    "name": "backlog #1132: a queued message is taken as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "return form == \"queued\" or \"promptSource\" in d",
+        "return \"promptSource\" in d"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; the harness's own command, whose record does not, reads as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a record that names a person as its writer is read as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if typed:\n        return text\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; the harness's own command, whose record does not, reads as `/name args`"
+    ]
   }
 ]

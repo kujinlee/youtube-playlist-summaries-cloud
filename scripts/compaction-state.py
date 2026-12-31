@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 247 cases
+    python3 scripts/compaction-state.py --self-test  # 248 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -404,14 +404,16 @@ def _answer_text(text: str) -> str:
 COMMAND_TAGS = ("command-message", "command-name", "command-args")
 
 
-def _prompt_text(text: str) -> str:
+def _prompt_text(text: str, typed: bool = False) -> str:
     """A text that is ONE slash command as the harness writes it, and nothing else, reads as `/name args`; any other is
     handed back as it is, tags too (r3 CX3-1, backlog #1132). The harness writes the elements side by side, each at most
-    once: a name that is one word after a slash, and a message that repeats it without the slash. Both are required: all 34
-    records of real transcripts that begin with one of these tags have both. So a command written without its message would
-    be shown with its tags. A pasted block is not shown in either. Only `find` and `startswith` read the tags: a regular expression tries every opener against the whole
+    once: a name that is one word after a slash, and a message that repeats it without the slash. Both are required. So a
+    command written without its message would be shown with its tags. A person can type the same elements: `typed` says that
+    the record names a person as the writer, and the text stays as it is (`_is_typed`). A pasted block is not shown in either. Only `find` and `startswith` read the tags: a regular expression tries every opener against the whole
     text (20 s for 200 kB of openers), and nothing can interrupt it."""
     text = withhold_pasted(text)
+    if typed:
+        return text
     rest, parts = text.strip(), {}
     while rest:
         tag = next((t for t in COMMAND_TAGS if t not in parts and rest.startswith(f"<{t}>")), None)
@@ -423,6 +425,16 @@ def _prompt_text(text: str) -> str:
     if not re.fullmatch(r"/[^\s<]+", name) or parts.get("command-message") != name[1:]:
         return text
     return f"{name} {parts.get('command-args', '')}".strip()
+
+
+def _is_typed(d: dict, form: str) -> bool:
+    """Whether a record of human origin holds what a person wrote, not a command as the harness writes it. The harness gives
+    `promptSource` to a text and not to a command. Counted on 2026-12-31 over the 1454 transcripts on this machine, in the
+    `user` records whose `origin.kind` is human: 198 of 198 texts have it, 0 of the 4 that begin with a command's tag. (With
+    those of no `origin`, which are not read, 12 records begin with one; all 12 have the name and the message.) A queued
+    message never has the field: 0 of the 73 of human origin was a command, so each is taken as typed. If a later version
+    gives the field to commands too, they are shown with their tags."""
+    return form == "queued" or "promptSource" in d
 
 
 def _off(d: dict, *flags: str) -> bool:
@@ -482,7 +494,7 @@ def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[
             continue
         text_turns[form][0] += 1
         uid = d.get("uuid") if isinstance(d.get("uuid"), str) else ""
-        text = _prompt_text(_text_of(content)).strip() if origin.get("kind") == "human" else ""
+        text = _prompt_text(_text_of(content), _is_typed(d, form)).strip() if origin.get("kind") == "human" else ""
         text_turns[form][1] += origin.get("kind") == "human"
         if text and uid not in seen:
             seen.update([uid] if uid else [])
@@ -2003,6 +2015,11 @@ def _self_test_body(script: Path, light: Path) -> int:
     case("⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`",
          [_prompt_text(t) for t in (*by_hand, *harness)],
          [*by_hand, "/x", "/x say <command-name>/y</command-name>", "/x PR 7"])
+    both = ["<command-message>{0}</command-message><command-name>/{0}</command-name>".format(n) for n in ("x", "deploy")]
+    case("⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; "
+         "the harness's own command, whose record does not, reads as `/name args`",
+         safe(lambda: [said(dict(typed(t, "01"), promptSource=by), typed(t, "02"), queued(t, "03")) for t, by in zip(both, ("typed", "queued"))]),
+         [[both[0], "/x", both[0]], [both[1], "/deploy", both[1]]])
     case("⭐ #1132: a paste in ANY element of a command leaves its notice",
          [_prompt_text(f"<command-message>{m}</command-message><command-name>{n}</command-name><command-args>{a}</command-args>")
           for m, n, a in (("<pasted_content>SECRET</pasted_content>", "/x", ""), ("x", "/x<pasted_content>SECRETS</pasted_content>", ""),

@@ -523,8 +523,6 @@ def other_project(page: pathlib.Path, main_root: pathlib.Path) -> str:
         named = page_owner_file().read_text(encoding="ascii").strip()
     except FileNotFoundError:
         return ""
-    if not named:                                # made by a build that ended before it wrote its page
-        return ""
     if not named.startswith('"') or not os.path.isabs(whose := json.loads(named)):
         raise ValueError("it does not hold the path of a folder")
     return "" if _same_folder(pathlib.Path(whose), main_root) else whose
@@ -552,44 +550,54 @@ def refuse_other_project(page: pathlib.Path, main_root: pathlib.Path, root: path
                           f"build again. {end}")
 
 
-def lock_home_page(held: contextlib.ExitStack) -> int:
-    """Take the lock that every build of the home folder's page holds from the question whose page it is to the last write,
-    and return the open owner file, which is what is locked. `held` gives it back. Raises `PageRefused` when another build
-    has it for PAGE_LOCK_WAIT seconds, or when the folder or the file cannot be written."""
+def page_lock_file() -> pathlib.Path:
+    """The file whose lock lets one build at a time write the home folder's page. It is empty, and stays when a build ends:
+    a lock on a file that something removes would keep nobody out."""
+    return default_out({}).with_name(".goal-tree.lock")
+
+
+def lock_home_page(held: contextlib.ExitStack) -> None:
+    """Take the lock that every build of the home folder's page holds from the question whose page it is to the last write;
+    `held` gives it back. Raises `PageRefused` when another build has it for PAGE_LOCK_WAIT seconds, or when the folder or
+    the lock file cannot be written."""
     import fcntl
-    path, ends = page_owner_file(), time.monotonic() + PAGE_LOCK_WAIT
+    path, ends = page_lock_file(), time.monotonic() + PAGE_LOCK_WAIT
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not os.access(path.parent, os.W_OK | os.X_OK):
             raise PermissionError(13, "the folder cannot be written", str(path.parent))
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        held.callback(os.close, fd)
         while True:
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
-            with contextlib.suppress(BlockingIOError, FileNotFoundError):
+            with contextlib.suppress(BlockingIOError):
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if os.path.samestat(os.fstat(fd), os.stat(path)):       # else it was removed since it was opened
-                    held.callback(os.close, fd)
-                    return fd
-            os.close(fd)
+                return
             if time.monotonic() >= ends:
-                raise PageRefused(f"CANNOT RUN — another build held {path} for {PAGE_LOCK_WAIT} s, and only one at a time may "
-                                  f"write the page beside it: build again when that one has ended. Nothing was logged or "
-                                  f"written.")
+                raise PageRefused(f"CANNOT RUN — another build is writing the pages of {path.parent}, and did not end in "
+                                  f"{PAGE_LOCK_WAIT} s: build again when it has. Nothing was logged or written.")
             time.sleep(0.2)
     except OSError as exc:
         raise PageRefused(f"CANNOT RUN — the home folder's page cannot be written: {type(exc).__name__}: {exc}. Nothing was "
                           f"logged or written.") from None
 
 
-def record_page_owner(fd: int, page: pathlib.Path, main_root: pathlib.Path) -> None:
-    """Write `main_root` into the owner file `fd`, just before `page` and its fragment are written. When the owner changes,
-    the old page and fragment go first: a build that dies in between leaves no page of one project under another's name."""
-    owner = (json.dumps(str(main_root)) + "\n").encode("ascii")
-    if os.pread(fd, len(owner) + 1, 0) == owner:
-        return
-    for old in (page, page.with_suffix(".fragment.html")):
-        pathlib.Path(os.path.realpath(old)).unlink(missing_ok=True)      # a link stays, as `_replace_into` keeps it
-    os.ftruncate(fd, 0)
-    os.pwrite(fd, owner, 0)
+@contextlib.contextmanager
+def owned_page(main_root: pathlib.Path):
+    """Around the writing of the home folder's page, under its lock: the page is `main_root`'s afterwards. When the owner
+    file says another project, or nothing, it is removed first and written last, so a build that ends in between leaves a
+    page that nobody owns, which the next build of any project replaces. It is not put back when the page was not written:
+    the fragment beside the old page may be the new project's by then."""
+    owner, whose = page_owner_file(), json.dumps(str(main_root)) + "\n"
+    known = owner.exists() and owner.read_bytes() == whose.encode("ascii")
+    if not known:
+        owner.unlink(missing_ok=True)
+    yield
+    try:
+        if not known:
+            _replace_into(owner, whose)
+    except OSError as exc:
+        raise PageRefused(f"CANNOT RUN — the page was built, but the file {owner}, which says whose page it is, was not "
+                          f"written ({type(exc).__name__}: {exc}): build again, or another project may replace it.") from None
 
 
 def pages_here(out: pathlib.Path, built=()) -> list[str] | None:
@@ -6792,7 +6800,7 @@ def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
                composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
-               seeded: list | None = None, runner: bool = True, before_write=None) -> str:
+               seeded: list | None = None, runner: bool = True) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -6802,7 +6810,6 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     having — but it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
     `runner` False draws no line about the page runner: the project has none.
-    `before_write`, when given, is called when page and fragment are ready, just before the two are written.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
     command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
@@ -6882,8 +6889,6 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     # THIS build's WHOLE fragment — never an older build's (a tray-less build used to leave it), never brief-compose's
     # timeline-less shell. Written, not removed: the side file is how a page is recomposed, and a tray-less page is
     # exactly the one a later recompose would repair. Written BEFORE the page, so the page's rename is the last step.
-    if before_write is not None:
-        before_write()
     side = out.with_suffix("")
     _replace_into(side.with_name(side.name + ".fragment.html"), fragment)
     _replace_into(out, page)
@@ -7069,13 +7074,14 @@ def _main(argv: list[str] | None, held: contextlib.ExitStack, *, root: pathlib.P
     agenda_path = main_root / AGENDA_REL
     rc, live = 0, None
     read_src = None   # backlog #1000 Task 8: the src THIS call collected, if any — a bare --print collects none
-    owner_fd: list[int] = []
+    taken: list[bool] = []
 
     def take_page() -> None:
         """Called before the first thing this run logs or writes. A build of the home folder's page takes its lock and asks
         again whose page it is: another project may have built one since the first question."""
-        if a.page and shared and not owner_fd:
-            owner_fd.append(lock_home_page(held))
+        if a.page and shared and not taken:
+            lock_home_page(held)
+            taken.append(True)
             if guarded:
                 refuse_other_project(a.out, main_root, root)
     _tree: list = []
@@ -7183,13 +7189,14 @@ def _main(argv: list[str] | None, held: contextlib.ExitStack, *, root: pathlib.P
         with page_markup.only_pages(None if beside is None else [*beside, "goal-tree"]):
             try:
                 take_page()
-                why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()),
-                                 seeded=seeded, runner=bool(runner),
-                                 before_write=(lambda: record_page_owner(*owner_fd, a.out, main_root)) if shared else None)
+                with owned_page(main_root) if shared else contextlib.nullcontext():
+                    why = write_page(a.out, log, now, live, judge=judge, nodes=tree(),
+                                     open_rows=read_open_rows(root, tree()), seeded=seeded, runner=bool(runner))
             except OSError as exc:
                 if not shared:
                     raise
-                print(f"CANNOT RUN — the page {a.out} was not written ({type(exc).__name__}: {exc}).")
+                print(f"CANNOT RUN — the page {a.out} was not written ({type(exc).__name__}: {exc}): one that was there "
+                      f"before is still there.")
                 return 2
         print("\n".join(page_report(a.out, why, *seeded)))
         unlinked = [name for name in LINKED_PAGES if beside is not None and name not in beside]
@@ -11088,12 +11095,10 @@ def _self_test_cases_1131_owner(case) -> None:
              [build(other, "home/explainers"), build(mine), build(mine, marker=True), build(other)], [0, 2, 0, 2])
         owner = at.with_name("goal-tree.project")
         got = []
-        for who, next_one, left in ((other, mine, None), (mine, other, "")):
+        for who, next_one in ((other, mine), (mine, other)):
             owner.unlink()
-            if left is not None:                 # what a build that ended before its page was written leaves
-                owner.write_text(left, encoding="ascii")
             got.append((build(who), owner.is_file(), build(next_one)))
-        case("backlog #1131: a page with no file beside it, or an empty one, is replaced, and then has one", got, [(0, True, 2)] * 2)
+        case("backlog #1131: a page with no file beside it is replaced, and then has one", got, [(0, True, 2)] * 2)
         got = []
         for text in (owner.read_text(encoding="ascii"), "not a path"):
             owner.write_text(text, encoding="ascii")
@@ -11110,12 +11115,12 @@ def _self_test_cases_1131_owner(case) -> None:
         case("backlog #1131: neither the page nor its saved fragment holds the path of the checkout",
              [(p.stat().st_size > 0, any(str(who[0]) in p.read_text(encoding="utf-8") for who in (mine, other))) for p in built[2:]], [(True, False)] * 4)
         preview = base / "p.html"
-        with owner.open("rb") as lock, mock.patch.dict(globals(), {"PAGE_LOCK_WAIT": 0}):
+        with at.with_name(".goal-tree.lock").open("rb") as lock, mock.patch.dict(globals(), {"PAGE_LOCK_WAIT": 0}):
             fcntl.flock(lock, fcntl.LOCK_EX)
             got = [_c1_main(argv, base, *who, serve=serve) for who in (mine, other) for argv, serve in (
                 (["--out", str(preview)], None), ([], "pages"), (["--print", "--page", "--out", str(preview)], None), (["--print"], None))]
         case("backlog #1131: a build of any other page neither waits for that lock nor writes the file, and prints as before",
-             [(rc, owner.name in said, [w for w in wrote if w.startswith("home/") or w.endswith(owner.suffix)]) for rc, said, wrote in got],
+             [(rc, "another build" in said, [w for w in wrote if w.startswith("home/") or w.endswith((".project", ".lock"))]) for rc, said, wrote in got],
              [(0, False, [])] * 8)
 
     with _two_projects() as (base, at, (mine, other)):
@@ -11143,17 +11148,14 @@ def _self_test_cases_1131_owner(case) -> None:
             except ValueError as exc:
                 whose = repr(exc)
             return (whose, rc, "\udcff" in said, said.count("\n"), wrote)
-        with contextlib.ExitStack() as held:
-            record_page_owner(lock_home_page(held), at, pathlib.Path("/gone/a --> b/é\udcff"))
-        got = [answers()]
-        with contextlib.ExitStack() as again:
-            fd = lock_home_page(again)
-            record_page_owner(fd, link, pathlib.Path("/gone/c"))
-        gone = (at.exists(), link.is_symlink())
-        got.append(answers())
-        case("backlog #1131: the file names a folder whatever characters that has, a longer name or a shorter one before it",
+        at.parent.mkdir()
+        got = []
+        for folder in ("/gone/a --> b/é\udcff", "/gone/c"):
+            with owned_page(pathlib.Path(folder)):
+                pass
+            got.append(answers())
+        case("backlog #1131: the file names a folder whatever characters that has, for the page and for a link to it",
              got, [(["", "/gone/a --> b/é\udcff"], 2, False, 1, []), (["/gone/c", ""], 2, False, 1, [])])
-        case("backlog #1131: a new owner's build removes the old page that a link names, and keeps the link", gone, (False, True))
         shut = base / "shut"
         shut.mkdir()
         at.with_name("goal-tree.project").write_text(json.dumps(str(shut / "project")), encoding="ascii")
@@ -11192,11 +11194,12 @@ def _self_test_cases_1131_owner(case) -> None:
         return folder
     case("backlog #1131: a page or an owner file that cannot be read is refused in one line that names it, and nothing is written",
          [odd(lambda at, owner: a_folder(at)), odd(lambda at, owner: a_folder(owner)),
-          *(odd(lambda at, owner, x=x: (owner.write_bytes(x), owner)[1]) for x in (b"/gone/c", b'"gone"', b'"/gone', b"[1]", b"\xff"))],
-         [(2, True, True, 1, [])] * 7)
+          *(odd(lambda at, owner, x=x: (owner.write_bytes(x), owner)[1]) for x in (b"/gone/c", b'"gone"', b'"/gone', b"[1]", b"\xff", b""))],
+         [(2, True, True, 1, [])] * 8)
     case("backlog #1131: a home folder that cannot be written is refused in one line that names it, and nothing is logged",
          [odd(lambda at, owner: closed(at.parent)), odd(lambda at, owner: closed(at.parent, at, owner)),
-          odd(lambda at, owner: a_file(at.parent))], [(2, True, True, 1, [])] * 3)
+          odd(lambda at, owner: a_file(at.parent)), odd(lambda at, owner: a_folder(at.with_name(".goal-tree.lock")))],
+         [(2, True, True, 1, [])] * 4)
 
     def during(name, first, second, hook_env=None, argv=()):
         """Two builds that meet: the whole build of `second` runs when that of `first` first calls the function `name`."""
@@ -11231,7 +11234,7 @@ def _self_test_cases_1131_owner(case) -> None:
             at.unlink(missing_ok=True)
             (rc_a, *_), (rc, said, wrote) = during("write_page", lambda: _c1_main([], base, *mine, serve=None), lambda: _c1_main(  # noqa: B023
                 argv, base, *other, serve=None), {"PAGE_LOCK_WAIT": 0})  # noqa: B023
-            got.append((rc_a, rc, said.startswith(f"CANNOT RUN — another build held {at.with_name('goal-tree.project')} for 0 s, "),
+            got.append((rc_a, rc, said.startswith(f"CANNOT RUN — another build is writing the pages of {at.parent}, and did not end in 0 s: "),
                         said.count("\n"), wrote))
         case("backlog #1131: a build that waits in vain for the one that is writing the page says so, and logs and writes nothing",
              (ready, got), (0, [(0, 2, True, 1, [])] * 3))
@@ -11239,11 +11242,11 @@ def _self_test_cases_1131_owner(case) -> None:
     got = []
     for same in (True, False):
         with _two_projects() as (base, at, (mine, other)):
-            side, owner, met = base / "side", at.with_name("goal-tree.project"), []
+            side, met = base / "side", []
             shutil.copytree(mine[0], side)
             second = (side, mine[1]) if same else other
             at.parent.mkdir()
-            lock = owner.open("ab")
+            lock = at.with_name(".goal-tree.lock").open("ab")
             fcntl.flock(lock, fcntl.LOCK_EX)
 
             def free(_seconds):
@@ -11255,35 +11258,98 @@ def _self_test_cases_1131_owner(case) -> None:
     case("backlog #1131: a build waits for the one before it: two of one project, one of them in a worktree, both end well, and "
          "of two projects the later is refused", got, [(0, [0]), (2, [0])])
 
-    with _two_projects() as (base, at, (mine, _other)), mock.patch.dict(os.environ, {"HOME": str(base / "home")}):
-        owner, real, met = at.with_name("goal-tree.project"), fcntl.flock, []
+    got = []
+    for swap in (1, -1):
+        with _two_projects() as (base, at, projects):
+            (mine, other), owner = projects[::swap], at.with_name("goal-tree.project")
+            build = lambda who, **kw: _c1_main([], base, *who, serve=None, **kw)  # noqa: E731,B023
+            build(mine)
+            owner.write_text("not a path", encoding="ascii")
+            remove = [*re.findall(r"`(rm [^`]+)`", build(other)[1]), "exit 1"][0]
 
-        def flock(fd, how):
-            if len(met) < 2:                     # removed between the opening and the lock, twice
-                owner.unlink()
-                met.append(fd)
-            return real(fd, how)
-        with mock.patch.object(fcntl, "flock", flock), mock.patch.object(time, "sleep", lambda _s: None), contextlib.ExitStack() as held:
-            fd = lock_home_page(held)
-            case("backlog #1131: the lock is on the file that is there, not on one removed while the build opened it",
-                 (len(met), owner.is_file() and os.path.samestat(os.fstat(fd), owner.stat())), (2, True))
+            def meets():
+                gone = sp.run(["/bin/sh", "-c", remove], cwd=base, capture_output=True, timeout=60).returncode  # noqa: B023
+                rc, said, wrote = build(other)  # noqa: B023
+                return gone, owner.exists(), rc, "another build" in said, wrote  # noqa: B023
+            (rc, *_), met = during("owned_page", lambda: build(mine, marker=True), meets, {"PAGE_LOCK_WAIT": 0})  # noqa: B023
+            got.append((rc, met, json.loads(owner.read_text(encoding="ascii")) == str(mine[0]), build(other)[0]))
+    case("backlog #1131: the owner file removed by the printed command while a build writes the page lets no second build in",
+         got, [(0, (0, False, 2, True, []), True, 2)] * 2)
+
+    got, small = [], [".goal-tree.lock", "goal-tree.fragment.html", "goal-tree.html", "goal-tree.project"]
+    for swap in (1, -1):
+        with _two_projects() as (base, at, projects):
+            (mine, other), owner = projects[::swap], at.with_name("goal-tree.project")
+            state = lambda: (owner.stat().st_ino, owner.stat().st_mtime_ns)  # noqa: E731,B023
+            _rc, said, wrote = _c1_main([], base, *mine, serve=None)
+            first = state()
+            _rc, again, more = _c1_main([], base, *mine, serve=None)
+            got.append((wrote == sorted([*(f"home/explainers/{n}" for n in small), f"{mine[0].name}/{LOG_REL}"]), more,
+                        at.with_name(".goal-tree.lock").stat().st_size, ".goal-tree.lock" in said + again or owner.name in said + again,
+                        state() == first, _c1_main([], base, *other, serve=None, marker=True)[0], state() == first))
+    case("backlog #1131: where one project builds, two small files are all that is new, and only another project's build writes "
+         "the one with the name again", got, [(True, [], 0, False, True, 0, False)] * 2)
+
+    @contextlib.contextmanager
+    def ends_at(step, how):
+        """`how` is raised where a build has done as much as `step` says."""
+        write, page, owned = _replace_into, write_page, owned_page
+
+        def replace(path, text):
+            if path.name == {"fragment": "goal-tree.html", "page": "goal-tree.project", "nothing written": "goal-tree.fragment.html"}.get(step):
+                raise how
+            write(path, text)
+            if step == "owner" and path.suffix == ".project":
+                raise how
+
+        def stop(*_args, **_kw):
+            raise how
+        with mock.patch.dict(globals(), {"_replace_into": replace, "write_page": stop if step == "owner removed" else page,
+                                         "owned_page": stop if step == "lock" else owned}):
+            yield
 
     got = []
-    for stop in (".fragment.html", "goal-tree.html"):
-        with _two_projects() as (base, at, (mine, other)):
-            real, owner = _replace_into, at.with_name("goal-tree.project")
+    for step in ("nothing written", "fragment", "page"):
+        for changes in (False, True):
+            with _two_projects() as (base, at, projects):
+                mine, other = projects[::-1 if changes else 1]
+                owner = at.with_name("goal-tree.project")
+                _c1_main([], base, *mine, serve=None)
+                at.write_text(f"the page before {step}", encoding="utf-8")
+                if not changes:
+                    owner.unlink()
+                with ends_at(step, OSError(28, "No space left on device")):
+                    rc, said, _wrote = _c1_main([], base, *other, serve=None, marker=changes)
+                last = said.splitlines()[-1]
+                got.append((rc, said.count("CANNOT RUN"), last.startswith(f"CANNOT RUN — the page {at} was not written (OSError: "),
+                            last.startswith(f"CANNOT RUN — the page was built, but the file {owner}, "),
+                            at.read_text(encoding="utf-8") == f"the page before {step}", owner.exists(),
+                            _c1_main([], base, *(mine, other)[changes], serve=None)[0]))
+    case("backlog #1131: a disk that is full leaves the old page as it was, on a page that nobody owns and when the owner changes; "
+         "the one line says what was not written, and the next build may have the page",
+         got, [(2, 1, True, False, True, False, 0)] * 4 + [(2, 1, False, True, False, False, 0)] * 2)
 
-            def full(path, text):
-                if path.name.endswith(stop):  # noqa: B023
-                    raise OSError(28, "No space left on device", str(path))
-                return real(path, text)  # noqa: B023
-            _c1_main([], base, *mine, serve=None)
-            with mock.patch.dict(globals(), {"_replace_into": full}):
-                rc, said, _wrote = _c1_main([], base, *other, serve=None, marker=True)
-            got.append((rc, said.splitlines()[-1].startswith(f"CANNOT RUN — the page {at} was not written (OSError: "),
-                        at.exists(), json.loads(owner.read_text(encoding="ascii")) == str(other[0]), _c1_main([], base, *mine, serve=None)[0]))
-    case("backlog #1131: a build that ends between the file and the page leaves no page under another project's name",
-         got, [(2, True, False, True, 0)] * 2)
+    got = []
+    for n, step in enumerate(("lock", "owner removed", "nothing written", "fragment", "page", "owner")):
+        with _two_projects() as (base, at, projects):
+            had, takes = projects[::1 - 2 * (n % 2)]
+            _c1_main([], base, *had, serve=None)
+            at.write_text("the old page", encoding="utf-8")
+            with ends_at(step, SystemExit("killed")):
+                rc = _c1_main([], base, *takes, serve=None, marker=True)[0]
+            left, after = base / "left", []
+            shutil.copytree(at.parent, left)
+            for who in (had, takes):
+                shutil.rmtree(at.parent)
+                shutil.copytree(left, at.parent)
+                rc_next, said, _wrote = _c1_main([], base, *who, serve=None)
+                after.append((rc_next, [k for k, w in (("had", had), ("takes", takes)) if f"the project {w[0]}: " in said]))
+            got.append((step, rc, (left / at.name).read_text(encoding="utf-8") == "the old page", after))
+    free, killed = [(0, []), (0, [])], "raised SystemExit: killed"
+    case("backlog #1131: wherever a build that takes the page over ends, the next build of either project gets a right answer",
+         got, [("lock", killed, True, [(0, []), (2, ["had"])]), ("owner removed", killed, True, free),
+               ("nothing written", killed, True, free), ("fragment", killed, True, free), ("page", killed, False, free),
+               ("owner", killed, False, [(2, ["takes"]), (0, [])])])
 
 
 def _self_test_cases_1115_c4(case) -> None:
@@ -16053,11 +16119,6 @@ def _self_test_cases(st, *, outside: dict) -> None:
                         "pathlib.Path(a[a.index('--content') + 1]).read_text())\n", encoding="utf-8")
         out_shim = pathlib.Path(d) / "shim.html"
         why_shim = write_page(out_shim, log2, "2026-10-28 07:00", composer=[sys.executable, str(shim)])
-        _bw = []
-        write_page(pathlib.Path(d) / "bw.html", log2, "2026-10-28 07:00", composer=[sys.executable, "-c", "1"],
-                   before_write=lambda: _bw.append([p.name for p in pathlib.Path(d).glob("bw.*")]))
-        case("backlog #1131: what is to be done before a page is written is done once, with neither of its files there",
-             (_bw, sorted(p.name for p in pathlib.Path(d).glob("bw.*"))), ([[]], ["bw.fragment.html", "bw.html"]))
         case("⛔ r1 B: brief-compose exiting 0 with NO tray on disk is reported, and the page is still written",
              (why_shim.startswith("brief-compose exited 0 but"), "carries no Ask tray" in why_shim,
               _rt(out_shim).lower().startswith("<!doctype html>")), (True, True, True))
