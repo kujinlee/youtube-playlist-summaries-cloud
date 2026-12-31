@@ -66,7 +66,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1159 cases
+    python3 scripts/ci-capacity.py --self-test  # 1167 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -79,7 +79,8 @@ CANNOT RUN into rc 0 with the NOT RUN line, never a write. A corrupt file is CAN
 THE HOOK (Task 5). `.claude/hooks/ci-capacity.sh` (PreToolUse, Bash, timeout 60) passes the call's JSON to `--hook`
 and holds no decision; `hook()` reads the override first, the starts by parser alone, then `reserve_command` with the
 command's OWN `cwd` (so `gh` and the checkout's home answer about one checkout), and `_answer_of` is the ONE mapping
-to deny / admit / nothing. `--hook` always exits 0 and never prints a traceback; a crash is a NOT RUN deny.
+to deny / admit / nothing. All of `hook()` has HOOK_LIMIT_S seconds, below that timeout: a command it cannot read in
+time is refused, not let through. `--hook` always exits 0 and never prints a traceback; a crash is a NOT RUN deny.
 STEP 1, MEASURED 2026-12-05 on Claude Code 2.1.336 (scratch settings: one PreToolUse, PostToolUse and
 PostToolUseFailure `Bash` hook each, logging stdin; the PreToolUse one answered `additionalContext`):
   P11 PASSED — the admit's `additionalContext` (sentinel PERIWINKLE-7731) reached the model, on both calls.
@@ -113,6 +114,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -198,6 +200,8 @@ RESERVATION_TTL_S = 600
 CLOCK_SKEW_S = 60
 LOCK_DEADLINE_S = 15
 INVOCATION_DEADLINE_S = 40      # below the hook's 60-second timeout (P14)
+HOOK_LIMIT_S = 50               # the whole of `hook`; the 10 s left are for the launcher, Python's start and the answer
+RING_AGAIN_S = 0.5              # an alarm that could not end the work rings again after this
 PR_LIMIT = 1000
 OVERRIDE = "ALLOW_CI_OVER_CAPACITY"
 IN_FLIGHT_STATUSES = ("queued", "in_progress", "waiting", "requested", "pending")
@@ -385,11 +389,52 @@ def hardened(argv: list) -> list:
     return [argv[0], *GIT_HARDENING, *argv[1:]] if argv[:1] == ["git"] else list(argv)
 
 
+# --- one time limit over a whole piece of work ---------------------------------------------------------------------
+
+class _Unbounded(BaseException):
+    """Rung by `_alarm_bounded`'s alarm. A BaseException, so a hook's own `except Exception` (a crash becomes the NOT
+    RUN deny) cannot turn an unbounded wait into a plausible answer."""
+
+
+_RING = threading.local()       # `held` is True while a child is started or ended: a ring then waits for the next one
+
+
+def _alarm_bounded(fn: Callable, secs: float) -> tuple:
+    """Run fn() under a SIGALRM bound: (True, its result), or (False, None) when `secs` ran out first.
+
+    The alarm rings again every RING_AGAIN_S until fn() has ended: a ring that comes while `_RING.held` is set, or
+    inside a finaliser (Python drops what one raises), is not the last. An alarm timer already set (a harness's own
+    bound) is put back with its remaining time, never cleared. Off the main thread no alarm can be set, so fn() runs
+    unbounded there."""
+    if threading.current_thread() is not threading.main_thread():
+        return True, fn()
+
+    def ring(signum, frame):
+        if not getattr(_RING, "held", False):
+            raise _Unbounded()
+    old = signal.signal(signal.SIGALRM, ring)
+    began, prev = time.monotonic(), signal.getitimer(signal.ITIMER_REAL)[0]
+    try:
+        try:
+            signal.setitimer(signal.ITIMER_REAL, secs, RING_AGAIN_S)
+            return True, fn()
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    except _Unbounded:                                            # also one that rang as fn() ended
+        return False, None
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+        if prev > 0:
+            signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
+
+
 def deadline_run(seconds: float = INVOCATION_DEADLINE_S, cwd: Optional[str] = None) -> Run:
     """The default `Run`: ONE monotonic deadline from now for every call it makes (P14). Each call is its own
     PROCESS GROUP, killed whole when the deadline passes (the pattern of `Budget` in check-stalled-work.py: a
     plain timeout kills the child and then waits on a pipe a grandchild still holds). A child that cannot start
-    or outlives the deadline is CannotRun. Safe to call from several threads at once (`run_all`).
+    or outlives the deadline is CannotRun; whatever else ends the wait (the alarm of `_alarm_bounded`) kills it too,
+    and a ring waits while the child is being started or ended. Safe to call from several threads at once (`run_all`).
     `cwd` (Task 5, carry-over R3-CL-L1 of Task 3): every child starts there, so `gh` answers about the repository of
     the same checkout `_home` reads; the hook passes the command's own working directory."""
     end = time.monotonic() + seconds
@@ -398,14 +443,19 @@ def deadline_run(seconds: float = INVOCATION_DEADLINE_S, cwd: Optional[str] = No
         left = end - time.monotonic()
         if left <= 0:
             raise CannotRun(f"the {seconds:g}s deadline passed before {argv[:3]}")
+        p, _RING.held = None, True
         try:
-            p = subprocess.Popen(hardened(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                 text=True, errors="surrogateescape", start_new_session=True, cwd=cwd, env=child_env())
-        except OSError as exc:
-            raise CannotRun(f"{argv[0]} failed to start: {exc}") from None
-        try:
+            try:
+                p = subprocess.Popen(hardened(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                     text=True, errors="surrogateescape", start_new_session=True, cwd=cwd, env=child_env())
+            except OSError as exc:
+                raise CannotRun(f"{argv[0]} failed to start: {exc}") from None
+            _RING.held = False
             out, err = p.communicate(timeout=left)
-        except subprocess.TimeoutExpired:
+        except BaseException as exc:                              # its deadline, or the limit of the whole hook
+            _RING.held = True
+            if p is None:
+                raise
             for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
                 try:
                     kill()
@@ -420,7 +470,11 @@ def deadline_run(seconds: float = INVOCATION_DEADLINE_S, cwd: Optional[str] = No
                     p.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     pass
+            if not isinstance(exc, subprocess.TimeoutExpired):
+                raise
             raise CannotRun(f"the {seconds:g}s deadline passed during {argv[:3]}") from None
+        finally:
+            _RING.held = False
         return p.returncode, out, err
     return run
 
@@ -3666,52 +3720,74 @@ class Home:
         return None if key is None or self.repo is None else key == self.repo
 
 
-def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
-         limit: Optional[int] = None, ci_yml: Optional[Path] = None, home: Optional[str] = None) -> str:
+def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = None, limit: Optional[int] = None,
+         ci_yml: Optional[Path] = None, home: Optional[str] = None, seconds: float = HOOK_LIMIT_S) -> str:
     """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every path ends in
     `_answer_of`: the override is read FIRST, so no failure after it can lose it. `home`: this gate's clone (default
-    CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds."""
-    ok, command, cwd, tool_use_id, tool_name = _hook_input(text)
-    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only
-    try:
-        if isinstance(tool_name, str) and tool_name != "Bash":
-            return ""
-        if not has_trigger(command):
-            return ""                                             # P4: nothing parsed, nothing run, nothing printed
-        starts, reason, place = "some", "", None
-        if not ok:
-            starts = "unknown"
-        else:
-            try:
-                place = Home.of(home)
-            except CannotRun as exc:
-                reason = " ".join(str(exc).split())[:400]
-            try:
-                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]
-                if not counting:
-                    starts = "none"                               # nothing counts
-                else:
-                    override = all(s.override for s in counting)  # r2 fold (R2-CX-B4): each start's own prefix
-            except Exception as exc:                             # noqa: BLE001 - a parser crash is UNKNOWN (row 27)
-                starts, reason = "unknown", _crash(exc)
-        outcome, lines = "CANNOT", []
-        if starts == "some" and place is not None:
-            if cwd is None:
-                reason = "the hook input names no working directory"
+    CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds.
+
+    The whole of it has `seconds`: the harness lets a command through when its hook outlives the timeout, so what runs
+    out of time is refused here first, whichever step was slow. The override holds if it was read by then. What a ring
+    leaves behind: the lock is let go (`_locked`), a child is ended (`deadline_run`), and the reservation file is the old
+    one or the new one, since `_save` renames; a `.tmp-<pid>` file may stay beside it, which nothing reads. A ring after
+    the save leaves the reservation of a command that was refused: it ends at RESERVATION_TTL_S, and its pending
+    cancel, which no Post event will ask for, at PENDING_TTL_S. `_home_git` ends its own child, but for a ring in the
+    moment that child starts: one short local git call, which ends by itself."""
+    override, end = False, time.monotonic() + seconds
+
+    def runner(at):
+        """A call gets no more than what is left of the limit: a ring reaches the main thread only, and the GitHub reads
+        made side by side would hold the answer until their own deadline."""
+        return run_of(at) if run_of else deadline_run(min(INVOCATION_DEADLINE_S, end - time.monotonic()), cwd=at)
+
+    def answered() -> str:
+        nonlocal override
+        ok, command, cwd, tool_use_id, tool_name = _hook_input(text)
+        override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only
+        try:
+            if isinstance(tool_name, str) and tool_name != "Bash":
+                return ""
+            if not has_trigger(command):
+                return ""                                             # P4: nothing parsed, nothing run, nothing printed
+            starts, reason, place = "some", "", None
+            if not ok:
+                starts = "unknown"
             else:
-                at = cwd if place.holds(cwd) else place.top       # a start in home from outside runs in home
                 try:
-                    outcome, _, lines = reserve_command(       # each start carries its own override (R2-CX-B4)
-                        command, cwd, run_of(at), time.time() if now is None else now, False,
-                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)
+                    place = Home.of(home)
                 except CannotRun as exc:
                     reason = " ".join(str(exc).split())[:400]
-                except Exception as exc:                         # noqa: BLE001 - a crash is CANNOT RUN (row 15)
-                    reason = _crash(exc)
-        answer = _answer_of(starts, outcome, override, lines, reason)
-    except Exception as exc:                                     # noqa: BLE001 - the last net: still one mapping
-        answer = _answer_of("unknown", "CANNOT", override, [], _crash(exc))
-    return "" if answer is None else json.dumps(answer, ensure_ascii=False)
+                try:
+                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]
+                    if not counting:
+                        starts = "none"                               # nothing counts
+                    else:
+                        override = all(s.override for s in counting)  # r2 fold (R2-CX-B4): each start's own prefix
+                except Exception as exc:                             # noqa: BLE001 - a parser crash is UNKNOWN (row 27)
+                    starts, reason = "unknown", _crash(exc)
+            outcome, lines = "CANNOT", []
+            if starts == "some" and place is not None:
+                if cwd is None:
+                    reason = "the hook input names no working directory"
+                else:
+                    at = cwd if place.holds(cwd) else place.top       # a start in home from outside runs in home
+                    try:
+                        outcome, _, lines = reserve_command(       # each start carries its own override (R2-CX-B4)
+                            command, cwd, runner(at), time.time() if now is None else now, False,
+                            os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)
+                    except CannotRun as exc:
+                        reason = " ".join(str(exc).split())[:400]
+                    except Exception as exc:                         # noqa: BLE001 - a crash is CANNOT RUN (row 15)
+                        reason = _crash(exc)
+            answer = _answer_of(starts, outcome, override, lines, reason)
+        except Exception as exc:                                     # noqa: BLE001 - the last net: still one mapping
+            answer = _answer_of("unknown", "CANNOT", override, [], _crash(exc))
+        return "" if answer is None else json.dumps(answer, ensure_ascii=False)
+    done, out = _alarm_bounded(answered, seconds)
+    if done:
+        return out
+    return json.dumps(_answer_of("unknown", "CANNOT", override, [], f"no answer within the hook's time limit of "
+                                 f"{seconds:g} seconds"), ensure_ascii=False)
 
 
 def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
@@ -3719,6 +3795,7 @@ def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), n
     """`--fail-hook` (P15, measured in Step 1): the PostToolUseFailure JSON in. A failed command that held exactly ONE
     counting start (in home, placed per start as `hook` places it: CL-L2) releases every reservation carrying its
     `tool_use_id`; a compound command's reservations stay to RESERVATION_TTL_S (its first part may have started).
+    No time limit of its own: it decides nothing, and one cut off at its timeout leaves a reservation to its expiry.
     Prints nothing on stdout; a failure is one stderr line."""
     try:
         ok, command, cwd, tool_use_id, _ = _hook_input(text)
@@ -3982,7 +4059,8 @@ def post_hook(text: str, run_of: Callable = lambda cwd: deadline_run(seconds=POS
     """`--post-hook` (Task 11): the PostToolUse or PostToolUseFailure JSON in; the hook's JSON answer out ("" when
     there is nothing to say). Never raises; a failure is a NOT RUN line. Registered on EVERY Bash call (r1 fold
     R1-H1), so a call with no record of its own returns at `_needs_post` after Home.of's git calls and one small read;
-    the wrapper starts it only when the launcher's common directory holds a pending file (Phase 6)."""
+    the wrapper starts it only when the launcher's common directory holds a pending file (Phase 6). It decides nothing
+    either, and its parts are bounded (POST_DEADLINE_S): cut off, it leaves the replaced run in flight."""
     try:
         d = json.loads(text)
     except (ValueError, TypeError):
@@ -4252,39 +4330,6 @@ def overlap_report(path: str) -> list:
 # crashed, was cut, or whose summary disagrees with its cases is CANNOT RUN: exit 2, unless a case was red (then 1).
 # `--part all` runs every case in order in one process, for a human.
 MUTATION_EARLY_STOP = True
-class _Unbounded(BaseException):
-    """Rung by `_alarm_bounded`'s alarm. A BaseException, so a hook's own `except Exception` (a crash becomes the NOT
-    RUN deny) cannot turn an unbounded wait into a plausible answer."""
-
-
-def _alarm_bounded(fn: Callable, secs: float) -> tuple:
-    """Run fn() under a SIGALRM bound: (True, its result), or (False, None) when `secs` ran out first.
-
-    Sweep-red issues #713 and #721 (backlog #811): a case that holds the lock on a second descriptor in THIS process
-    and then asks for it in-process never returns under the mutant 'T4: LOCK_NB is dropped' (a blocking flock), and
-    the part runs past the shard's bound: CANNOT RUN, not a catch. Every such case goes through this one bound.
-    An alarm timer already set (a harness's own bound) is put back with its remaining time, never cleared. Off the
-    main thread no alarm can be set, so fn() runs unbounded there."""
-    import threading
-    if threading.current_thread() is not threading.main_thread():
-        return True, fn()
-
-    def ring(signum, frame):
-        raise _Unbounded()
-    old = signal.signal(signal.SIGALRM, ring)
-    began = time.monotonic()
-    prev, _ = signal.setitimer(signal.ITIMER_REAL, secs)
-    try:
-        return True, fn()
-    except _Unbounded:
-        return False, None
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
-        if prev > 0:
-            signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
-
-
 SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b", "t6", "t11")
 SELF_TEST_PART_TIMEOUT_S = 900
 SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
@@ -4875,6 +4920,30 @@ def _task2_cases(case) -> None:
              attempt(lambda: deadline_run(5)(["sh", "-c", "echo out; echo err >&2; exit 3"])), (3, "out\n", "err\n"))
         case("T2 row 4: a missing executable through the real runner is CannotRun",
              raised_cannot(attempt(lambda: deadline_run(5)([str(Path(d) / "no-such-gh")]))), True)
+
+    # backlog #948: the limit over the whole hook rings while a call runs, or while its child is being started
+    def rung(limit, starting):
+        """(did the work end by itself, how its child ended) for a 30-second child under `limit` seconds."""
+        real, made = subprocess.Popen, []
+
+        class Slow(real):
+            def __init__(self, *args, **kw):
+                super().__init__(*args, **kw)
+                made.append(self)
+                time.sleep(starting)
+        subprocess.Popen = Slow
+        try:
+            done, _ = _alarm_bounded(lambda: attempt(lambda: deadline_run(4)(["sleep", "30"])), limit)
+            return done, [p.returncode for p in made]
+        finally:
+            subprocess.Popen = real
+            for p in made:
+                p.kill()
+                p.wait()
+    case("T2 row 4: a limit that rings while a child runs ends the work and the child",
+         rung(0.5, 0), (False, [-signal.SIGKILL]))
+    case("T2 row 4: a limit that rings while a child is being started ends the work and the child",
+         rung(0.3, 0.7), (False, [-signal.SIGKILL]))
 
     # row 5: the recent answer adds and never certifies
     seven = row(7, status="in_progress", created="2026-12-01T00:00:00Z")
@@ -7554,9 +7623,9 @@ def _task5_cases(case, part: str = "all") -> None:
         return json.dumps({"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(cwd),
                            "tool_use_id": tuid, "tool_input": {"command": cmd}})
 
-    def hk(cmd, cwd=w, limit=1, run=None, tuid="tu1", now=AT, text=None):
+    def hk(cmd, cwd=w, limit=1, run=None, tuid="tu1", now=AT, text=None, seconds=HOOK_LIMIT_S):
         return safe(hook, H(cmd, cwd, tuid) if text is None else text, run_of=lambda c: run or frun, now=now,
-                    limit=limit, ci_yml=ci, home=home_of(cwd))
+                    limit=limit, ci_yml=ci, home=home_of(cwd), seconds=seconds)
 
     def kind(out):
         """("none",) for no output, ("deny", reason), ("admit", context), or what was wrong with it."""
@@ -7782,16 +7851,62 @@ def _task5_cases(case, part: str = "all") -> None:
              [counted_calls(c, r) for c in (push + " origin feat", "gh pr create") for r in (False, True)],
              [([("push", True)], 0), ("CannotRun", 1), ([("pr-create", True)], 0), ("CannotRun", 1)])
         lock = resfile(w).parent / "lock"
+
+        # backlog #948: the whole hook has one time limit. One step is slow, two seconds past a small limit, and then
+        # answers: nothing is in flight, so a hook without the limit would admit the start.
+        def late(step, cmd, seconds):
+            real = g_[step]
+
+            def slow(*args, **kw):
+                time.sleep(seconds + 2)
+                return real(*args, **kw)
+            g_[step] = slow
+            fresh(w)
+            try:
+                return kind(hk(cmd, seconds=seconds))
+            finally:
+                g_[step] = real
+
+        def says(got, seconds):
+            return got[0], "NOT RUN" in str(got), f"the hook's time limit of {seconds:g} seconds" in str(got)
+        case("T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit",
+             [says(late("_parsed_starts", "gh pr create", 0.3), 0.3), says(late("_parsed_starts", "gh pr ready 7", 0.6), 0.6)],
+             [("deny", True, True)] * 2)
+        case("T5 row 17b: the override read before the limit rang still holds, with the NOT RUN line",
+             says(late("_parsed_starts", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 0.4), 0.4), ("admit", True, True))
+        case("T5 row 17b: a limit that rings before the override is read refuses the command",
+             says(late("_hook_input", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 0.5), 0.5), ("deny", True, True))
+        got = says(late("_save", "gh pr create", 2), 2)
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            free = safe(fcntl.flock, fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        finally:
+            os.close(fd)
+        case("T5 row 17b: a limit that rings while the reservation is written refuses the command, lets the lock go and "
+             "leaves the file as it was", (got, free, w_body()), (("deny", True, True), None, "[]"))
+        fresh(w)
+        case("T5 row 17b (control): inside the limit the same commands are answered as before",
+             ([kind(hk(c, seconds=s_))[0] for c, s_ in (("ls", 30), ("gh pr view 7", 40), ("gh pr create", 45))],
+              len(recs(w))), (["none"] * 3, 1))
+        given, real_run = [], g_["deadline_run"]
+        g_["deadline_run"] = lambda seconds, cwd=None: given.append(seconds) or frun
+        try:
+            for s_ in (30, 10, 100):
+                fresh(w)
+                safe(hook, H("gh pr create"), now=AT, limit=1, ci_yml=ci, home=str(w), seconds=s_)
+        finally:
+            g_["deadline_run"] = real_run
+        case("T5 row 17b: a call gets what is left of the hook's limit, and never more than its own deadline",
+             [0 < got_ <= most for got_, most in zip(given, (30, 10, INVOCATION_DEADLINE_S))], [True] * 3)
         fresh(w)
         fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
         old_deadline = g_["LOCK_DEADLINE_S"]
 
         # Backlog #811, sweep-red issue #713: the lock is held by THIS process on a second descriptor, so an acquire
-        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns. Each hook call goes through `_alarm_bounded`.
+        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns: the hook's own limit ends it.
         def bounded(cmd, secs=20.0):
             """r1 fold (R1-L5): 20 s, generous over the 0.3 s lock deadline set below."""
-            done, out = _alarm_bounded(lambda: kind(hk(cmd)), secs)
-            return out if done else ("unbounded wait", f"the hook did not return within {secs}s while the lock was held")
+            return kind(hk(cmd, seconds=secs))
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             g_["LOCK_DEADLINE_S"] = 0.3
@@ -7807,7 +7922,6 @@ def _task5_cases(case, part: str = "all") -> None:
              (held[0][0], str(lock) in str(held[0])), ("deny", True))
         # r1 fold (R1-L5): the bound restores an alarm timer that was already set (a harness's own bound), with its
         # remaining time, never clears it. The lock is free here, so the hook returns at once.
-        import threading
         if threading.current_thread() is threading.main_thread():
             prev_h = signal.signal(signal.SIGALRM, lambda *_: None)
             signal.setitimer(signal.ITIMER_REAL, 1000.0)
@@ -7825,10 +7939,10 @@ def _task5_cases(case, part: str = "all") -> None:
 
         # row 17: the deadlines fit the timeout
         tmo = [h.get("timeout") for h in pre]
-        case("T5 row 17: LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < the settings timeout, and each is the number the "
-             "plan set (15, 40, 60)", (LOCK_DEADLINE_S, INVOCATION_DEADLINE_S, tmo,
-                                       bool(tmo) and LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < tmo[0]),
-             (15, 40, [60], True))
+        case("T5 row 17: LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < HOOK_LIMIT_S < the settings timeout, and each is the "
+             "number set for it (15, 40, 50, 60)",
+             (LOCK_DEADLINE_S, INVOCATION_DEADLINE_S, HOOK_LIMIT_S, tmo,
+              bool(tmo) and LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < HOOK_LIMIT_S < tmo[0]), (15, 40, 50, [60], True))
 
         # row 18: the override passes CANNOT RUN at the hook
         setw(AT_LIMIT, fail=True)

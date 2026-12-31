@@ -3179,8 +3179,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            try:\n                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n",
-        "            try:\n                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"rerun\"]\n"
+        "                try:\n                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n",
+        "                try:\n                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"rerun\"]\n"
       ]
     ],
     "expect": [
@@ -3244,8 +3244,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                    reason = _crash(exc)\n",
-        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                    return \"\"\n"
+        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                        reason = _crash(exc)\n",
+        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                        return \"\"\n"
       ]
     ],
     "expect": [
@@ -3296,8 +3296,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n    try:\n",
-        "    seen_override, override = (_override(command) if ok else bool(_OVERRIDE_AT.search(command))), False\n    try:\n"
+        "        override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n        try:\n",
+        "        seen_override, override = (_override(command) if ok else bool(_OVERRIDE_AT.search(command))), False\n        try:\n"
       ]
     ],
     "expect": [
@@ -3361,8 +3361,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n                if not counting:",
-        "                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"unread\"]\n                if not counting:"
+        "                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n                    if not counting:",
+        "                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"unread\"]\n                    if not counting:"
       ]
     ],
     "expect": [
@@ -3374,8 +3374,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if not has_trigger(command):\n            return \"\"                                             # P4",
-        "        if not re.search(r\"push|\\bgh\\b\", command):\n            return \"\"                                             # P4"
+        "            if not has_trigger(command):\n                return \"\"                                             # P4",
+        "            if not re.search(r\"push|\\bgh\\b\", command):\n                return \"\"                                             # P4"
       ]
     ],
     "expect": [
@@ -6710,6 +6710,97 @@
     ],
     "expect": [
       "backlog #948 a repository named after the subcommand of a read: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 limit -- the hook has no time limit",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    done, out = _alarm_bounded(answered, seconds)\n",
+        "    done, out = True, answered()\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit"
+    ]
+  },
+  {
+    "name": "b948 limit -- a rung limit lets the command through",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if done:\n        return out\n    return json.dumps(_answer_of(\"unknown\"",
+        "    if done:\n        return out\n    return \"\" and json.dumps(_answer_of(\"unknown\""
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit"
+    ]
+  },
+  {
+    "name": "b948 limit -- the alarm is an Exception, which the hook's own net swallows",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "class _Unbounded(BaseException):",
+        "class _Unbounded(Exception):"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit"
+    ]
+  },
+  {
+    "name": "b948 limit -- a rung limit forgets the override",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"CANNOT\", override, [], f\"no answer",
+        "\"CANNOT\", False, [], f\"no answer"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: the override read before the limit rang still holds, with the NOT RUN line"
+    ]
+  },
+  {
+    "name": "b948 limit -- a call may outlive the hook's limit",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "deadline_run(min(INVOCATION_DEADLINE_S, end - time.monotonic()), cwd=at)",
+        "deadline_run(INVOCATION_DEADLINE_S, cwd=at)"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a call gets what is left of the hook's limit, and never more than its own deadline"
+    ]
+  },
+  {
+    "name": "b948 limit -- only its own deadline ends a child",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except BaseException as exc:                              # its deadline",
+        "        except subprocess.TimeoutExpired as exc:                              # its deadline"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: a limit that rings while a child runs ends the work and the child"
+    ]
+  },
+  {
+    "name": "b948 limit -- a ring does not wait while a child is started",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not getattr(_RING, \"held\", False):\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: a limit that rings while a child is being started ends the work and the child"
     ]
   }
 ]
