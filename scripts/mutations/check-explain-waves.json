@@ -4546,5 +4546,49 @@
       ]
     ],
     "expect": "explain wave 4 P4: w4-main-page is MET when the plain command builds the page where the only branch is `main`, and NOT MET when it fails though a page is there, gives no exit code, leaves no page of its own, or the page lacks the thread or says `master`"
+  },
+  {
+    "name": "explain wave 4 P4: a row's word is looked for in the scratch folder's path too, so a product that never says it passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "w4_less_paths(ran.get(\"out\") or \"\", paths), ran.get(\"input\")",
+        "ran.get(\"out\") or \"\", ran.get(\"input\")"
+      ]
+    ],
+    "expect": "explain wave 4 P4: a scratch folder named as a row's word fails no product that says the word where it should, and passes none that does not say it"
+  },
+  {
+    "name": "explain wave 4 P7: w4-command-text reads a port only in small letters, so `Port 8123` passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "numbers?\\b)?[\\s:=`*]*\\d+\", re.I)",
+        "numbers?\\b)?[\\s:=`*]*\\d+\")"
+      ]
+    ],
+    "expect": "explain wave 4 P7: w4-command-text is MET on a text that names only the subset's scripts and keeps its four things, `PR #N`, `backlog #N` and a banner's time among them, and NOT MET, naming it, with another script, a port or a row number written in any of their forms, or one of the four things gone"
+  },
+  {
+    "name": "explain wave 4 P7: w4-command-followed does not ask that the command a refusal names exits 0, so a chain of refusals passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif ran[n + 1][1] != 0:",
+        "elif False:"
+      ]
+    ],
+    "expect": "explain wave 4 P7: a refusal whose named command does not exit 0 is NOT MET, though that one names the next, which prints the thread"
+  },
+  {
+    "name": "explain wave 4 P9: a thread is shown under any relation, so another thread's line passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif branch == m[1] and leaf.match(ln):",
+        "elif leaf.match(ln):"
+      ]
+    ],
+    "expect": "explain wave 4 P9: a thread is shown when the tree has its relation, its references and its whole description under the goal, however long, and is not with any one of these another's"
   }
 ]
