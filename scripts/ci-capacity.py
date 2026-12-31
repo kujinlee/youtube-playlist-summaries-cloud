@@ -1290,11 +1290,11 @@ class _Lexer:
         self.nonlit = self.inword = True
 
     def _name(self, name: str):
-        """`$name` or `${name}`: its value when `_known` gives one, else an expansion. Never a value in a heredoc's
-        delimiter (bash expands none there) nor after a leading `~` (`~$S` is no home directory). The word counts as
-        quoted: `a $S>f` passes a value of `2` to `a`, it names no descriptor."""
+        """`$name` or `${name}`: its value when `_known` gives one, else an expansion. Never after a leading `~`
+        (`~$S` is no home directory). The word counts as quoted: `a $S>f` passes a value of `2` to `a`, it names no
+        descriptor."""
         value = self.known.get(name)
-        if value is None or self.redir in ("<<", "<<-") or self.tilde:
+        if value is None or self.tilde:
             self._expand()
             return
         self.chars.append(value)
@@ -2776,7 +2776,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     `resolve=False` (Task 5, the hook's `starts` step) reads the starts by KIND only: no `git` and no `gh` call.
     `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd).
     A command answered only `unread` is read once more with its `_known` variables as their values (backlog #948), and
-    that reading counts only when it finds nothing at all."""
+    that reading counts only when it finds nothing at all. Never one the parser could not read: in `cat <<$S` bash
+    takes `$S` itself as the delimiter, not its value."""
     if not has_trigger(command):
         return []
     parsed = _parse(command)
@@ -6042,6 +6043,7 @@ def _task3_cases(case, part: str = "all") -> None:
                 ["S=" + d948 + "; cat > $S/n.txt" + body, "S=" + d948 + '\ncat > "${S}/n.txt"' + body + '\nwc -l "$S/n.txt"',
                  "S=" + d948 + " && mkdir -p $S && cat > $S/n.txt" + body, "cd /tmp/x; S=" + d948 + "; cat > $S/n.txt" + body],
                 ["S=/r/docs; cat > $S/n.txt" + body, "S=" + d948 + "; S=/r; cat > $S/n.txt" + body,
+                 "S=" + d948 + "; echo 1; S=/r; cat > $S/n.txt" + body, "S=" + d948 + "; { S=/r; }; cat > $S/n.txt" + body,
                  "cd /x && S=" + d948 + "; cat > $S/n.txt" + body, "S=" + d948 + " & cat > $S/n.txt" + body,
                  "S=" + d948 + " | cat > $S/n.txt" + body, "false || S=" + d948 + "; cat > $S/n.txt" + body,
                  "cat > $S/n.txt" + body + "\nS=" + d948, "S='/tmp/a b'; cat > $S/n.txt" + body,
@@ -6078,7 +6080,7 @@ def _task3_cases(case, part: str = "all") -> None:
             "an API call whose method is GET": (
                 ["gh api -X GET repos/o/r/pulls -f state=open", "gh api --method GET a --raw-field b=c --jq .x",
                  "gh api -XGET a", "gh api --method=GET a -Fper_page=5", "gh api -f a=b -X GET c -i", "gh api a --paginate -q .x"],
-                ["gh api " + o for o in ("-X POST a", "-X GET -X POST a", "-X GET a --method=POST", "-q -X GET a -f a=b",
+                ["gh api " + o for o in ("-X POST a", "-X GET -X POST a", "-X GET a --method=POST", "-X GET -X get a", "-q -X GET a -f a=b",
                                          "-H -X GET -f a=b", "a -f a=b", "-X GET --input f a", "-X \"$M\" a", "-X GET a $X",
                                          "-X", "-iX POST a", "-iXPOST a", "-if a=b c", "-X GET -if a=b -X POST c")]),
             "an expansion as an operand of a read": (
@@ -6090,7 +6092,7 @@ def _task3_cases(case, part: str = "all") -> None:
         b948["two harmless commands that spell a start between them"] = (
             ["git fetch origin master && grep -n '" + P + "' f", "git log --oneline -3; echo '" + P + " | x' | wc -l",
              "cd /tmp/x; git status --short\ngrep -c " + P + " f"],
-            ["git fetch origin # " + P, "git status; grep " + P + " f # gh", "git status; grep " + P + " f | sh",
+            ["git fetch origin # " + P, "# git " + P + "\nls", "git status; grep " + P + " f | sh",
              "git status; bash x " + P, "echo " + P + " | xargs git", "git status; (echo " + P + ")", "XY=1; git status; echo " + P])
         inside = "; python3 - <<'EOF'\nrun('" + push + "')\nEOF"
         b948["a word beside an interpreter's body that spells a start"] = (

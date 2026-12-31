@@ -6587,8 +6587,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "value is None or self.redir in (\"<<\", \"<<-\") or",
-        "value is None or"
+        "if got and all(s.kind == \"unread\" for s in got) and not parsed[1]:",
+        "if got and all(s.kind == \"unread\" for s in got):"
       ]
     ],
     "expect": [
