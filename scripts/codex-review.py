@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900] [--effort high]
-  scripts/codex-review.py --self-test  # 253 cases
+  scripts/codex-review.py --self-test  # 254 cases
 
 Exit codes — what each MEANS. What to DO on each (fall back or not) is stated ONCE, in
 `docs/plugins.md`'s rc line; this block does not restate it (#793 r1 M1: a copy here said the
@@ -90,6 +90,7 @@ it, which is what it did before r1 B1.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import inspect
 import json
@@ -1438,6 +1439,13 @@ def run_codex(model: str, prompt: str, timeout: int, effort: str,
             code, out, timed_out = 124, partial + f"\n[wrapper] timed out after {timeout}s", True
         except FileNotFoundError:
             return 127, "[wrapper] `codex` not found on PATH", None, False, False
+        except OSError as exc:
+            # A file without its execute bit, or that is no program. Any other fault (a prompt too long for a
+            # command line) is on this side, not Codex being unavailable, so it is raised.
+            if exc.errno not in (errno.EACCES, errno.ENOEXEC):
+                raise
+            print(f"[codex-review] the `codex` on the PATH cannot be started: {exc}", file=sys.stderr)
+            return 126, "[wrapper] `codex` cannot be started", None, False, False
 
         message = None
         if os.path.exists(msg_path):
@@ -3450,6 +3458,23 @@ def _self_test_body() -> int:
         chk("r2 CX-3: the verdict names an effort only when the codex program was started: one that fails or hangs was",
             {how: _started(how) for how in ("missing", "fails", "hangs")},
             {"missing": (1, False, None), "fails": (1, False, "low"), "hangs": (1, False, "low")})
+        def _unstartable(how: str) -> tuple:
+            """A `codex` file on the PATH that the system will not start: rc, the verdict, a traceback, the words."""
+            _d = os.path.join(td3, "bin-" + how)
+            os.makedirs(_d)
+            os.symlink(shutil.which("git") or "git", os.path.join(_d, "git"))
+            with open(os.path.join(_d, "codex"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n" if how == "no-execute-bit" else "no program\n")
+            os.chmod(os.path.join(_d, "codex"), 0o644 if how == "no-execute-bit" else 0o755)
+            _id = f"us-{how}-r1-codex"
+            _r = _drive4(_id, os.path.join(_scr, _id + ".md"), _wb, "--effort", "low", "--timeout", "20", PATH=_d)
+            _v = _verdict_at(_id + ".verdict.json")
+            return (_r.returncode, _v.get("gate_ran"), _v.get("effort"), "Traceback" in _r.stderr,
+                    "cannot be started" in _r.stderr)
+        chk("backlog #1062: a `codex` without its execute bit, or that is no program, is Codex unavailable: rc 1 and a "
+            "verdict, as when it is missing",
+            {how: _unstartable(how) for how in ("no-execute-bit", "no-program")},
+            {how: (1, False, None, False, True) for how in ("no-execute-bit", "no-program")})
         # ── r6 X1 (Codex), the reviewer's input: docs/reviews is ALREADY a symlink out of B ──────
         # `B/docs/reviews -> <tmp>/external/reviews`. The resolved --out is outside both checkouts,
         # so the identity rule alone passed it: rc 0, the filed review overwritten, no intrusion.

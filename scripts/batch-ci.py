@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 265 cases
+    python3 scripts/batch-ci.py --self-test              # 269 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -70,6 +70,7 @@ import datetime as dt
 import difflib
 import itertools
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -518,6 +519,9 @@ def _tree_violations(base: str, ours: str, theirs: str, result: str) -> list[str
     maps, bad = {}, []
     for side, text in (("merged", result), ("base", base), ("ours", ours), ("theirs", theirs)):
         maps[side], problems = _tree_map(text, parse)
+        if problems:                                # the parser cuts the line it quotes, so the user parts go first
+            problems = _tree_map(_no_users(text), parse)[1] or [
+                "a line that holds the user part of an address, not shown"]
         bad += [f"P8 the {side} tree does not parse: {p}" for p in problems]
     if bad:
         return bad
@@ -843,9 +847,13 @@ def classify(latest: "dict | None", jobs: list[dict]) -> tuple[str, object]:
 # ── THE FETCH AND THE ACTS, behind an injectable `run` ───────────────────────────────────────
 
 def _run(cmd: list[str], cwd: "str | Path | None" = None) -> subprocess.CompletedProcess:
+    """Every child runs with `GIT_TERMINAL_PROMPT=0`: a git that needs a password fails and says so, where its prompt
+    would show the address, token included, on the terminal (backlog #1062). BOUND: a password helper the caller set
+    up (`GIT_ASKPASS`, a credential helper) is still used, and `ssh` may still ask for a key's passphrase."""
     timeout = READY_TIMEOUT if cmd[:1] == ["python3"] else None
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, cwd=str(cwd or ROOT), timeout=timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, cwd=str(cwd or ROOT), timeout=timeout,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 2, "", f"timed out after {timeout}s")
 
@@ -1796,6 +1804,54 @@ def _self_test_body() -> int:
            dropped(f"see https://sam:{secret}@{host}")) for secret, host in (("s3cret", "h.test"), ("other", "g.test"))],
          [(True, False)] * 2)
 
+    # ── a child git never asks on the terminal (backlog #1062) ──
+    def with_env(act, **put):                       # `act()` with `put` in the environment; None takes a name out
+        old = {k: os.environ.get(k) for k in put}
+        try:
+            for k, v in put.items():
+                os.environ.pop(k, None) if v is None else os.environ.update({k: v})
+            return guarded(act)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.update({k: v})
+
+    def told():                                     # what a child of `_run` finds in its environment
+        r = _run([sys.executable, "-c", "import os; print(os.environ.get('GIT_TERMINAL_PROMPT'), "
+                                        "os.environ.get('BATCH_CI_CASE'))"], ".")
+        return r.stdout.split()
+    prompts = [with_env(told, GIT_TERMINAL_PROMPT=asks, BATCH_CI_CASE=kept) for asks, kept in ((None, "a"), ("1", "b"))]
+    case("backlog #1062: a child may not ask on the terminal, whatever the caller's setting, and keeps the rest of its "
+         "environment", prompts, [["0", "a"], ["0", "b"]])
+
+    def refused_by(user):                           # git against a server on this machine that wants a password
+        import http.server
+        import threading
+
+        class Asks(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="r"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_a):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Asks)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f"http://{user}127.0.0.1:{server.server_address[1]}/r"
+            said = with_env(lambda: _git(_run, ".", "ls-remote", url), GIT_ASKPASS=None, SSH_ASKPASS=None,
+                            GIT_TERMINAL_PROMPT=None, no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+        finally:
+            server.shutdown()
+            server.server_close()
+        head, _, words = said.partition(" failed: ")     # the head repeats the arguments; `main` cleans those
+        return head.startswith("raised CannotRun: git ls-remote"), "terminal prompts disabled" in words, "tok_" in words
+    # with no "0" in a child's environment this git would wait on a real terminal, so it is not run
+    case("backlog #1062: a git that needs a password ends as a refusal that says so, and its words show no token",
+         [refused_by(user) if prompts[0][:1] == ["0"] else "not run: git would ask" for user in ("", "tok_abc@")],
+         [(True, True, False)] * 2)
+
     # ── names and readiness ──
     case("the batch branch is batch/<UTC yyyymmdd-hhmm>",
          guarded(lambda: batch_name(dt.datetime(2026, 11, 6, 18, 20, 59, tzinfo=dt.timezone.utc))),
@@ -2068,6 +2124,27 @@ def _self_test_body() -> int:
     case("tree P8: a clean merge that re-parents a node ejects",
          (named(_p8a, "P8", "i3.parent"), any("i2." in v for v in _p8a) if isinstance(_p8a, list) else _p8a, _p8c),
          (True, False, []))
+
+    def tree_words(line):                           # P8's words about a tree whose node holds `line`
+        bad = pc(_p8b, _p8b, _p8b, _p8b.replace("for: I one.\n", "for: I one.\n" + line + "\n"), "tree")
+        return " ".join(v for v in bad if v.startswith("P8")) if isinstance(bad, list) else bad
+    case("backlog #1062: a tree line that does not parse is shown without its user part, though the parser cuts it",
+         [("neither a field" in said, "https://" + host in said, "sam" in said, secret[:4] in said)
+          for secret, host in (("s3cret" * 9, "h.test"), ("other" * 12, "g.test"))
+          for said in (tree_words(f"see https://sam:{secret}@{host}/r"),)], [(True, True, False, False)] * 2)
+
+    def only_raw(text):                             # a parser with a problem only where an address keeps its user part
+        import types
+        keep = globals()["_features"]
+        globals()["_features"] = lambda: types.SimpleNamespace(
+            parse_features=lambda t: ([], ["bad: " + t] if "@" in t else []))
+        try:
+            return guarded(lambda: _tree_violations("", "", "", text))
+        finally:
+            globals()["_features"] = keep
+    case("backlog #1062: a tree that parses only once a user part is gone still ejects, and the line is not shown",
+         [only_raw(text) for text in ("https://sam:s3cret@h.test", "https://tok@g.test", "https://h.test")],
+         [["P8 the merged tree does not parse: a line that holds the user part of an address, not shown"]] * 2 + [[]])
     _p9b = _fh + "### kilo\nfor: Kilo.\n\n#### k1\nfor: K one.\n"
     _p9x, _p9y = _p9b + "\n### lima\nfor: Lima.\n", _p9b + "\n#### k2\nfor: K two.\n"
     _p9a, _p9c = _union(_p9b, _p9x, _p9y), _union(_p9b, _p9y, _p9x)

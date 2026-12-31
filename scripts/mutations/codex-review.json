@@ -1303,5 +1303,44 @@
     "expect": [
       "r2 CX-3: the verdict names an effort only when the codex program was started: one that fails or hangs was"
     ]
+  },
+  {
+    "name": "a `codex` without its execute bit is raised (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "(errno.EACCES, errno",
+        "(errno"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a `codex` without its execute bit, or that is no program, is Codex unavailable: rc 1 and a verdict, as when it is missing"
+    ]
+  },
+  {
+    "name": "a `codex` that is no program is raised (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        ", errno.ENOEXEC)",
+        ",)"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a `codex` without its execute bit, or that is no program, is Codex unavailable: rc 1 and a verdict, as when it is missing"
+    ]
+  },
+  {
+    "name": "a `codex` that cannot be started counts as started (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "return 126, \"[wrapper] `codex` cannot be started\", None, False, False",
+        "return 126, \"[wrapper] `codex` cannot be started\", None, False, True"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a `codex` without its execute bit, or that is no program, is Codex unavailable: rc 1 and a verdict, as when it is missing"
+    ]
   }
 ]
