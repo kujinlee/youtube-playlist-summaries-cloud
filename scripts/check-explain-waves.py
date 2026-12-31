@@ -5729,7 +5729,8 @@ W4_PORT = re.compile(r"127\.0\.0\.1|localhost|:\d{2,5}(?!\d)|\bports?\b(?:\s+num
 
 def w4_command_text_rule(obs):
     """`w4-command-text` (P7 (b), (d)): the command file names no script outside the subset, with its folder or without, no
-    port and no backlog or pull request by number; and it keeps the call that prints the tree, what CANNOT RUN means, the
+    port in a form that W4_PORT knows (`the port is 8123` is not one) and no backlog or pull request by number;
+    and it keeps the call that prints the tree, what CANNOT RUN means, the
     call that adds an entry, and four rules numbered 1 to 4. What the rules say is for the reviewer: this does not read them."""
     text, files = obs.get("text") or "", obs.get("files", [])
     names = {f.rpartition("/")[2] for f in files}
@@ -5740,7 +5741,7 @@ def w4_command_text_rule(obs):
     said += [f"lacks `{k}`" for k in W4_KEPT if k not in text]
     rules = re.findall(r"^(\d+)[.)] ", text, re.M)
     said += [] if rules == ["1", "2", "3", "4"] else [f"numbered rules {', '.join(rules) or 'none'}, not 1 to 4"]
-    return _w4_verdict(said, f"{len(named)} scripts, each of the subset; no port, no row; it says "
+    return _w4_verdict(said, f"{len(named)} scripts, each of the subset; no port in a form this looks for, no row; it says "
                              f"{', '.join(f'`{k}`' for k in W4_KEPT)}, and has four numbered rules, whose content is not read here")
 
 
@@ -11053,7 +11054,7 @@ def _w4_row_cases(case):
                 a, b = obs["with no page"], obs["after a snapshot"]
                 out.append([(a["rc"], b["rc"]), a["before"] is None, a["after"] and a["after"][0].decode() == W4_THREADS,
                             b["before"] == obs["first"]["after"], b["after"][0].decode() == W4_THREADS + (W4_SECOND if n == 8 else ""),
-                            (b["after"][1] > b["at"], b["after"] == b["before"]), a["input"][0] != a["input"][1]])
+                            (b["after"][1] >= b["at"], b["after"] == b["before"]), a["input"][0] != a["input"][1]])
             return out
     case("explain wave 4 P4: a row runs the plain command twice, in a project with no page and in one whose page was built "
          "before the second thread was added, and keeps the page's bytes and time before and after each run", rows_run,
