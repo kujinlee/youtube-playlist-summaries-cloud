@@ -13853,6 +13853,7 @@ def _self_test_body(st) -> None:
     backlog #1000 Task 7 Phase 6, row 3b: every call the suite makes to the module's `collect` is tapped
     (`_collect_tap`), and row 3b judges what they all returned AFTER the last case — structurally last, so no case
     can run after it and set a mark it did not see."""
+    import functools
     import subprocess
     from unittest import mock
     outside = _sibling_outside_probe()
@@ -13862,6 +13863,7 @@ def _self_test_body(st) -> None:
     # git in the repositories the cases build: no sample hooks copied in, no upkeep started after a commit or a fetch
     quiet = {"GIT_TEMPLATE_DIR": "", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
     with _sibling_sweep(), _SS._self_test_watched(asked), mock.patch.dict(os.environ, quiet), \
+            mock.patch.object(page_chrome, "strip_css_comments", functools.lru_cache(64)(page_chrome.strip_css_comments)), \
             mock.patch.object(subprocess, "run", _composed_here(composer, subprocess.run)):
         with _collect_tap(seen):
             _self_test_cases(st, outside=outside)
