@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 220 cases
+    python3 scripts/session-state.py --self-test  # 221 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -683,7 +683,9 @@ def ledger_done(path: Path, id_: str) -> bool:
 
 
 ORIGIN_REFS = "refs/remotes/origin/"
-SET_HEAD = "git remote set-head origin -a"   # the owner's repair for a record that is absent or names an old branch
+# The owner's repair for a record that is absent or names an old branch. It names the branch: `-a` asks the remote, and
+# fails where the remote's HEAD names a branch that the remote does not have.
+SET_HEAD = "git remote set-head origin <default-branch>"
 
 
 class NoDefaultBranch(Exception):
@@ -697,7 +699,7 @@ def default_branch(run, cwd: Path, timeout: float, clock=time.monotonic) -> str:
     `HEAD`; a remote whose HEAD is a commit and an empty one print no such line. Neither: `NoDefaultBranch`, never a guess.
     `timeout` bounds the whole lookup: the second call gets what is left of it, and with nothing left it is not made.
     ⚠ BOUND: a record that names an older branch which the remote still has is believed, until the owner runs
-    `git remote set-head origin -a`."""
+    `SET_HEAD`."""
     end = clock() + timeout
     rc, out = run(["git", "symbolic-ref", "-q", ORIGIN_REFS + "HEAD"], cwd, timeout)
     ref = out.removesuffix("\n")
@@ -2605,7 +2607,7 @@ def _self_test_body(asked: list) -> int:
         _neither5 = _lookup5(_norec5, (128, "fatal: 'origin' does not appear to be a git repository"))[0]
         case("explain wave 4 cut 5: neither answers, a refusal names the repair",
              (type(_neither5), "add the remote `origin` if there is none, push a branch if it is empty, then run `git fetch origin` and "
-              "`git remote set-head origin -a`"
+              "`git remote set-head origin <default-branch>`"
               in str(_neither5), "does not appear" in str(_neither5)),
              (NoDefaultBranch, True, True))
         _odd5 = [_lookup5(_norec5, (0, f"{_sha5}\tHEAD\n")), _lookup5(_norec5, (0, "")),
@@ -2658,6 +2660,24 @@ def _self_test_body(asked: list) -> int:
                            default_branch(_run, _bare5, 10)))
         case("explain wave 4 cut 5: a checkout made by a fetch alone asks the remote",
              _only5, [(1, "refs/remotes/pull/7/merge", b) for b in ("main", "trunk")])
+        _obeyed5 = []
+        for _n5, _b5 in (("lost-a", "main"), ("lost-b", "trunk")):
+            _o5, _c5 = _origin5(_n5, _b5)
+            _git5(_o5, "symbolic-ref", "HEAD", "refs/heads/gone")
+            _git5(_c5, "remote", "set-head", "origin", "-d")
+            try:
+                _why5 = default_branch(_run, _c5, 10)
+            except NoDefaultBranch as e:
+                _why5 = str(e)
+            _do5 = [c.replace("<default-branch>", _b5) for c in re.findall(r"`(git (?:fetch|remote) [^`]*)`", _why5)]
+            for _cmd5 in _do5:
+                _git5(_c5, *_cmd5.split()[1:])
+            try:
+                _obeyed5.append((_do5, default_branch(_run, _c5, 10)))
+            except NoDefaultBranch as e:
+                _obeyed5.append((_do5, str(e)))
+        case("explain wave 4 cut 5: the repair works where the remote's HEAD names no branch",
+             _obeyed5, [(["git fetch origin", f"git remote set-head origin {b}"], b) for b in ("main", "trunk")])
         _hand5 = root / "hand5"
         _hand5.mkdir()
         (_hand5 / "reader.py").write_text(
@@ -2712,7 +2732,7 @@ def _self_test_body(asked: list) -> int:
         case("explain wave 4 cut 5: --done with a record asks no remote", _done5, [(None, _rec5, [])] * 2)
         case("explain wave 4 cut 5: --done with no record and no network says NOT CHECKED",
              [(w.startswith("⚠ thread NOT CHECKED — origin's default branch could not be read ("),
-               "run `git fetch origin` and `git remote set-head origin -a`; if no tracked line names it, " + _adds5[0] in w,
+               "run `git fetch origin` and `git remote set-head origin <default-branch>`; if no tracked line names it, " + _adds5[0] in w,
                b[0], [0 < t <= 10 for t in b[1:]]) for w, b in _cut5], [(True, True, 10, [True])] * 2)
         _told5 = []
         with _self_test_watched(_told5):

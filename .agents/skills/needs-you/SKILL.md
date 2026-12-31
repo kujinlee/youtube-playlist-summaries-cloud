@@ -104,5 +104,5 @@ this checkout's `docs/asks/`.
 
 ## Seeing it
 
-`python3 scripts/goal-tree.py` prints NEEDS YOU at the top; the served `/goal-tree` page shows it too,
+`python3 scripts/goal-tree.py --print` prints NEEDS YOU at the top, as of the last build; the served `/goal-tree` page shows it too,
 and rebuilds when a file under `docs/asks/` changes. An ask shows by its file stem, with its question.

@@ -5379,7 +5379,9 @@ def _json_ok(text: str):
 
 def w4_served_rule(obs):
     """`w4-served` (P5 (a), (c)): the project's server gives the page, answers the page's own request for what changed with
-    a 200, does not answer the same request without the page's header, and asks `gh` nothing in vain."""
+    a 200, does not answer the same request without the page's header, and asks `gh` nothing in vain.
+    ⚠ BOUND: the header sent is the one the server asks for, written in the check. That the page's script sends the same
+    one is a case of goal-tree.py's suite, not of this target."""
     (status, page), (told_code, told), (code, bare) = (obs.get(k) or (None, "") for k in ("page", "with", "without"))
     said = [] if status == 200 else [f"GET /{GOAL_TREE_SLUG} answered {status}"]
     said += [] if "goal-welcome-screen" in _goal_ids(page) else ["no goal-welcome-screen on the served page"]

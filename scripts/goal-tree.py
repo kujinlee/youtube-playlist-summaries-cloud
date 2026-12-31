@@ -11153,7 +11153,7 @@ def _cases_1115_c5(case) -> None:
         case("explain wave 4 cut 5: no remote, today's words",
              (said.startswith("git fetch origin exited 128: "), "set-head" in said), (True, False))
     gone = "the fetch failed, so origin/{b} was not brought up to date — {why}"
-    fix = " — origin has no branch {}: run `git fetch origin`, then `git remote set-head origin -a`"
+    fix = " — origin has no branch {}: run `git fetch origin`, then `git remote set-head origin <default-branch>`"
     look = lambda b: [["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{b}"]]
     got = []
     for branch, answer in (("main", 2), ("trunk", 128)):
@@ -11245,7 +11245,7 @@ def _cases_1115_c5(case) -> None:
          ["⚠ main checkout: distance from origin/main NOT READ (x)",
           "⚠ distance from origin/main NOT READ (this run read no source — add --snapshot)",
           "⚠ distance from origin's default branch NOT READ (this run read no source — add --snapshot; origin's default "
-          "branch could not be read (x); run `git fetch origin` and `git remote set-head origin -a`)",
+          "branch could not be read (x); run `git fetch origin` and `git remote set-head origin <default-branch>`)",
           "⚠ distance from origin/master NOT READ (this run read no source — add --snapshot)"])
     case("explain wave 4 cut 5: the story of a thread declared on another branch",
          [story(handed(b)) for b in each], ["Declared on main: PR #30.", "Declared on release/é: PR #30."])

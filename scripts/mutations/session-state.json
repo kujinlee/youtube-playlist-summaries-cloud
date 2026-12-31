@@ -2640,5 +2640,18 @@
     "expect": [
       "explain wave 4 cut 5: the state report names the branch"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the repair asks the remote for its HEAD",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "SET_HEAD = \"git remote set-head origin <default-branch>\"",
+        "SET_HEAD = \"git remote set-head origin -a\""
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the repair works where the remote's HEAD names no branch"
+    ]
   }
 ]
