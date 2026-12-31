@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 135 cases
+    python3 scripts/gen-features-page.py --self-test  # 136 cases
 
 WHY THIS EXISTS
 ---------------
@@ -1914,9 +1914,18 @@ def _cut_k_cases(check) -> None:
                 (b / f"tree/docs/{name}.md").mkdir()
         return prep
 
+    def no_folder(link: bool):
+        """A `prep`: a file, or a link that leads nowhere, has the place of the docs folder."""
+        def prep(b: pathlib.Path) -> None:
+            docs = b / "tree/docs"
+            docs.rename(b / "tree/docs-before")
+            docs.symlink_to("nowhere") if link else docs.write_text("a file\n", encoding="utf-8")
+        return prep
+
     with ThreadPoolExecutor(8) as pool:
         run = lambda argv=(), serve="pages", cwd="tree", prep=None, gen=me, runner=False: pool.submit(  # noqa: E731
             _root_run, gen, argv, serve, cwd, prep, runner)
+        in_the_way = [run(prep=_all(folder, no_folder(k)), runner=c) for k, c in ((False, False), (True, False), (False, True))]
         in_clone = [run(prep=_all(folder, without(n)), runner=True) for n in ("features", "backlog")]
         no_file = [run(prep=_all(folder, without(n, True)), runner=c) for n, c in (("features", False), ("backlog", True))]
         no_tree = pool.submit(copying, "features")
@@ -1978,6 +1987,10 @@ def _cut_k_cases(check) -> None:
           "command is given", told(no_file), [
               (2, f"CANNOT RUN — docs/{n}.md is there and is not a file (a folder, or a link that leads nowhere). Treat this "
                   "as NOT RUN.", []) for n in ("features", "backlog")])
+    check("backlog #1136: a file or a broken link in the place of the docs folder is what the refusal names, in a page "
+          "runner's clone too, and no command is given", told(in_the_way), [
+              (2, "CANNOT RUN — docs is there and is not a folder (a file, or a link that leads nowhere), so "
+                  "docs/features.md cannot be put there. Treat this as NOT RUN.", [])] * 3)
     r = first_page.result()
     check("explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, and "
           "its fragment is kept beside it",
@@ -3374,6 +3387,8 @@ def _no_copy(template: str, wanted: pathlib.Path) -> str | None:
     `session-state.MAIN_CHECKOUT_ENV`, set by `regen-pages.py` alone, for a build in its own clone of origin's branch. It
     is written out here because this page is also installed without `session-state.py`."""
     name = f"docs/{wanted.name}"
+    if os.path.lexists(wanted.parent) and not wanted.parent.is_dir():
+        return f"docs is there and is not a folder (a file, or a link that leads nowhere), so {name} cannot be put there"
     if os.path.lexists(wanted):
         return f"{name} is there and is not a file (a folder, or a link that leads nowhere)"
     if os.environ.get("REGEN_MAIN_CHECKOUT"):

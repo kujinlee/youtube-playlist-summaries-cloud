@@ -742,5 +742,16 @@
     "expect": [
       "explain wave 4 cut 5: the private clone's record names master"
     ]
+  },
+  {
+    "name": "backlog #1136: a build of all pages is silent about the goal tree's snapshot again",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "ln.startswith((\"not linked, \", \"goal tree: \"))",
+        "ln.startswith(\"not linked, \")"
+      ]
+    ],
+    "expect": "backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, and a failed build's words are not repeated twice"
   }
 ]
