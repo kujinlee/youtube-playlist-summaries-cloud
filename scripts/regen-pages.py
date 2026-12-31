@@ -608,16 +608,19 @@ def built_from(sha: str) -> str:
 
 def report(results: list[dict], wall: float, sha: str = "") -> list[str]:
     """PURE. One summary line (naming the commit when known), then one line per page that did NOT rebuild, then what a
-    page that did rebuild said of links it left out, and what the goal tree said of its snapshot:
-    `.claude/commands/goal-tree.md` calls the tree fresh only where a build said that."""
+    page that did rebuild said of links it left out, and what the goal tree said of its snapshot, built or not:
+    `.claude/commands/goal-tree.md` calls the tree fresh only where a build said that. A failed page's snapshot line is
+    left out where the end of its words, printed above, already holds it."""
     ok = [r for r in results if r["rc"] == 0]
     bad = [r for r in results if r["rc"] != 0]
     out = [f"↻ pages rebuilt: {len(ok)} of {len(results)} in {wall:.1f}s ("
            + ", ".join(f"{r['page']} {r['secs']}s" for r in results) + ")"
            + (f" — {built_from(sha)}" if sha else "")]
-    out += [f"⚠  {r['page']} NOT rebuilt (exit {r['rc']}) — its page is STALE: "
-            + " ".join(r["tail"].split())[-200:] for r in bad]
+    ends = {r["page"]: " ".join(r["tail"].split())[-200:] for r in bad}
+    out += [f"⚠  {r['page']} NOT rebuilt (exit {r['rc']}) — its page is STALE: {ends[r['page']]}" for r in bad]
     out += [f"{r['page']}: {ln}" for r in ok for ln in r["tail"].splitlines() if ln.startswith(("not linked, ", "goal tree: "))]
+    out += [f"{r['page']}: {ln}" for r in bad for ln in r["tail"].splitlines()
+            if ln.startswith("goal tree: ") and ln not in ends[r["page"]]]
     return out
 
 
@@ -995,12 +998,15 @@ def _self_test_cases() -> int:
           ["⚠  x NOT rebuilt (exit 1) — its page is STALE: goal tree page -> /p not linked, no such page in /p: goals"]])
     log = "goal tree: {} -> .claude/goal-tree-log.jsonl"
     kept, same = log.format("snapshot logged"), log.format("unchanged since the newest snapshot, not logged")
-    case("backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, and a "
-         "failed build's words are not repeated twice",
+    long_ = "the page was refused: " + "x" * 200
+    case("backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, a failed "
+         "build's too, and a failed build's words are not repeated twice",
          [report(regen(["goal-tree"], table, lambda s, t, w: (rc, f"{said}\ngoal tree page -> /p")), 0.1)[1:]
-          for rc, said in ((0, kept), (0, same), (1, kept))],
+          for rc, said in ((0, kept), (0, same), (1, kept), (1, f"{kept}\n{long_}"), (1, f"{same}\n{long_}"))],
          [[f"goal-tree: {kept}"], [f"goal-tree: {same}"],
-          [f"⚠  goal-tree NOT rebuilt (exit 1) — its page is STALE: {kept} goal tree page -> /p"]])
+          [f"⚠  goal-tree NOT rebuilt (exit 1) — its page is STALE: {kept} goal tree page -> /p"],
+          *[["⚠  goal-tree NOT rebuilt (exit 1) — its page is STALE: " + f"{long_} goal tree page -> /p"[-200:],
+             f"goal-tree: {line}"] for line in (kept, same)]])
     case("nothing to rebuild launches nothing", regen([], table, fake), [])
 
     @contextlib.contextmanager
