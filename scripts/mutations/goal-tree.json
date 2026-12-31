@@ -15189,7 +15189,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if it has none, start from the shipped \"\n                      f\"template {THREADS_TEMPLATE}: `{copy}`\")",
+        "if it has none, start from the shipped \"\n                      f\"template {THREADS_TEMPLATE}:\\n{copy}\")",
         "if it has none, write one.\")"
       ]
     ],

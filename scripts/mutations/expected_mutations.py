@@ -624,7 +624,9 @@ EXPECTED_MUTATIONS = {
     # 2026-12-28, backlog #1100: 137 -> 139. A count and the no-area sentence shown together; the band clause of that sentence.
     # 2026-12-28, backlog #1092: 139 -> 140. The entry for a ~ in --out or --fragment-only is now one for each option.
     # 2026-12-30, backlog #1089: 140 -> 141. The number of commits shown, against the number the note gives.
-    "scripts/gen-features-page.py": 141,
+    # 2026-12-30, backlog #1115: 141 -> 144. The copy command is a plain cp; what a copy does not repair: a build in a page
+    # runner's clone, and a folder in the file's place.
+    "scripts/gen-features-page.py": 144,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could

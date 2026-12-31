@@ -15,8 +15,10 @@ work that serves it with the state of that work.
 - **Never write a state here.** Whether a thread is open, in flight or merged is read when the page is built.
 - Any other line inside a goal is refused. Notes go above the first goal.
 
-The example names a node of the features template and a row of the backlog template, so the three files
-work together as they are.
+The example names a node of the features template and a row of the backlog template, so the goal tree page
+works with the three files as they are. `scripts/check-features.py` wants one more once this file is there:
+`docs/goal-tree-answers.json`, the answers to questions asked on the page. With no answers yet it is
+`{"answers": []}`.
 
 ## GOAL welcome-screen
 

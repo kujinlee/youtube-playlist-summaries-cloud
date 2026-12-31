@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1205 cases
+    python3 scripts/goal-tree.py --self-test                 # 1209 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -286,15 +286,20 @@ FEATURES_REL = "docs/features.md"
 
 
 class TreeUnreadable(Exception):
-    """`docs/features.md` cannot be read or declares no node — CANNOT RUN, never a tree of nothing."""
+    """`docs/features.md` or the threads file cannot be read, or no node is declared — CANNOT RUN, never a tree of nothing."""
+
+
+def read_source(root: pathlib.Path, rel: str) -> str:
+    """The text of `root`'s file `rel`, or `TreeUnreadable`."""
+    try:
+        return (root / rel).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TreeUnreadable(f"{rel} cannot be read ({type(exc).__name__})") from exc
 
 
 def read_tree(root: pathlib.Path) -> list:
     """The nodes of `root`'s `docs/features.md`, by check-features' ONE parser, or `TreeUnreadable`."""
-    try:
-        text = (root / FEATURES_REL).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise TreeUnreadable(f"{FEATURES_REL} cannot be read ({type(exc).__name__})") from exc
+    text = read_source(root, FEATURES_REL)
     nodes, _problems = _CHECK_FEATURES.parse_features(text)   # its problems are check-features' gate, not this page's
     if not nodes:
         raise TreeUnreadable(f"{FEATURES_REL} declares no node")
@@ -6952,7 +6957,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     try:
         threads = root / THREADS_REL
         # the declared threads lend a step their `waits`; read only by the modes that derive (not --page)
-        declared = ([t for g in parse_threads(threads.read_text(), tree()) for t in g["threads"]]
+        declared = ([t for g in parse_threads(read_source(root, THREADS_REL), tree()) for t in g["threads"]]
                     if (a.record_agenda or a.snapshot or a.agenda) and threads.is_file() else [])
         if a.record_agenda:
             try:
@@ -6973,15 +6978,18 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         if a.snapshot or a.agenda:   # ONE derivation: --agenda is this reading, printed and not logged (backlog #1032)
             if not threads.is_file():
                 copy = _sibling("gen-features-page")._copy_command(THREADS_TEMPLATE, threads)
+                if why := _sibling("gen-features-page")._no_copy(THREADS_TEMPLATE, threads):
+                    print(f"CANNOT RUN — {why}.")
+                    return 2
                 print(f"CANNOT RUN — {THREADS_REL} does not exist, so there is no tree to draw. If the project keeps its "
                       f"threads under another name, move that file there; if it has none, start from the shipped "
-                      f"template {THREADS_TEMPLATE}: `{copy}`")
+                      f"template {THREADS_TEMPLATE}:\n{copy}")
                 return 2
-            goals = parse_threads(threads.read_text(), tree())   # before any fetch: a bad heading writes nothing
+            goals = parse_threads(read_source(root, THREADS_REL), tree())   # before any fetch: a bad heading writes nothing
             src = collect(root, run, nodes=tree())
             read_src = src
             # spec §3.4: the owner's PRIORITY line, read by check-features' ONE reader — never a second grammar
-            src["priority"] = _CHECK_FEATURES.priority_order(threads.read_text())
+            src["priority"] = _CHECK_FEATURES.priority_order(read_source(root, THREADS_REL))
             now, judge = read_clock()   # PR #606 r1 Codex MAJOR 2: after the fetch and the measure
             live = derive(goals, src, now)
             # ⛔ a malformed agenda log is SAID on the agenda block and in the exit code, and never takes the
@@ -10630,11 +10638,12 @@ def _cases_1115_c6(case) -> None:
     FAILS IF: the refusal does not lead to a file this script reads, or the template as copied is not a tree."""
     import subprocess as sp
     import tempfile
+    from unittest import mock
     shipped = SCRIPTS / "goal-threads-template.md"
 
-    # no threads file: one project keeps it under another name, one has no docs folder, and one's path needs quoting
-    got, made = [], []
-    for prefix, left in (("plain-", "docs/our-threads.md"), ("a reader's ", None)):
+    # no threads file: one project keeps it under another name; the other has no docs folder, and a path that needs quoting
+    got, made, kept = [], [], []
+    for prefix, left in (("plain-", "docs/our-threads.md"), ("a reader's `own` ", None)):
         with tempfile.TemporaryDirectory(prefix=prefix) as d:
             base, r, run = _c1_world(d, runner=False)
             if left:
@@ -10645,13 +10654,52 @@ def _cases_1115_c6(case) -> None:
                 rc, said, wrote = _c1_main(argv, base, r, run)
                 got.append((rc, said.startswith(f"CANNOT RUN — {THREADS_REL} does not exist"),
                             "scripts/goal-threads-template.md" in said, said.count("\n"), wrote))
-            command = re.findall(r"`([^`]+)`", said)
-            ran = [sp.run(["/bin/sh", "-c", c], cwd=base, capture_output=True, text=True, timeout=60).returncode for c in command]
-            f = r / THREADS_REL
+            copy = lambda: sp.run(["/bin/sh", "-c", said.splitlines()[-1]], cwd=base, capture_output=True, timeout=60).returncode  # noqa: E731,B023
+            f, ran = r / THREADS_REL, copy()
             made.append((ran, f.is_file() and f.read_bytes() == shipped.read_bytes(), not left or (r / left).is_file()))
-    case("explain wave 4 cut 6: the refusal names the template", got, [(2, True, True, 1, [])] * 4)
+            own = f"## GOAL {prefix}\n".encode()   # a file made after the refusal was printed
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(own)
+            copy()                                 # its exit code is the system's own, so it is not held
+            kept.append((ran, f.read_bytes() == own))
+    case("explain wave 4 cut 6: the refusal names the template", got, [(2, True, True, 2, [])] * 4)
     case("explain wave 4 cut 6: the refusal's one command puts the template where this project's threads file is read",
-         made, [([0], True, True)] * 2)
+         made, [(0, True, True)] * 2)
+    case("explain wave 4 cut 6: the refusal's command keeps a threads file made after it was printed", kept, [(0, True)] * 2)
+
+    # what a copy does not repair: each is one line that names no command and is whole in the 200 characters a runner keeps
+    def stands(kind: str, argv: list, marker: bool = False) -> tuple:
+        with tempfile.TemporaryDirectory() as d:
+            base, r, run = _c1_world(d, runner=False)
+            f, real = r / THREADS_REL, pathlib.Path.read_text
+            if kind == "bytes":
+                f.write_bytes(b"\xff")
+            elif kind != "denied":
+                f.unlink()
+            if kind == "folder":
+                f.mkdir()
+            elif kind == "link":
+                f.symlink_to("elsewhere.md")
+
+            def read(self, *a, **k):
+                if kind == "denied" and self == f:
+                    raise PermissionError("not yours")
+                return real(self, *a, **k)
+            with mock.patch.object(pathlib.Path, "read_text", read):
+                rc, said, wrote = _c1_main(argv, base, r, run, marker=marker)
+            return rc, said if len(said) <= 200 else f"{len(said)} characters: {said}", wrote
+    origin = (2, "CANNOT RUN — docs/goal-threads.md is not on origin's branch, which this page is built from: add it there, "
+                 "from scripts/goal-threads-template.md, and merge that first.\n", [])
+    case("explain wave 4 cut 6: in a page runner's clone the refusal says what to merge, and gives no command",
+         [stands("gone", argv, marker=True) for argv in ([], ["--agenda"])], [origin] * 2)
+    no_file = (2, "CANNOT RUN — docs/goal-threads.md is there and is not a file (a folder, or a link that leads nowhere).\n", [])
+    case("explain wave 4 cut 6: a folder or a broken link in the threads file's place is refused as no file, and gives no "
+         "command, in a page runner's clone too",
+         [stands("folder", []), stands("link", ["--agenda"]), stands("folder", [], marker=True)], [no_file] * 3)
+    case("explain wave 4 cut 6: a threads file that cannot be read is refused in one line with the reason, and nothing is "
+         "written", [stands("bytes", []), stands("denied", []), stands("bytes", ["--agenda"])],
+         [(2, f"CANNOT RUN — docs/goal-threads.md cannot be read ({why}), so the goal tree cannot be read; nothing was logged "
+              "or written.\n", []) for why in ("UnicodeDecodeError", "PermissionError", "UnicodeDecodeError")])
 
     text = shipped.read_text(encoding="utf-8") if shipped.is_file() else ""
 
@@ -18120,9 +18168,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
         (r / THREADS_REL).write_text(_thr1032)
         case("⛔ backlog #1032 r1: --agenda over a MALFORMED threads file exits 1 with that and no agenda line; over a missing one "
              "it exits 2 and says so; neither writes",
-             [(rc_, [ln.split(" — ")[0] for ln in ls], "does not exist" in " ".join(ls), c)
+             [(rc_, [re.split(r" — | '?/", ln)[0] for ln in ls], "does not exist" in " ".join(ls), c)
               for rc_, ls, c in (_bad1032, _gone1032)],
-             [(1, ["MALFORMED"], False, []), (2, ["CANNOT RUN"], True, [])])
+             [(1, ["MALFORMED"], False, []), (2, ["CANNOT RUN", "cp -n"], True, [])])
         # argparse wraps by the terminal's width, so the words are compared with every space taken out
         _help1032 = "".join("".join(_run1032("--help")[1]).split()).split("--agendaprint")[-1].split("--owed-idle")[0]
         case("backlog #1032 r1: --agenda's help states its three exit codes, each with its causes",

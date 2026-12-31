@@ -3380,7 +3380,7 @@ W3_COPY = re.compile(r"^.*\bcp .+$", re.M)      # the whole printed line: a user
 
 def w3_copy_want(tree):
     """The one copy command the refusal prints in `tree`, whose docs folder is there: whole paths, quoted for a shell."""
-    return shlex.join(["cp", f"{tree}/{FEATURES_TEMPLATE}", f"{tree}/{FEATURES}"])
+    return shlex.join(["cp", "-n", f"{tree}/{FEATURES_TEMPLATE}", f"{tree}/{FEATURES}"])
 
 
 def w3_no_tree_rule(obs):
@@ -10160,7 +10160,7 @@ def _self_test_wave3(case):
              for k, v in (("rc", 1), ("html", ""), ("root", ["features.html"]), ("home", ["features.html"]))}), READS)
 
     # ---- P3
-    copy = "cp '/a t/scripts/features-template.md' '/a t/docs/features.md'"
+    copy = "cp -n '/a t/scripts/features-template.md' '/a t/docs/features.md'"
     said = f"CANNOT RUN — /a t/{FEATURES} is missing.\n{copy}\n"
     refused = {"rc": 2, "out": said, "missing": f"/a t/{FEATURES}", "want": w3_copy_want("/a t"),
                "files": [], "copied": (0, ""), "after": first}
