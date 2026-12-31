@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 500 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 499 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -5867,18 +5867,21 @@ def fetch_w4_followed(ctx):
 
 # --- P9: the conventions page
 def w4_examples(text) -> tuple:
-    """The page's two examples, each from its first fenced block that has one, or None, and why there is no first one, or
-    None: the words of the command that adds an entry to the ledger, less `python3` and less a comment after it, and the line
-    of a thread. A command that cannot be split into words, as one with an open quote, is no example."""
-    blocks = [re.sub(r"\\\n\s*", " ", b) for b in fenced(text)]
-    adds = re.search(rf"^python3 {re.escape(SESSION_STATE)} --add .+$", "\n".join(blocks), re.M)
-    thread = re.search(r"^- .+$", "\n".join(blocks), re.M)
-    words, why = None, None if adds else "no example of the command that adds an entry"
-    try:
-        words = shlex.split(w4_shell_line(adds[0])[0])[1:] if adds else None
-    except ValueError as e:
-        why = f"the first example cannot be split into words: {e}"
-    return words, thread and thread[0], why
+    """The page's two examples, or None for one it does not have: the whole fenced block that holds the command which adds an
+    entry to the ledger, as a reader copies it; the name of that entry; and the line of a thread."""
+    adds = next((m for b in fenced(text) if (m := re.search(rf"^python3 {re.escape(SESSION_STATE)} --add (\S+)", b, re.M))), None)
+    thread = re.search(r"^- .+$", "\n".join(fenced(text)), re.M)
+    return adds and adds.string, adds and adds[1], thread and thread[0]
+
+
+W4_PASTE = "import subprocess, sys; raise SystemExit(subprocess.run(['/bin/bash', '-ec', sys.argv[1]]).returncode)"
+
+
+def w4_paste(project, block) -> dict:
+    """`w4_run` of a block of shell commands, whole: a shell reads it, so what the shell expands or refuses is seen, and the
+    first command that fails ends it with its exit code. ⚠ BOUND: the shell is a bash that is not interactive. What only an
+    interactive shell or zsh refuses (a comment, a bare `?`, a `!` in double quotes) passes here."""
+    return w4_run(project, ["-c", W4_PASTE, block])
 
 
 def w4_without_line(text) -> list:
@@ -5924,19 +5927,18 @@ def w4_thread_shown(thread, goal) -> bool:
 
 def w4_conventions_rule(obs):
     """`w4-conventions` (P9 (a)-(d)): the conventions page is shipped by the subset, has a line for each input of the table and
-    a sentence on the file an empty folder of asks needs; its first example runs, its second is accepted, and the tree then
+    a sentence on the file an empty folder of asks needs; its first example runs, pasted whole into a shell, its second is accepted, and the tree then
     shows both, the thread with its relation, its references and its whole description under the goal. Whether what the
     page says is true is for its reader: this does not judge it."""
-    text, (adds, thread, why) = obs.get("text") or "", w4_examples(obs.get("text") or "")
+    text, (adds, entry, thread) = obs.get("text") or "", w4_examples(obs.get("text") or "")
     said = [] if obs.get("owners") else [f"in no component of the subset: {W4_THREE[2]}"]
     said += [f"no line of its own for {row}" for row in w4_without_line(text)]
     sentences = re.split(r"(?<=[.!?])\s+|\n\s*\n|\n(?=\s*[|#*-])", text)
     said += [] if any(f"{ASKS}/" in s and ".gitkeep" in s for s in sentences) else [f"no sentence names both `{ASKS}/` and `.gitkeep`"]
-    said += [why] if why else []
+    said += [] if adds else ["no example of the command that adds an entry"]
     said += [] if thread else ["no example of a thread line"]
     said += _run_faults("the first example", obs.get("add")) + _run_faults("with the second example", obs.get("shown"))
     shown = (obs.get("shown") or {}).get("out") or ""
-    entry = " ".join((adds or [])[2:3])
     if adds and f"declared in the ledger ({entry})" not in shown:
         said.append(f"the entry {entry} is not shown as declared in the ledger")
     block = re.search(r"^GOAL \d+ · welcome-screen\b.*?(?=^\s*$|\Z)", shown, re.M | re.S)
@@ -5949,11 +5951,11 @@ def w4_conventions_rule(obs):
 def fetch_w4_conventions(ctx):
     """The page as this repository holds it, and its examples done in a new project, where they are there to do."""
     text = _read(ctx.src / W4_THREE[2])
-    adds, thread, _ = w4_examples(text)
+    adds, _, thread = w4_examples(text)
     obs = {"owners": fetch_w4_subset(ctx)["owners"][W4_THREE[2]], "text": text}
     if adds and thread:
         p = wave4_world(ctx, "w4-conventions")
-        obs["add"] = w4_run(p, adds)
+        obs["add"] = w4_paste(p, adds)
         with (p.tree / THREADS).open("a") as f:
             f.write(thread + "\n")
         obs["shown"] = w4_run(p, [GOAL_TREE, "--snapshot", "--print"])
@@ -6036,10 +6038,11 @@ WAVE4_REQUIRED = ("w4-closure", "w4-plain-builds", "w4-print-out", "w4-here-refu
                   "w4-features-links", "w4-backlog-page-unchanged",
                   *(f"w4-missing-input-R{n}" for n in range(1, 14)),
                   "w4-command-shipped", "w4-command-text", "w4-command-followed", "w4-main-page", "w4-main-state-report",
-                  "w4-page-waiting", "w4-page-words", "w4-page-links", "w4-qbox-first-page", "w4-no-sweep-lines")
+                  "w4-page-waiting", "w4-page-words", "w4-page-links", "w4-qbox-first-page", "w4-no-sweep-lines",
+                  "w4-subset-holds", "w4-conventions")
 W4_2 = "python3 scripts/check-explain-waves.py --wave 4 --run --require " + ",".join(WAVE4_REQUIRED)
 # The other targets, NOT MET until a later task of the plan's cut: `{id: the task that turns it}`.
-W4_NOT_YET_REQUIRED = {"w4-subset-holds": 12, "w4-conventions": 12}
+W4_NOT_YET_REQUIRED = {}
 
 
 WAVES: dict[int, Wave] = {
@@ -11240,10 +11243,19 @@ def _w4_words_cases(case):
                            ("none", "import sys; print('run `make`'); sys.exit(2)"),
                            ("shell", "import sys; print('run `python3 scripts/ok.py; x`'); sys.exit(2)")):
             (p.tree / f"scripts/{name}.py").write_text(body + "\n")
+    def pasted(*blocks):
+        need(p), standins()
+        return [(ran["rc"], ran["out"].strip().splitlines()[:1]) for ran in (w4_paste(p, b) for b in blocks)]
+
     py = "python3 scripts/"
     with tempfile.TemporaryDirectory(prefix="w4-follow-") as td:
         d = Path(td).resolve()
         p = attempt(lambda: wave4_world(Ctx(_commit(_map_files(d / "src")), d), "p"))
+        case("explain wave 4 P9: a block is pasted whole into a shell: a comment and a line continuation are read, a `*` is expanded, and "
+             "a command that fails, before the last or as the last, ends it with its exit code",
+             lambda: (pasted("# say it\npython3 scripts/ok.py 'a # b' \\\n  c", "python3 scripts/ok.py scripts/o*.py", "python3 scripts/ok.py a\nfalse",
+                             "python3 scripts/one.py\npython3 scripts/ok.py a"), pasted("python3 scripts/ok.py 'a")[0][0] != 0),
+             ([(0, ["ok a # b c"]), (0, ["ok scripts/ok.py scripts/one.py"]), (1, ["ok a"]), (1, ["no"])], True))
         case("explain wave 4 P7: the follower runs a block's commands in order; one that exits 2 with a command between backticks "
              "is followed by that command, and then by the next of the block; blank lines, comments and other blocks are not run, "
              "and it runs in the project it is given",
@@ -11378,21 +11390,14 @@ def _w4_words_cases(case):
     case("explain wave 4 P9: a table row is a line of the page with or without a space after its first bar, and a list item needs one",
          lambda: [w4_without_line("\n".join(x.replace("| ", mark, 1) for x in listed)) for mark in ("|", "| ", "- ", "-")]
          + [w4_without_line("a page with no table")], [[], [], [], *[[r.row for r in W4_ROWS]] * 2])
-    case("explain wave 4 P9: the examples are read from the page's fenced blocks, a command over two lines as one, and a page without "
+    case("explain wave 4 P9: the examples are read from the page's fenced blocks, the first as its whole block, and a page without "
          "them has none",
-         lambda: [w4_examples(doc()), w4_examples(doc(ex=("python3 scripts/session-state.py --add b x y", "- side · backlog #9 · q"))),
+         lambda: [w4_examples(doc()), w4_examples("```bash\nexport X=1\n```\n" + doc(ex=(
+             "# add it\npython3 scripts/session-state.py --add b x y\nfalse", "- side · backlog #9 · q"))),
                   w4_examples("- fix · backlog #1 · in no block")],
-         [(["scripts/session-state.py", "--add", "my-work", "x", "y", "--goal", "welcome-screen", "--thread", "fix · backlog #1 · z"], line, None),
-          (["scripts/session-state.py", "--add", "b", "x", "y"], "- side · backlog #9 · q", None),
-          (None, None, "no example of the command that adds an entry")])
-    noted = "python3 scripts/session-state.py --add "
-    case("explain wave 4 P9: a comment after the first example is dropped as the follower drops one, and a quoted `#` is kept",
-         lambda: [w4_examples(doc(ex=(noted + ln, line)))[0] for ln in ("k 'a b' # note", "k 'a # b'")],
-         [["scripts/session-state.py", "--add", "k", "a b"], ["scripts/session-state.py", "--add", "k", "a # b"]])
-    case("explain wave 4 P9: a first example with an open quote is NOT MET, and the reason says that it cannot be split into words",
-         lambda: [(ok, "the first example cannot be split into words: No closing quotation" in said, "no example of the command" in said)
-                  for ok, said in (rules["w4-conventions"]({**conv, "text": doc(ex=(noted + ln, line))}) for ln in ("k 'a b", 'k "it'))],
-         [(False, True, False)] * 2)
+         [(entry + "\n", "my-work", line),
+          ("# add it\npython3 scripts/session-state.py --add b x y\nfalse\n", "b", "- side · backlog #9 · q"), (None, None, None)])
+
     return {"w4-main-page": main_page, "w4-main-state-report": told, "w4-command-shipped": ships, "w4-command-text": text,
             "w4-command-followed": went, "w4-conventions": conv}
 
@@ -11714,12 +11719,13 @@ def _w4_target_cases(case):
               "w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R7,w4-missing-input-R8,w4-missing-input-R9,w4-missing-input-R10,"
               "w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13,"
               "w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report,"
-              "w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines")
+              "w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines,"
+              "w4-subset-holds,w4-conventions")
     case("explain wave 4 P1: the targets not yet required are the ones W4_NOT_YET_REQUIRED names, each with the task that turns "
          "it, and no target is in both lists",
          lambda: (",".join(WAVE4_REQUIRED), W4_NOT_YET_REQUIRED,
                   sorted([*WAVE4_REQUIRED, *W4_NOT_YET_REQUIRED]) == sorted(t.id for t in WAVE4_TARGETS)),
-         (listed, {"w4-subset-holds": 12, "w4-conventions": 12}, True))
+         (listed, {}, True))
 
 
 def _self_test_wave4(case):
@@ -11742,7 +11748,8 @@ def _self_test_wave4(case):
                 "w4-missing-input-R7,w4-missing-input-R8,"
                 "w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13,"
                 "w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report,"
-                "w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines")
+                "w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines,"
+                "w4-subset-holds,w4-conventions")
 
     def without(old, new):
         """Whether the pin is red, naming the whole step, on a ci.yml whose run step has `new` for `old`."""

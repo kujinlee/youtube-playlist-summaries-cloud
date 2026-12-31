@@ -232,6 +232,7 @@
       "files": [
         ".claude/commands/goal-tree.md",
         "scripts/goal-threads-template.md",
+        "scripts/goal-tree-conventions.md",
         "scripts/goal-tree.py"
       ]
     },

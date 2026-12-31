@@ -626,3 +626,9 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 3-11 joined r4 review, Codex | 8 | review | `explain-w4-joined-r4-codex` | 2026-12-31 00:22 | 2026-12-31 00:24 | task 8 |
 | Task 3-11 joined architecture review of the branch lookup | 8 | review | `aarch-w4-lookup-f30a49215886f26f` | 2026-12-31 00:25 | 2026-12-31 00:33 | task 8 |
 | Task 3-11 joined r5 review, Claude | 8 | review | `arev-w4-joined-r5-c0b1aa43d9e4c62b` | 2026-12-31 00:41 | 2026-12-31 01:44 | task 8 |
+| Task 12 build | 12 | build | `abuild-w4-t12-3fd2df47de21576f` | 2026-12-31 00:05 | 2026-12-31 00:28 | task 12 |
+| Task 12 r1 review, Claude | 12 | review | `arev-w4-t12-r1-d25bb2571f88fd64` | 2026-12-31 00:28 | 2026-12-31 00:43 | task 12 |
+| Task 12 r1 review, Codex | 12 | review | `explain-w4-task12-r1-codex` | 2026-12-31 00:29 | 2026-12-31 00:34 | task 12 |
+| Task 12 r2 review, Codex | 12 | review | `explain-w4-task12-r2-codex` | 2026-12-31 00:50 | 2026-12-31 00:59 | task 12 |
+| Task 12 r3 review, Claude | 12 | review | `arev-w4-t12-r3-2b82b59c18b6f11b` | 2026-12-31 01:14 | 2026-12-31 01:38 | task 12 |
+| Task 12 architecture review | 12 | review | `aarch-w4-conventions-0a9be47a4588d8b0` | 2026-12-31 01:45 | 2026-12-31 01:51 | task 12 |
