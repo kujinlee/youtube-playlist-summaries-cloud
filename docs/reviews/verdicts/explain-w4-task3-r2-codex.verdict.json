@@ -1,0 +1,43 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3978 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-30T20:33:46Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e23c6de3e0a7eb44b4ee357d1d4c801261309fa5",
+  "intrusions": [],
+  "loosening_answers": {
+    "0a3436a58749": "not a loosening",
+    "10e4d3fc6018": "not a loosening",
+    "10f1d57f7a89": "not a loosening",
+    "184c4765f15f": "not a loosening",
+    "2ee3a62ea535": "not a loosening",
+    "34618ab169c1": "not a loosening",
+    "42beb9bcb97c": "not a loosening",
+    "8be5b0ef258a": "not a loosening",
+    "a75c4d23ed82": "not a loosening",
+    "aca89ba668aa": "not a loosening",
+    "b0c03c175500": "not a loosening",
+    "ba6e3033008f": "not a loosening",
+    "c31cebe3d0a6": "not a loosening",
+    "cdf05f5af45b": "not a loosening",
+    "d64149c7f733": "not a loosening",
+    "d747dc7c1b47": "not a loosening",
+    "ddb5bdef08c1": "not a loosening",
+    "e625d61f4336": "not a loosening",
+    "f06a69b6dd0c": "not a loosening",
+    "f97d37d4ed9c": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-explain-w4-task3-r2-codex.txt",
+  "reason": "3978 chars",
+  "refused": false,
+  "review": "explain-w4-task3-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-30T20:28:34Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w4-t3"
+}

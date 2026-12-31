@@ -1264,7 +1264,7 @@
         "    if False:\n        raise NotRun(f\"no wave {n}"
       ]
     ],
-    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, waves 2 and 3; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and waves 2, 3 and 4; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
   },
   {
     "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
@@ -4403,5 +4403,93 @@
       ]
     ],
     "expect": "explain wave 4 P1: the closure step is pinned"
+  },
+  {
+    "name": "explain wave 4 P1: w4-subset-holds compares the subset with itself, so a component that leaves it, or an extra one, is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "subset_differs(obs.get(\"ids\", []), WAVE4_COMPONENTS)",
+        "subset_differs(obs.get(\"ids\", []), obs.get(\"ids\", []))"
+      ]
+    ],
+    "expect": "explain wave 4 P1: w4-subset-holds is MET on the 24 components in any order with an owner for each of the three files, and NOT MET, naming it, with any one of the 24 gone, one more, one twice, or one file with no owner"
+  },
+  {
+    "name": "explain wave 4 P1: W4-2 names wave 3, so the pin holds on a step that never runs wave 4's targets",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W4_2 = \"python3 scripts/check-explain-waves.py --wave 4 --run",
+        "W4_2 = \"python3 scripts/check-explain-waves.py --wave 3 --run"
+      ]
+    ],
+    "expect": "explain wave 4 P1: the run step is pinned"
+  },
+  {
+    "name": "explain wave 4 P2: w4-plain-builds does not ask whether the run wrote the page, so an older page passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_run_faults(\"the plain command\", ran, page=GOAL_TREE_PAGE)",
+        "_run_faults(\"the plain command\", ran)"
+      ]
+    ],
+    "expect": "explain wave 4 P2: w4-plain-builds is MET when the plain command writes the page it names under the page root, and NOT MET when it fails, names another page or none, leaves the page as it was, shows no node, writes in the home folder, or names a script the project does not have"
+  },
+  {
+    "name": "explain wave 4 P2: w4-here-refuses takes exit 2 for any reason, so another refusal passes for the one that names the runner",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if W4_RUNNER in out else",
+        "said += [] if ran else"
+      ]
+    ],
+    "expect": "explain wave 4 P2: w4-here-refuses is MET when the plain command exits 2 here and gives the runner's command for this tree, and NOT MET at exit 0, at exit 2 for another reason, without the backticks, without naming this tree, or when it wrote a file"
+  },
+  {
+    "name": "explain wave 4 P2: a run's record leaves out the time a file was written, so one written again as it was reads as not written",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)",
+        "(hashlib.sha256(p.read_bytes()).hexdigest(), 0)"
+      ]
+    ],
+    "expect": "explain wave 4 P2: a run's record holds its exit code and output, each file it wrote in the project and in the home folder, one written again as it was among them and Python's caches not, and its own unanswered calls to `gh`"
+  },
+  {
+    "name": "explain wave 4 P3: w4-page-nodes-threads asks only that the thread is under some goal, so one under the wrong goal passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if under != [\"goal-welcome-screen\"]:",
+        "if not under:"
+      ]
+    ],
+    "expect": "explain wave 4 P3: w4-page-nodes-threads is MET when every node has its id and the thread is under its goal, and NOT MET when a build fails, a node is absent, or the thread is under another goal, under none, under two, or absent"
+  },
+  {
+    "name": "explain wave 4 P3: w4-backlog-page-unchanged sets a row's whole age aside, its day and time too, so a row that changed on another day passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W4_AGE.sub(r\"\\1age\\2\", bare[side])",
+        "W4_AGE.sub(\"age\", bare[side])"
+      ]
+    ],
+    "expect": "explain wave 4 P3: w4-backlog-page-unchanged is MET when two pages of one day differ in the words of a row's age alone, and NOT MET when the day, the time or the second that age is made from differs, or its words are no age"
+  },
+  {
+    "name": "explain wave 4 P5: w4-served does not judge the request without its header, so a server that answers any page passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif _json_ok(bare):",
+        "elif False:"
+      ]
+    ],
+    "expect": "explain wave 4 P5: w4-served is MET when the server gives the page and answers the page's own request, and NOT MET when either is not 200, the page is another, the answer is not JSON or not ok, the same request without the page's header is answered too, or the server asked `gh` what had no answer"
   }
 ]
