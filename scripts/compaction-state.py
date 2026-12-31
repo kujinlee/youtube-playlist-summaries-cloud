@@ -48,7 +48,7 @@ THE BOUNDS, STATED (r4 X4-1, X4-2):
     what bounds it is that nothing waits for it and the process ends (`end`).
     ⚠ BOUND: ONE VERY LARGE RECORD can still cost the whole snapshot. `json.loads` of one line holds the interpreter lock, so
     the wait ends late: 0.35 s for one string of 165 MB, over the whole limit for a record of 229 MB. The largest record of
-    the real transcript measured was under 1 MB. If making the text itself takes longer than WRITE_MARGIN, or Python is
+    the real transcript measured was under 1 MB. Splitting the window into lines holds it too: 0.39 s for 223 MB. If making the text itself takes longer than WRITE_MARGIN, or Python is
     slower to load than the whole time, the snapshot is CANNOT RUN too.
   - CAPTURE CALLS ARE KILLED BY PROCESS GROUP. Every call inside the capture child stays in the child's group
     (`session-state._run(..., own_group=False)`), and the parent SIGKILLs that group at the deadline and again after
@@ -162,7 +162,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 237 cases
+    python3 scripts/compaction-state.py --self-test  # 238 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -234,7 +234,6 @@ MAX_TRANSCRIPT = 256 * 1024 * 1024   # read at most the TAIL this long
 KEYS_OPEN = "<!-- compaction-keys: "
 KEYS_CLOSE = " -->"
 ANSWER_PREFIX = re.compile(r"^(?:Your questions have been answered|The user answered):\s*")
-# No leading `\s*`: tried from every space of a long run, it was quadratic (12 s for 40,000). The caller strips instead.
 ANSWER_TAIL = re.compile(r"(?:You can now continue with these answers in mind|Read the answers carefully)\b.*$",
                          re.S)
 
@@ -387,6 +386,14 @@ def withhold_pasted(text: str) -> str:
                       "boundary is ambiguous]"
 
 
+def _answer_text(text: str) -> str:
+    """An answer without the harness's words around it, or the space before those that follow. That space is not in the
+    pattern: tried from every space of a long run, it was quadratic (12 s for 40,000)."""
+    text = ANSWER_PREFIX.sub("", text)
+    tail = ANSWER_TAIL.search(text)
+    return text[:tail.start()].rstrip() if tail else text
+
+
 def _between(text: str, tag: str) -> str | None:
     """What stands between the first `<tag>` and the first `</tag>` after it, or None. Two `find` calls: a regular expression
     tries every opener against the whole text (20 s for 200 kB of openers), and nothing can interrupt it."""
@@ -421,7 +428,7 @@ def _queued_turn(d: dict) -> dict:
 
 def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[str, str]], dict]:
     """(prompts, answers, text_turns) from parsed transcript records, oldest first, each (stamp, text). `text_turns`
-    is {form: [turns, prompts among them]} for the two forms a prompt is stored in, over this session's turns that carry
+    is {form: [turns, those of human origin]} for the two forms a prompt is stored in, over this session's turns that carry
     text and no tool_result, so a format change that hides `origin` in one form is visible (r2 CM6). The rule, pure:
     see the docstring's HOW THE OWNER'S TEXT IS TOLD APART."""
     asks: set[str] = set()       # OPEN questions: asked on an eligible turn, not yet answered
@@ -454,18 +461,18 @@ def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[
             if isinstance(x.get("tool_use_id"), str) and x["tool_use_id"] in asks:
                 asks.discard(x["tool_use_id"])   # one question, AT MOST one answer, ever
                 consumed.add(x["tool_use_id"])
-                answers.append((_stamp(d.get("timestamp")), ANSWER_TAIL.sub("", ANSWER_PREFIX.sub("", text)).rstrip()))
+                answers.append((_stamp(d.get("timestamp")), _answer_text(text)))
         if results or not _off(d, "isMeta", "isCompactSummary") or not _text_of(content).strip():
             continue
         text_turns[form][0] += 1
         uid = d.get("uuid") if isinstance(d.get("uuid"), str) else ""
         text = _prompt_text(_text_of(content)).strip() if origin.get("kind") == "human" else ""
-        text_turns[form][1] += bool(text)
+        text_turns[form][1] += origin.get("kind") == "human"
         if text and uid not in seen:
             seen.update([uid] if uid else [])
             if d.get("promptSource") == "suggestion_accepted":
                 text = f"(accepted a suggested reply) {text}"
-            at = _when(d.get("timestamp")) or at   # no time: stays where it was
+            at = _when(d.get("timestamp")) or at   # no time: stays beside the one before it
             prompts.append((at, _stamp(d.get("timestamp")), text))
     prompts.sort(key=lambda p: p[0])
     return [p[1:] for p in prompts], answers, text_turns
@@ -988,7 +995,7 @@ def gather(sources: dict, left) -> dict:
     def read(name, source):
         try:
             done.put((name, source(), None))
-        except Exception as exc:  # noqa: BLE001 — handed to the caller, which says it in the source's own section
+        except BaseException as exc:  # noqa: BLE001 — `SystemExit` too: handed on, and said in the source's own section
             done.put((name, None, exc))
     for name, source in sources.items():
         threading.Thread(target=read, args=(name, source), daemon=True).start()
@@ -1785,7 +1792,7 @@ def _self_test_body() -> int:
 
     def dated(*pairs) -> list[str]:
         return safe(lambda: said(*(dict(typed(text, "00"), timestamp=ts) for text, ts in pairs)))
-    case("⭐ #1130: prompts are sorted by the TIME a stamp names, whatever its format; one that is no time stays where it was",
+    case("⭐ #1130: prompts are sorted by the TIME a stamp names, whatever its format; one that is no time stays beside the one before it",
          [dated(("late", "2026-10-28T09:00:00Z"), ("early", "2026-10-28T10:00:00+02:00")),
           dated(("b", "2026-10-28T09:00:00.500Z"), ("a", "2026-10-28T09:00:00Z")),
           *(dated(("late", "2026-10-28T09:00:00Z"), ("beside late", bad), ("early", "2026-10-28T08:00:00Z")) for bad in ("zzz", "", None, 20261001))],
@@ -1818,8 +1825,8 @@ def _self_test_body() -> int:
     t0, spaces = time.thread_time(), " " * 40000
     case("⭐ #1129: the harness's words after an answer go, with the space before them, and 40,000 spaces cost under 1 s of work, not 12 s",
          ([[t for _, t in owner_items([q("q1"), fr({}, "q1", text)], SID)[1]] for text in (
-             "yes \n You can now continue with these answers in mind.", "yes\n\nRead the answers carefully, then go on.", f"yes{spaces}no")]
-          == [["yes"], ["yes"], [f"yes{spaces}no"]],
+             "yes \n You can now continue with these answers in mind.", "yes\n\nRead the answers carefully, then go on.", "yes  ", f"yes{spaces}no")]
+          == [["yes"], ["yes"], ["yes  "], [f"yes{spaces}no"]],
           time.thread_time() - t0 < 1), (True, True))
     case("exactly ONE well-formed block, in the bare form, withholds only the block",
          withhold_pasted("x <pasted_content>bare form</pasted_content> y"), "x [pasted content, 9 chars — not shown] y")
@@ -1852,6 +1859,9 @@ def _self_test_body() -> int:
              [dict(typed("a", "01"), origin=None), queued("b", "02", kind="new")])],
          [([f"### Prompts: {NC} — NOT EXTRACTED, 2 user"], True, True), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 queued"], True, True),
           ([], True, False), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 user and 1 queued"], False, True)])
+    case("#1130: a human turn with no words in it is no lost form: nothing says that no turn is human",
+         [safe(lambda k=k: lost_form(dict(typed("<command-name></command-name>", "01"), origin={"kind": k}))) for k in ("human", "new")],
+         [([], False, False), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 user"], False, True)])
     case("⭐ a missing transcript says CANNOT RUN",
          f"OWNER'S WORDS: {NC} — CANNOT RUN, the payload names no transcript_path" in owner_section([], [], {}, read_transcript(None)[1], 3000),
          True)
@@ -1956,7 +1966,7 @@ def _self_test_body() -> int:
             def step(name, value):
                 if name == slow_at:
                     if fails:
-                        raise RuntimeError("a bad record")
+                        raise SystemExit("a bad record")
                     let_go.wait(4)
                 return value
 

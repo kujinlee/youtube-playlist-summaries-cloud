@@ -2571,7 +2571,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1130: prompts are sorted by the TIME a stamp names, whatever its format; one that is no time stays where it was"
+      "⭐ #1130: prompts are sorted by the TIME a stamp names, whatever its format; one that is no time stays beside the one before it"
     ]
   },
   {
