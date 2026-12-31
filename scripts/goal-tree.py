@@ -13853,6 +13853,7 @@ def _self_test_body(st) -> None:
     backlog #1000 Task 7 Phase 6, row 3b: every call the suite makes to the module's `collect` is tapped
     (`_collect_tap`), and row 3b judges what they all returned AFTER the last case — structurally last, so no case
     can run after it and set a mark it did not see."""
+    import ast
     import functools
     import subprocess
     from unittest import mock
@@ -13862,7 +13863,9 @@ def _self_test_body(st) -> None:
     asked: list = []
     # git in the repositories the cases build: no sample hooks copied in, no upkeep started after a commit or a fetch
     quiet = {"GIT_TEMPLATE_DIR": "", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
+    # a script three cases read as a tree is parsed once: they walk it and change nothing in it
     with _sibling_sweep(), _SS._self_test_watched(asked), mock.patch.dict(os.environ, quiet), \
+            mock.patch.object(ast, "parse", functools.lru_cache(64)(ast.parse)), \
             mock.patch.object(page_chrome, "strip_css_comments", functools.lru_cache(64)(page_chrome.strip_css_comments)), \
             mock.patch.object(subprocess, "run", _composed_here(composer, subprocess.run)):
         with _collect_tap(seen):
@@ -16184,13 +16187,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
     # equal what an element expects, the same case holds an element only an EXISTING file satisfies (R1-CX-M1/M2),
     # so a missing page is red on its own.
     _rt = lambda p: p.read_text() if p.is_file() else ""
-    # the composers of this block are real processes: its cases are about what crosses to one and back
     import subprocess
     from unittest import mock
-    with tempfile.TemporaryDirectory() as d, \
-            mock.patch.object(subprocess, "run", getattr(subprocess.run, "real", subprocess.run)):
+    # a composer that is a real process, for the cases about what crosses to one and back
+    _process = lambda: mock.patch.object(subprocess, "run", getattr(subprocess.run, "real", subprocess.run))
+    with tempfile.TemporaryDirectory() as d:
         out = pathlib.Path(d) / "p.html"
-        why = write_page(out, log2, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
+        with _process():
+            why = write_page(out, log2, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
         built = _rt(out)
         (pathlib.Path(d) / "a.json").write_text(json.dumps({"answers": [
             {"key": "goal:long-gone", "asked": "10-01 09:00", "q": "where did it go?", "a": "kept"}]}))
@@ -16401,7 +16405,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _env, _tree_root = os.environ.get("EXPLAINER_SERVE_ROOT"), ROOT
         try:
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_root)
-            _why_self = write_page(_gt, log2, "2026-10-28 07:00", answers_path=_ap)
+            with _process():
+                _why_self = write_page(_gt, log2, "2026-10-28 07:00", answers_path=_ap)
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_empty)
             globals()["ROOT"] = _empty       # a tree with no seed page (backlog #1115 cut 2)
             _why_none = write_page(_empty / "goal-tree.html", log2, "2026-10-28 07:00", answers_path=_ap)
@@ -16435,8 +16440,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 (_br / "unreadable.html").mkdir()
             try:
                 os.environ["EXPLAINER_SERVE_ROOT"] = str(_br)
-                _wb = _never_raises(lambda: write_page(_br / "goal-tree.html", log2, "2026-10-28 07:00",
-                                                       answers_path=_ap))
+                with _process():
+                    _wb = _never_raises(lambda: write_page(_br / "goal-tree.html", log2, "2026-10-28 07:00",
+                                                           answers_path=_ap))
             finally:
                 if _env is None:
                     os.environ.pop("EXPLAINER_SERVE_ROOT", None)
