@@ -15837,12 +15837,12 @@
     ]
   },
   {
-    "name": "backlog #1131: the lock is on the owner file, which a printed command removes",
+    "name": "backlog #1131: a build removes the lock file that another build holds",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "default_out({}).with_name(\".goal-tree.lock\")",
-        "page_owner_file()"
+        "        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)\n",
+        "        path.unlink(missing_ok=True)\n        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)\n"
       ]
     ],
     "expect": [
