@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's vocabulary: its four values, and the pending set (backlog #471), in ONE file.
 
-    python3 scripts/backlog_vocab.py --self-test  # 7 cases
+    python3 scripts/backlog_vocab.py --self-test  # 13 cases
 
 Split from `backlog_status.py` by explain wave 2, Task 5b (`docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`):
 the readers that ship (the backlog page's generator, `check-docs.py`) import THIS file, and the CLI's module answers
 for every name here by forwarding to it. This file states the four values and nothing else does (case 1.2 of
 `backlog_status.py`'s suite walks `scripts/` for a second statement). Its only sibling load is `fixture_git`, for
 its suite. `scripts/backlog-status-migration.json` is this repository's record, never part of this file: with no
-record beside it, `PENDING` is `EVERY_ROW` and every row is read by today's rule.
+record beside it no row is pending, and every row is read by its own status word.
 """
 from __future__ import annotations
 
 import contextlib
 import hashlib
 import json
+import os
 import pathlib
 import posixpath
 import sys
@@ -40,13 +41,13 @@ def row_pin(line: str) -> str:
 
 
 # ── THE PENDING SET (Decisions 3, 6, 9 of the backlog #471 plan) ───────────────────────────────────────────────
-# `PENDING` is read at CALL time by `is_pending`; with no record on disk it is `EVERY_ROW`, so `gen-backlog-page.parse`
-# reads every row by today's rule (the branch is inert).
+# `PENDING` is read at CALL time by `is_pending`. With no record on disk it is empty: the project is taken to
+# have no row in the older form of a status, so each row states its own. `EVERY_ROW` is bound only by a reader of the older form.
 RECORD_PATH = pathlib.Path(__file__).resolve().parent / "backlog-status-migration.json"
 
 
 class _EveryRow:
-    """The pending set that holds every row: today's rule for all of them (no record, or the classifier)."""
+    """The pending set that holds every row: the older form's rule for all of them (the classifier)."""
 
     def __repr__(self) -> str:
         return "EVERY_ROW"
@@ -92,10 +93,12 @@ def load_record(path) -> dict:
     return rec
 
 
-def _initial_pending():
-    if RECORD_PATH.exists():
+def _initial_pending() -> dict:
+    """The rows the record names, each with its pin; none when there is no record file. A file that is there is read,
+    whatever it holds: an empty or broken one raises, and so does a link that leads nowhere."""
+    if os.path.lexists(RECORD_PATH):
         return {int(k): v for k, v in load_record(RECORD_PATH)["pending"].items()}
-    return EVERY_ROW
+    return {}
 
 
 PENDING = _initial_pending()
@@ -211,7 +214,7 @@ def _self_test_body() -> int:
                   norm_ask_path("./docs/asks/z.md")),
          (["docs/asks/x.md"] * 4 + ["docs/asks/y.md"], [True, True], "docs/asks/z.md"))
 
-    # Behaviour 9 too: beside no record the import does not raise and every row is pending (today's rule).
+    # Behaviour 9 too: beside no record the import does not raise and no row is pending.
     def _found_from_script():
         probe = ("import sys; sys.path.insert(0, sys.argv[1]); import backlog_vocab as b; "
                  "print(b.RECORD_PATH.resolve()); "
@@ -237,7 +240,64 @@ def _self_test_body() -> int:
             return (lines[0][0] == want, lines[0][1], [p.returncode for p in outs], lines[1][1])
 
     case("the record is found from the script, not the current directory", _found_from_script,
-         (True, "[(3, 'aaaaaaaaaaaa')]", [0, 0], "EVERY_ROW"))
+         (True, "[(3, 'aaaaaaaaaaaa')]", [0, 0], "[]"))
+
+    # Explain wave 4 cut 3: what `PENDING` is, beside each state of the record file.
+    def _beside(*records):
+        """`PENDING` as a child reads it from a copy of this file, once for each of `records`: the bytes of the record
+        file beside the copy, a path that a link in its place names, `dict` for a folder in its place, or None for no
+        file. An import that raises answers with the exception's type."""
+        probe = ("import sys; sys.path.insert(0, sys.argv[1])\n"
+                 "try:\n"
+                 "    import backlog_vocab as b\n"
+                 "    print(b.PENDING)\n"
+                 "except Exception as e:\n"
+                 "    print(type(e).__name__)\n")
+        said = []
+        for body in records:
+            with tempfile.TemporaryDirectory() as td:
+                (pathlib.Path(td) / "backlog_vocab.py").write_bytes(here.read_bytes())
+                beside = pathlib.Path(td) / "backlog-status-migration.json"
+                if isinstance(body, pathlib.Path):
+                    beside.symlink_to(body)
+                elif body is dict:
+                    beside.mkdir()
+                elif body is not None:
+                    beside.write_bytes(body)
+                p = subprocess.run([sys.executable, "-c", probe, td], cwd=td, capture_output=True, text=True,
+                                   timeout=120)
+            said.append(p.stdout.strip() if p.returncode == 0 else f"rc {p.returncode}: {p.stderr[-200:]}")
+        return said
+
+    def _pins(**pending) -> bytes:
+        return json.dumps(rec(pending={k[1:]: v for k, v in pending.items()})).encode("utf-8")
+
+    case("explain wave 4 cut 3: no record file, no row is pending", lambda: _beside(None), ["{}"])
+    case("explain wave 4 cut 3: a record file decides as before",
+         lambda: _beside(_pins(n3="aaaaaaaaaaaa", n5="bbbbbbbbbbbb"),
+                         _pins(n4="cccccccccccc", n6="dddddddddddd", n9="eeeeeeeeeeee")),
+         ["{3: 'aaaaaaaaaaaa', 5: 'bbbbbbbbbbbb'}", "{4: 'cccccccccccc', 6: 'dddddddddddd', 9: 'eeeeeeeeeeee'}"])
+    case("explain wave 4 cut 3: a record with nothing pending, and an empty file, are as today",
+         lambda: _beside(_pins(), b"", b'{"asks": {}, "decided": {}}', b'{"pending": {"3": "a"}, "pending": {}}'),
+         ["{}", "JSONDecodeError", "KeyError", "ValueError"])
+
+    def _linked():
+        with tempfile.TemporaryDirectory() as td:
+            real = pathlib.Path(td) / "real.json"
+            real.write_bytes(_pins(n8="ffffffffffff"))
+            return _beside(real, pathlib.Path(td) / "gone.json")
+
+    case("explain wave 4 cut 3: a link in the record's place is read, and one that leads nowhere raises", _linked,
+         ["{8: 'ffffffffffff'}", "FileNotFoundError"])
+    case("explain wave 4 cut 3: a folder in the record's place raises, and is not an absent record",
+         lambda: _beside(dict, None), ["IsADirectoryError", "{}"])
+
+    # With no record nothing is pending, so our own could be lost with every page unchanged: this case is what says so.
+    own = "explain wave 4 cut 3: our own record file is present"
+    if fixture_git.is_source_repository(ROOT):
+        case(own, lambda: (RECORD_PATH.is_file(), len(load_record(RECORD_PATH)["decided"]) > 0), (True, True))
+    else:
+        fixture_git.not_run(own, f"{ROOT.name} is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
 
     # Contract (e): run as `__main__` (this suite is), this object is the one `import backlog_vocab` returns, so a
     # binding entered here is what every importer reads.
@@ -270,11 +330,12 @@ def _self_test_body() -> int:
     case("bound_pending restores on a raise, and is_pending reads the pinned bytes of a listed row",
          _bound_and_pinned, ((True, False, False, [7]), (True, True), True, True, True, 12))
 
+    not_run = fixture_git.report_not_run()
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 7:
-        print(f"  [DRIFT] the docstring declares 7 cases; the suite ran {ok + fail}")
+    if ok + fail + not_run != 13:
+        print(f"  [DRIFT] the docstring declares 13 cases; the suite ran {ok + fail}, with {not_run} NOT RUN")
         return 1
-    return 1 if fail else 0
+    return fixture_git.suite_rc(ok, ok + fail, not_run)
 
 
 if __name__ == "__main__":

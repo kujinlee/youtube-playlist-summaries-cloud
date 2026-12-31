@@ -729,5 +729,18 @@
       ]
     ],
     "expect": "explain wave 4 cut 1: the runner writes the goal tree page where the server reads it"
+  },
+  {
+    "name": "explain wave 4 cut 5: the private clone keeps the source's record of its branch",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "                       ([\"symbolic-ref\", f\"refs/remotes/{REMOTE}/HEAD\", f\"refs/remotes/{REMOTE}/{BRANCH}\"],\n                        f\"recording {REMOTE}'s default branch\"),\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the private clone's record names master"
+    ]
   }
 ]

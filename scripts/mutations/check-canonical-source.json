@@ -186,7 +186,7 @@
     "file": "scripts/check-canonical-source.py",
     "edits": [
       [
-        "STAGEABLE_FILES = frozenset({\".claude/settings.json\"})",
+        "STAGEABLE_FILES = frozenset({\".claude/settings.json\", \".claude/commands/goal-tree.md\"})",
         "STAGEABLE_FILES = frozenset()"
       ]
     ],
@@ -203,8 +203,8 @@
         "STAGEABLE_PREFIXES = (\"scripts/\", \"docs/\","
       ],
       [
-        "STAGEABLE_FILES = frozenset({\".claude/settings.json\"})",
-        "STAGEABLE_FILES = frozenset({\".claude/settings.json\", \"supabase/\"})"
+        "STAGEABLE_FILES = frozenset({\".claude/settings.json\", \".claude/commands/goal-tree.md\"})",
+        "STAGEABLE_FILES = frozenset({\".claude/settings.json\", \".claude/commands/goal-tree.md\", \"supabase/\"})"
       ]
     ],
     "expect": [

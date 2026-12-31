@@ -551,6 +551,9 @@ Times are read from the harness records, not typed live. Row is the plan's prici
 
 Coordinating session: `a2fd8c88-9b51-48f3-a7c3-f3cb8fc73c0c`.
 
+⚠ The Mac was asleep from 09:33 to 10:58 on 2026-12-30 (`pmset -g log`), except for one minute. The measured minutes of a run that
+spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85 minutes in which nothing ran.
+
 | Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
 |---|---|---|---|---|---|---|
 | Task 1 build | 1 | build | `abuild-w4-t1-568113b2d88bd9f8` | 2026-12-30 02:18 | 2026-12-30 02:40 | task 1 |
@@ -563,4 +566,69 @@ Coordinating session: `a2fd8c88-9b51-48f3-a7c3-f3cb8fc73c0c`.
 | Task 2 r1 review, Claude | 2 | review | `arev-w4-t2-r1-0f68ae6673ee9a8b` | 2026-12-30 04:10 | 2026-12-30 04:37 | task 2 |
 | Task 2 r1 fold | 2 | fold | `afold-w4-t2-r1-ee4f15998cf0a08b` | 2026-12-30 04:38 | 2026-12-30 04:59 | task 2 |
 | Task 2 r2 review, Codex | 2 | review | `explain-w4-task2-r2-codex` | 2026-12-30 05:00 | 2026-12-30 05:02 | task 2 |
+| Task 3 behaviours review, Codex | 3 | review | `explain-w4-task3-behaviours-r1-codex` | 2026-12-30 05:26 | 2026-12-30 05:32 | task 3 |
+| Task 3 build | 3 | build | `abuild-w4-t3-0920367550abb7c6` | 2026-12-30 08:17 | 2026-12-30 11:21 | task 3 |
+| Task 3 r1 review, Claude | 3 | review | `arev-w4-t3-r1-c80cb3bbaba76347` | 2026-12-30 11:29 | 2026-12-30 11:49 | task 3 |
+| Task 3 r1 review, Codex | 3 | review | `explain-w4-task3-r1-codex` | 2026-12-30 11:29 | 2026-12-30 11:32 | task 3 |
+| Task 3 r1 fold | 3 | fold | `afold-w4-t3-r1-c91cbd4e6d475bb6` | 2026-12-30 11:53 | 2026-12-30 12:25 | task 3 |
+| Task 3 r2 review, Codex | 3 | review | `explain-w4-task3-r2-codex` | 2026-12-30 12:28 | 2026-12-30 12:33 | task 3 |
+| Task 3 r3 review, Codex | 3 | review | `explain-w4-task3-r3-codex` | 2026-12-30 12:48 | 2026-12-30 12:54 | task 3 |
 | Task 2 r3 review, Claude | 2 | review | `arev-w4-t2-r3-770d83dbf6159453` | 2026-12-30 13:43 | 2026-12-30 13:56 | task 2 |
+| Task 4 behaviours review, Codex | 4 | review | `explain-w4-task4-behaviours-r1-codex` | 2026-12-30 08:23 | 2026-12-30 08:26 | task 4 |
+| Task 8 behaviours review, Codex | 8 | review | `explain-w4-task8-behaviours-r1-codex` | 2026-12-30 10:58 | 2026-12-30 11:02 | task 8 |
+| Task 8 plan correction | 8 | review | `aplan-w4-t8-2736fda3de1a38d4` | 2026-12-30 11:03 | 2026-12-30 11:16 | task 8 |
+| Task 4 build | 4 | build | `a7a11253395f9482f` | 2026-12-30 16:46 | 2026-12-30 17:56 | task 4 |
+| Task 4 r1 review, Claude | 4 | review | `a0954100505d1e2c3` | 2026-12-30 18:01 | 2026-12-30 18:23 | task 4 |
+| Task 4 r1 review, Codex | 4 | review | `explain-w4-task4-r1-codex` | 2026-12-30 18:01 | 2026-12-30 18:05 | task 4 |
+| Task 4 r1 fold | 4 | fold | `a5a0d52da68b00c41` | 2026-12-30 18:26 | 2026-12-30 19:06 | task 4 |
+| Task 4 r2 review, Codex | 4 | review | `explain-w4-task4-r2-codex` | 2026-12-30 19:14 | 2026-12-30 19:19 | task 4 |
+| Task 4 r3 review, Claude | 4 | review | `a6e42499d0ee1e21d` | 2026-12-30 19:33 | 2026-12-30 20:00 | task 4 |
+| Task 5 build | 5 | build | `a6eeb0c333374c6fa` | 2026-12-30 16:46 | 2026-12-30 17:10 | task 5 |
+| Task 5 r1 review, Claude | 5 | review | `a69f902271c0044d5` | 2026-12-30 17:11 | 2026-12-30 17:31 | task 5 |
+| Task 5 r1 review, Codex | 5 | review | `explain-w4-task5-r1-codex` | 2026-12-30 17:11 | 2026-12-30 17:17 | task 5 |
+| Task 5 r2 review, Codex | 5 | review | `explain-w4-task5-r2-codex` | 2026-12-30 17:56 | 2026-12-30 18:00 | task 5 |
+| Task 5 r3 review, Claude | 5 | review | `afc729e3aa41d85be` | 2026-12-30 18:15 | 2026-12-30 18:30 | task 5 |
+| Task 5 r4 review, Codex | 5 | review | `explain-w4-task5-r4-codex` | 2026-12-30 18:40 | 2026-12-30 18:44 | task 5 |
+| Task 6 build | 6 | build | `abuild-w4-t6-b8d7c98e3608b96b` | 2026-12-30 08:30 | 2026-12-30 08:51 | task 6 |
+| Task 6 r1 review, Claude | 6 | review | `arev-w4-t6-r1-6d1cef9f7aa9cc43` | 2026-12-30 09:02 | 2026-12-30 09:22 | task 6 |
+| Task 6 r1 review, Codex | 6 | review | `explain-w4-task6-r1-codex` | 2026-12-30 09:02 | 2026-12-30 09:07 | task 6 |
+| Task 6 r1 fold | 6 | fold | `afold-w4-t6-r1-0ac0046c531efc49` | 2026-12-30 09:24 | 2026-12-30 11:14 | task 6 |
+| Task 6 r2 review, Codex | 6 | review | `explain-w4-task6-r2-codex` | 2026-12-30 11:14 | 2026-12-30 11:17 | task 6 |
+| Task 6 r3 review, Codex | 6 | review | `explain-w4-task6-r3-codex` | 2026-12-30 11:27 | 2026-12-30 11:29 | task 6 |
+| Task 7 build | 7 | build | `a1a7b2a43a126dd66` | 2026-12-30 17:11 | 2026-12-30 17:47 | task 7 |
+| Task 7 r1 review, Claude | 7 | review | `a541754fd413ef926` | 2026-12-30 17:56 | 2026-12-30 18:15 | task 7 |
+| Task 7 r1 review, Codex | 7 | review | `explain-w4-task7-r1-codex` | 2026-12-30 17:56 | 2026-12-30 17:59 | task 7 |
+| Task 7 r1 fold | 7 | fold | `a9fe8246900ad7f74` | 2026-12-30 18:16 | 2026-12-30 19:05 | task 7 |
+| Task 7 r2 review, Codex | 7 | review | `explain-w4-task7-r2-codex` | 2026-12-30 19:14 | 2026-12-30 19:18 | task 7 |
+| Task 7 r3 review, Claude | 7 | review | `aa4b23ac87a614217` | 2026-12-30 19:33 | 2026-12-30 19:55 | task 7 |
+| Task 8 build | 8 | build | `a73d8041062890e1c` | 2026-12-30 19:34 | 2026-12-30 21:31 | task 8 |
+| Tasks 3-11 joined fold | 8 | fold | `abdaf760c2c10064c` | 2026-12-30 21:44 | 2026-12-30 22:21 | task 8 |
+| Tasks 9 and 10 build | 9 | build | `a23b890030ceb3f57` | 2026-12-30 18:17 | 2026-12-30 19:06 | task 9 |
+| Task 9 r1 review, Claude | 9 | review | `a2638aef193ee9895` | 2026-12-30 19:14 | 2026-12-30 19:27 | task 9 |
+| Task 9 r1 review, Codex | 9 | review | `explain-w4-task9-r1-codex` | 2026-12-30 19:14 | 2026-12-30 19:16 | task 9 |
+| Task 9 r1 fold | 9 | fold | `adacc26be55d80c0a` | 2026-12-30 19:34 | 2026-12-30 19:54 | task 9 |
+| Task 9 r2 review, Codex | 9 | review | `explain-w4-task9-r2-codex` | 2026-12-30 19:56 | 2026-12-30 20:02 | task 9 |
+| Task 9 r3 review, Claude | 9 | review | `af6c86ff427608c87` | 2026-12-30 20:04 | 2026-12-30 20:12 | task 9 |
+| Task 9 r3 fold | 9 | fold | `a593cd23496c6280c` | 2026-12-30 20:13 | 2026-12-30 20:35 | task 9 |
+| Task 9 r4 review, Codex | 9 | review | `explain-w4-task9-r4-codex` | 2026-12-30 20:39 | 2026-12-30 20:41 | task 9 |
+| Task 11 build | 11 | build | `abuild-w4-t11-451d248161d57abb` | 2026-12-30 08:30 | 2026-12-30 08:47 | task 11 |
+| Task 11 r1 review, Claude | 11 | review | `arev-w4-t11-r1-0c5a1ac8dcd7f5be` | 2026-12-30 08:59 | 2026-12-30 09:11 | task 11 |
+| Task 11 r1 review, Codex | 11 | review | `explain-w4-task11-r1-codex` | 2026-12-30 09:00 | 2026-12-30 09:03 | task 11 |
+| Task 11 r1 fold | 11 | fold | `afold-w4-t11-r1-97e2b53e582d6440` | 2026-12-30 09:12 | 2026-12-30 11:02 | task 11 |
+| Task 11 r2 review, Codex | 11 | review | `explain-w4-task11-r2-codex` | 2026-12-30 11:04 | 2026-12-30 11:07 | task 11 |
+| Task 11 r2 fold | 11 | fold | `afold-w4-t11-r2-7d06a5163355b717` | 2026-12-30 11:08 | 2026-12-30 11:18 | task 11 |
+| Task 11 r3 review, Claude | 11 | review | `arev-w4-t11-r3-f6e3c344f9046069` | 2026-12-30 11:29 | 2026-12-30 11:35 | task 11 |
+| Task 11 architecture review | 11 | review | `aarch-w4-t11-75190d42f53a3495` | 2026-12-30 11:38 | 2026-12-30 11:55 | task 11 |
+| Task 3-11 joined r1 review, Claude | 8 | review | `a3102bca3e8859413` | 2026-12-30 22:38 | 2026-12-30 23:00 | task 8 |
+| Task 3-11 joined r1 review, Codex | 8 | review | `explain-w4-joined-r1-codex` | 2026-12-30 22:38 | 2026-12-30 22:41 | task 8 |
+| Task 3-11 joined r2 review, Codex | 8 | review | `explain-w4-joined-r2-codex` | 2026-12-30 23:12 | 2026-12-30 23:17 | task 8 |
+| Task 3-11 joined r3 review, Claude | 8 | review | `arev-w4-joined-r3-3ce95ca1d903e87a` | 2026-12-30 23:37 | 2026-12-31 00:12 | task 8 |
+| Task 3-11 joined r4 review, Codex | 8 | review | `explain-w4-joined-r4-codex` | 2026-12-31 00:22 | 2026-12-31 00:24 | task 8 |
+| Task 3-11 joined architecture review of the branch lookup | 8 | review | `aarch-w4-lookup-f30a49215886f26f` | 2026-12-31 00:25 | 2026-12-31 00:33 | task 8 |
+| Task 3-11 joined r5 review, Claude | 8 | review | `arev-w4-joined-r5-c0b1aa43d9e4c62b` | 2026-12-31 00:41 | 2026-12-31 01:44 | task 8 |
+| Task 12 build | 12 | build | `abuild-w4-t12-3fd2df47de21576f` | 2026-12-31 00:05 | 2026-12-31 00:28 | task 12 |
+| Task 12 r1 review, Claude | 12 | review | `arev-w4-t12-r1-d25bb2571f88fd64` | 2026-12-31 00:28 | 2026-12-31 00:43 | task 12 |
+| Task 12 r1 review, Codex | 12 | review | `explain-w4-task12-r1-codex` | 2026-12-31 00:29 | 2026-12-31 00:34 | task 12 |
+| Task 12 r2 review, Codex | 12 | review | `explain-w4-task12-r2-codex` | 2026-12-31 00:50 | 2026-12-31 00:59 | task 12 |
+| Task 12 r3 review, Claude | 12 | review | `arev-w4-t12-r3-2b82b59c18b6f11b` | 2026-12-31 01:14 | 2026-12-31 01:38 | task 12 |
+| Task 12 architecture review | 12 | review | `aarch-w4-conventions-0a9be47a4588d8b0` | 2026-12-31 01:45 | 2026-12-31 01:51 | task 12 |

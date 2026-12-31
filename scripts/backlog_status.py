@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 106 cases
+    python3 scripts/backlog_status.py --self-test  # 107 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -2314,7 +2314,30 @@ def _self_test_cases_s2(case) -> None:
             return (outs[0][0] == want, outs[0][1], outs[1][1:3], status() == before)
 
     case("the record is found from the script, not the current directory", _found_from_script,
-         (True, "[(3, 'aaaaaaaaaaaa')]", ["EVERY_ROW", "yes"], True))
+         (True, "[(3, 'aaaaaaaaaaaa')]", ["[]", "no"], True))
+
+    # Explain wave 4 cut 3: the project's pending set and the classifier's are two things. A child reads both, beside a
+    # copy of every script and no record.
+    def _classifier_beside_no_record():
+        probe = ("import sys; sys.path.insert(0, sys.argv[1]); import backlog_status as b\n"
+                 "print(sorted(b.PENDING.items()) if b.PENDING is not b.EVERY_ROW else 'EVERY_ROW')\n"
+                 "head = '## Items\\n\\n| # | Item | Touches | Size | Bundle | Status |\\n|---|---|---|---|---|---|\\n'\n"
+                 "for row in ('| 7 | **T7** | x | S | - | BUILT in PR 3 |', '| 8 | **T8** | x | S | - | ✅ BUILT in PR 4 |'):\n"
+                 "    try:\n"
+                 "        print([(r['num'], r['closed']) for r in b.classify_rows(head + row)])\n"
+                 "    except ValueError as e:\n"
+                 "        print(type(e).__name__)\n")
+        with tempfile.TemporaryDirectory() as td:
+            d = pathlib.Path(td) / "scripts"
+            d.mkdir()
+            for f in SCRIPTS.glob("*.py"):
+                (d / f.name).write_bytes(f.read_bytes())
+            p = subprocess.run([sys.executable, "-c", probe, str(d)], cwd=td, capture_output=True, text=True,
+                               timeout=120)
+        return p.stdout.split("\n")[:-1] if p.returncode == 0 else f"rc {p.returncode}: {p.stderr[-300:]}"
+
+    case("explain wave 4 cut 3: beside no record nothing is pending, and the classifier still reads every row",
+         _classifier_beside_no_record, ["[]", "[(7, False)]", "[(8, True)]"])
 
     # 3.26
     def _appended_only():
@@ -3187,8 +3210,8 @@ def _self_test_body() -> int:
     _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 106:
-        print(f"  [DRIFT] the docstring declares 106 cases; the suite ran {ok + fail}")
+    if ok + fail != 107:
+        print(f"  [DRIFT] the docstring declares 107 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

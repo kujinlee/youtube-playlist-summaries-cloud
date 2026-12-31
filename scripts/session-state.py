@@ -13,7 +13,10 @@ WHAT IT PRINTS, as one block of DATA, every PR keyed by its NUMBER and read from
   - number, branch, head, draft, mergeability, a check summary (`NO CHECKS` when none ran), and the
     NAMES of failing checks;
   - the open `sweep-red` issues (PR #496 r1 C4) — a red FULL mutation sweep on master opens one, and a green one only
-    comments on it (PR #496 r3: closing is a person's act); a `gh` failure here is CANNOT READ, never "none";
+    comments on it (PR #496 r3: closing is a person's act); a `gh` failure here is CANNOT READ, never "none". This
+    line and FULL SWEEP below appear only where the text of that run's marker is found in a workflow of the main
+    checkout or of the running tree, or cannot be ruled out: a workflow that cannot be read, a main checkout that git
+    cannot name (`has_nightly_sweep`, which states the bound);
   - the IN-FLIGHT LEDGER, `.claude/inflight.jsonl` (gitignored) IN THE MAIN CHECKOUT — `main_checkout`, so a
     linked worktree reads and writes the one ledger every session sees (backlog #361's PR): one line per background job, added with
     `--add ID WHAT ON_DONE` and removed with `--done ID`. It is written BY HAND, so an empty ledger reads
@@ -29,7 +32,7 @@ WHAT IT PRINTS, as one block of DATA, every PR keyed by its NUMBER and read from
   - `gh` failing, timing out, unparseable output or a malformed element is CANNOT RUN, never an empty
     list, and a timeout SAYS it timed out;
   - a list as long as LIMIT says MAY BE TRUNCATED;
-  - the calls collect() makes are COLLECT_BOUNDS, each worst case its timeout + DRAIN; a self-test case sums them
+  - the calls collect() makes are at most COLLECT_BOUNDS, each worst case its timeout + DRAIN; a self-test case sums them
     against the SessionStart hook's limit READ from .claude/settings.json, leaving HOOK_MARGIN s; they get no stdin;
   - ⟳ backlog #651: "no sweep-red issue" is not "the full sweep ran". The nightly run is the only regular
     FULL mutation sweep, and a run that is dropped or cancelled files nothing — so the block also prints the AGE of
@@ -64,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 197 cases
+    python3 scripts/session-state.py --self-test  # 221 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -75,6 +78,7 @@ command that cannot write.
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import fcntl
 import json
@@ -89,7 +93,7 @@ import tempfile
 import time
 import types
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -109,6 +113,7 @@ HOOK_MARGIN = 5
 # summary job `mutation-sweep-complete` uploads an artifact of THIS name only on a GREEN dispatched sweep on master,
 # first attempt (.github/workflows/ci.yml). The block reads that one fact; it never reads a run, a job or a shard.
 MARKER_NAME = "full-sweep-green"
+WORKFLOWS_REL = ".github/workflows"   # `has_nightly_sweep` looks here for the marker's text
 MARKER_KEPT_DAYS = 7     # the upload's retention-days: no marker at all after 7 days without a green sweep
 MARKER_FIELDS = frozenset({"created_at", "head_branch", "head_sha", "run_id", "same_repo"})
 # gh projects each artifact to MARKER_FIELDS; `same_repo` is False for a fork's run (a fork's branch can be `master`).
@@ -133,8 +138,8 @@ IDS_LIMIT = 1000     # characters of owner ids the cap notice may print
 HIDDEN_IDS_LIMIT = 400   # characters of routine ids the footer may print
 TITLES_SHOWN = 5     # non-owner ledger titles the compact block names, newest first; the rest is behind the path
 DRAIN = 1.0       # seconds a killed call's pipes are drained before they are closed (PR #425 r3 XR3)
-# Every bounded call collect() makes at SessionStart, by name. A self-test case holds collect() to exactly these and
-# sums them, each + DRAIN, against the hook's limit read from .claude/settings.json (backlog #651 r3 C3-2).
+# The most bounded calls collect() makes at SessionStart, by name: the last two only where the marker's text is
+# found in a workflow, or cannot be ruled out (`has_nightly_sweep`). A self-test case holds collect() to exactly these where it is found, and sums them, each + DRAIN, against the hook's limit read from .claude/settings.json (backlog #651 r3 C3-2).
 COLLECT_BOUNDS = (("git rev-parse", GIT_TIMEOUT), ("gh pr list", TIMEOUT), ("gh issue list", ISSUE_TIMEOUT),
                   ("gh api full-sweep-green", SWEEP_MARKER_TIMEOUT))
 # A ledger entry WAITS ON THE OWNER only when its `what` starts with this — an explicit marker, never a word match:
@@ -677,6 +682,91 @@ def ledger_done(path: Path, id_: str) -> bool:
     return ledger_take(path, id_) is not None
 
 
+ORIGIN_REFS = "refs/remotes/origin/"
+# The owner's repair for a record that is absent or names an old branch. It writes the one record that `default_branch`
+# reads and needs nothing first: `git remote set-head` needs a remote that answers, or the branch already fetched.
+SET_HEAD = "git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>"
+
+
+class NoDefaultBranch(Exception):
+    """origin's default branch could not be read; the message says why and names the repair (`SET_HEAD`)."""
+
+
+def default_branch(run, cwd: Path, timeout: float, clock=time.monotonic) -> str:
+    """The name of origin's default branch, whole. THE one copy of this rule; `goal-tree.py` calls it too.
+    The local record answers (`refs/remotes/origin/HEAD`, a symbolic ref under `refs/remotes/origin/`), and then the
+    remote is not asked. With no such record the remote's own answer is read, the line `ref: refs/heads/<name>`, a tab,
+    `HEAD`; a remote whose HEAD is a commit and an empty one print no such line. Neither: `NoDefaultBranch`, never a guess.
+    `timeout` bounds the whole lookup: the second call gets what is left of it, and with nothing left it is not made.
+    ⚠ BOUND: a record that names an older branch which the remote still has is believed, until the owner runs
+    `SET_HEAD`."""
+    end = clock() + timeout
+    rc, out = run(["git", "symbolic-ref", "-q", ORIGIN_REFS + "HEAD"], cwd, timeout)
+    ref = out.removesuffix("\n")
+    if rc == 0 and ref.startswith(ORIGIN_REFS) and ref != ORIGIN_REFS:
+        return ref.removeprefix(ORIGIN_REFS)
+    left = end - clock()
+    if left <= 0:
+        why = f"no local record was read in {timeout:g}s, so the remote was not asked"
+    else:
+        rc, out = run(["git", "ls-remote", "--symref", "origin", "HEAD"], cwd, left)
+        named = re.search(r"^ref: refs/heads/(.+)\tHEAD$", out, re.MULTILINE) if rc == 0 else None
+        if named:
+            return named.group(1)
+        why = ("no local record, and `git ls-remote --symref origin HEAD` "
+               + (f"exited {rc}: {clean(out, 160)}" if rc else "named no branch"))
+    raise NoDefaultBranch(f"origin's default branch could not be read ({why}); name it yourself: `{SET_HEAD}`")
+
+
+def branch_literals(path: Path) -> list[tuple[str, str]]:
+    """(top-level name, text) of each text literal of the script `path` that holds the word `master`, outside docstrings
+    and outside its suite: what keeps one project's branch name in a reader. An f-string gives each text part apart.
+    A top-level name is the SUITE's when it begins `self_test` or `_self_test`, or when in its own file only names of the
+    suite use it and no other `*.py` file of the folder holds it after a dot (those files are read as text, not parsed).
+    A name that nothing uses, and two that use only each other, are not the suite's, so their literals are given."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    top: list[tuple[set[str], ast.stmt]] = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            top.append(({node.name}, node))
+        else:
+            top.append(({n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}, node))
+    users: dict[str, set[str]] = {n: set() for names, _ in top for n in names}
+    for names, node in top:
+        for used in {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} & users.keys() - names:
+            users[used] |= names or {""}
+    outside: set[str] = set()
+    for other in sorted(path.parent.glob("*.py")):
+        if other.name != path.name:
+            outside.update(re.findall(r"\.(\w+)", other.read_text(encoding="utf-8", errors="replace")))
+    suite = {n for n in users if n.startswith(("self_test", "_self_test"))}
+    grown = True
+    while grown:
+        more = {n for n, by in users.items() if n not in suite and n not in outside and by and by <= suite}
+        suite |= more
+        grown = bool(more)
+    found = []
+    for names, node in top:
+        if names and names <= suite:
+            continue
+        docs = {id(n.body[0].value) for n in ast.walk(node)
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and isinstance(n.body[0], ast.Expr)}
+        if isinstance(node, ast.Expr):   # the module's own docstring
+            docs.add(id(node.value))
+        found += [(", ".join(sorted(names)), n.value) for n in ast.walk(node)
+                  if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs
+                  and re.search(r"\bmaster\b", n.value)]
+    return sorted(found)
+
+
+def unkept_literals(path: Path, kept: dict[tuple[str, str], str]) -> list[str]:
+    """What `branch_literals` finds in `path` beyond `kept` ({(name, whole text): why it stays}), and each kept line that
+    matches nothing. Empty when the two are the same set."""
+    found = dict.fromkeys(branch_literals(path))
+    return ([f"{path.name}: `{name}` names one project's branch: {text!r}" for name, text in found if (name, text) not in kept]
+            + [f"{path.name}: a kept line matches nothing: `{name}`: {text!r}" for name, text in kept if (name, text) not in found])
+
+
 THREADS_REL = "docs/goal-threads.md"
 
 
@@ -691,9 +781,9 @@ def _goal_tree():
 
 def thread_handoff(entry: dict, main: Path, run=_run, gt=None) -> str | None:
     """Backlog #507: closing an entry that carries a ledger THREAD hands the thread to `docs/goal-threads.md` on
-    master — the goal tree stops showing the ledger's copy. None when a thread that goal-tree's OWN parser reads from
-    `origin/master` names one of the entry's refs; otherwise the warning, naming the line to add. Measured 2026-11-05
-    04:38: PR #505 merged with its thread only in the ledger, and `--done` left the merged work on no goal without a word.
+    origin's default branch — the goal tree stops showing the ledger's copy. None when a thread that
+    goal-tree's OWN parser reads from that branch (`default_branch`) names one of the entry's refs; otherwise the
+    warning, naming the line to add. Measured 2026-11-05 04:38: PR #505 merged with its thread only in the ledger, and `--done` left the merged work on no goal without a word.
     ⛔ ONE GRAMMAR (done-thread-check r1/r2 Codex): a hand-rolled reader matched refs in a line's WHAT, a bullet above
     every goal, a file goal-tree refuses, and missed `PR #030` = `PR #30`. Both sides go through `parse_thread_line` /
     `parse_threads` and compare parsed (kind, number) pairs; a file that cannot be read OR parsed is NOT CHECKED, said."""
@@ -706,17 +796,21 @@ def thread_handoff(entry: dict, main: Path, run=_run, gt=None) -> str | None:
     if mine is None:
         return f"⚠ this entry's thread does not parse ({why}), so the goal tree never showed it; fix it, then {add}"
     refs = {tuple(r) for r in mine["refs"]}
-    rc, out = run(["git", "show", f"origin/master:{THREADS_REL}"], main, 10)
+    try:
+        ref = f"origin/{default_branch(run, main, 10)}"
+    except NoDefaultBranch as e:
+        return f"⚠ thread NOT CHECKED — {e}; if no tracked line names it, {add}"
+    rc, out = run(["git", "show", f"{ref}:{THREADS_REL}"], main, 10)
     if rc != 0:
-        return f"⚠ thread NOT CHECKED — origin/master:{THREADS_REL} could not be read (exit {rc}: {clean(out, 100)}); if no tracked line names it, {add}"
+        return f"⚠ thread NOT CHECKED — {ref}:{THREADS_REL} could not be read (exit {rc}: {clean(out, 100)}); if no tracked line names it, {add}"
     try:
         goals = gt.parse_threads(out)
     except gt.Malformed as e:
-        return f"⚠ thread NOT CHECKED — origin/master:{THREADS_REL} is malformed ({clean(str(e), 120)}); if no tracked line names it, {add}"
+        return f"⚠ thread NOT CHECKED — {ref}:{THREADS_REL} is malformed ({clean(str(e), 120)}); if no tracked line names it, {add}"
     tracked = {tuple(r) for g in goals for t in g["threads"] for r in t["refs"]}
     if refs & tracked:
         return None
-    return f"⚠ this entry's thread is on NO tracked goal on origin/master — the goal tree drops it now; {add}"
+    return f"⚠ this entry's thread is on NO tracked goal on {ref} — the goal tree drops it now; {add}"
 
 
 def migrate_kinds(path: Path, overrides: dict[str, str] | None = None, apply: bool = False) -> list[tuple[str, str, str, str]]:
@@ -1028,6 +1122,28 @@ def fetch(root: Path, run=_run, main: tuple[Path, str | None] | None = None
     return prs, pr_error, ledger, problems, prs is not None and len(prs) >= LIMIT
 
 
+def has_nightly_sweep(checkout: Path) -> bool:
+    """Do the files of `checkout` show the nightly full sweep: an entry of its .github/workflows/ holds MARKER_NAME, the
+    artifact that run uploads. Where no checkout shows it, the block's two sweep lines say nothing true, so they are not
+    printed and `gh` is not asked (backlog #1115). Only an absent folder, or one read whole without the name, is "no
+    sweep". A folder or an entry that cannot be read keeps the lines; an entry known to be a folder is skipped.
+    `collect` asks this of the main checkout and of the running tree, and either one is enough. Where `main_checkout`
+    could not name the main one, its files are unknown, so the lines stay whatever the running tree holds.
+    BOUND: a session prints neither line where the folder that `main_checkout` names and the running tree both lack
+    the workflow: an older branch, a sparse checkout, or a bare or separate git folder, whose parent is no checkout.
+    Nothing on disk there tells that project from one that never had the run."""
+    try:
+        entries = list((checkout / WORKFLOWS_REL).iterdir())
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:   # not `is_file()`: it is False for a dangling link, and from Python 3.14 for a permission error too
+        return any(MARKER_NAME.encode() in e.read_bytes() for e in entries if not e.is_dir())
+    except OSError:   # an entry that vanished included
+        return True
+
+
 def fetch_sweep_red(root: Path, run=_run) -> tuple[list[dict] | None, str | None]:
     """(open `sweep-red` issues, None), or (None, why). PR #496 r1 C4: a red FULL mutation sweep on master opens one
     (`ci.yml`, `mutation-sweep-complete`), and nothing in this repository read it — so the alert reached only whoever
@@ -1113,13 +1229,15 @@ def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
 
 
 def collect(root: Path, run=_run, now: str | None = None, clock=time.time) -> str:
-    """The hook's entry. Its bounded calls are COLLECT_BOUNDS, and a self-test case holds them to that list."""
+    """The hook's entry. Its bounded calls are COLLECT_BOUNDS, and a self-test case holds them to that list; where
+    both checkouts are known and neither shows the nightly sweep it makes the first two only (`has_nightly_sweep`)."""
     now = now or time.strftime("%Y-%m-%d %H:%M %Z")
     main = main_checkout(root, run)
     prs, pr_error, ledger, problems, truncated = fetch(root, run, main)
+    nightly = main[1] is not None or any(has_nightly_sweep(c) for c in {main[0], root})
     return render(prs, pr_error, ledger, problems, now, truncated=truncated, compact=True,
-                  ledger_path=str(main[0] / LEDGER_REL), sweep_red=fetch_sweep_red(root, run),
-                  full_sweep=green_sweep_status(*fetch_green_markers(root, run), clock()))
+                  ledger_path=str(main[0] / LEDGER_REL), sweep_red=fetch_sweep_red(root, run) if nightly else None,
+                  full_sweep=green_sweep_status(*fetch_green_markers(root, run), clock()) if nightly else None)
 
 
 def _tree_world(root: Path, *slugs: str) -> None:
@@ -1130,14 +1248,63 @@ def _tree_world(root: Path, *slugs: str) -> None:
                                      "".join(f"### {s}\nfor: {s}.\n" for s in (slugs or ("g", "h"))))
 
 
+# The texts of this script that say `master` and stay (`unkept_literals`), each with its reason. The nightly sweep is this
+# repository's alone (`has_nightly_sweep`), and its branch is `master`.
+_KEPT_BRANCH_WORDS = {
+    ("green_sweep_status", "master"): "the nightly sweep",
+    ("green_sweep_status", "` marker from master (markers are kept "): "the nightly sweep",
+    ("render", ". Treat the master mutation sweep as NOT CHECKED, never as green."): "the nightly sweep",
+    ("render", ") — the FULL mutation sweep went red on master; read the run:"): "the nightly sweep",
+}
+
+
+def _self_test_on(run, branch: str | None):
+    """SELF-TEST ONLY. The stand-in `run` in a project whose default branch is `branch`: the local record answers it.
+    None: neither the record nor the remote answers. Every other command goes to `run` as it is."""
+    def known(cmd, cwd, timeout=TIMEOUT):
+        if cmd[:2] == ["git", "symbolic-ref"]:
+            return (0, f"{ORIGIN_REFS}{branch}\n") if branch else (1, "")
+        if cmd[:3] == ["git", "ls-remote", "--symref"] and not branch:
+            return 128, "fatal: no such remote"
+        return run(cmd, cwd, timeout)
+    known.lookup = branch or "none"
+    return known
+
+
+@contextmanager
+def _self_test_watched(seen: list):
+    """SELF-TEST ONLY. While it holds, a stand-in of `run` that is asked for the default branch and does not say that it
+    expects it (an attribute `lookup`) puts (its name, the question) in `seen`; the suite fails at its end on each. It
+    does not raise: `collect` of goal-tree never raises, so a raise could be swallowed. The real `_run` is no stand-in."""
+    real = default_branch
+
+    def watched(run, cwd, timeout, clock=time.monotonic):
+        def told(cmd, where, bound):
+            seen.append((getattr(run, "__qualname__", repr(run)), " ".join(cmd)))
+            return run(cmd, where, bound)
+        told.lookup = "watched"
+        return real(run if run is _run or hasattr(run, "lookup") else told, cwd, timeout, clock=clock)
+    globals()["default_branch"] = watched
+    try:
+        yield
+    finally:
+        globals()["default_branch"] = real
+
+
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body()
+        return _self_test_run()
 
 
-def _self_test_body() -> int:
+def _self_test_run() -> int:
+    asked: list = []
+    with _self_test_watched(asked):
+        return _self_test_body(asked)
+
+
+def _self_test_body(asked: list) -> int:
     import io
     import threading
     from contextlib import redirect_stdout
@@ -1714,7 +1881,7 @@ def _self_test_body() -> int:
             _pre_also = [e.get("also") for e in read_ledger(_l15)[0] if e["id"] == "pre"]
             _shown = collect(_r15, run=NO_GIT, now="T")
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
-                _closed = main(["--done", "pre"], root=_r15, run=NO_GIT)
+                _closed = main(["--done", "pre"], root=_r15, run=_self_test_on(NO_GIT, "master"))
             case("an old entry under a former slug is still read",
                  ("[pre] an older job" in _shown, _closed, "pre" in _ids15(), _pre_also),
                  (True, 0, False, [["harness-speed"]]))
@@ -2147,7 +2314,85 @@ def _self_test_body() -> int:
             seen.append((cmd[:3], timeout))
             if cmd[:2] == ["gh", "api"]:   # backlog #651 redesign: the green markers, one page
                 return 0, _pgm([_m15])
-            return 0, json.dumps(red if cmd[:3] == ["gh", "issue", "list"] else [pr])
+            if cmd[0] == "git":   # `root` is the main checkout, so its own workflow decides the sweep's lines
+                (root / ".git").mkdir(exist_ok=True)
+                return 0, str(root / ".git")
+            if cmd[:3] == ["gh", "issue", "list"]:
+                return 0, json.dumps(red)
+            if cmd[:3] == ["gh", "pr", "list"]:
+                return 0, json.dumps([pr])
+            raise AssertionError(f"the stand-in `fake` has no answer for {cmd[:3]}")
+
+        def _workflows(where: Path, suffix: str = ".yml", **files: str) -> Path:
+            """`where` with a .github/workflows/ that holds each `<name><suffix>`."""
+            (where / WORKFLOWS_REL).mkdir(parents=True, exist_ok=True)
+            for name, text in files.items():
+                (where / WORKFLOWS_REL / f"{name}{suffix}").write_bytes(text.encode("latin-1"))
+            return where
+
+        def _sweep_lines(where: Path, main: Path | None = None, git: tuple[int, str] | None = None
+                         ) -> tuple[list[str], list[str]]:
+            """(which of the nightly sweep's two lines collect() prints for `where`, the gh subcommands it ran). git is
+            never run: its answer is `git`, or else one that names `main` (`where` itself by default)."""
+            asked: list = []
+            common = (main or where) / ".git"
+            common.mkdir(exist_ok=True)
+            answer = git or (0, str(common))
+
+            def run(cmd, cwd, timeout=TIMEOUT):
+                asked.append(cmd)
+                return answer if cmd[0] == "git" else fake(cmd, cwd, timeout)
+            text = collect(where, run=run, now="T")
+            return ([p for p in ("SWEEP-RED ISSUES", "FULL SWEEP") if any(l.startswith(p) for l in text.splitlines())],
+                    [c[1] for c in asked if c[0] == "gh"])
+        _both8, _none8 = (["SWEEP-RED ISSUES", "FULL SWEEP"], ["pr", "issue", "api"]), ([], ["pr"])
+        _workflows(root, ci="name: full-sweep-green\n")   # this fixture root is a project that has the nightly sweep
+        (root / "cut8-none").mkdir()
+        (root / "cut8-other" / WORKFLOWS_REL / "a-folder").mkdir(parents=True)
+        case("explain wave 4 cut 8: no workflow holds the marker, no line and no call",
+             (_sweep_lines(root / "cut8-none"),
+              _sweep_lines(_workflows(root / "cut8-other", ci="name: tests\n", lint="name: full-sweep\n"))),
+             (_none8, _none8))
+        case("explain wave 4 cut 8: a main checkout that git cannot name keeps both lines",
+             (_sweep_lines(root / "cut8-none", git=(124, "timed out")),
+              _sweep_lines(root / "cut8-none", git=(0, "")),
+              _sweep_lines(root / "cut8-other", git=(128, "fatal: not a git repository"))), (_both8,) * 3)
+        case("explain wave 4 cut 8: a workflow holds the marker, both lines",
+             (_sweep_lines(_workflows(root / "cut8-one", ".yaml", nightly="# caf\xe9\nwith:\n  name: full-sweep-green\n")),
+              _sweep_lines(_workflows(root / "cut8-second", a="name: tests\n", b="name: full-sweep-green\n"))),
+             (_both8, _both8))
+        _name8 = MARKER_NAME
+        try:
+            globals()["MARKER_NAME"] = "other-marker"
+            _renamed8 = (_sweep_lines(_workflows(root / "cut8-renamed", ci="name: other-marker\n")),
+                         _sweep_lines(root / "cut8-one"))
+        finally:
+            globals()["MARKER_NAME"] = _name8
+        case("explain wave 4 cut 8: the name read is the marker's own", _renamed8, (_both8, _none8))
+        (root / "cut8-file" / ".github").mkdir(parents=True)
+        (root / "cut8-file" / WORKFLOWS_REL).write_text("not a folder")
+
+        def _denied8(method: str, name: str) -> tuple[list[str], list[str]]:
+            """`_sweep_lines` of a project without the marker while Path.<method> of `name` is refused. Injected, since
+            root ignores a permission bit."""
+            real = getattr(Path, method)
+
+            def refuse(path):
+                if path.name == name:
+                    raise PermissionError(13, "Permission denied", str(path))
+                return real(path)
+            setattr(Path, method, refuse)
+            try:
+                return _sweep_lines(root / "cut8-other")
+            finally:
+                setattr(Path, method, real)
+        case("explain wave 4 cut 8: a workflows folder that cannot be read keeps both lines",
+             (_sweep_lines(root / "cut8-file"), _denied8("iterdir", "workflows")), (_both8, _both8))
+        _workflows(root / "cut8-dangling", ci="name: tests\n")
+        os.symlink("no-such-file", root / "cut8-dangling" / WORKFLOWS_REL / "nightly.yml")
+        case("explain wave 4 cut 8: a workflow that cannot be read keeps both lines",
+             (_sweep_lines(root / "cut8-dangling"), _denied8("read_bytes", "ci.yml")), (_both8, _both8))
+        seen.clear()
         out = collect(root, run=fake, now="T", clock=lambda: _at("2026-11-16T01:21:00"))
         first_calls = list(seen)
         git_calls = []
@@ -2264,7 +2509,7 @@ def _self_test_body() -> int:
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             added = main(["--add", "k", "Codex r1 on PR #1", "record it", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=r2, run=NO_GIT)
             seen_ids = [e["id"] for e in read_ledger(r2 / LEDGER_REL)[0]]
-            removed = main(["--done", "k"], root=r2, run=NO_GIT)
+            removed = main(["--done", "k"], root=r2, run=_self_test_on(NO_GIT, "master"))
             empty_done = main(["--done", ""], root=r2, run=NO_GIT)
         case("main --add then --done round-trips under the ROOT given; --done '' is refused (2), not the block",
              (added, seen_ids, removed, read_ledger(r2 / LEDGER_REL)[0], empty_done), (0, ["k"], 0, [], 2))
@@ -2272,7 +2517,8 @@ def _self_test_body() -> int:
         # backlog #507: --done on an entry with a thread checks master's tracked lines
         _rq = '> 2026-11-05 04:38 "q"\n'
         _tracked = "## GOAL g\n" + _rq + "- fix · PR #305 · other\n- fix · backlog #11, PR #9 · z\n"
-        _show = lambda text, rc=0: (lambda c, w, timeout=TIMEOUT: (rc, text) if c[:2] == ["git", "show"] else (128, "no"))  # noqa: E731
+        _show = lambda text, rc=0: _self_test_on(  # noqa: E731
+            lambda c, w, timeout=TIMEOUT: (rc, text) if c[:2] == ["git", "show"] else (128, "no"), "master")
         _e = lambda t: {"id": "j", "goal": "g", "thread": t}  # noqa: E731
         case("⭐ backlog #507: a thread whose PR no tracked line names is WARNED, naming the line and its goal",
              (lambda w: (w is not None, "- fix · PR #30 · x" in (w or ""), "## GOAL g" in (w or "")))(
@@ -2303,8 +2549,9 @@ def _self_test_body() -> int:
              False)
         _other = root / "other-main"
         case("backlog #507 r3: master's file is read in the checkout `main` names, not another",
-             [thread_handoff(_e("fix · PR #30 · x"), m, lambda c, w, timeout=TIMEOUT: (0, "## GOAL g\n" + _rq + "- fix · PR #30 · x\n")
-                             if w == _other else (128, "not here")) is None for m in (_other, root)], [True, False])
+             [thread_handoff(_e("fix · PR #30 · x"), m, _self_test_on(
+                 lambda c, w, timeout=TIMEOUT: (0, "## GOAL g\n" + _rq + "- fix · PR #30 · x\n")
+                 if w == _other else (128, "not here"), "master")) is None for m in (_other, root)], [True, False])
         _stub = types.SimpleNamespace(parse_thread_line=lambda line: (None, "the stub refuses"), Malformed=ValueError)
         case("backlog #507 r3: the thread is parsed by the goal-tree module handed in",
              "the stub refuses" in (thread_handoff(_e("fix · PR #30 · x"), root, _show(_tracked), gt=_stub) or ""), True)
@@ -2337,6 +2584,182 @@ def _self_test_body() -> int:
             globals()["_locked"] = _real_locked
         case("backlog #507 r3: --done checks the entry it REMOVED, so a re-add racing it still warns",
              ("- fix · PR #31 · re-added" in _err8.getvalue(), read_ledger(r2 / LEDGER_REL)[0]), (True, []))
+        # ─── explain wave 4 cut 5: one rule reads a project's default branch from its remote ───
+        _rec5, _ask5 = ["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], ["git", "ls-remote", "--symref", "origin", "HEAD"]
+
+        def _lookup5(record, remote, takes=0.0, bound=10):
+            """(the branch, or the refusal's exception), and the calls made as (command, bound given)."""
+            asked, now5 = [], [100.0]
+
+            def answer(c, w, timeout=TIMEOUT):
+                asked.append((c, timeout))
+                now5[0] += takes
+                return record if c == _rec5 else remote if c == _ask5 else (99, "another question")
+            answer.lookup = "the case's own"
+            try:
+                return default_branch(answer, root, bound, clock=lambda: now5[0]), asked
+            except NoDefaultBranch as e:
+                return e, asked
+        _norec5, _sha5 = (1, ""), "0123456789012345678901234567890123456789"
+        case("explain wave 4 cut 5: the local record answers",
+             [_lookup5((0, "refs/remotes/origin/main\n"), (0, "ref: refs/heads/other\tHEAD\n")),
+              _lookup5((0, "refs/remotes/origin/release/é\n"), (0, "ref: refs/heads/other\tHEAD\n"))],
+             [("main", [(_rec5, 10)]), ("release/é", [(_rec5, 10)])])
+        case("explain wave 4 cut 5: no local record, the remote answers",
+             [_lookup5(_norec5, (0, f"ref: refs/heads/main\tHEAD\n{_sha5}\tHEAD\n"))[0],
+              _lookup5(_norec5, (0, f"ref: refs/heads/release/é\tHEAD\n{_sha5}\tHEAD\n"))[0]], ["main", "release/é"])
+        _neither5 = _lookup5(_norec5, (128, "fatal: 'origin' does not appear to be a git repository"))[0]
+        case("explain wave 4 cut 5: neither answers, a refusal names the repair",
+             (type(_neither5), "); name it yourself: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`"
+              in str(_neither5), "does not appear" in str(_neither5)),
+             (NoDefaultBranch, True, True))
+        _odd5 = [_lookup5(_norec5, (0, f"{_sha5}\tHEAD\n")), _lookup5(_norec5, (0, "")),
+                 _lookup5((0, "refs/heads/elsewhere\n"), (128, "no")),
+                 _lookup5((0, "refs/heads/elsewhere\n"), (0, "ref: refs/heads/main\tHEAD\n"))]
+        case("explain wave 4 cut 5: an answer that names no branch is refused",
+             ([type(o[0]) for o in _odd5[:3]], _odd5[3][0], [c for c, _ in _odd5[3][1]]),
+             ([NoDefaultBranch] * 3, "main", [_rec5, _ask5]))
+        _slow5, _spent5 = _lookup5(_norec5, (0, "ref: refs/heads/main\tHEAD\n"), takes=4.0), _lookup5(
+            _norec5, (0, "ref: refs/heads/main\tHEAD\n"), takes=10.0)
+        case("explain wave 4 cut 5: the lookup has one deadline",
+             (_slow5, type(_spent5[0]), _spent5[1]),
+             (("main", [(_rec5, 10), (_ask5, 6.0)]), NoDefaultBranch, [(_rec5, 10)]))
+        def _git5(where, *a):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=where, capture_output=True,
+                                  text=True, timeout=30, stdin=subprocess.DEVNULL).stdout.strip()
+
+        def _origin5(name, branch, threads="none"):
+            """(a source repository whose only branch is `branch`, a plain clone of it), both under `root`."""
+            src5 = root / f"{name}-origin"
+            (src5 / "docs").mkdir(parents=True)
+            (src5 / THREADS_REL).write_text(threads)
+            _git5(src5, "init", "-q", "-b", branch)
+            _git5(src5, "add", ".")
+            _git5(src5, "commit", "-qm", "c")
+            _git5(root, "clone", "-q", str(src5), str(root / f"{name}-clone"))
+            return src5, root / f"{name}-clone"
+        _heard5 = []
+
+        def _counted5(c, w, timeout=TIMEOUT):
+            _heard5.append(c)
+            return _run(c, w, timeout)
+        _counted5.lookup = "real git"
+        _src5, _clone5 = _origin5("wt5", "release/é")
+        _git5(_clone5, "worktree", "add", "-q", str(root / "wt5-tree"), "-b", "side")
+        case("explain wave 4 cut 5: a worktree reads the record of its main checkout",
+             ([default_branch(_counted5, _clone5, 10), default_branch(_run, root / "wt5-tree", 9),
+               default_branch(_counted5, root / "wt5-tree", 8)], (root / "wt5-tree" / ".git").is_file(), _heard5),
+             (["release/é"] * 3, True, [_rec5, _rec5]))
+        _only5 = []
+        for _n5, _b5 in (("only-a", "main"), ("only-b", "trunk")):
+            _o5, _ = _origin5(_n5, _b5)
+            _bare5 = root / f"{_n5}-fetched"
+            _bare5.mkdir()
+            _git5(_bare5, "init", "-q", "-b", "elsewhere")
+            _git5(_bare5, "remote", "add", "origin", _o5.as_uri())
+            _git5(_bare5, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                  f"+{_git5(_o5, 'rev-parse', 'HEAD')}:refs/remotes/pull/7/merge")
+            _only5.append((_run(_rec5, _bare5, 10)[0], _git5(_bare5, "for-each-ref", "--format=%(refname)"),
+                           default_branch(_run, _bare5, 10)))
+        case("explain wave 4 cut 5: a checkout made by a fetch alone asks the remote",
+             _only5, [(1, "refs/remotes/pull/7/merge", b) for b in ("main", "trunk")])
+        _obeyed5 = []
+        for _n5, (_b5, _remote5, _narrow5, _fetched5) in enumerate((
+                ("main", "none", False, False), ("trunk", "empty", False, False), ("main", "lost", False, False),
+                ("trunk", "lost", True, False), ("main", "gone", False, True), ("trunk", "gone", False, False))):
+            _at5, _c5 = root / f"obey{_n5}-origin", root / f"obey{_n5}"
+            for _dir5 in (_at5, _c5):
+                _dir5.mkdir()
+                _git5(_dir5, "init", "-q", "-b", _b5)
+            if _remote5 != "none":
+                _git5(_c5, "remote", "add", "origin", str(_at5))
+            if _remote5 in ("lost", "gone"):
+                _git5(_at5, "commit", "-q", "--allow-empty", "-m", "c")
+                _git5(_at5, "symbolic-ref", "HEAD", "refs/heads/nowhere")
+            if _narrow5:
+                _git5(_c5, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other")
+            if _fetched5:
+                _git5(_c5, "fetch", "-q", "origin")
+            if _remote5 == "gone":
+                _at5.rename(root / f"obey{_n5}-elsewhere")
+            _said5s = []
+            for _again5 in (True, False):
+                try:
+                    _said5s.append(default_branch(_run, _c5, 10))
+                except NoDefaultBranch as e:
+                    _said5s.append("refused")
+                    for _cmd5 in re.findall(r"`(git [^`]*)`", str(e)) if _again5 else []:
+                        _git5(_c5, *_cmd5.replace("<default-branch>", _b5).split()[1:])
+            _obeyed5.append(_said5s)
+        case("explain wave 4 cut 5: the printed repair, obeyed, ends the refusal in each state",
+             _obeyed5, [["refused", b] for b in ("main", "trunk") * 3])
+        _hand5 = root / "hand5"
+        _hand5.mkdir()
+        (_hand5 / "reader.py").write_text(
+            'def reader(n):\n    """Reads master."""\n    # master, in a comment\n    return f"{n} behind master"\n\n\n'
+            'print(reader(1))\n')
+        case("explain wave 4 cut 5: no reader holds the literal",
+             (unkept_literals(Path(__file__).resolve(), _KEPT_BRANCH_WORDS), branch_literals(_hand5 / "reader.py"),
+              unkept_literals(_hand5 / "reader.py", {("reader", " behind master"): "kept", ("gone", "on master"): "stale"})),
+             ([], [("reader", " behind master")], ["reader.py: a kept line matches nothing: `gone`: 'on master'"]))
+        _two5 = root / "two5"
+        _two5.mkdir()
+        (_two5 / "one.py").write_text('def helper():\n    return "on master"\n\n\ndef self_test():\n    return helper()\n\n\n'
+                                      'if __name__ == "__main__":\n    self_test()\n')
+        (_two5 / "other.py").write_text("import one\nprint(one.helper())\n")
+        _with5 = branch_literals(_two5 / "one.py")
+        (_two5 / "other.py").unlink()
+        case("explain wave 4 cut 5: a name another script uses is not the suite's",
+             (_with5, branch_literals(_two5 / "one.py")), ([("helper", "on master")], []))
+        _on5 = "## GOAL g\n" + _rq + "- fix · PR #30 · x\n"
+        _adds5 = ["add under `## GOAL g` of docs/goal-threads.md:  - fix · PR #30 · x",
+                  "add under `## GOAL g` of docs/goal-threads.md:  - fix · PR #9 · x"]
+        _said5 = lambda ref, branch, out, rc=0: thread_handoff(  # noqa: E731
+            _e(f"fix · PR #{ref} · x"), root, _self_test_on(lambda c, w, timeout=TIMEOUT: (
+                (rc, out) if c == ["git", "show", f"origin/{branch}:docs/goal-threads.md"] else (128, f"asked {c}")), branch))
+        case("explain wave 4 cut 5: the state report names the branch",
+             [_said5(30, "main", _on5), _said5(30, "trunk", _on5),
+              [w in (_said5(9, "main", _on5) or "") for w in ("on NO tracked goal", "main", "master", "NOT CHECKED")]],
+             [None, None, [True, True, False, False]])
+        case("explain wave 4 cut 5: the words that name the branch, whole",
+             [(_said5(9, b, _on5), _said5(30, b, "fatal: gone", 128)) for b in ("main", "release/é")],
+             [("⚠ this entry's thread is on NO tracked goal on origin/main — the goal tree drops it now; " + _adds5[1],
+               "⚠ thread NOT CHECKED — origin/main:docs/goal-threads.md could not be read (exit 128: fatal: gone); if no "
+               "tracked line names it, " + _adds5[0]),
+              ("⚠ this entry's thread is on NO tracked goal on origin/release/é — the goal tree drops it now; " + _adds5[1],
+               "⚠ thread NOT CHECKED — origin/release/é:docs/goal-threads.md could not be read (exit 128: fatal: gone); if no "
+               "tracked line names it, " + _adds5[0])])
+        _done5, _cut5 = [], []
+        for _n5, _b5 in (("done-a", "main"), ("done-b", "master")):
+            _o5, _c5 = _origin5(_n5, _b5, _on5)
+            _o5.rename(root / f"{_n5}-moved")
+            _heard5.clear()
+            _done5.append((thread_handoff(_e("fix · PR #30 · x"), _c5, _counted5), _heard5[0],
+                           [c for c in _heard5 if c[1] == "ls-remote"]))
+            _git5(_c5, "remote", "set-head", "origin", "-d")
+            _bounds5 = []
+
+            def _timed5(c, w, timeout=TIMEOUT):
+                _bounds5.append(timeout)
+                return _run(c, w, timeout)
+            _timed5.lookup = "real git"
+            _cut5.append((thread_handoff(_e("fix · PR #30 · x"), _c5, _timed5) or "", _bounds5))
+        case("explain wave 4 cut 5: --done with a record asks no remote", _done5, [(None, _rec5, [])] * 2)
+        case("explain wave 4 cut 5: --done with no record and no network says NOT CHECKED",
+             [(w.startswith("⚠ thread NOT CHECKED — origin's default branch could not be read ("),
+               "name it yourself: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`; "
+               "if no tracked line names it, " + _adds5[0] in w,
+               b[0], [0 < t <= 10 for t in b[1:]]) for w, b in _cut5], [(True, True, 10, [True])] * 2)
+        _told5 = []
+        with _self_test_watched(_told5):
+            for _known5 in (lambda c, w, t: (1, ""), _self_test_on(lambda c, w, t: (1, ""), "main")):
+                with suppress(NoDefaultBranch):
+                    default_branch(_known5, root, 10)
+                _told5.append("—")
+        case("explain wave 4 cut 5: a lookup no case expects fails the suite",
+             [t if t == "—" else (t[0].rsplit(".", 1)[-1], t[1]) for t in _told5],
+             [("<lambda>", "git symbolic-ref -q refs/remotes/origin/HEAD"),
+              ("<lambda>", "git ls-remote --symref origin HEAD"), "—", "—"])
         case("⭐ an entry that only MENTIONS the owner is not a wait; one marked WAITS-ON-OWNER: is",
              [waits_on_owner({"what": "PAUSED 04:03 by owner: resume later"}),
               waits_on_owner({"what": f"{OWNER_MARKER} roles page answers", "on_done": "fold"}),
@@ -2406,6 +2829,13 @@ def _self_test_body() -> int:
              (f"full: {repo.resolve() / LEDGER_REL}" in out, f"full: {wt / LEDGER_REL}" in out), (True, False))
         case("collect() where git cannot name the main checkout SAYS the real ledger may not have been read",
              "in a linked worktree the real one was NOT READ" in collect(bare, run=NO_GIT, now="T"), True)
+        _in_neither8 = _sweep_lines(wt, repo)
+        _workflows(wt, ci="name: full-sweep-green\n")
+        case("explain wave 4 cut 8: a workflow in the linked worktree alone keeps both lines",
+             _sweep_lines(wt, repo), _both8)
+        shutil.move(wt / ".github", repo)
+        case("explain wave 4 cut 8: a linked worktree reads the main checkout's workflows",
+             (_in_neither8, _sweep_lines(wt, repo)), (_none8, _both8))
         _tree_world(wt)
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             wt_add = main(["--add", "wt-job", "CI watch PR #8", "read gh", "--goal", "g", "--thread", "fix · PR #8 · x", "--after", "none", "--done-when", "none"], root=wt, run=gh_only)
@@ -2415,6 +2845,7 @@ def _self_test_body() -> int:
              (wt_add, in_main, wt_done, [e["id"] for e in read_ledger(repo / LEDGER_REL)[0]], (wt / LEDGER_REL).exists()),
              (0, ["main-job", "wt-job"], 0, ["wt-job"], False))
 
+    case("explain wave 4 cut 5: every lookup of the default branch in this suite is one its case expects", asked, [])
     print(f"\n{ran - failures}/{ran} self-test cases passed")
     return 1 if failures else 0
 
@@ -2440,7 +2871,8 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
                          "serves, beside --goal. Each must be a current node and differ from --goal; stored in order")
     ap.add_argument("--thread", metavar="LINE",
                     help="REQUIRED with --add, with --goal: `<relation> · <refs> · <what>`, the threads file's own grammar. "
-                         "The goal tree shows it under the goal until master's docs/goal-threads.md declares the same refs")
+                         "The goal tree shows it under the goal until docs/goal-threads.md on the default branch declares the "
+                         "same refs")
     ap.add_argument("--waits", metavar="TEXT",
                     help="with --add: what the work waits for (backlog #514 r1) — stored on the entry; the goal tree's "
                          "agenda shows it in place of 'not recorded'")

@@ -1315,5 +1315,16 @@
       ]
     ],
     "expect": "an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name"
+  },
+  {
+    "name": "explain wave 4 cut 3: the classifier reads the project's own pending set",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    with bound_pending(EVERY_ROW):\n        rows = _parsed(text, unread)\n",
+        "    with bound_pending(_V.PENDING):\n        rows = _parsed(text, unread)\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 3: beside no record nothing is pending, and the classifier still reads every row"
   }
 ]

@@ -3716,7 +3716,9 @@ def _self_test_body() -> int:
         # `prune-merged-worktrees.py` (empty stand-ins) and `check-plan-progress.py` (a copy): its suite's scratch projects. Lost: 0.
         # 2026-12-30 backlog #1115 (explain-w4-t2, wave 4 Task 2): 493 + 1 = 494. Gained: `goal-tree.py` -> `explainer-serve.py`
         # (the plain command asks its `register_pages` whether a page runner is registered here). Lost: 0.
-        pinned = (494, "e705dcce5a4d7290")
+        # 2026-12-30 backlog #1115 (wave 4 Tasks 3 to 11): 494 + 1 = 495. Gained: `check-explain-waves.py` -> `goal-tree.py` (its wave 4
+        # targets run it in the new project's world). Lost: 0.
+        pinned = (495, "11878b3ec48a0386")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
