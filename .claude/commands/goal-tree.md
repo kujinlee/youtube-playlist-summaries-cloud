@@ -14,16 +14,17 @@ python3 scripts/goal-tree.py --print
 If the first command is refused (exit 2) and the refusal names a command, run that command, in the tree it names, then
 go on. A project whose page has its own runner answers this way, and the runner builds the page.
 
-One refusal is different: `docs/goal-threads.md` does not exist. Do not run its copy command yet. If a broken link stands
-at that path (`ls -l`), stop and say where it points: the threads may be there. Otherwise look whether the project keeps
-its threads under another name. If it does, move that file to `docs/goal-threads.md` and do not copy. Only if there is
-none, run the copy command. Say which you did, and run the first command again.
+One refusal is different: `docs/goal-threads.md` does not exist. Do not run its copy command yet: if the project keeps its
+threads under another name, move that file to `docs/goal-threads.md`; only if there is none, run the copy command. Say
+which you did, and run the first command again. A refusal that says the file is not on origin's branch is not repaired by
+a copy: add the file, and it takes effect when it is merged. If it says that what stands there is not a file, stop and say
+what it is (`ls -l`).
 
-The build logs a snapshot and the second command prints it. ⛔ If the build said `CANNOT RUN` and named no command, or the
-command it named said so, nothing was logged and the printed tree is the LAST snapshot replayed: say so above it. If
-there is no snapshot yet, the second command is refused too: say that there is no tree, and give the build's refusal.
-The second command's first line, `⚠ distance from origin/master NOT READ (… add --snapshot)`, is expected here and its
-advice does not apply: the snapshot was taken a moment ago.
+⛔ The tree is fresh only if the LAST build you ran printed `goal tree: snapshot logged` or `goal tree: unchanged since the
+newest snapshot, not logged`. Then the second command's first line, `⚠ distance from origin/master NOT READ (… add
+--snapshot)`, is expected and its advice does not apply. Without that line nothing is known to have been logged, whatever
+the exit code or the words were: show the build's message as it is, and if the second command still prints a tree, say
+above it that it is an OLD one. If the second command is refused, show its refusal: there is no tree.
 
 The build reads the RELATIONS from `docs/goal-threads.md` and DERIVES every leaf's state from the log of origin's default
 branch, `gh pr list` and `.claude/inflight.jsonl`. It logs the snapshot to the main checkout's
@@ -31,10 +32,8 @@ branch, `gh pr list` and `.claude/inflight.jsonl`. It logs the snapshot to the m
 (NEEDS YOU on top, then the current tree, then the timeline).
 The NEEDS YOU block is printed first: decisions only the owner can make, open now. Lead the reply with it.
 
-1. **The tree is the script's output, not mine.** Copy its tree into a fenced block unchanged. ⛔ Judge the
-   build by the last command you ran for it, not by a refusal you followed. If that one ended with `CANNOT RUN`, say so
-   above the tree: nothing was logged. If it exits 1 and names a line of `docs/goal-threads.md`, that file is malformed:
-   fix the line and build again.
+1. **The tree is the script's output, not mine.** Copy its tree into a fenced block unchanged. If the
+   build names a malformed line of `docs/goal-threads.md`, fix that line and build again.
 2. **A thread the file does not declare is the one thing to add by hand.** Check this session's threads
    against `docs/goal-threads.md` (`gh pr list --state open`, PRs merged this session, background tasks,
    backlog rows filed) and add any missing one under its goal — the root is the owner's request, quoted with its
