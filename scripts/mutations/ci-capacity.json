@@ -954,8 +954,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if not has_trigger(command):\n        return []\n    segs, bad, skipped = _parse(command)",
-        "    _current(_Ctx(prs, runs, run, ci_yml), cwd)\n    segs, bad, skipped = _parse(command)"
+        "    if not has_trigger(command):\n        return []\n    parsed = _parse(command)",
+        "    _current(_Ctx(prs, runs, run, ci_yml), cwd)\n    parsed = _parse(command)"
       ]
     ],
     "expect": [
@@ -1111,8 +1111,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        elif ws[i].lit.startswith(\"--repo=\"):",
-        "        elif ws[i].lit.startswith(\"--\"):"
+        "ws[i].lit is not None and ws[i].lit.startswith(\"--repo=\")",
+        "ws[i].lit is not None and ws[i].lit.startswith(\"--\")"
       ]
     ],
     "expect": [
@@ -1427,12 +1427,12 @@
     ]
   },
   {
-    "name": "-X GET is accepted by proof (a)",
+    "name": "`gh api --input` is accepted by proof (a)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
         "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\"),",
-        "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\", \"-X\"),"
+        "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\", \"--input\"),"
       ]
     ],
     "expect": [
@@ -1600,7 +1600,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing\n        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):\n            return False\n    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n",
+        "    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing\n        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]) or _gh_reads(ws[i:]))):\n            return False\n        if _gh_reads(ws[i:]):\n            return True\n    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n",
         "    if _proof_a(ws[i:]) or _proof_d(ws[i:]):\n"
       ]
     ],
@@ -1942,8 +1942,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),\n               cwd if start is None else start, home)",
-        "    ctx = _Ctx(prs, runs, run, ci_yml, True,\n               cwd if start is None else start, home)"
+        "exact=not any(s.words and s.words[0].lit in _LOOPS for s in every)",
+        "exact=True"
       ]
     ],
     "expect": [
@@ -1994,8 +1994,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if any(has_trigger(b) for b in skipped) and (ahead or not all(",
-        "    if False and (ahead or not all("
+        "    if any(has_trigger(b) for b in skipped) and (\n",
+        "    if False and (\n"
       ]
     ],
     "expect": [
@@ -2098,8 +2098,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "               cwd if start is None else start, home)",
-        "               None, home)"
+        "True, cwd if start is None else start, home)",
+        "True, None, home)"
       ]
     ],
     "expect": [
@@ -3179,8 +3179,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            try:\n                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n",
-        "            try:\n                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"rerun\"]\n"
+        "                try:\n                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n",
+        "                try:\n                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"rerun\"]\n"
       ]
     ],
     "expect": [
@@ -3231,8 +3231,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                except CannotRun as exc:\n                    reason = \" \".join(str(exc).split())[:400]\n",
-        "                except CannotRun as exc:\n                    return \"\"\n"
+        "                    except CannotRun as exc:\n                        reason = \" \".join(str(exc).split())[:400]\n",
+        "                    except CannotRun as exc:\n                        return \"\"\n"
       ]
     ],
     "expect": [
@@ -3240,12 +3240,25 @@
     ]
   },
   {
+    "name": "T5: a home clone that cannot be read returns no output",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                except CannotRun as exc:\n                    reason = \" \".join(str(exc).split())[:400]\n",
+        "                except CannotRun as exc:\n                    return \"\"\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 15e: a home clone whose checkouts cannot be read is the NOT RUN deny saying so, and the override admits it; with a home that can be read the same start is not denied"
+    ]
+  },
+  {
     "name": "T5: the hook's broad except returns no output",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                    reason = _crash(exc)\n",
-        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                    return \"\"\n"
+        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                        reason = _crash(exc)\n",
+        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                        return \"\"\n"
       ]
     ],
     "expect": [
@@ -3296,8 +3309,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n    try:\n",
-        "    seen_override, override = (_override(command) if ok else bool(_OVERRIDE_AT.search(command))), False\n    try:\n"
+        "        override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n        try:\n",
+        "        seen_override, override = (_override(command) if ok else bool(_OVERRIDE_AT.search(command))), False\n        try:\n"
       ]
     ],
     "expect": [
@@ -3361,8 +3374,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n                if not counting:",
-        "                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"unread\"]\n                if not counting:"
+        "                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]\n                    if not counting:",
+        "                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts and s.kind != \"unread\"]\n                    if not counting:"
       ]
     ],
     "expect": [
@@ -3374,8 +3387,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if not has_trigger(command):\n            return \"\"                                             # P4",
-        "        if not re.search(r\"push|\\bgh\\b\", command):\n            return \"\"                                             # P4"
+        "            if not has_trigger(command):\n                return \"\"                                             # P4",
+        "            if not re.search(r\"push|\\bgh\\b\", command):\n                return \"\"                                             # P4"
       ]
     ],
     "expect": [
@@ -3492,8 +3505,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "\n               cwd if start is None else start, home",
-        "\n               cwd, home"
+        "ctx = _Ctx(prs, runs, run, ci_yml, True, cwd if start is None else start,",
+        "ctx = _Ctx(prs, runs, run, ci_yml, True, cwd,"
       ]
     ],
     "expect": [
@@ -5280,8 +5293,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "skipped) and (ahead or not all(",
-        "skipped) and (not all("
+        "            _assigns_ahead(segs, strict=True) or any(",
+        "            any("
       ]
     ],
     "expect": [
@@ -5468,8 +5481,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if i + 1 >= len(ws) or not ws[i + 1].safe:",
-        "            if i + 1 >= len(ws):"
+        "return i + 2 if i + 1 < len(ws) and ws[i + 1].safe else None",
+        "return i + 2 if i + 1 < len(ws) else None"
       ]
     ],
     "expect": [
@@ -5524,7 +5537,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):\n            return False\n",
+        "        if not s.writes and k < len(s.words) and not (_inert(s.words[k:]) or _gh_reads(s.words[k:])\n                                                      or _local_only(s.words[k:])):\n            return False\n",
         "        if False:\n            return False\n"
       ]
     ],
@@ -5589,8 +5602,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if w.lit is None or not w.safe:\n            return False                                          # backlog #1022: `{--method=POST,x}`",
-        "        if w.lit is None:\n            return False                                          # backlog #1022: `{--method=POST,x}`"
+        "if w.lit is None or not w.safe:                           # starts",
+        "if w.lit is None:                           # starts"
+      ],
+      [
+        "    methods, field, i = [], False, 0\n    if not all(w.safe for w in ws):",
+        "    methods, field, i = [], False, 0\n    if not all(w.lit is not None for w in ws):"
       ]
     ],
     "expect": [
@@ -6479,8 +6496,8 @@
         ""
       ],
       [
-        "            raise CannotRun(f\"{argv[0]} failed to start: {exc}\") from None\n",
-        "            raise CannotRun(f\"{argv[0]} failed to start: {exc}\") from None\n        if left <= 0:\n            raise CannotRun(f\"the {seconds:g}s deadline passed before {argv[:3]}\")\n"
+        "from None\n            _RING.held = False\n",
+        "from None\n            _RING.held = False\n            if left <= 0:\n                raise CannotRun(f\"the {seconds:g}s deadline passed before {argv[:3]}\")\n"
       ]
     ],
     "expect": [
@@ -6511,6 +6528,331 @@
     ],
     "expect": [
       "T2 row 4: the sleeping grandchild is dead afterwards"
+    ]
+  },
+  {
+    "name": "b948 -- any name set ahead is a variable of its own",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "re.compile(r\"(?:[A-Za-z]|[a-z]{2,3})[0-9]?\")",
+        "re.compile(r\"[A-Za-z_][A-Za-z0-9_]*\")"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable of the command's own: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a variable of its own passes ahead of an interpreter's body",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_assigns_ahead(segs, strict=True)",
+        "_assigns_ahead(segs)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable of the command's own: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- the wider rules hold beside an interpreter's body that spells a start",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(map(_new_948, every))",
+        "False"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a word beside an interpreter's body that spells a start: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a value set after a `cd` that may fail is known",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "s.words[0].lit == \"cd\" and s.sep == \";\"",
+        "s.words[0].lit == \"cd\""
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable whose value the command spells: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a name set twice is known by its first value",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if w.safe and once and _PLAIN_VALUE",
+        "if w.safe and _PLAIN_VALUE"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable whose value the command spells: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a value is put into a heredoc's delimiter",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if got and all(s.kind == \"unread\" for s in got) and not parsed[1]:",
+        "if got and all(s.kind == \"unread\" for s in got):"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a value is no heredoc delimiter: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- words of two commands are no start whatever else stands there",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "not (rule and _all_in_segments(rest, segs))",
+        "not _all_in_segments(rest, segs)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 two harmless commands that spell a start between them: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- sort takes any option",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(_SORT_OPT.fullmatch(x) for x in opts)",
+        "True"
+      ]
+    ],
+    "expect": [
+      "backlog #948 sort: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- sed runs any script",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "bool(_SED_PRINT.fullmatch(lits[1]))",
+        "True"
+      ]
+    ],
+    "expect": [
+      "backlog #948 sed: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a merge written to a scratch file is a read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return _proof_a(ws) and not any(w.lit == \"merge\" for w in ws)",
+        "return _proof_a(ws)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a read written to a scratch file: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- only the first method of an API call is read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(m == \"GET\" for m in methods)",
+        "all(m == \"GET\" for m in methods[:1])"
+      ]
+    ],
+    "expect": [
+      "backlog #948 an API call whose method is GET: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a test may hide its operator in an expansion",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " and not _test_operator_hidden(ws[1:])",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #948 a word that runs nothing: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- every leading assignment is looked at",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if looked == _KNOWN_NAMES:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #948 the last leading assignment looked at: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a long value is put in place wherever it is read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if len(value) * uses > _KNOWN_GROWTH:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a long value read many times: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a merge that names its repository last is a read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "i if key in _NO_REPO_AFTER else _gh_repo_flag(ws, i)",
+        "_gh_repo_flag(ws, i)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a repository named after the subcommand of a read: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 limit -- the hook has no time limit",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    done, out = _alarm_bounded(answered, seconds)\n",
+        "    done, out = True, answered()\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit"
+    ]
+  },
+  {
+    "name": "b948 limit -- a rung limit lets the command through",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return json.dumps(_answer_of(\"some\", \"CANNOT\"",
+        "    return \"\" and json.dumps(_answer_of(\"some\", \"CANNOT\""
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit"
+    ]
+  },
+  {
+    "name": "b948 limit -- the alarm is an Exception, which the hook's own net swallows",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "class _Unbounded(BaseException):",
+        "class _Unbounded(Exception):"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit"
+    ]
+  },
+  {
+    "name": "b948 limit -- a rung limit reads the override of the loose scan",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_answer_of(\"some\", \"CANNOT\", own, [], reason)",
+        "_answer_of(\"some\", \"CANNOT\", override, [], reason)"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a limit that rings before each start was read with its own override refuses the command"
+    ]
+  },
+  {
+    "name": "b948 limit -- a call may outlive the hook's limit",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "deadline_run(min(INVOCATION_DEADLINE_S, end - time.monotonic()), cwd=at)",
+        "deadline_run(INVOCATION_DEADLINE_S, cwd=at)"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a call gets what is left of the hook's limit, and never more than its own deadline"
+    ]
+  },
+  {
+    "name": "b948 limit -- only its own deadline ends a child",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except BaseException as exc:                              # its deadline",
+        "        except subprocess.TimeoutExpired as exc:                              # its deadline"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: a limit that rings while a child runs ends the work and the child"
+    ]
+  },
+  {
+    "name": "b948 limit -- a ring does not wait while a child is started",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not getattr(_RING, \"held\", False):\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: a limit that rings while a child is being started ends the work and the child"
+    ]
+  },
+  {
+    "name": "b948 -- `--repo=` is taken off a value that stands in a word of its own",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"--repo=\", \"\", after == i + 1)",
+        "\"--repo=\", \"\", 1)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a repository named after the subcommand of a read: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 limit -- one start's own override speaks for every start when the limit rings",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                        own = override  # every",
+        "                        own = any(s.override for s in counting)  # every"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a limit that rings after the starts were read admits only if each has its own override, with the NOT RUN line"
+    ]
+  },
+  {
+    "name": "b948 limit -- the advice of a refusal is printed on an admit too",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not own:\n        reason +=",
+        "    if True:\n        reason +="
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a refusal at the limit says to run the command again or split it and names no way round the gate; an admit gives no advice"
     ]
   }
 ]

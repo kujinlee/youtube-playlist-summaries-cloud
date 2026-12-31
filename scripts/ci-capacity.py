@@ -36,6 +36,19 @@ says), with no submodule recursion configured (r2 fold). A pre-push or reference
 pre-push hook landed a second branch), so it is the BOUND's "made by a git hook", not refused. Every other update counts and replaces nothing; `git` fed by xargs, parallel or
 `find -exec` is an unread start that counts.
 
+REFUSED WITHOUT NEED, stated (backlog #948): a read-only command passes only when every part of it is positively read
+as harmless, so these are refused at the limit though they start nothing:
+  - text that names a start, written to a scratch file whose name ends in `.md`, `.py`, `.sh` or `.json`, written
+    inside a loop, or given as a heredoc without a quoted delimiter that holds `$` or a backquote;
+  - a read beside a program this reader does not know (`npm`, `python3 x.py`, `git -C dir fetch`, `sed` that does more
+    than print lines), inside `( … )`, or after `GH_PAGER=…` or any other NAME=value on the same command;
+  - a read after an assignment to a name longer than a few letters (`run_id=7;`), or of two or more letters with a
+    capital among them (`PR=7;`), which is not told from a setting, or beside `$((…))` or `${x:0:7}`;
+  - a file named by a variable whose value is built from another one (`F=$S/n.txt`);
+  - `gh pr close|edit|comment`, `gh api "$path"`, `gh api --cache 1h`, `gh api -iX GET`, `gh workflow list`,
+    `gh auth status`, `gh release view`, `-Ro/r` written as one word, and `sort --reverse` (`sort -r` passes);
+  - a scratch file named by a variable that is not among the first 64 set, or whose long value is read very often.
+
 READING GITHUB. `gh` only, through an injected `Run`; the default kills its process group at the
 INVOCATION_DEADLINE_S deadline. The heavy count's completeness rests on five self-certifying `--status`
 queries (exactly `limit` rows is CANNOT RUN); `gh` unreachable, a non-zero exit, empty or malformed output, a
@@ -53,7 +66,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1126 cases
+    python3 scripts/ci-capacity.py --self-test  # 1170 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -66,7 +79,8 @@ CANNOT RUN into rc 0 with the NOT RUN line, never a write. A corrupt file is CAN
 THE HOOK (Task 5). `.claude/hooks/ci-capacity.sh` (PreToolUse, Bash, timeout 60) passes the call's JSON to `--hook`
 and holds no decision; `hook()` reads the override first, the starts by parser alone, then `reserve_command` with the
 command's OWN `cwd` (so `gh` and the checkout's home answer about one checkout), and `_answer_of` is the ONE mapping
-to deny / admit / nothing. `--hook` always exits 0 and never prints a traceback; a crash is a NOT RUN deny.
+to deny / admit / nothing. All of `hook()` has HOOK_LIMIT_S seconds, below that timeout: a command it cannot read in
+time is refused, not let through. `--hook` always exits 0 and never prints a traceback; a crash is a NOT RUN deny.
 STEP 1, MEASURED 2026-12-05 on Claude Code 2.1.336 (scratch settings: one PreToolUse, PostToolUse and
 PostToolUseFailure `Bash` hook each, logging stdin; the PreToolUse one answered `additionalContext`):
   P11 PASSED — the admit's `additionalContext` (sentinel PERIWINKLE-7731) reached the model, on both calls.
@@ -100,6 +114,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -185,6 +200,8 @@ RESERVATION_TTL_S = 600
 CLOCK_SKEW_S = 60
 LOCK_DEADLINE_S = 15
 INVOCATION_DEADLINE_S = 40      # below the hook's 60-second timeout (P14)
+HOOK_LIMIT_S = 50               # the whole of `hook`; the 10 s left are for the launcher, Python's start and the answer
+RING_AGAIN_S = 0.5              # an alarm that could not end the work rings again after this
 PR_LIMIT = 1000
 OVERRIDE = "ALLOW_CI_OVER_CAPACITY"
 IN_FLIGHT_STATUSES = ("queued", "in_progress", "waiting", "requested", "pending")
@@ -372,11 +389,52 @@ def hardened(argv: list) -> list:
     return [argv[0], *GIT_HARDENING, *argv[1:]] if argv[:1] == ["git"] else list(argv)
 
 
+# --- one time limit over a whole piece of work ---------------------------------------------------------------------
+
+class _Unbounded(BaseException):
+    """Rung by `_alarm_bounded`'s alarm. A BaseException, so a hook's own `except Exception` (a crash becomes the NOT
+    RUN deny) cannot turn an unbounded wait into a plausible answer."""
+
+
+_RING = threading.local()       # `held` is True while a child is started or ended: a ring then waits for the next one
+
+
+def _alarm_bounded(fn: Callable, secs: float) -> tuple:
+    """Run fn() under a SIGALRM bound: (True, its result), or (False, None) when `secs` ran out first.
+
+    The alarm rings again every RING_AGAIN_S until fn() has ended: a ring that comes while `_RING.held` is set, or
+    inside a finaliser (Python drops what one raises), is not the last. An alarm timer already set (a harness's own
+    bound) is put back with its remaining time, never cleared. Off the main thread no alarm can be set, so fn() runs
+    unbounded there."""
+    if threading.current_thread() is not threading.main_thread():
+        return True, fn()
+
+    def ring(signum, frame):
+        if not getattr(_RING, "held", False):
+            raise _Unbounded()
+    old = signal.signal(signal.SIGALRM, ring)
+    began, prev = time.monotonic(), signal.getitimer(signal.ITIMER_REAL)[0]
+    try:
+        try:
+            signal.setitimer(signal.ITIMER_REAL, secs, RING_AGAIN_S)
+            return True, fn()
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    except _Unbounded:                                            # also one that rang as fn() ended
+        return False, None
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+        if prev > 0:
+            signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
+
+
 def deadline_run(seconds: float = INVOCATION_DEADLINE_S, cwd: Optional[str] = None) -> Run:
     """The default `Run`: ONE monotonic deadline from now for every call it makes (P14). Each call is its own
     PROCESS GROUP, killed whole when the deadline passes (the pattern of `Budget` in check-stalled-work.py: a
     plain timeout kills the child and then waits on a pipe a grandchild still holds). A child that cannot start
-    or outlives the deadline is CannotRun. Safe to call from several threads at once (`run_all`).
+    or outlives the deadline is CannotRun; whatever else ends the wait (the alarm of `_alarm_bounded`) kills it too,
+    and a ring waits while the child is being started or ended. Safe to call from several threads at once (`run_all`).
     `cwd` (Task 5, carry-over R3-CL-L1 of Task 3): every child starts there, so `gh` answers about the repository of
     the same checkout `_home` reads; the hook passes the command's own working directory."""
     end = time.monotonic() + seconds
@@ -385,14 +443,19 @@ def deadline_run(seconds: float = INVOCATION_DEADLINE_S, cwd: Optional[str] = No
         left = end - time.monotonic()
         if left <= 0:
             raise CannotRun(f"the {seconds:g}s deadline passed before {argv[:3]}")
+        p, _RING.held = None, True
         try:
-            p = subprocess.Popen(hardened(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                 text=True, errors="surrogateescape", start_new_session=True, cwd=cwd, env=child_env())
-        except OSError as exc:
-            raise CannotRun(f"{argv[0]} failed to start: {exc}") from None
-        try:
+            try:
+                p = subprocess.Popen(hardened(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                     text=True, errors="surrogateescape", start_new_session=True, cwd=cwd, env=child_env())
+            except OSError as exc:
+                raise CannotRun(f"{argv[0]} failed to start: {exc}") from None
+            _RING.held = False
             out, err = p.communicate(timeout=left)
-        except subprocess.TimeoutExpired:
+        except BaseException as exc:                              # its deadline, or the limit of the whole hook
+            _RING.held = True
+            if p is None:
+                raise
             for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
                 try:
                     kill()
@@ -407,7 +470,11 @@ def deadline_run(seconds: float = INVOCATION_DEADLINE_S, cwd: Optional[str] = No
                     p.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     pass
+            if not isinstance(exc, subprocess.TimeoutExpired):
+                raise
             raise CannotRun(f"the {seconds:g}s deadline passed during {argv[:3]}") from None
+        finally:
+            _RING.held = False
         return p.returncode, out, err
     return run
 
@@ -1102,6 +1169,10 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #        data even when it holds `$` or a backtick (bash expands nothing there). An existing target must carry no
 #        execute bit (r2). BOUND: the hook judges ONE command; a file written by one command and run by a later one is
 #        not seen (on master either), and a file written with the Write tool is never seen.
+#        backlog #948: a variable of the command's own set ahead is no setting (`_LOCAL`), and one whose value the
+#        command spells is read as that value (`_known`); `gh api` with the method GET (`_api_reads`); an expansion as an
+#        operand of a read; more inert words (`_INERT_MORE`, `_filter_inert`); a read written to a scratch file. None
+#        of them holds beside an interpreter's body that spells a start (`_new_948`).
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
 #        A heredoc body under an UNQUOTED delimiter that holds `$` or a backtick adds one `unread` start whatever steps
 #        4 and 5 said, an interpreter's body included (`_open_body`, backlog #1028).
@@ -1250,8 +1321,9 @@ def _unescape_bt(body: str, in_dq: bool) -> str:
 
 
 class _Lexer:
-    def __init__(self, t: str, depth: int):
+    def __init__(self, t: str, depth: int, known: Optional[dict] = None):
         self.t, self.depth, self.i = t, depth, 0
+        self.known = known or {}               # backlog #948: {name: value} the command spells itself (`_known`)
         self.segs, self.bad, self.skipped = [], False, []
         self.pending = []                      # (segment, delimiter, dash, quoted) whose body follows the next newline
         self._new_seg()
@@ -1272,6 +1344,17 @@ class _Lexer:
         if not self.nonlit:
             self.head = "".join(self.chars)
         self.nonlit = self.inword = True
+
+    def _name(self, name: str):
+        """`$name` or `${name}`: its value when `_known` gives one, else an expansion. Never after a leading `~`
+        (`~$S` is no home directory). The word counts as quoted: `a $S>f` passes a value of `2` to `a`, it names no
+        descriptor."""
+        value = self.known.get(name)
+        if value is None or self.tilde:
+            self._expand()
+            return
+        self.chars.append(value)
+        self.inword = self.quoted = True
 
     def _flush(self):
         if not self.inword:
@@ -1334,7 +1417,7 @@ class _Lexer:
         if self.depth + 1 > PARSE_DEPTH:
             self.bad = True
             return
-        segs, bad, skipped = _parse(body, self.depth + 1)
+        segs, bad, skipped = _parse(body, self.depth + 1, self.known)
         self.bad |= bad
         self.skipped += skipped
         self.seg.subs.append(segs)
@@ -1362,11 +1445,12 @@ class _Lexer:
             if j < 0 or not _PARAM.fullmatch(t, i + 2, j):
                 self.bad = True
                 return len(t)
-            self._expand()
+            self._name(t[i + 2:j])
             return j + 1
         if nx and (nx.isalpha() or nx == "_"):
-            self._expand()
-            return re.compile(r"[A-Za-z0-9_]*").match(t, i + 2).end()
+            j = re.compile(r"[A-Za-z0-9_]*").match(t, i + 2).end()
+            self._name(t[i + 1:j])
+            return j
         if nx and (nx.isdigit() or nx in "@*#?$!-"):
             self._expand()
             return i + 2
@@ -1555,10 +1639,10 @@ class _Lexer:
         self.i = save
 
 
-def _parse(text: str, depth: int = 0) -> tuple:
+def _parse(text: str, depth: int = 0, known: Optional[dict] = None) -> tuple:
     """(segments, bad, skipped): the text's segments, whether it holds anything the reader does not model, and the
-    heredoc bodies fed to an interpreter (not read)."""
-    return _Lexer(text, depth).parse()
+    heredoc bodies fed to an interpreter (not read). `known`: the variables read as their values (`_known`)."""
+    return _Lexer(text, depth, known).parse()
 
 
 def _walk(segs: list):
@@ -1878,19 +1962,25 @@ _GH_VALUE_OPTS = ("-R", "--repo", "-H", "--head", "-B", "--base", "-t", "--title
 _API_VALUE_OPTS = ("-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "-p", "--preview", "--cache")
 
 
+def _gh_repo_flag(ws: list, i: int) -> Optional[int]:
+    """Past one `-R X`, `--repo X` or `--repo=X` at i; i itself when none stands there; None when its value is missing or
+    is no literal (backlog #1022: `-R {o/r,create}` may spell the command)."""
+    if ws[i].lit in ("-R", "--repo"):
+        return i + 2 if i + 1 < len(ws) and ws[i + 1].safe else None
+    if ws[i].lit is not None and ws[i].lit.startswith("--repo="):
+        return i + 1 if ws[i].safe else None
+    return i
+
+
 def _gh_skip(ws: list, i: int) -> int:
-    """Past `-R X`, `--repo X` and `--repo=X` at i."""
-    while i < len(ws) and ws[i].lit is not None:
-        if ws[i].lit in ("-R", "--repo"):
-            if i + 1 >= len(ws) or not ws[i + 1].safe:
-                return len(ws)                                    # backlog #1022: `-R {o/r,create}` may spell the
-            i += 2                                                # command; past the end is doubt or no proof
-        elif ws[i].lit.startswith("--repo="):
-            if not ws[i].safe:
-                return len(ws)
-            i += 1
-        else:
+    """Past every `-R X`, `--repo X` and `--repo=X` at i; past the end, which is doubt or no proof, when one is unread."""
+    while i < len(ws):
+        after = _gh_repo_flag(ws, i)
+        if after is None:
+            return len(ws)
+        if after == i:
             break
+        i = after
     return i
 
 
@@ -2094,10 +2184,45 @@ _READ_GH = {
     ("run", "cancel"): (),
 }
 _GH_PAIRED = ("pr", "run", "issue", "repo")
+_NO_REPO_AFTER = (("repo", "view"), ("pr", "merge"), ("run", "cancel"))   # it has no such flag, or is no read
+_API_FIELDS = ("-f", "-F", "--field", "--raw-field")
+
+
+def _api_reads(ws: list) -> bool:
+    """backlog #948: `gh api …` that can only read: every method given is `GET`, and a field stands only beside one (it
+    makes a POST otherwise). Each option is matched EXACTLY with its value: a cluster (`-iX POST`), `--input` and every
+    option not listed are no proof, and neither is a word that is not a literal."""
+    methods, field, i = [], False, 0
+    if not all(w.safe for w in ws):
+        return False
+    while i < len(ws) and ws[i].lit != "--":
+        w = ws[i].lit
+        i += 1
+        if not w.startswith("-") or w == "-":
+            continue
+        long = w.startswith("--")
+        name, value = (w.split("=", 1)[0], w.split("=", 1)[1] if "=" in w else None) if long else (w[:2], w[2:] or None)
+        if name not in _READ_GH[("api",)] + _API_FIELDS + ("-X", "--method"):
+            return False
+        if name in _READ_GH[("api",)] and name not in _API_VALUE_OPTS:
+            if value is not None:
+                return False                                      # `-iX`: a cluster
+            continue
+        if value is None:
+            if i >= len(ws):
+                return False
+            value = ws[i].lit
+            i += 1
+        field = field or name in _API_FIELDS
+        if name in ("-X", "--method"):
+            methods.append(value)
+    return all(m == "GET" for m in methods) and (bool(methods) or not field)
 
 
 def _proof_a(ws: list) -> bool:
-    """A read-only `gh` (or one of the two listed writers): every option in its pair's closed set."""
+    """A read-only `gh` (or one of the two listed writers): every option in its pair's closed set. A read may name its
+    repository after the subcommand too, with a literal that is not empty and starts with no `-`: `--repo=` is taken off
+    only where flag and value are one word, so in `-R --repo=x` it is part of the value, which then starts with `-`."""
     if not ws or ws[0].lit != "gh":
         return False
     i = _gh_skip(ws, 1)
@@ -2105,7 +2230,7 @@ def _proof_a(ws: list) -> bool:
         return False
     cmd = ws[i].lit
     if cmd == "api":
-        key, i = ("api",), i + 1
+        return _api_reads(ws[i + 1:])
     elif cmd in _GH_PAIRED:
         i = _gh_skip(ws, i + 1)
         if i >= len(ws) or ws[i].lit is None:
@@ -2116,8 +2241,17 @@ def _proof_a(ws: list) -> bool:
     allowed = _READ_GH.get(key)
     if allowed is None:
         return False
-    for w in ws[i:]:
-        if w.lit is None or not w.safe:
+    while i < len(ws):
+        w, after = ws[i], i if key in _NO_REPO_AFTER else _gh_repo_flag(ws, i)
+        if after is None or after > i and ws[after - 1].lit.replace("--repo=", "", after == i + 1)[:1] in ("", "-"):
+            return False
+        if after > i:
+            i = after
+            continue
+        i += 1
+        if w.lit is None and key != ("pr", "merge") and not w.head.startswith("-"):
+            continue                                              # backlog #948: `gh pr view "$x"`: no option of a read
+        if w.lit is None or not w.safe:                           # starts a run, whatever the value spells
             return False                                          # backlog #1022: `{--method=POST,x}`
         if w.lit == "--":
             break
@@ -2163,6 +2297,10 @@ def _proof_d(ws: list) -> bool:
 
 _INERT = ("cd", "pwd", "sleep", "date", "true", "echo", "cat", "head", "tail", "wc", "cut", "grep", "egrep", "fgrep",
           "jq", "ls", "done", "fi", "}")
+# backlog #948: inert too, but no word that may stand before a push keeping its own-run exception (`_SAFE_BEFORE`)
+_INERT_MORE = ("break", "continue", "exit", ":", "seq", "tr", "mkdir")
+_SORT_OPT = re.compile(r"-[bcdfghimnruzCMRV]*([kt].*)?", re.S)    # no `-o` (a file), `-T`, `-S`, and no long option
+_SED_PRINT = re.compile(r"([0-9]+|\$)(,([0-9]+|\$))?p")           # `sed -n 1,40p`: `e` runs a program, `w` writes
 _TEST_FLAGS = ("-z", "-n", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-f", "-d", "-e", "-s")
 # backlog #845: an awk program runs a command only through system(), a `|` pipe (`print | "sh"`, `"cmd" | getline`)
 # or a gawk `@` call or directive, and writes a file only through `>`; a program holding none of them, given by no
@@ -2201,18 +2339,40 @@ def _name_safe(name: str, ahead: bool) -> bool:
     return name not in _EVALUATED and (not ahead or name == name.lower())
 
 
+def _filter_inert(name: str, ws: list) -> bool:
+    """backlog #948: `sort`, `uniq` or `sed` with arguments that write no file and run no program. Every word is a
+    literal: `$X` may spell `-o x.sh`."""
+    if not all(w.safe for w in ws):
+        return False
+    lits = [w.lit for w in ws]
+    opts = [x for x in lits if x.startswith("-") and x != "-"]
+    if name == "sort":
+        return all(_SORT_OPT.fullmatch(x) for x in opts)
+    if name == "uniq":                                            # a second operand is the file it WRITES
+        return all(re.fullmatch(r"-[cdiu]+", x) for x in opts) and len(lits) - len(opts) <= 1
+    return opts == ["-n"] and lits[0] == "-n" and len(lits) > 1 and bool(_SED_PRINT.fullmatch(lits[1]))
+
+
+def _test_operator_hidden(ws: list) -> bool:
+    """backlog #948: a `[` or `test` in which an expansion may spell the operator of the word after it: `x=-v; [ $x
+    'a[$(…)]' ]` runs the `$(…)` from bash 4.2 on."""
+    return any(a.lit is None and b.lit not in _TEST_FLAGS + ("=", "==", "!=", "]") for a, b in zip(ws, ws[1:]))
+
+
 def _inert(ws: list) -> bool:
     """An INERT shape, from its command word: it executes nothing it is given and writes no file of its own."""
     w = ws[0].lit
-    if w in _INERT:
+    if w in _INERT or w in _INERT_MORE:
         return True
+    if w in ("sort", "uniq", "sed"):
+        return _filter_inert(w, ws[1:])
     if w == "for":
         return len(ws) > 1 and ws[1].lit is not None and _name_safe(ws[1].lit, True)      # it ASSIGNS its name
     flags = [x.lit for x in ws[1:] if x.lit is not None and x.lit.startswith("-")]
     if w == "printf":
         return not flags and all(x.safe for x in ws[1:])          # backlog #1022: `{-v,PATH}` is `-v PATH`
     if w in ("[", "test"):
-        return all(f in _TEST_FLAGS for f in flags)
+        return all(f in _TEST_FLAGS for f in flags) and not _test_operator_hidden(ws[1:])
     if w == "awk":
         return _awk_inert(ws[1:])
     return False
@@ -2394,7 +2554,7 @@ def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
     """backlog #1022 r1: every segment's write target is a `_scratch_file`, read under EVERY directory the command may
     stand in (`cwd`, and each `cd` any segment makes from ANY directory reachable before it, `_next_cwd` — SEC-1: a
     `cd` after `;` may fail and leave bash where it was; past `_DIRS_CAP` directories it counts); every segment that writes nothing is
-    empty or `_inert` after its `_SHELL_WORDS` (no `ln`, `mv`, `cp`, `tee`, `chmod`, git, wrapper or assignment can
+    empty, `_inert`, a `_gh_reads` or a `_local_only` after its `_SHELL_WORDS` (no `ln`, `mv`, `cp`, `tee`, `chmod`, git, wrapper or assignment can
     reshape what the write reaches); and no loop leads any segment (a loop runs the segments before the write again
     AFTER it). The writer itself is `_rule_holds`'s to read (inert or `_git_data`)."""
     dirs = {cwd}
@@ -2412,9 +2572,15 @@ def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
             if s.words[k].lit in _LOOPS:
                 return False
             k += 1
-        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):
+        if not s.writes and k < len(s.words) and not (_inert(s.words[k:]) or _gh_reads(s.words[k:])
+                                                      or _local_only(s.words[k:])):
             return False
     return True
+
+
+def _gh_reads(ws: list) -> bool:
+    """backlog #948: a proven `gh` that changes nothing a later program reads: `gh pr merge` moves the branch."""
+    return _proof_a(ws) and not any(w.lit == "merge" for w in ws)
 
 
 def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
@@ -2441,8 +2607,10 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     if i >= len(ws) or ws[i].lit is None:
         return False                                              # the command word is an expansion
     if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing
-        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):
+        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]) or _gh_reads(ws[i:]))):
             return False
+        if _gh_reads(ws[i:]):
+            return True
     elif _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
     if _git_data(ws[i:]):
@@ -2498,19 +2666,96 @@ def _git_read(ws: list) -> bool:
     return True
 
 
-def _assigns_ahead(segs: list) -> bool:
+# backlog #948: a variable of the command's own: one letter, or two or three small ones, and at most one digit. No program
+# and no shell reads a setting under such a name (zsh's `path` has four letters), so setting it changes nothing that runs
+# later. A longer name (PATH, TZ, GH_PAGER, `path`) is not told apart from a setting.
+_LOCAL = re.compile(r"(?:[A-Za-z]|[a-z]{2,3})[0-9]?")
+
+
+def _local_only(ws: list) -> bool:
+    """NAME=value words alone, each name a `_LOCAL` one."""
+    return bool(ws) and all(_assign(w) and _LOCAL.fullmatch(w.head.split("=", 1)[0]) for w in ws)
+
+
+_PLAIN_VALUE = re.compile(r"[A-Za-z0-9._/@%+:,-]+")
+_KNOWN_NAMES = 64             # `_known` looks at no more leading assignments: each costs it two passes over the text
+_KNOWN_GROWTH = 1_000_000     # and takes no value that, put in place of every `$`, would add more characters than this
+
+
+def _known(segs: list, command: str) -> dict:
+    """backlog #948: {name: value} for the variables whose value the command itself spells, so `S=/tmp/x; cat > $S/n.txt`
+    names a file. Only a plain literal, in an assignment that surely ran before the rest: the assignments that lead the
+    command, each ended by `;`, a newline or `&&`; a `cd` may stand between them, but one ended by `&&` may fail, so
+    nothing after it is known. And only a name every other place in the command merely READS, as `$NAME` or `${NAME}`:
+    a second assignment, a `for NAME`, a `${NAME:=x}` or the bare letters anywhere else leave it unknown. A name past
+    the first `_KNOWN_NAMES`, each counted whether it became known or not, is unknown, and so is a value that breaks
+    `_KNOWN_GROWTH`: both keep a long command short to read. What unknown does depends on its place: a write to a file
+    named by an unknown variable counts, and an unknown variable as an operand of a read does not."""
+    known, looked, uses = {}, 0, command.count("$")
+    text = re.sub(r"[\\'\"]", "", command.replace(_CONT, ""))
+    for s in segs:
+        if s.sep not in (";", "&&") or s.paren or s.subs or s.redirs or not s.words:
+            break
+        if s.words[0].lit == "cd" and s.sep == ";":
+            continue
+        if not _local_only(s.words):
+            break
+        for w in s.words:
+            if looked == _KNOWN_NAMES:
+                return known
+            looked += 1
+            name, value = w.head.split("=", 1)
+            if len(value) * uses > _KNOWN_GROWTH:
+                continue
+            others = re.sub(r"\$(?:%s(?![A-Za-z0-9_])|\{%s\})" % (name, name), "", text)
+            once = len(re.findall(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % name, others)) == 1
+            if w.safe and once and _PLAIN_VALUE.fullmatch(value):
+                known[name] = value
+    return known
+
+
+def _assigns_ahead(segs: list, strict: bool = False) -> bool:
     """backlog #845 r1 fold (R1-CL-L1): a segment of NAME=value words alone that some later segment of its own list
     follows (`PATH=/tmp/evil; grep -c '…' f`, `BASH_ENV=…;`, `GH_PAGER=sh;`): an assignment to a name the shell
     already exports reaches every later program, so no proof after it holds. Last in its list (`PR=$(gh pr view 7)`,
-    one inside a substitution) it reaches nothing the command runs."""
+    one inside a substitution) it reaches nothing the command runs. A `_LOCAL` name reaches nothing either (backlog
+    #948), unless `strict`."""
     for lst in [segs] + [sub for s in _walk(segs) for sub in s.subs]:
         for s in lst[:-1]:
             k = 0
             while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:
                 k += 1
-            if k < len(s.words) and all(_assign(w) for w in s.words[k:]):
+            if k < len(s.words) and all(_assign(w) for w in s.words[k:]) and (strict or not _local_only(s.words[k:])):
                 return True
     return False
+
+
+_BETWEEN_CHARS = " \t\n;&|"
+_BETWEEN = re.compile("[" + _BETWEEN_CHARS + "]*")
+
+
+def _all_in_segments(text: str, segs: list) -> bool:
+    """backlog #948: whether the segments hold all of the text but blanks and separators. Then a trigger no segment
+    holds is made of words of two of them (`git fetch; grep push f`), and the whole-command rule has read each. The
+    segments stand in the text's own order, so one pass reads it."""
+    at = _BETWEEN.match(text).end()
+    for s in segs:
+        own = s.text.strip(_BETWEEN_CHARS)
+        if not text.startswith(own, at):
+            return False
+        at = _BETWEEN.match(text, at + len(own)).end()
+    return at == len(text)
+
+
+def _new_948(s: _Seg) -> bool:
+    """Whether a segment is let through only by backlog #948's wider rules. Beside an interpreter's body that spells a
+    start they do not hold: that body may make the start, and nobody read it."""
+    ws = s.words[_skip(s.words):]
+    if not ws:
+        return False
+    if ws[0].lit == "gh":
+        return any(w.lit is None or w.lit.startswith(("-X", "--method")) for w in ws)
+    return ws[0].lit in _INERT_MORE + ("sort", "uniq", "sed")
 
 
 def _proven(s: _Seg) -> bool:
@@ -2618,15 +2863,29 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     anything is parsed or run; text that spells one counts unless it is proven to start nothing. The start of a heredoc
     body bash expands (`_open_body`) comes FIRST: it holds no reservation, so it never refuses the starts beside it.
     `resolve=False` (Task 5, the hook's `starts` step) reads the starts by KIND only: no `git` and no `gh` call.
-    `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd)."""
+    `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd).
+    A command answered only `unread` is read once more with its `_known` variables as their values (backlog #948), and
+    that reading counts only when it finds nothing at all. Never one the parser could not read: in `cat <<$S` bash
+    takes `$S` itself as the delimiter, not its value."""
     if not has_trigger(command):
         return []
-    segs, bad, skipped = _parse(command)
+    parsed = _parse(command)
+    ctx = _Ctx(prs, runs, run, ci_yml, True, cwd if start is None else start, home)
+    got = _classified(command, parsed, cwd, ctx, resolve)
+    if got and all(s.kind == "unread" for s in got) and not parsed[1]:
+        known = _known(parsed[0], command)
+        if known and not _classified(command, _parse(command, 0, known), cwd, ctx, False):
+            return []
+    return got
+
+
+def _classified(command: str, parsed: tuple, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list:
+    """`classify`'s answer for one parse of the command."""
+    segs, bad, skipped = parsed
     if bad:
         return [_unread()]
     every = list(_walk(segs))
-    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
-               cwd if start is None else start, home)
+    ctx = ctx._replace(exact=not any(s.words and s.words[0].lit in _LOOPS for s in every))
     ahead = _assigns_ahead(segs)                                  # backlog #845 r1 fold (R1-CL-L1)
     writes_ok = _writes_reach_nothing(every, cwd)                 # backlog #1022: a data write nothing later runs
     rule = not ahead and all(_rule_holds(s, writes_ok) for s in every)
@@ -2635,9 +2894,10 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
         rest = command
         for body in skipped:
             rest = rest.replace(body, "", 1)
-        if has_trigger(rest):
+        if has_trigger(rest) and not (rule and _all_in_segments(rest, segs)):
             return [_unread()]                                    # a trigger no segment holds (a comment)
-    if any(has_trigger(b) for b in skipped) and (ahead or not all(
+    if any(has_trigger(b) for b in skipped) and (
+            _assigns_ahead(segs, strict=True) or any(map(_new_948, every)) or not all(
             _rule_holds(s, writes_ok) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
         out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
     return _open_body(segs) + out
@@ -3462,52 +3722,84 @@ class Home:
         return None if key is None or self.repo is None else key == self.repo
 
 
-def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
-         limit: Optional[int] = None, ci_yml: Optional[Path] = None, home: Optional[str] = None) -> str:
-    """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every path ends in
-    `_answer_of`: the override is read FIRST, so no failure after it can lose it. `home`: this gate's clone (default
-    CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds."""
-    ok, command, cwd, tool_use_id, tool_name = _hook_input(text)
-    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only
-    try:
-        if isinstance(tool_name, str) and tool_name != "Bash":
-            return ""
-        if not has_trigger(command):
-            return ""                                             # P4: nothing parsed, nothing run, nothing printed
-        starts, reason, place = "some", "", None
-        if not ok:
-            starts = "unknown"
-        else:
-            try:
-                place = Home.of(home)
-            except CannotRun as exc:
-                reason = " ".join(str(exc).split())[:400]
-            try:
-                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]
-                if not counting:
-                    starts = "none"                               # nothing counts
-                else:
-                    override = all(s.override for s in counting)  # r2 fold (R2-CX-B4): each start's own prefix
-            except Exception as exc:                             # noqa: BLE001 - a parser crash is UNKNOWN (row 27)
-                starts, reason = "unknown", _crash(exc)
-        outcome, lines = "CANNOT", []
-        if starts == "some" and place is not None:
-            if cwd is None:
-                reason = "the hook input names no working directory"
+def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = None, limit: Optional[int] = None,
+         ci_yml: Optional[Path] = None, home: Optional[str] = None, seconds: float = HOOK_LIMIT_S) -> str:
+    """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every answer is
+    `_answer_of`'s: the override is read FIRST, so no failure after it can lose it but the limit's end (BOUND). `home`: this
+    gate's clone (default CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds.
+
+    The whole of it has `seconds` (on the main thread, `_alarm_bounded`): the harness lets a command through when its hook outlives the timeout, so what runs
+    out of time is refused here first, whichever step was slow. What a ring
+    leaves behind: the lock is let go (`_locked`), a child is ended (`deadline_run`), and the reservation file is the old
+    one or the new one, since `_save` renames; a `.tmp-<pid>` file may stay beside it, which nothing reads. A ring after
+    the save leaves the reservation of a command that may have been refused: it ends at RESERVATION_TTL_S, and its pending
+    cancel, which no Post event will ask for, at PENDING_TTL_S. `_home_git` ends its own child, but for a ring in the
+    moment that child starts: one short local git call, which ends by itself.
+
+    BOUND. When the limit rings, the override counts only if every counting start had been read with its own by then;
+    a ring before that refuses even a command whose every start has one. Where the starts cannot be listed, the
+    loose scan decides for the whole command: an override beside ANY trigger, or before ANY command where the text itself
+    cannot be parsed."""
+    override, own, end = False, False, time.monotonic() + seconds
+
+    def limited_run(at):
+        """A call gets no more than what is left of the limit: a ring reaches the main thread only, and the GitHub reads
+        made side by side would hold the answer until their own deadline."""
+        return run_of(at) if run_of else deadline_run(min(INVOCATION_DEADLINE_S, end - time.monotonic()), cwd=at)
+
+    def answered() -> str:
+        nonlocal override, own
+        ok, command, cwd, tool_use_id, tool_name = _hook_input(text)
+        override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only
+        try:
+            if isinstance(tool_name, str) and tool_name != "Bash":
+                return ""
+            if not has_trigger(command):
+                return ""                                             # P4: nothing parsed, nothing run, nothing printed
+            starts, reason, place = "some", "", None
+            if not ok:
+                starts = "unknown"
             else:
-                at = cwd if place.holds(cwd) else place.top       # a start in home from outside runs in home
                 try:
-                    outcome, _, lines = reserve_command(       # each start carries its own override (R2-CX-B4)
-                        command, cwd, run_of(at), time.time() if now is None else now, False,
-                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)
+                    place = Home.of(home)
                 except CannotRun as exc:
                     reason = " ".join(str(exc).split())[:400]
-                except Exception as exc:                         # noqa: BLE001 - a crash is CANNOT RUN (row 15)
-                    reason = _crash(exc)
-        answer = _answer_of(starts, outcome, override, lines, reason)
-    except Exception as exc:                                     # noqa: BLE001 - the last net: still one mapping
-        answer = _answer_of("unknown", "CANNOT", override, [], _crash(exc))
-    return "" if answer is None else json.dumps(answer, ensure_ascii=False)
+                try:
+                    counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]
+                    if not counting:
+                        starts = "none"                               # nothing counts
+                    else:
+                        override = all(s.override for s in counting)  # r2 fold (R2-CX-B4): each start's own prefix
+                        own = override  # every counting start has its own: from here every completion admits
+                except Exception as exc:                             # noqa: BLE001 - a parser crash is UNKNOWN (row 27)
+                    starts, reason = "unknown", _crash(exc)
+            outcome, lines = "CANNOT", []
+            if starts == "some" and place is not None:
+                if cwd is None:
+                    reason = "the hook input names no working directory"
+                else:
+                    at = cwd if place.holds(cwd) else place.top       # a start in home from outside runs in home
+                    try:
+                        outcome, _, lines = reserve_command(       # each start carries its own override (R2-CX-B4)
+                            command, cwd, limited_run(at), time.time() if now is None else now, False,
+                            os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)
+                    except CannotRun as exc:
+                        reason = " ".join(str(exc).split())[:400]
+                    except Exception as exc:                         # noqa: BLE001 - a crash is CANNOT RUN (row 15)
+                        reason = _crash(exc)
+            answer = _answer_of(starts, outcome, override, lines, reason)
+        except Exception as exc:                                     # noqa: BLE001 - the last net: still one mapping
+            answer = _answer_of("unknown", "CANNOT", override, [], _crash(exc))
+        return "" if answer is None else json.dumps(answer, ensure_ascii=False)
+    done, out = _alarm_bounded(answered, seconds)
+    if done:
+        return out
+    # "some": what the limit cut short is not always the reading of the command
+    reason = f"no answer within the hook's time limit of {seconds:g} seconds"
+    if not own:
+        reason += ("; run the command again or split it: an override counts here only once every start was read with its own, "
+                   "and a refusal that meets a reservation left by this one names it")
+    return json.dumps(_answer_of("some", "CANNOT", own, [], reason), ensure_ascii=False)
 
 
 def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
@@ -3515,6 +3807,7 @@ def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), n
     """`--fail-hook` (P15, measured in Step 1): the PostToolUseFailure JSON in. A failed command that held exactly ONE
     counting start (in home, placed per start as `hook` places it: CL-L2) releases every reservation carrying its
     `tool_use_id`; a compound command's reservations stay to RESERVATION_TTL_S (its first part may have started).
+    No time limit of its own: it decides nothing, and one cut off at its timeout leaves a reservation to its expiry.
     Prints nothing on stdout; a failure is one stderr line."""
     try:
         ok, command, cwd, tool_use_id, _ = _hook_input(text)
@@ -3778,7 +4071,8 @@ def post_hook(text: str, run_of: Callable = lambda cwd: deadline_run(seconds=POS
     """`--post-hook` (Task 11): the PostToolUse or PostToolUseFailure JSON in; the hook's JSON answer out ("" when
     there is nothing to say). Never raises; a failure is a NOT RUN line. Registered on EVERY Bash call (r1 fold
     R1-H1), so a call with no record of its own returns at `_needs_post` after Home.of's git calls and one small read;
-    the wrapper starts it only when the launcher's common directory holds a pending file (Phase 6)."""
+    the wrapper starts it only when the launcher's common directory holds a pending file (Phase 6). It decides nothing
+    either, and its parts are bounded (POST_DEADLINE_S): cut off, it leaves the replaced run in flight."""
     try:
         d = json.loads(text)
     except (ValueError, TypeError):
@@ -4048,39 +4342,6 @@ def overlap_report(path: str) -> list:
 # crashed, was cut, or whose summary disagrees with its cases is CANNOT RUN: exit 2, unless a case was red (then 1).
 # `--part all` runs every case in order in one process, for a human.
 MUTATION_EARLY_STOP = True
-class _Unbounded(BaseException):
-    """Rung by `_alarm_bounded`'s alarm. A BaseException, so a hook's own `except Exception` (a crash becomes the NOT
-    RUN deny) cannot turn an unbounded wait into a plausible answer."""
-
-
-def _alarm_bounded(fn: Callable, secs: float) -> tuple:
-    """Run fn() under a SIGALRM bound: (True, its result), or (False, None) when `secs` ran out first.
-
-    Sweep-red issues #713 and #721 (backlog #811): a case that holds the lock on a second descriptor in THIS process
-    and then asks for it in-process never returns under the mutant 'T4: LOCK_NB is dropped' (a blocking flock), and
-    the part runs past the shard's bound: CANNOT RUN, not a catch. Every such case goes through this one bound.
-    An alarm timer already set (a harness's own bound) is put back with its remaining time, never cleared. Off the
-    main thread no alarm can be set, so fn() runs unbounded there."""
-    import threading
-    if threading.current_thread() is not threading.main_thread():
-        return True, fn()
-
-    def ring(signum, frame):
-        raise _Unbounded()
-    old = signal.signal(signal.SIGALRM, ring)
-    began = time.monotonic()
-    prev, _ = signal.setitimer(signal.ITIMER_REAL, secs)
-    try:
-        return True, fn()
-    except _Unbounded:
-        return False, None
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
-        if prev > 0:
-            signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
-
-
 SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b", "t6", "t11")
 SELF_TEST_PART_TIMEOUT_S = 900
 SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
@@ -4672,6 +4933,30 @@ def _task2_cases(case) -> None:
         case("T2 row 4: a missing executable through the real runner is CannotRun",
              raised_cannot(attempt(lambda: deadline_run(5)([str(Path(d) / "no-such-gh")]))), True)
 
+    # backlog #948: the limit over the whole hook rings while a call runs, or while its child is being started
+    def rung(limit, starting):
+        """(did the work end by itself, how its child ended) for a 30-second child under `limit` seconds."""
+        real, made = subprocess.Popen, []
+
+        class Slow(real):
+            def __init__(self, *args, **kw):
+                super().__init__(*args, **kw)
+                made.append(self)
+                time.sleep(starting)
+        subprocess.Popen = Slow
+        try:
+            done, _ = _alarm_bounded(lambda: attempt(lambda: deadline_run(4)(["sleep", "30"])), limit)
+            return done, [p.returncode for p in made]
+        finally:
+            subprocess.Popen = real
+            for p in made:
+                p.kill()
+                p.wait()
+    case("T2 row 4: a limit that rings while a child runs ends the work and the child",
+         rung(0.5, 0), (False, [-signal.SIGKILL]))
+    case("T2 row 4: a limit that rings while a child is being started ends the work and the child",
+         rung(0.3, 0.7), (False, [-signal.SIGKILL]))
+
     # row 5: the recent answer adds and never certifies
     seven = row(7, status="in_progress", created="2026-12-01T00:00:00Z")
     full = [row(100 + i, status="completed", conclusion="success") for i in range(99)] + [seven]
@@ -5213,7 +5498,7 @@ def _task3_cases(case, part: str = "all") -> None:
         for i, c in enumerate(row37):
             case(f"row 37 ({_ORD[i]} command): output something executes counts", all_counts(cl(c)), True)
 
-        row38 = ["gh x-alias 7", "gh pr view 7 --frob", "gh pr view 7 --web", "gh api -X GET repos/o/r/pulls",
+        row38 = ["gh x-alias 7", "gh pr view 7 --frob", "gh pr view 7 --web", "gh api -X GET repos/o/r/pulls --input f",
                  "gh api repos/o/r/pulls --cache 1h", "GH_PAGER=sh gh pr view 7", "G=gh; $G pr create",
                  "python3 scripts/batch-ci.py plan --" + "pu" "sh && gh pr list",
                  "python3 scripts/batch-ci.py plan --pu && gh pr list"]
@@ -5318,7 +5603,7 @@ def _task3_cases(case, part: str = "all") -> None:
                   "git fetch origin +refs/heads/x:refs/heads/master; gh pr view 7", "GIT_PAGER=sh git log; gh pr view 7",
                   "git log --ext-diff -p; gh pr view 7", "git config core.pager sh; gh pr view 7",
                   "git status -uall --ignored; sh x; gh pr view 7", "git log & sh x; gh pr view 7",
-                  "PATH=/tmp/evil && echo 'gh pr view'", "X=1; gh pr view 7", "BASH_ENV=/tmp/e; gh pr view 7",
+                  "PATH=/tmp/evil && echo 'gh pr view'", "XY=1; gh pr view 7", "BASH_ENV=/tmp/e; gh pr view 7",
                   "PATH=/tmp/evil; python3 - <<'EOF'\n" + gh_create + "\nEOF",
                   "echo $(PATH=/tmp/evil; " + gc + " f)", "if true; then PATH=/tmp/evil; fi; gh pr view 7",
                   "git log $X; gh pr view 7", "gh pr checks 7 | awk '{print > \"x.sh\"}'"]
@@ -5855,6 +6140,111 @@ def _task3_cases(case, part: str = "all") -> None:
                "typeset @=$_", "readonly @=$_", "let @=$_", "select @ in $_; do break; done", "getopts x: @ -x $_",
                "@=$_ echo", "@=; echo ${@:=$_}")]
              + [verdict(said + n + "+=$_") for n in ("LINENO", "BASHPID")], [True] * 86)
+
+        # backlog #948: read-only commands refused for what stood beside them. One pair of lists a rule: what now starts
+        # nothing, and the neighbours that still count. The text is read, never run.
+        body = " <<'EOF'\n" + push + " origin x; gh pr create\nEOF"
+        d948 = "/tmp/ci948"
+        b948 = {
+            "a variable of the command's own": (
+                ["pr=7; gh pr view 7", "S=/tmp/a; git fetch -q origin && grep -n '" + push + "' f",
+                 'while true; do s=$(gh pr checks 7 2>&1); echo "$s" | grep -q pending || break; sleep 30; done; echo "$s"',
+                 "sha=$(git rev-parse HEAD); W2=/tmp/b; gh run list --commit abc"],
+                ["PATH=/tmp/evil; gh pr view 7", "GH_PAGER=sh; gh pr view 7", "TZ=x; gh pr view 7", "path=/tmp/evil; gh pr view 7",
+                 "X=1 gh pr view 7", "s=$(gh pr create --fill); echo $s", "S=1; bash x; gh pr view 7",
+                 "S=1; python3 - <<'EOF'\n" + push + "\nEOF", "s=$(gh pr view 7 -q .body); $s", "S='gh pr create'; echo 1"]),
+            "a variable whose value the command spells": (
+                ["S=" + d948 + "; cat > $S/n.txt" + body, "S=" + d948 + '\ncat > "${S}/n.txt"' + body + '\nwc -l "$S/n.txt"',
+                 "S=" + d948 + " && mkdir -p $S && cat > $S/n.txt" + body, "cd /tmp/x; S=" + d948 + "; cat > $S/n.txt" + body],
+                ["S=/r/docs; cat > $S/n.txt" + body, "S=" + d948 + "; S=/r; cat > $S/n.txt" + body,
+                 "S=" + d948 + "; echo 1; S=/r; cat > $S/n.txt" + body, "S=" + d948 + "; { S=/r; }; cat > $S/n.txt" + body,
+                 "cd /x && S=" + d948 + "; cat > $S/n.txt" + body, "S=" + d948 + " & cat > $S/n.txt" + body,
+                 "S=" + d948 + " | cat > $S/n.txt" + body, "false || S=" + d948 + "; cat > $S/n.txt" + body,
+                 "cat > $S/n.txt" + body + "\nS=" + d948, "S='/tmp/a b'; cat > $S/n.txt" + body,
+                 "S=/n; cat > ~$S/n.txt" + body, "X=create; gh pr $X", "X=gh; $X pr create"]),
+            "a value is no heredoc delimiter": (
+                ["S=E; cat <<'E'\n" + push + " $S\nE"],
+                ["S=E\ncat <<$S\n$S\ngh pr create --fill\nE", "S=E\ncat <<\"${S}\"\n${S}\ngh pr create --fill\nE"]),
+            "a value before `>` is an argument, no descriptor": (
+                ["S=2; echo '" + push + "' | uniq $S>" + d948 + "/x.txt"],
+                ["S=2; echo '" + push + "' | uniq a $S>" + d948 + "/x.txt"]),
+            "a word that runs nothing": (
+                ["for i in $(seq 1 20); do gh pr checks 7 && break; sleep 5; done", "gh pr view 7 && exit 0",
+                 "for i in 1 2; do gh pr checks 7 || continue; done", "gh pr list | tr a b; :",
+                 "mkdir -p " + d948 + " && cat > " + d948 + "/n.txt" + body],
+                ["for i in $(seq 1 20); do gh pr create && break; done", "gh pr view 7 | tee x", "mkdir x; bash x; gh pr view 7",
+                 "for x in -v; do [ $x 'a[$(gh pr create --fill)]' ]; done", "x=-v; test $x 'a[$(gh pr create)]'"]),
+            "sort": (
+                ["gh run view 1 --log | grep FAIL | sort | uniq -c | sort -rn", "gh pr list | sort -t, -k2,2n -u"],
+                ["gh pr view 7 | sort " + o for o in ("-o x.sh", "-ro x.sh", "-ox.sh", "--output=x.sh", "--compress-program=sh",
+                                                      "$X", "--outp x.sh")]),
+            "uniq": (["gh pr list | uniq", "gh pr list | uniq -cd", "gh pr list; uniq -u f"],
+                     ["gh pr view 7 | uniq - x.sh", "gh pr view 7 | uniq $X", "gh pr view 7 | uniq -c - x.sh"]),
+            "sed": (
+                ["gh run view 1 --log-failed | sed -n '1,40p'", "gh pr diff 7 | sed -n '3,$p'", "gh pr list; sed -n 5p f g"],
+                ["gh pr view 7 | sed " + o for o in ("-n '1e sh'", "-n '1w x.sh'", "-n '1,40p;1e sh'", "-n 1p -i f", "-n 1p $X",
+                                                     "-n $X", "-n -f x 1p", "-n p", "-n '1p\n1e sh'", "'1,4!e sh'")]),
+            "a read written to a scratch file": (
+                ["gh run view 1 --log > " + d948 + "/x.log; grep -c FAIL " + d948 + "/x.log",
+                 "gh pr view 7 > " + d948 + "/a.txt 2>&1", "gh pr view 7; cat > " + d948 + "/n.txt" + body],
+                ["gh pr view 7 > x.sh", "gh pr view 7 > ~/bin/t", "gh pr view 7 > " + d948 + "/x.log && bash " + d948 + "/x.log",
+                 "gh pr merge 7 > " + d948 + "/x.log", "gh pr merge 7; cat > " + d948 + "/n.txt" + body,
+                 "while true; do gh pr view 7 > " + d948 + "/x.log; done", "gh pr create --fill > " + d948 + "/x.log",
+                 "gh api -X POST a > " + d948 + "/x.log"]),
+            "an API call whose method is GET": (
+                ["gh api -X GET repos/o/r/pulls -f state=open", "gh api --method GET a --raw-field b=c --jq .x",
+                 "gh api -XGET a", "gh api --method=GET a -Fper_page=5", "gh api -f a=b -X GET c -i", "gh api a --paginate -q .x"],
+                ["gh api " + o for o in ("-X POST a", "-X GET -X POST a", "-X GET a --method=POST", "-X GET -X get a", "-q -X GET a -f a=b",
+                                         "-H -X GET -f a=b", "a -f a=b", "-X GET --input f a", "-X \"$M\" a", "-X GET a $X",
+                                         "-X", "-iX POST a", "-iXPOST a", "-if a=b c", "-X GET -if a=b -X POST c")]),
+            "an expansion as an operand of a read": (
+                ['gh pr view "$x"', "for r in 1 2; do gh run cancel $r; done", 'gh pr list --head "$b" --json state',
+                 "gh run view $(gh run list -L1 --json databaseId -q .x) --log"],
+                ["gh pr $x 7", "gh $x view 7", "gh -R $x pr view 7", "gh pr merge $x", "gh api $x", "gh pr view --we$x",
+                 "gh run view $(gh pr create --fill)", "gh run rerun $r", "gh run view \"$x\" | sh", "gh pr view {a,b}"]),
+        }
+        flags = ("-R o/r", "--repo o/r", "--repo=o/r")
+        b948["a repository named after the subcommand of a read"] = (
+            ["gh " + c + " " + f for c in ("pr view 7", "pr list", "pr checks 7", "pr diff 7", "pr status", "run list",
+                                           "run view 1", "run watch 1", "issue view 2", "issue list") for f in flags]
+            + ["gh pr view -R o/r 7 --json state", "gh run list -R a/b --repo=o/r -L 5 && ls", 'gh pr view "$x" -R o/r'],
+            ["gh pr view 7 " + f for f in ("-R", "--repo", "--repo=", "-R ''", '-R "$x"', "-R $x", "--repo=$x", "--repo -w",
+                                           "--repo=-w", "-R {a,b}", "-R --repo=x", "--repo --repo=o/r", "-Ro/r", "-R o/r --web", "-R o/r | sh")]
+            + ["gh " + c + " " + f for c in ("repo view", "api a", "pr merge 7", "run cancel 1", "pr create", "pr ready 7",
+                                             "run rerun 1") for f in flags])
+        b948["two harmless commands that spell a start between them"] = (
+            ["git fetch origin master && grep -n '" + P + "' f", "git log --oneline -3; echo '" + P + " | x' | wc -l",
+             "cd /tmp/x; git status --short\ngrep -c " + P + " f"],
+            ["git fetch origin # " + P, "# git " + P + "\nls", "git status; grep " + P + " f | sh",
+             "git status; bash x " + P, "echo " + P + " | xargs git", "git status; (echo " + P + ")", "XY=1; git status; echo " + P])
+        inside = "; python3 - <<'EOF'\nrun('" + push + "')\nEOF"
+        b948["a word beside an interpreter's body that spells a start"] = (
+            ["echo 1" + inside, "cat f | wc -l" + inside],
+            [c + inside for c in ("sed -n 1p f", "sort f", "uniq f", "seq 3", "mkdir x", 'gh pr view "$x"',
+                                  "gh api -X GET a", "pr=7", "S=/tmp/a; echo $S")])
+        # the bound of `_known`: the name at it is read, the name past it is not. The names before it are no known ones.
+        before = ["%s%d='a b'; " % (c, d) for c in "abcdefg" for d in range(10)]
+        at_bound = "S=" + d948 + "; cat > $S/n.txt" + body
+        b948["the last leading assignment looked at"] = (["".join(before[:63]) + at_bound], ["".join(before[:64]) + at_bound])
+        # a value of 205 characters, read twice and read 6,001 times
+        long_value = "S=/tmp/" + "a" * 200 + "; cat > $S/n.txt" + body + "\necho "
+        b948["a long value read many times"] = ([long_value + "$S"], [long_value + "$S " * 6000])
+        for label, (let, keep) in b948.items():
+            case(f"backlog #948 {label}: starts nothing", [c for c in let if cl(c, cwd="/tmp/x") != []], [])
+            case(f"backlog #948 {label}: its neighbours still count", [c for c in keep if not all_counts(cl(c, cwd="/tmp/x"))], [])
+        # every kind of start, in every place a shell runs one, beside each thing the rules above let through
+        starts = [push + " origin feat", "gh pr create --fill", "gh pr ready 7", "gh workflow run x", "gh run rerun 1",
+                  "gh api -X POST repos/o/r/dispatches", "gh api repos/o/r/dispatches -f a=b"]
+        places = ["@", "for i in 1 2; do @; done", "while @; do sleep 1; done", "until false; do @; done", "true && @", "true; @",
+                  "false || @", "echo a | @", "(@)", "{ @; }", "x=$(@)", "echo `@`", 'echo "$(@)"', 'bash -c "@"', "eval '@'",
+                  "echo 1 | xargs @", "env X=y @", "X=y @", "nohup @ &", "timeout 5 @", "bash <<EOF\n@\nEOF", "bash <<'EOF'\n@\nEOF",
+                  "S=/tmp/a; @", "S=/tmp/a && @ $S", "S='@'; $S", "S='@'; eval \"$S\"", "S=@; bash -c \"$S\"",
+                  "@ > /tmp/ci948/x.log", "mkdir -p /tmp/a; @", "gh pr view $x; @", "@ || exit", "sed -n 1p f | @",
+                  "for i in $(seq 1 3); do @ && break; done", "gh api -X GET a -f b=c; @", "gh pr list | sort | @",
+                  "cat > /tmp/ci948/x.txt <<EOF\n$(@)\nEOF", "gh run view $(@) --log", "echo '@' | sort | sh",
+                  "echo '@' > /tmp/ci948/x.txt; bash /tmp/ci948/x.txt"]
+        case("backlog #948: every start in every place is still a start",
+             [c for c in (p.replace("@", s) for p in places for s in starts) if cl(c, cwd="/tmp/x") == []], [])
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
@@ -7245,9 +7635,9 @@ def _task5_cases(case, part: str = "all") -> None:
         return json.dumps({"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(cwd),
                            "tool_use_id": tuid, "tool_input": {"command": cmd}})
 
-    def hk(cmd, cwd=w, limit=1, run=None, tuid="tu1", now=AT, text=None):
+    def hk(cmd, cwd=w, limit=1, run=None, tuid="tu1", now=AT, text=None, seconds=HOOK_LIMIT_S):
         return safe(hook, H(cmd, cwd, tuid) if text is None else text, run_of=lambda c: run or frun, now=now,
-                    limit=limit, ci_yml=ci, home=home_of(cwd))
+                    limit=limit, ci_yml=ci, home=home_of(cwd), seconds=seconds)
 
     def kind(out):
         """("none",) for no output, ("deny", reason), ("admit", context), or what was wrong with it."""
@@ -7457,6 +7847,22 @@ def _task5_cases(case, part: str = "all") -> None:
         case("T5 row 15c: a runner that crashes is the NOT RUN deny naming RuntimeError, not an unreadable command",
              (denies_naming(out, "NOT RUN", "RuntimeError"), NOT_READ in str(kind(out))), (True, False))
 
+        # this gate's own clone cannot be read: no start is let through on that. Its `.git` names a folder that is not
+        # there, so git stops at it and never finds a repository above the temporary folder
+        no_repo = T / "no-repository"
+        no_repo.mkdir()
+        (no_repo / ".git").write_text(f"gitdir: {T / 'not-there'}\n")
+        got = []
+        for home_ in (no_repo, w):
+            fresh(w)
+            for c in ("gh pr create", "ALLOW_CI_OVER_CAPACITY=1 gh pr create"):
+                got.append(kind(safe(hook, H(c), run_of=lambda c_: frun, now=AT, limit=1, ci_yml=ci, home=str(home_))))
+                got.append(len(recs(w) or []))
+        case("T5 row 15e: a home clone whose checkouts cannot be read is the NOT RUN deny saying so, and the override "
+             "admits it; with a home that can be read the same start is not denied",
+             (got[0][0], all(x in str(got[0]) for x in ("NOT RUN", "checkouts could not be read")), got[1],
+              got[2][0], got[3], got[4][0] != "deny", got[5]), ("deny", True, 0, "admit", 0, True, 1))
+
         def counted_calls(cmd, resolve):
             calls = []
 
@@ -7473,16 +7879,93 @@ def _task5_cases(case, part: str = "all") -> None:
              [counted_calls(c, r) for c in (push + " origin feat", "gh pr create") for r in (False, True)],
              [([("push", True)], 0), ("CannotRun", 1), ([("pr-create", True)], 0), ("CannotRun", 1)])
         lock = resfile(w).parent / "lock"
+
+        # backlog #948: the whole hook has one time limit. One step is slow, two seconds past a small limit, and then
+        # answers: nothing is in flight, so a hook without the limit would admit the start.
+        def late(step, cmd, seconds):
+            real = g_[step]
+
+            def slow(*args, **kw):
+                time.sleep(seconds + 2)
+                return real(*args, **kw)
+            g_[step] = slow
+            fresh(w)
+            try:
+                return kind(hk(cmd, seconds=seconds))
+            finally:
+                g_[step] = real
+
+        def rung_at(step, cmd, seconds):
+            """The limit ends as `step` begins: the case's own hand sets the alarm off, so a slow machine changes nothing.
+            The third part: the step was reached."""
+            real, reached = g_[step], []
+
+            def cut_short(*args, **kw):
+                reached.append(step)
+                if callable(signal.getsignal(signal.SIGALRM)):        # a hook without a limit has no alarm to set off
+                    signal.setitimer(signal.ITIMER_REAL, 0.001, RING_AGAIN_S)
+                    time.sleep(5)
+                return real(*args, **kw)
+            g_[step] = cut_short
+            fresh(w)
+            try:
+                return (*kind(hk(cmd, seconds=seconds)), reached == [step])
+            finally:
+                g_[step] = real
+
+        def says(got, seconds):
+            return got[0], "NOT RUN" in str(got), f"the hook's time limit of {seconds:g} seconds" in str(got)
+        case("T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit",
+             [says(late("_parsed_starts", "gh pr create", 0.3), 0.3), says(late("_parsed_starts", "gh pr ready 7", 0.6), 0.6)],
+             [("deny", True, True)] * 2)
+        case("T5 row 17b: a limit that rings before each start was read with its own override refuses the command",
+             [(*says(got, s_), got[-1]) for got, s_ in (
+                 (rung_at("_parsed_starts", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 40), 40),
+                 (rung_at("_parsed_starts", "ALLOW_CI_OVER_CAPACITY=1 gh pr view 7; gh pr create", 41), 41))],
+             [("deny", True, True, True)] * 2)
+        kept, lost = (rung_at("reserve_command", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 42),
+                      rung_at("reserve_command", "ALLOW_CI_OVER_CAPACITY=1 gh pr create; gh pr ready 7", 43))
+        case("T5 row 17b: a limit that rings after the starts were read admits only if each has its own override, with the NOT RUN line",
+             [(*says(kept, 42), kept[-1]), (*says(lost, 43), lost[-1])], [("admit", True, True, True), ("deny", True, True, True)])
+        case("T5 row 17b: a refusal at the limit says to run the command again or split it and names no way round the gate; an admit gives no advice",
+             [("run the command again or split it" in str(got), "script" in str(got), "could not be read" in str(got)) for got in (lost, kept)],
+             [(True, False, False), (False, False, False)])
+        case("T5 row 17b: a limit that rings before the override is read refuses the command",
+             [(*says(got, 44), got[-1]) for got in [rung_at("_hook_input", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 44)]],
+             [("deny", True, True, True)])
+        got = rung_at("_save", "gh pr create", 45)
+        got = (*says(got, 45), got[-1])
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            free = safe(fcntl.flock, fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        finally:
+            os.close(fd)
+        case("T5 row 17b: a limit that rings while the reservation is written refuses the command, lets the lock go and "
+             "leaves the file as it was", (got, free, w_body()), (("deny", True, True, True), None, "[]"))
+        fresh(w)
+        case("T5 row 17b (control): inside the limit the same commands are answered as before",
+             ([kind(hk(c, seconds=s_))[0] for c, s_ in (("ls", 30), ("gh pr view 7", 40), ("gh pr create", 45))],
+              len(recs(w))), (["none"] * 3, 1))
+        given, real_run = [], g_["deadline_run"]
+        g_["deadline_run"] = lambda seconds, cwd=None: given.append(seconds) or frun
+        try:
+            fresh(w)
+            hook(H("gh pr create"), now=AT, limit=2, ci_yml=ci, home=str(w), seconds=30)
+            hook(H("gh pr ready 7"), now=AT, limit=3, ci_yml=ci, home=str(w), seconds=10)
+            hook(H("gh pr reopen 7"), now=AT, limit=4, ci_yml=ci, home=str(w), seconds=100)
+        finally:
+            g_["deadline_run"] = real_run
+        case("T5 row 17b: a call gets what is left of the hook's limit, and never more than its own deadline",
+             [0 < got_ <= most for got_, most in zip(given, (30, 10, INVOCATION_DEADLINE_S))], [True, True, True])
         fresh(w)
         fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
         old_deadline = g_["LOCK_DEADLINE_S"]
 
         # Backlog #811, sweep-red issue #713: the lock is held by THIS process on a second descriptor, so an acquire
-        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns. Each hook call goes through `_alarm_bounded`.
+        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns: the hook's own limit ends it.
         def bounded(cmd, secs=20.0):
             """r1 fold (R1-L5): 20 s, generous over the 0.3 s lock deadline set below."""
-            done, out = _alarm_bounded(lambda: kind(hk(cmd)), secs)
-            return out if done else ("unbounded wait", f"the hook did not return within {secs}s while the lock was held")
+            return kind(hk(cmd, seconds=secs))
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             g_["LOCK_DEADLINE_S"] = 0.3
@@ -7498,7 +7981,6 @@ def _task5_cases(case, part: str = "all") -> None:
              (held[0][0], str(lock) in str(held[0])), ("deny", True))
         # r1 fold (R1-L5): the bound restores an alarm timer that was already set (a harness's own bound), with its
         # remaining time, never clears it. The lock is free here, so the hook returns at once.
-        import threading
         if threading.current_thread() is threading.main_thread():
             prev_h = signal.signal(signal.SIGALRM, lambda *_: None)
             signal.setitimer(signal.ITIMER_REAL, 1000.0)
@@ -7516,10 +7998,10 @@ def _task5_cases(case, part: str = "all") -> None:
 
         # row 17: the deadlines fit the timeout
         tmo = [h.get("timeout") for h in pre]
-        case("T5 row 17: LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < the settings timeout, and each is the number the "
-             "plan set (15, 40, 60)", (LOCK_DEADLINE_S, INVOCATION_DEADLINE_S, tmo,
-                                       bool(tmo) and LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < tmo[0]),
-             (15, 40, [60], True))
+        case("T5 row 17: LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < HOOK_LIMIT_S < the settings timeout, and each is the "
+             "number set for it (15, 40, 50, 60)",
+             (LOCK_DEADLINE_S, INVOCATION_DEADLINE_S, HOOK_LIMIT_S, tmo,
+              bool(tmo) and LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < HOOK_LIMIT_S < tmo[0]), (15, 40, 50, [60], True))
 
         # row 18: the override passes CANNOT RUN at the hook
         setw(AT_LIMIT, fail=True)
