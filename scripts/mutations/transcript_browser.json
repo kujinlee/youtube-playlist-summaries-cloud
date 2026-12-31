@@ -1028,8 +1028,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    finally:\n        save_titles(path, cache, secs, at)\n",
-        "    finally:\n        pass\n"
+        "        if unsaved[0]:  ",
+        "        if False:  "
       ]
     ],
     "expect": [
@@ -1041,8 +1041,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    finally:\n        save_titles(path, cache, secs, at)\n    print(json.dumps({\"new\"",
-        "    finally:\n        try:\n            save_titles(path, cache, secs, at)\n        except Exception:\n            pass\n    print(json.dumps({\"new\""
+        "        if unsaved[0]:                      # titles since the last save\n            save_titles(path, cache, secs, at)\n    print(json.dumps({\"new\"",
+        "        try:\n            save_titles(path, cache, secs, at)\n        except Exception:\n            pass\n    print(json.dumps({\"new\""
       ]
     ],
     "expect": [
@@ -1119,7 +1119,7 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "return {}, f\"the title cache {path.name} could not be read ({type(exc).__name__}) — every title is made again\"",
+        "return {}, f\"the title cache {path.name} could not be read ({type(exc).__name__})\"",
         "return {}, \"\""
       ]
     ],
@@ -2068,6 +2068,71 @@
     ],
     "expect": [
       "5.12 page under jsdom (backlog #974): after a Refresh that failed the button shows the answer's `error` as text — real dashes, markup inert — and a body with no `error` text as it came; it can be pressed again"
+    ]
+  },
+  {
+    "name": "a pass takes a cache it may not read as an empty one (backlog #1063)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "load_titles(path, must_read=True)",
+        "load_titles(path)"
+      ]
+    ],
+    "expect": [
+      "4.34 cache (backlog #1063): a pass whose title cache is there and cannot be read stops before any call and any save, whatever the error, and the file keeps its bytes"
+    ]
+  },
+  {
+    "name": "a pass saves at its end with nothing new (backlog #1063)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "if unsaved[0]:                      # titles",
+        "if True:                      # titles"
+      ]
+    ],
+    "expect": [
+      "4.33 cache (backlog #1063): a pass saves before its first call and again after its last new title; with nothing due it saves once"
+    ]
+  },
+  {
+    "name": "only a missing permission stops a pass (backlog #1063)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    except OSError as exc:\n        note = f\"the title cache",
+        "    except PermissionError as exc:\n        note = f\"the title cache"
+      ]
+    ],
+    "expect": [
+      "4.34 cache (backlog #1063): a pass whose title cache is there and cannot be read stops before any call and any save, whatever the error, and the file keeps its bytes"
+    ]
+  },
+  {
+    "name": "a build's note says every title is made again (backlog #1063)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        return {}, note\n",
+        "        return {}, note + \" — every title is made again\"\n"
+      ]
+    ],
+    "expect": [
+      "4.35 cache (backlog #1063): a title cache without read permission is not changed by a pass, which calls nothing and is told as failed; the page says only that the cache could not be read"
+    ]
+  },
+  {
+    "name": "the read of a pass is held to the default limit (backlog #1063)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        return read_pass(p, limit)",
+        "        return read_pass(p)"
+      ]
+    ],
+    "expect": [
+      "4.21 limit: run_pass hands its `limit` to the read AND to the child — given 1 s, then 2 s, the read gets that limit and the child the span left of it, too short for a call, so it starts none (S2 r1 Claude L2)"
     ]
   }
 ]

@@ -60,7 +60,7 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 152 cases
+    python3 scripts/transcript_browser.py --self-test  # 155 cases
 """
 from __future__ import annotations
 
@@ -688,21 +688,30 @@ def _last(raw: str) -> dt.datetime:
     return t
 
 
-def load_titles(path: pathlib.Path) -> tuple[dict, str]:
+def load_titles(path: pathlib.Path, *, must_read: bool = False) -> tuple[dict, str]:
     """(key -> {"title", "gist", "last"}, note). No file: ({}, ""). A file that cannot be read, or is not the shape
     `save_titles` writes — a blank title or gist, or a `last` that is not a UTC time, included — is ({}, a note
-    SAYING so): the titles are made again, TITLE_CALLS a pass, never silently. Reading writes nothing."""
+    SAYING so). Reading writes nothing. With `must_read`, which a pass gives since it writes the file next, a file the
+    system will not let it read is CannotRun: its titles may be good, and each was paid for (backlog #1063). A file it
+    reads and finds damaged holds none to keep: a pass makes those again, TITLE_CALLS at a time."""
     if not path.is_file():
         return {}, ""
     try:
-        d = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+    except OSError as exc:
+        note = f"the title cache {path.name} could not be read ({type(exc).__name__})"
+        if must_read:
+            raise CannotRun(f"{note} — it was left as it is, and nothing was called") from None
+        return {}, note
+    try:
+        d = json.loads(raw.decode("utf-8"))
         got = d["titles"] if isinstance(d, dict) and d.get("v") == 1 else None
         if not isinstance(got, dict) or not all(
                 isinstance(e, dict) and all(isinstance(e.get(f), str) for f in ("title", "gist", "last"))
                 and e["title"].strip() and e["gist"].strip() and _last(e["last"]) for e in got.values()):
             raise ValueError("not the shape this module writes")
-    except (OSError, ValueError, KeyError) as exc:
-        return {}, f"the title cache {path.name} could not be read ({type(exc).__name__}) — every title is made again"
+    except (ValueError, KeyError) as exc:
+        return {}, f"the title cache {path.name} could not be read ({type(exc).__name__})"
     return got, ""
 
 
@@ -804,21 +813,22 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
         return 0
     at = now()
     secs = sections(load(projects, days, at)[0])
-    cache, note = load_titles(path)
+    cache, note = load_titles(path, must_read=True)
     save_titles(path, cache, secs, at)      # before the first call: a cache that cannot be written costs no call
     unsaved = [0]
 
     def every(c: dict) -> None:
         unsaved[0] += 1
         if unsaved[0] >= TITLE_SAVE_EVERY:
-            unsaved[0] = 0
             save_titles(path, c, secs, at)
+            unsaved[0] = 0
     try:
         st = title_sections(secs, cache, lambda prompt: call_model(prompt, binary=binary, timeout=timeout),
                             max_calls=calls, workers=workers,
                             deadline=max(0.0, deadline - (time.monotonic() - began)), on_new=every)
     finally:
-        save_titles(path, cache, secs, at)
+        if unsaved[0]:                      # titles since the last save
+            save_titles(path, cache, secs, at)
     print(json.dumps({"new": st["new"], "failed": st["failed"], "calls": st["called"], "pending": st["pending"],
                       "stop": st["stop"], "why": st["why"], "note": note}), flush=True)
     return 0
@@ -2481,6 +2491,65 @@ def _self_test_body() -> int:
                   [bool((tp5.write_text(x, encoding="utf-8"), load_titles(tp5)[1])[1]) for x in shapes]),
                  (True, 3, ["title for w0"], "", [True] * 6))
 
+            def pass_seen(out: pathlib.Path, refuse: str = "") -> tuple:
+                """`pass_main` in a child of its own that counts its saves: (exit code, saves, calls started). `refuse`
+                names an OSError that every read of the cache raises there, which holds for root too, whom a file's
+                mode does not stop."""
+                code = ("import importlib.util, json, pathlib, sys\n"
+                        "src, out, projects, binary, suite, refuse = sys.argv[1:]\n"
+                        "sys.path.insert(0, str(pathlib.Path(src).parent))\n"
+                        "spec = importlib.util.spec_from_file_location('tb_child', src)\n"
+                        "m = sys.modules['tb_child'] = importlib.util.module_from_spec(spec)\n"
+                        "spec.loader.exec_module(m)\n"
+                        "m.CONFIG['suite_bin'] = suite\n"
+                        "m._claim_token = lambda *a: None\n"
+                        "saves, save = [], m.save_titles\n"
+                        "def counted(*a):\n    saves.append(1)\n    return save(*a)\n"
+                        "m.save_titles = counted\n"
+                        "def opened(event, args):\n"
+                        "    if refuse and event == 'open' and str(args[0]) == str(m.titles_path(pathlib.Path(out))):\n"
+                        "        raise getattr(__import__('builtins'), refuse)(5, 'fixture')\n"
+                        "sys.addaudithook(opened)\n"
+                        "rc = 0\n"
+                        "try:\n    m.pass_main(pathlib.Path(out), 3, pathlib.Path(projects), binary=binary, span=60.0)\n"
+                        "except m.CannotRun:\n    rc = 2\n"
+                        "print(json.dumps([rc, len(saves)]))\n")
+                n = started(ok_marks)
+                p = subprocess.run([sys.executable, "-c", code, str(pathlib.Path(__file__).resolve()), str(out),
+                                    str(proj3), ok_bin, str(td), refuse], capture_output=True, text=True,
+                                   start_new_session=True)
+                try:
+                    return (*json.loads(p.stdout.splitlines()[-1]), started(ok_marks) - n)
+                except (IndexError, ValueError):
+                    return p.returncode, p.stderr[-300:], started(ok_marks) - n
+            o63 = switched(td / "t4once" / OUT_REL)
+            case("4.33 cache (backlog #1063): a pass saves before its first call and again after its last new title; "
+                 "with nothing due it saves once",
+                 [pass_seen(o63), pass_seen(o63)], [(0, 2, 3), (0, 1, 0)])
+            good63 = titles_path(o63).read_bytes()
+            case("4.34 cache (backlog #1063): a pass whose title cache is there and cannot be read stops before any call "
+                 "and any save, whatever the error, and the file keeps its bytes",
+                 [(pass_seen(o63, why), titles_path(o63).read_bytes() == good63)
+                  for why in ("PermissionError", "OSError")], [((2, 0, 0), True)] * 2)
+            name35 = ("4.35 cache (backlog #1063): a title cache without read permission is not changed by a pass, which "
+                      "calls nothing and is told as failed; the page says only that the cache could not be read")
+            import fixture_git
+            if os.geteuid() == 0:
+                fixture_git.not_run(name35, "root reads a file whatever its mode")
+            else:
+                n0 = started(ok_marks)
+                titles_path(o63).chmod(0o000)
+                try:
+                    r35 = run_pass(o63, 3, proj12)
+                    note35 = build(3, out=o63, projects=proj12, report=r35)["titles"]["note"]
+                finally:
+                    if titles_path(o63).is_file():
+                        titles_path(o63).chmod(0o600)
+                case(name35, (r35, started(ok_marks) - n0, titles_path(o63).read_bytes() == good63,
+                              note35.split(" · ")[0]),
+                     ({"broken": 2}, 0, True, f"the title cache {titles_path(o63).name} could not be read "
+                                              "(PermissionError)"))
+
             def ago(days: int) -> str:
                 return _utc(_T0 - dt.timedelta(days=days))
             tp6, live6 = titles_path(switched(td / "t4g" / OUT_REL)), tworld(1)
@@ -2562,21 +2631,22 @@ def _self_test_body() -> int:
                  (1, ["title for wnew"], 1, ["title for wnew", "title for wold"], 1, ["title for wnew"], 1,
                   ["title for wnew"], True))
             ol = switched(td / "t4wl" / OUT_REL)
-            began_l, reads_l, real_read_pass, hang0 = time.monotonic(), [], read_pass, started(hang_marks)
+            reads_l, real_read_pass, hang0 = [], read_pass, started(hang_marks)
 
             def read_l(p, limit=TITLE_PASS_LIMIT):
-                reads_l.append(limit)
-                return real_read_pass(p, limit)
+                """Records the limit of the read and the span in the child's own arguments; reads to a far cap."""
+                reads_l.append((limit, float(p.args[p.args.index("--title-span") + 1])))
+                return real_read_pass(p, limit=60)
             globals()["read_pass"] = read_l
             try:
-                rl = run_pass(ol, 3, proj3, binary=hang_bin, limit=1.0)
+                rl = [run_pass(ol, 3, proj3, binary=hang_bin, limit=lim) for lim in (1.0, 2.0)]
             finally:
                 globals()["read_pass"] = real_read_pass
-            case("4.21 limit: run_pass hands its `limit` to the read AND to the child — given 1 s, the read is held to "
-                 "1 s, and the child, whose calls hang, starts none (S2 r1 Claude L2) and reports at once",
-                 (reads_l, rl.get("calls"), rl.get("stop"), started(hang_marks) - hang0,
-                  time.monotonic() - began_l < 10),
-                 ([1.0], 0, "deadline", 0, True))
+            case("4.21 limit: run_pass hands its `limit` to the read AND to the child — given 1 s, then 2 s, the read "
+                 "gets that limit and the child the span left of it, too short for a call, so it starts none "
+                 "(S2 r1 Claude L2)",
+                 (reads_l, [(r.get("calls"), r.get("stop")) for r in rl], started(hang_marks) - hang0),
+                 ([(lim, child_span(lim, TITLE_CALL_TIMEOUT)) for lim in (1.0, 2.0)], [(0, "deadline")] * 2, 0))
             # S2 r1 (Claude L2): the child stops starting calls after `child_span`, from the PARENT's limit, so a last call
             # that runs its whole timeout still ends — and the pass reports — inside the parent's limit. Call timeout
             # 10 s, limit 19 s: the child may start a call only in its first second; were the timeout left out of the
