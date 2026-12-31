@@ -6032,11 +6032,11 @@ WAVE4_TARGETS: list[Target] = [
 WAVE4_REQUIRED = ("w4-closure", "w4-plain-builds", "w4-print-out", "w4-here-refuses", "w4-page-nodes-threads", "w4-served",
                   "w4-features-links", "w4-backlog-page-unchanged",
                   *(f"w4-missing-input-R{n}" for n in range(1, 14)),
-                  "w4-command-shipped", "w4-command-text", "w4-command-followed", "w4-main-page", "w4-main-state-report")
+                  "w4-command-shipped", "w4-command-text", "w4-command-followed", "w4-main-page", "w4-main-state-report",
+                  "w4-page-waiting", "w4-page-words", "w4-page-links", "w4-qbox-first-page", "w4-no-sweep-lines")
 W4_2 = "python3 scripts/check-explain-waves.py --wave 4 --run --require " + ",".join(WAVE4_REQUIRED)
 # The other targets, NOT MET until a later task of the plan's cut: `{id: the task that turns it}`.
-W4_NOT_YET_REQUIRED = {"w4-subset-holds": 12, "w4-page-waiting": 6, "w4-page-words": 7, "w4-page-links": 7,
-                       "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-conventions": 12}
+W4_NOT_YET_REQUIRED = {"w4-subset-holds": 12, "w4-conventions": 12}
 
 
 WAVES: dict[int, Wave] = {
@@ -11709,13 +11709,13 @@ def _w4_target_cases(case):
               "w4-backlog-page-unchanged,w4-missing-input-R1,w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,"
               "w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R7,w4-missing-input-R8,w4-missing-input-R9,w4-missing-input-R10,"
               "w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13,"
-              "w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report")
+              "w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report,"
+              "w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines")
     case("explain wave 4 P1: the targets not yet required are the ones W4_NOT_YET_REQUIRED names, each with the task that turns "
          "it, and no target is in both lists",
          lambda: (",".join(WAVE4_REQUIRED), W4_NOT_YET_REQUIRED,
                   sorted([*WAVE4_REQUIRED, *W4_NOT_YET_REQUIRED]) == sorted(t.id for t in WAVE4_TARGETS)),
-         (listed, {"w4-subset-holds": 12, "w4-page-waiting": 6, "w4-page-words": 7, "w4-page-links": 7,
-                   "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-conventions": 12}, True))
+         (listed, {"w4-subset-holds": 12, "w4-conventions": 12}, True))
 
 
 def _self_test_wave4(case):
@@ -11737,7 +11737,8 @@ def _self_test_wave4(case):
                 "w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,w4-missing-input-R6,"
                 "w4-missing-input-R7,w4-missing-input-R8,"
                 "w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13,"
-                "w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report")
+                "w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report,"
+                "w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines")
 
     def without(old, new):
         """Whether the pin is red, naming the whole step, on a ci.yml whose run step has `new` for `old`."""
