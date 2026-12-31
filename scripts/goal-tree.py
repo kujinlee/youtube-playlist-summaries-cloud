@@ -11532,7 +11532,8 @@ def _cases_392(case) -> None:
     takes = "shows once the next one is taken — Refresh takes one.)"
     case("explain wave 4 cut 4: with no runner the answer does not say Refresh takes a snapshot",
          _try(lambda: [(a["say"].count(takes), a["say"].count("shows once the next one is taken.)"))
-                       for a in (ans("12-13 15:00"), ans("12-13 15:00", runner=True), ans("12-13 15:10", runner=False))]),
+                       for a in (ans("12-13 15:00"), since_answer(log, "12-13 15:00", now, runner=True),
+                                 since_answer(log, "12-13 15:10", now, runner=False))]),
          [(1, 0), (1, 0), (0, 1)])
     case("392 the snapshot logged AT T is the base (at or before, not before)",
          _try(lambda: [ans("12-12 20:01")["base"], ans("12-12 20:00")["base"],
