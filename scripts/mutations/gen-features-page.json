@@ -1577,5 +1577,27 @@
    ]
   ],
   "expect": "index: a node claiming and inheriting no area says so"
+ },
+ {
+  "name": "explain wave 4 cut 6: in a page runner's clone a missing file is still answered with a copy command",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if os.environ.get(\"REGEN_MAIN_CHECKOUT\"):\n        return (f\"{name} is not",
+    "    if False:\n        return (f\"{name} is not"
+   ]
+  ],
+  "expect": "explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused with what to merge, and no command"
+ },
+ {
+  "name": "explain wave 4 cut 6: a folder in a file's place is answered as a missing file",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if os.path.lexists(wanted):",
+    "    if False:"
+   ]
+  ],
+  "expect": "explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, and no command is given"
  }
 ]

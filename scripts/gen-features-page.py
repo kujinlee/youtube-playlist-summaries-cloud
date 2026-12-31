@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 132 cases
+    python3 scripts/gen-features-page.py --self-test  # 134 cases
 
 WHY THIS EXISTS
 ---------------
@@ -1549,10 +1549,11 @@ def _root_bytecode() -> tuple:
         return tuple((cache, (pathlib.Path(td) / cache).read_bytes()) for cache in made)
 
 
-def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "tree", prep=None) -> dict:
+def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "tree", prep=None,
+              runner: bool = False) -> dict:
     """One run of `gen` in a fresh box: its exit code, its words with the box written `<w>`, every path it made, every
     file there before it that it altered or removed, and the text of each page it made or altered. The box's own path
-    holds a space, as a project's may."""
+    holds a space, as a project's may. `runner`: as `regen-pages.py` runs it, told where the main checkout is."""
     here = pathlib.Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory(prefix="a box ") as td:
         box = pathlib.Path(td).resolve()
@@ -1567,8 +1568,8 @@ def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "
         (box / "tree/docs/backlog.md").write_text(_ROOT_BACKLOG)
         if prep is not None:
             prep(box)
-        env = {k: v for k, v in os.environ.items() if k != "EXPLAINER_SERVE_ROOT"}
-        env.update(HOME=str(box / "owner"), PYTHONDONTWRITEBYTECODE="1")
+        env = {k: v for k, v in os.environ.items() if k not in ("EXPLAINER_SERVE_ROOT", "REGEN_MAIN_CHECKOUT")}
+        env.update(HOME=str(box / "owner"), PYTHONDONTWRITEBYTECODE="1", **({"REGEN_MAIN_CHECKOUT": str(box)} if runner else {}))
         if serve is not None:
             # `./x` stays relative, read from `cwd`; any other name is a folder of the box.
             env["EXPLAINER_SERVE_ROOT"] = str(box / serve) if serve.strip() and serve[:2] != "./" else serve
@@ -1905,9 +1906,19 @@ def _cut_k_cases(check) -> None:
             commands += printed
         return runs, commands
 
+    def without(name: str, stands: bool = False):
+        """A `prep`: docs/`name`.md is not there, or a folder has its place."""
+        def prep(b: pathlib.Path) -> None:
+            (b / f"tree/docs/{name}.md").unlink()
+            if stands:
+                (b / f"tree/docs/{name}.md").mkdir()
+        return prep
+
     with ThreadPoolExecutor(8) as pool:
-        run = lambda argv=(), serve="pages", cwd="tree", prep=None, gen=me: pool.submit(  # noqa: E731
-            _root_run, gen, argv, serve, cwd, prep)
+        run = lambda argv=(), serve="pages", cwd="tree", prep=None, gen=me, runner=False: pool.submit(  # noqa: E731
+            _root_run, gen, argv, serve, cwd, prep, runner)
+        in_clone = [run(prep=_all(folder, without(n)), runner=True) for n in ("features", "backlog")]
+        no_file = [run(prep=_all(folder, without(n, True)), runner=c) for n, c in (("features", False), ("backlog", True))]
         no_tree = pool.submit(copying, "features")
         no_docs = pool.submit(copying, "features", "backlog", folder_too=True)
         first_page = run(prep=_all(folder, _seed_in))
@@ -1958,6 +1969,15 @@ def _cut_k_cases(check) -> None:
           "from a subfolder of a project whose path holds a space, and the page builds", ended(no_docs.result()[0]),
           ([refused("features", f"mkdir -p '<w>/tree/docs' && {cp('features')}"), refused("backlog", cp("backlog"))],
            [(0, True)]))
+    told = lambda runs: [(r["rc"], r["err"], r["made"]) for r in (x.result() for x in runs)]  # noqa: E731
+    check("explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused with what "
+          "to merge, and no command", told(in_clone), [
+              (2, f"CANNOT RUN — docs/{n}.md is not on origin's branch, which this page is built from: add it there, from "
+                  f"scripts/{n}-template.md, and merge that first. Treat this as NOT RUN.", []) for n in ("features", "backlog")])
+    check("explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, and no "
+          "command is given", told(no_file), [
+              (2, f"CANNOT RUN — docs/{n}.md is there and is not a file (a folder, or a link that leads nowhere). Treat this "
+                  "as NOT RUN.", []) for n in ("features", "backlog")])
     r = first_page.result()
     check("explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, and "
           "its fragment is kept beside it",
@@ -3328,6 +3348,20 @@ def _self_test_body() -> int:
     return _tally(cases - failures, cases, fixture_git.report_not_run())
 
 
+def _no_copy(template: str, wanted: pathlib.Path) -> str | None:
+    """Why copying `template` to `wanted`, a file of docs/ that a build misses, repairs nothing, in one line; None where
+    it does. The line is short: a page runner keeps the last 200 characters. The variable is
+    `session-state.MAIN_CHECKOUT_ENV`, set by `regen-pages.py` alone, for a build in its own clone of origin's branch. It
+    is written out here because this page is also installed without `session-state.py`."""
+    name = f"docs/{wanted.name}"
+    if os.path.lexists(wanted):
+        return f"{name} is there and is not a file (a folder, or a link that leads nowhere)"
+    if os.environ.get("REGEN_MAIN_CHECKOUT"):
+        return (f"{name} is not on origin's branch, which this page is built from: add it there, from {template}, and "
+                f"merge that first")
+    return None
+
+
 def _copy_command(template: str, wanted: pathlib.Path) -> str:
     """The one line that puts `template` at `wanted`, making its folder when that is missing. It works from any folder:
     the paths are whole, and quoted for the shell. A file that is at `wanted` when the line is run is kept (`-n`); the
@@ -3375,6 +3409,9 @@ def build(out: pathlib.Path | None, fragment_only: pathlib.Path | None) -> int:
 
     for p, template in ((DOCS / "features.md", TEMPLATE), (DOCS / "backlog.md", "scripts/backlog-template.md")):
         if not p.is_file():
+            if why := _no_copy(template, p):
+                print(f"CANNOT RUN — {why}. Treat this as NOT RUN.", file=sys.stderr)
+                return 2
             print(f"CANNOT RUN — {p} is missing. Treat this as NOT RUN.\n{_copy_command(template, p)}",
                   file=sys.stderr)
             return 2
