@@ -11058,7 +11058,7 @@ def _cases_1115_c5(case) -> None:
     import subprocess as sp
     import tempfile
     on = _SS._self_test_on
-    repair, unread = f"run `{_SS.SET_HEAD}`", "origin's default branch could not be read ("
+    repair, unread = f"run `git fetch origin` and `{_SS.SET_HEAD}`", "origin's default branch could not be read ("
     german = "fatal: Konnte Remote-Referenz nicht finden"
 
     def git(where, *args):
@@ -11245,7 +11245,7 @@ def _cases_1115_c5(case) -> None:
          ["⚠ main checkout: distance from origin/main NOT READ (x)",
           "⚠ distance from origin/main NOT READ (this run read no source — add --snapshot)",
           "⚠ distance from origin's default branch NOT READ (this run read no source — add --snapshot; origin's default "
-          "branch could not be read (x); run `git remote set-head origin -a`)",
+          "branch could not be read (x); run `git fetch origin` and `git remote set-head origin -a`)",
           "⚠ distance from origin/master NOT READ (this run read no source — add --snapshot)"])
     case("explain wave 4 cut 5: the story of a thread declared on another branch",
          [story(handed(b)) for b in each], ["Declared on main: PR #30.", "Declared on release/é: PR #30."])

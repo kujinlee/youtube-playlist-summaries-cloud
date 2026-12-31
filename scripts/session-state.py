@@ -714,7 +714,7 @@ def default_branch(run, cwd: Path, timeout: float, clock=time.monotonic) -> str:
         why = ("no local record, and `git ls-remote --symref origin HEAD` "
                + (f"exited {rc}: {clean(out, 160)}" if rc else "named no branch"))
     raise NoDefaultBranch(f"origin's default branch could not be read ({why}); add the remote `origin` if there is none, "
-                          f"then run `{SET_HEAD}`")
+                          f"push a branch if it is empty, then run `git fetch origin` and `{SET_HEAD}`")
 
 
 def branch_literals(path: Path) -> list[tuple[str, str]]:
@@ -2604,7 +2604,8 @@ def _self_test_body(asked: list) -> int:
               _lookup5(_norec5, (0, f"ref: refs/heads/release/é\tHEAD\n{_sha5}\tHEAD\n"))[0]], ["main", "release/é"])
         _neither5 = _lookup5(_norec5, (128, "fatal: 'origin' does not appear to be a git repository"))[0]
         case("explain wave 4 cut 5: neither answers, a refusal names the repair",
-             (type(_neither5), "add the remote `origin` if there is none, then run `git remote set-head origin -a`"
+             (type(_neither5), "add the remote `origin` if there is none, push a branch if it is empty, then run `git fetch origin` and "
+              "`git remote set-head origin -a`"
               in str(_neither5), "does not appear" in str(_neither5)),
              (NoDefaultBranch, True, True))
         _odd5 = [_lookup5(_norec5, (0, f"{_sha5}\tHEAD\n")), _lookup5(_norec5, (0, "")),
@@ -2711,7 +2712,7 @@ def _self_test_body(asked: list) -> int:
         case("explain wave 4 cut 5: --done with a record asks no remote", _done5, [(None, _rec5, [])] * 2)
         case("explain wave 4 cut 5: --done with no record and no network says NOT CHECKED",
              [(w.startswith("⚠ thread NOT CHECKED — origin's default branch could not be read ("),
-               "run `git remote set-head origin -a`; if no tracked line names it, " + _adds5[0] in w,
+               "run `git fetch origin` and `git remote set-head origin -a`; if no tracked line names it, " + _adds5[0] in w,
                b[0], [0 < t <= 10 for t in b[1:]]) for w, b in _cut5], [(True, True, 10, [True])] * 2)
         _told5 = []
         with _self_test_watched(_told5):

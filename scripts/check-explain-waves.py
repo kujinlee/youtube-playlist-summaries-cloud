@@ -5228,7 +5228,8 @@ def w4_answers(ctx, serve=world_served) -> dict:
 
 def w4_plain_rule(obs):
     """`w4-plain-builds` (P2 (a)-(c)): the plain command exits 0, writes the page it names, which is the one under the page
-    root, with the project's nodes on it, writes nothing in the home folder, and names no script the project lacks."""
+    root, with a node of the project on it (`w4-page-nodes-threads` asks for every one), writes nothing in the home folder,
+    and names no script the project lacks."""
     ran, page = obs.get("run") or {}, obs.get("page")
     out = ran.get("out") or ""
     named = re.search(r"^goal tree page -> (.+?)(?:  \(Ask tray lifted.*\))?$", out, re.M)     # the path, not the note on the tray
