@@ -2640,9 +2640,9 @@ def shard_refusal(index: int, total: int, muts: list, costs: "dict | None") -> s
 # those. The plan and every shard call `select_pool` below, so there is ONE selection rule; the pool's digest
 # travels from the plan to each shard, which refuses to run over any other pool.
 # ⛔ THE MOST SHARDS A SWEEP STARTS, WRITTEN HERE AND NOWHERE ELSE: the plan sizes its list by it, `sweep-costs.py --fit`
-# prices the timeout at it, and `ci-capacity.py`'s self-test derives the heavy jobs of a run from it. Why 132: ci.yml, the
+# prices the timeout at it, and `ci-capacity.py`'s self-test derives the heavy jobs of a run from it. Why 144: ci.yml, the
 # comment above the sweep's matrix.
-SHARD_CEILING = 132
+SHARD_CEILING = 144
 MATRIX_MOST = 256   # GitHub starts no more jobs than this from one matrix
 # The predicted slowest shard a pull request's plan aims for. MEASURED on three pull request runs of 120 shards
 # (2026-12-25/26): at most 20 jobs ran at once, so shards past 20 queue, each with about 35 s outside its sweep step;

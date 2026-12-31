@@ -4222,7 +4222,7 @@ def _self_test_body(state, part=None) -> None:
     ceiling = _load_check_plan_code().SHARD_CEILING
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text, ceiling), [])
-    case("row 9: verify's halves, read from the workflow, + check-plan-code's SHARD_CEILING is 134", ci_heavy_jobs(ci_text, ceiling), 134)
+    case("row 9: verify's halves, read from the workflow, + check-plan-code's SHARD_CEILING is 146", ci_heavy_jobs(ci_text, ceiling), 146)
     halves = "  verify-1:\n    runs-on: x\n  verify-2:\n    runs-on: x\n  verify:\n    needs: [verify-1, verify-2]\n"
     case("#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): "
          "two halves + a ceiling of 2 is 4; three halves 5; `needs: verify-1` alone 3",
@@ -4256,18 +4256,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1), ceiling)
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify-1, verify-2, verify, mutation-sweep-plan, mutation-sweep, mutation-sweep-complete (a new job: re-check the 134)",
+    case("row 9: ci.yml's jobs are exactly verify-1, verify-2, verify, mutation-sweep-plan, mutation-sweep, mutation-sweep-complete (a new job: re-check the 146)",
          ci_job_names(ci_text), ["verify-1", "verify-2", "verify", "mutation-sweep-plan", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["verify-1", "verify-2", "extra", "verify", "mutation-sweep-plan", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 133
-    case("row 9: a table still saying 133 while ci.yml says 134 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text, ceiling), ["heavy_jobs_per_heavy_run: table 133, workflow 134"])
-    case("row 9: a ceiling raised by one is drift on the 134",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 145
+    case("row 9: a table still saying 145 while ci.yml says 146 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text, ceiling), ["heavy_jobs_per_heavy_run: table 145, workflow 146"])
+    case("row 9: a ceiling raised by one is drift on the 146",
          table_drift(table, ci_text, strace_text, ceiling + 1),
-         ["heavy_jobs_per_heavy_run: table 134, workflow 135"])
+         ["heavy_jobs_per_heavy_run: table 146, workflow 147"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'workflow_dispatch' && 12 ||", "'workflow_dispatch' && 13 ||", 1), strace_text, ceiling),
          ["the nightly sweep: table 12, workflow 13"])

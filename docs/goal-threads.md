@@ -266,5 +266,6 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1091 · small page fixes: a stray feature group on a new project's first page, and a stray folder (backlog #1085)
 - side · backlog #1088 · two explain wave 3 targets accept only what their names say
 - side · backlog #1106 · the agent is told when a compaction begins, and its snapshot has one place (backlog #1105)
+- side · backlog #1120, PR #829 · the start-up print says how old the handoff is, and what merged since
 - fix · backlog #1044 · a newly recorded agenda is never shown as expired (backlog #1109)
 - side · backlog #1115 · explain plugin wave 4, the goal tree: the design spec

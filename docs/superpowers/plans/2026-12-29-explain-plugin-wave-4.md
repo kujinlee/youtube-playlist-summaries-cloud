@@ -379,7 +379,8 @@ the subset lacks one of the 24.
 ### Task 2: Cut 1, the plain command builds the page into the page root
 
 **Files:** `scripts/goal-tree.py`; `scripts/explainer-serve.py`; `scripts/regen-pages.py`; their three lists under
-`scripts/mutations/`; `scripts/mutations/expected_mutations.py`; `scripts/sweep-growth.jsonl`.
+`scripts/mutations/`; `scripts/mutations/expected_mutations.py`; `scripts/sweep-growth.jsonl`; `.gitignore` (one line,
+`docs/explainers/goal-tree.fragment.html`, beside the page's own line: the features and backlog fragments have theirs).
 
 **Interfaces:**
 - Consumes: `served_root(env)` of `scripts/brief-compose.py`, as `default_out()` of `scripts/gen-features-page.py`
@@ -401,14 +402,19 @@ gains `goal-tree` among the pages asked with `--print-out`.
 | `explain wave 4 cut 1: no runner, the plain command builds` | a fixture project with no `explainer-pages.json`, page root set | exit 0; `goal-tree.html` in the page root; nothing under the fixture home | n/a | the refusal is not conditional |
 | `explain wave 4 cut 1: a runner, the plain command refuses` | the same fixture with `explainer-pages.json` naming a runner | exit 2; the message holds `` `python3 scripts/regen-pages.py --page goal-tree` `` | holds today | the condition is inverted or dropped |
 | `explain wave 4 cut 1: --print-out prints the home and writes nothing` | two page roots, one after the other | each run prints that root's `goal-tree.html`; no file is created | the path differs from today's home | the path is a literal, or the flag writes |
+| `explain wave 4 cut 1: --print-out is used alone` | `--print-out` beside `--snapshot`, `--page`, `--record-agenda <file>` and `--out <file>`, in turn | exit 2, a line that says it is used alone; no page, no log line, no agenda | n/a | the flag is asked after a mode that writes |
+| `explain wave 4 cut 1: a refused run records nothing` | the runner fixture; `--record-agenda <file> --snapshot --page` | exit 2, today's refusal; neither the log nor the agenda log is written | holds today | the guard is asked after the agenda is recorded |
+| `explain wave 4 cut 1: --out alone still builds live` | no runner, then a runner; `--out <a preview>` and no other flag | exit 0; one snapshot is logged and the preview is written, both times | holds today | the plain command is told by "no argument was given" |
+| `explain wave 4 cut 1: the project's own page root is made on the first build` | no runner; the working directory is the project, `EXPLAINER_SERVE_ROOT` its `docs/explainers`, which does not exist; then a root elsewhere that does not exist | the first exits 0 and both `goal-tree.html` and `goal-tree.fragment.html` are there; the second is refused in the words of `served_root` and the folder is not made | n/a | the folder is never made (`_replace_into` makes none), or any missing folder is made |
 | `explain wave 4 cut 1: the home is the features page's rule` | `EXPLAINER_SERVE_ROOT` unset, then set | equal to `gen-features-page.py --print-out` with the file name replaced, in both | same | a second rule for the page root |
 | `explain wave 4 cut 1: the plain build names no absent script` | the first case's output | no `scripts/<name>` that the fixture lacks | n/a | a message names the runner |
 | `explain wave 4 cut 1: the runner's own run is let through` | the runner fixture, with `REGEN_MAIN_CHECKOUT` set as `regen-pages.py` sets it | exit 0; the page is written to `default_out()` | holds today | the exemption of the runner is dropped |
-| `explain wave 4 cut 1: an explicit --out that is the served path is still refused` | the runner fixture; `--page --out` given the path `--print-out` prints | exit 2, today's refusal | holds today | the guard asks whether `--out` was given, not where it points |
-| `explain wave 4 cut 1: a malformed registration is refused in words` | `explainer-pages.json` holds text that is not JSON; then JSON of the wrong shape | exit 2 each time; the message names the file; no traceback; no page is written | n/a | `BadRegistration` is not caught, or is read as "no runner" |
-| `explain wave 4 cut 1: a mode that writes no page asks for no page root` | `EXPLAINER_SERVE_ROOT` names a file, not a directory; `--snapshot --print`, then `--page` | the first exits 0 and prints the tree; the second is refused in the words of `served_root` and writes nothing | same | the page root is read for every mode, or when the script is loaded |
+| `explain wave 4 cut 1: an explicit --out that is the served path is still refused` | the runner fixture; `--page --out` given the path `--print-out` prints | exit 2, today's refusal | holds today where the page root is the home folder, as here; today's guard compares with the home folder | the guard asks whether `--out` was given, not where it points |
+| `explain wave 4 cut 1: a malformed registration is refused in words` | `explainer-pages.json` holds text that is not JSON; then JSON of the wrong shape; then is empty; then is a folder; then is a dangling link | exit 2 each time; the message names the file; no traceback; no page, no log line | n/a | `BadRegistration` is not caught, or is read as "no runner" |
+| `explain wave 4 cut 1: only the guarded run reads the registration` | the malformed registration; `--snapshot --page --out <a preview>`; then the plain command with `REGEN_MAIN_CHECKOUT` set | exit 0 both times, and each page is written | holds today | the registration is read before the path and the exemption are asked |
+| `explain wave 4 cut 1: a mode that writes no page asks for no page root` | `EXPLAINER_SERVE_ROOT` names a file, not a directory, and the registration is malformed; `--snapshot --print`, `--agenda`, `--landed`, `--since-query`, `--owed-idle`, `--record-agenda`, `--tick-agenda`; then `--page` | each of the first seven gives the exit code and the output it gives with a good root and no registration; `--page` is refused in the words of `served_root` and writes nothing | same | the page root is read for every mode, or when the script is loaded |
 | `explain wave 4 cut 1: a worktree refuses as its main checkout does` | the runner fixture committed, and a `git worktree add` of it | the plain command exits 2 with the refusal in both | holds today | the rule reads a file that is not tracked, or asks a running server |
-| `explain wave 4 cut 1: the server reads the goal tree page from the page root` (suite of `explainer-serve.py`) | the suite's served-root fixture, a `goal-tree.html` in the page root and another in the home folder | `/goal-tree` answers the page root's bytes | our page is read from the page root | `goal-tree` is absent from `SERVED_ROOT_PAGES` |
+| `explain wave 4 cut 1: the server reads the goal tree page from the page root` (suite of `explainer-serve.py`) | the suite's served-root fixture, a `goal-tree.html` in the page root and another in the home folder; then a failed rebuild | `generated_page("goal-tree")` is the page root's file; `/goal-tree` answers its bytes; the failure marker lies beside it, `/_stale` answers `failed`, and none lies in the home folder | the file differs from today's only where the page root is not the home folder | `goal-tree` is absent from `SERVED_ROOT_PAGES`. (The `/goal-tree` part alone cannot show it: `resolve_page` reads the page root today) |
 | `explain wave 4 cut 1: the runner writes the goal tree page where the server reads it` (suite of `regen-pages.py`) | the suite's served-root case, with `goal-tree` in the list | the runner asks `--print-out` and writes there | our page moves under the page root | the runner writes `goal-tree` to the home folder |
 
 **What the guard keeps.** Three things hold after the cut as they hold today, and each has a case above.
@@ -420,7 +426,18 @@ where a runner is registered. A registration file that cannot be read as one mak
 ask a running server, so a worktree and the runner's private clone answer as the main checkout does.
 `default_out()` is called only by a mode that writes or prints the page (`--page`, the plain command,
 `--print-out`): `served_root` exits for a root that is not a directory, and `--snapshot` or `--print` alone must
-not meet that.
+not meet that. In an explicit `--page --out`, the guard needs that path to compare with, so a page root that is no
+directory is refused there too.
+
+**The order in `main`,** which the rows above fix: `--print-out` is judged where `--agenda` is, before any mode is
+dispatched; then the modes that return early; then the guard, which asks in this order whether a page is to be
+written, whether `REGEN_MAIN_CHECKOUT` is set, whether the path is the served one after resolving both (another
+spelling and a link are refused, as the two cases of backlog #610 r1 hold), and only then whether a runner is
+registered. Nothing is logged or recorded before it. The project's own missing page root is made only when the page
+is ready to be written, as `gen-features-page.py` does it.
+
+**No old copy to retire** (behaviours review, CX-9): here `~/explainers` is a link to `docs/explainers`, so the page
+stays the same file, and no other project has a goal tree page yet.
 
 - [ ] Merge `master` in after `agenda-lows-1229` has merged; read its change to `main` first.
 - [ ] Write the cases; run `python3 scripts/goal-tree.py --self-test`; the new cases fail, the 1127 (plus that branch's) pass.
@@ -429,9 +446,17 @@ not meet that.
 - [ ] Re-bind the entry `explain wave 3 cut J: the server looks for the features page in the home folder again` of
   `scripts/mutations/explainer-serve.json`: its anchor is the line of `SERVED_ROOT_PAGES`, which this task edits.
   Run `python3 scripts/check-plan-code.py --anchors .`, and show the entry red by hand.
+- [ ] Re-bind the four entries of backlog #610 in `scripts/mutations/goal-tree.json`, whose anchors hold `DEFAULT_OUT` or
+  the guard's condition: `a direct run writes the served page again (the guard is gone)`, `the guard ignores the clone
+  marker, so regen-pages' own build is refused`, `the guard refuses an explicit --out preview too`, and (r1) `the guard
+  compares the path's spelling, not its destination`. Their cases replace the module constant `DEFAULT_OUT` today: give
+  that fixture a registered runner and a page root of its own, keep the case names, and show each entry red by hand. Read
+  too the three `explain-w2-t11` entries on the served root (two in `explainer-serve.json`, one in `regen-pages.json`):
+  a case that uses `goal-tree` as the page that is NOT under the page root needs another page.
 - [ ] Run the three suites; quote the counts. Run `python3 scripts/check-vocabulary-collisions.py` and `python3 scripts/check-docs.py`.
 - [ ] Search `docs/`, `.claude/commands/` and `scripts/` for the old home (`explainers/goal-tree.html` under the home folder) and correct each sentence that states it.
-- [ ] Entries (estimate 6, 1, 1). In `goal-tree.json`: the refusal's condition; the runner's exemption; the guard
+- [ ] Entries (estimate 8, 1, 1 since the behaviours review; *Prices* counts 6). In `goal-tree.json`: `--print-out` used alone; the page root made on the first build;
+  the refusal's condition; the runner's exemption; the guard
   on the path; the malformed registration; `--print-out` writing nothing; the page root read only by a mode that
   needs it. In `explainer-serve.json` and `regen-pages.json`: one each, whose `expect` is that suite's case above.
   Then the places of the mutation table and `sweep-costs.py --fit`.

@@ -178,6 +178,7 @@ docs/explainers/backlog-table.fragment.html
 docs/explainers/features.html
 docs/explainers/features.fragment.html
 docs/explainers/goal-tree.html
+docs/explainers/goal-tree.fragment.html
 # The server's own runtime droppings — it writes these into whatever it serves.
 docs/explainers/.serve.log
 docs/explainers/.serve.pid
