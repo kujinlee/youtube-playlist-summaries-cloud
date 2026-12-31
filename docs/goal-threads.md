@@ -269,3 +269,6 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1120, PR #829 · the start-up print says how old the handoff is, and what merged since
 - fix · backlog #1044 · a newly recorded agenda is never shown as expired (backlog #1109)
 - side · backlog #1115 · explain plugin wave 4, the goal tree: the design spec
+- side · backlog #1089, PR #830 · the features page's note on keyword matches says what a match can get wrong
+- side · backlog #1128, PR #831 · the Stop hook keeps time to read the watchdogs, and says when it could not
+- side · backlog #1129, PR #831 · the capture before a compaction survives one late source, and has the owner's words sent while a turn ran (backlog #1130)
