@@ -10527,7 +10527,8 @@ def _cases_1115_c2(case) -> None:
             "undeclared": [], "inflight_loose": [], "cannot": [], "repo": "o/r"}
     real, sib = subprocess.run, _sibling
     refused = SimpleNamespace(returncode=1, stdout="", stderr=f"no page here\n  {bc.SEED_REMEDY}")
-    asked, named = [], []
+    asked, named, clock, used = [], [], [100.0], [7.0]
+    ticks = time.monotonic
 
     def faked(cmd, **kw):
         if str(SCRIPTS / "brief-compose.py") not in cmd:
@@ -10535,14 +10536,16 @@ def _cases_1115_c2(case) -> None:
         asked.append(("--source" in cmd, kw["timeout"]))
         if "--source" in cmd:
             raise subprocess.TimeoutExpired(cmd, kw["timeout"])
-        time.sleep(0.01)
+        clock[0] += used[0]
         return refused
     with tempfile.TemporaryDirectory() as d:
         base = pathlib.Path(d).resolve()
         try:
-            subprocess.run = faked
+            subprocess.run, time.monotonic = faked, lambda: clock[0]
             with tree(base, "tree", shipped):
                 why = write_page(base / "slow.html", [snap], "2026-11-04 12:02", seeded=named)
+                used[0] = COMPOSE_TIMEOUT + 1.0      # the first run took it all
+                write_page(base / "none-left.html", [snap], "2026-11-04 12:02", seeded=named)
                 times = list(asked)
 
                 def unloadable(name):
@@ -10555,11 +10558,11 @@ def _cases_1115_c2(case) -> None:
                 except SystemExit as exc:           # a FAIL of the case below, not the end of the suite
                     broken = f"raised {exc!r}"
         finally:
-            subprocess.run = real
+            subprocess.run, time.monotonic = real, ticks
             globals()["_sibling"] = sib
         case("explain wave 4 cut 2: the second run has what is left of the one time limit",
-             ([s for s, _t in times], times[0][1] == COMPOSE_TIMEOUT, 0 <= times[-1][1] <= COMPOSE_TIMEOUT - 0.01, "did not finish" in why, named,
-              boxed(text(base / "slow.html"))), ([False, True], True, True, True, [], (0, True)))
+             (times, "did not finish" in why, named, boxed(text(base / "slow.html"))),
+             ([(False, COMPOSE_TIMEOUT), (True, COMPOSE_TIMEOUT - 7), (False, COMPOSE_TIMEOUT), (True, 0)], True, [], (0, True)))
         case("explain wave 4 cut 2: the report names the seed page only for a page that has its tray",
              [page_report(base / "p.html", w, seed="a/seed.html") for w in ("", "no tray")],
              [[f"goal tree page -> {base / 'p.html'}  (Ask tray lifted from the seed page a/seed.html)"],
