@@ -11716,6 +11716,7 @@ def _self_test_w4_clone_cases(case) -> dict:
              {rel for scripts in WAVE4_CUTS.values() for rel in scripts} == set(least)), (READS, True))
     tree_script = "scripts/goal-tree.py"
     suite_text = lambda out, n=1138: rules["w4-suites-here"]({**suites, tree_script: suite_ran(out, n)})  # noqa: E731
+    other = suite_ran(">> a skipped case\n7 of 7", 7)
     case("explain wave 4 P8: w4-suites-here is NOT MET when a suite with its full tally also prints a case not run, one skipped or "
          "one that failed, when its tally is not the script's own count, or when its last line only ends in a tally; a passing "
          "case's words and a tested refusal's are no such report, and each form of the tally is read",
@@ -11728,8 +11729,10 @@ def _self_test_w4_clone_cases(case) -> dict:
              ("goal-tree.py: rc 0, ", suite_text("1138/1138 passed", 1139)))],
              [suite_text(out)[0] for out in (
                  "  ok     a skipped case is not run\n  [ok] no [FAIL] line\n1138/1138 self-test cases passed\n",
-                 "CANNOT RUN — --goal only means something with --add\nself-test: 1138/1138 passed", "1138/1138 passed")]),
-         ([(False, True)] * 6, [True] * 3))
+                 "CANNOT RUN — --goal only means something with --add\nself-test: 1138/1138 passed", "1138/1138 passed")],
+             [ok for ok, _ in (wave1_suite_rule(other, aside=(">> ",), tally=re.compile(r"^(\d+) of (\d+)$")),
+                               wave1_suite_rule(other, aside=W4_ASIDE, tally=W4_TALLY))]),
+         ([(False, True)] * 6, [True] * 3, [True, False]))
     asked: list = []
 
     def suite(tree, argv, **how):
@@ -11863,19 +11866,19 @@ def _self_test_w4_clone_cases(case) -> dict:
 
         case("explain wave 4 P8: from a shallow clone both clone targets are NOT RUN, saying so",
              lambda: [(type(e).__name__, "in this tree's history (a shallow clone?)" in str(e)) for e in (
-                 _raised_by(lambda: fetch(Ctx(top / "short", top / "s2"))) for fetch in (fetch_w4_clone_runner, fetch_w4_clone_command))],
-             [("NotRun", True)] * 2)
+                 _raised_by(lambda: fetch_w4_clone_runner(Ctx(top / "short", top / "s2"))),
+                 _raised_by(lambda: fetch_w4_clone_command(Ctx(top / "short", top / "s1"))),
+                 _raised_by(lambda: fetch_w4_clone_command(Ctx(top / "short", top / "s2"))))],
+             [("NotRun", True)] * 3)
 
-        def goals(text):
-            tree = Path(tempfile.mkdtemp(dir=top / "s2"))
-            (tree / "docs").mkdir()
-            (tree / FEATURES).write_text(text)
-            return w4_goal_ids(types.SimpleNamespace(tree=tree))
         knots = "slug: ropes\n### knots\nstate: x\n"
+        deep, bare = (types.SimpleNamespace(tree=top / "s2" / name) for name in ("deep", "bare"))
+        for p, text in ((deep, knots + "#### hitches\nstate: y\n##### Notes\nProse.\n"), (bare, "No node.\n")):
+            (p.tree / "docs").mkdir(parents=True)
+            (p.tree / FEATURES).write_text(text)
         case("explain wave 4 P8: the goals a clone's page must have are its own features tree's nodes, those under a deeper heading too, "
              "and a heading over prose is none",
-             lambda: (goals(knots), goals(knots + "#### hitches\nstate: y\n##### Notes\nProse.\n"), goals("No node.\n")),
-             (["goal-ropes", "goal-knots"], ["goal-ropes", "goal-knots", "goal-hitches"], []))
+             lambda: (w4_goal_ids(deep), w4_goal_ids(bare)), (["goal-ropes", "goal-knots", "goal-hitches"], []))
 
         def places():
             _, p, env = need(made)
