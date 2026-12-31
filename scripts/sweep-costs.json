@@ -726,7 +726,7 @@
    "recontrol": 25.0,
    "mutation": 25.0,
    "samples": 1,
-   "mutations": 273
+   "mutations": 155
   },
   "scripts/coverage_verdict.py": {
    "control": 0.04,
