@@ -3860,8 +3860,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "gt.derive_agenda(plans[-1], unread)",
-        "gt.derive_agenda(plans[0], unread)"
+        "plan, (kind, own) = plans[-1], gt",
+        "plan, (kind, own) = plans[0], gt"
       ]
     ],
     "expect": [
@@ -3873,12 +3873,116 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "gt.derive_agenda(plans[-1], unread), merges={\"rows\": []}))",
-        "gt.derive_agenda(plans[-1], unread)))"
+        "gt.derive_agenda(plan, unread), merges=merges))",
+        "gt.derive_agenda(plan, unread)))"
       ]
     ],
     "expect": [
       "⭐ #1123: a plan recorded after the newest snapshot is the one judged: clear at once, then stale by ITS age; with the snapshot's own plan the newest recorded, or an empty agenda log, the snapshot's is judged"
+    ]
+  },
+  {
+    "name": "backlog #1123: the merges the snapshot lists are dropped for a new plan",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "in (listed or {\"rows\": []})[\"rows\"] if m[1]",
+        "in [] if m[1]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1123: a merge the snapshot lists from after the new plan was set is late for it, and one from before is not; what the snapshot could not read is a NOTE, and so is a list that starts after the new plan"
+    ]
+  },
+  {
+    "name": "backlog #1123: a merge from before the new plan is late for it",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "[\"rows\"] if m[1] > plan[\"at\"]]}",
+        "[\"rows\"]]}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1123: a merge the snapshot lists from after the new plan was set is late for it, and one from before is not; what the snapshot could not read is a NOTE, and so is a list that starts after the new plan"
+    ]
+  },
+  {
+    "name": "backlog #1123: what the snapshot could not read is not said of the new plan",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "why = listed.get(\"unread\") if listed",
+        "why = None if listed"
+      ]
+    ],
+    "expect": [
+      "⭐ #1123: a merge the snapshot lists from after the new plan was set is late for it, and one from before is not; what the snapshot could not read is a NOTE, and so is a list that starts after the new plan"
+    ]
+  },
+  {
+    "name": "backlog #1123: a list of merges that starts after the new plan is taken for whole",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if listed and own[\"at\"] <= plan[\"at\"] else",
+        "if listed else"
+      ]
+    ],
+    "expect": [
+      "⭐ #1123: a merge the snapshot lists from after the new plan was set is late for it, and one from before is not; what the snapshot could not read is a NOTE, and so is a list that starts after the new plan"
+    ]
+  },
+  {
+    "name": "backlog #1123: merges nobody listed are not said",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if plan[\"at\"] < snap[\"at\"]:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1123: a plan older than a snapshot that holds none, or holds one not read, is judged too, and the merges nobody listed are a NOTE; a plan recorded after that snapshot has none to list"
+    ]
+  },
+  {
+    "name": "backlog #1123: a plan recorded after the snapshot is said to have unlisted merges",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if plan[\"at\"] < snap[\"at\"]:\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1123: a plan older than a snapshot that holds none, or holds one not read, is judged too, and the merges nobody listed are a NOTE; a plan recorded after that snapshot has none to list"
+    ]
+  },
+  {
+    "name": "backlog #1123: a step that names a pull request ends the reading of the plan",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        ", \"merged_by_pr\": None, \"open\": {}}\n    plan, (kind",
+        "}\n    plan, (kind"
+      ]
+    ],
+    "expect": [
+      "⭐ #1123: a new plan with a step that names a pull request, or one as its status, is judged by its age"
+    ]
+  },
+  {
+    "name": "backlog #1123: a pipe at the agenda log's path is opened",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if path.exists() and not (path.is_file() or path.is_dir()):\n        raise ValueError(f\"{path.name} is neither",
+        "    if False:\n        raise ValueError(f\"{path.name} is neither"
+      ]
+    ],
+    "expect": [
+      "⛔ #1123: a pipe at the agenda log's path is a NOTE at once: nothing waits for it"
     ]
   }
 ]
