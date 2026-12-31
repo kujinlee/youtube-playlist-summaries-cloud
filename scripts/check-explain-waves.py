@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 513 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 517 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -598,18 +598,19 @@ PASS_LINE_RE = re.compile(r"(?:^|\s)(\d+)/(\d+) (?:self-test cases )?passed$")
 SUITE_REFUSED = ("not run", "skip", "[fail]", "traceback")
 
 
-def wave1_suite_rule(obs):
+def wave1_suite_rule(obs, aside=("  ok     ",), tally=PASS_LINE_RE):
     """rc 0 is not proof a case ran (r1 Codex C1: a `--self-test` that exits 0 printing nothing read MET), and a
     tally is not proof EVERY case ran (r2 Codex: `SKIPPED: a case` then `1/1 self-test cases passed` read MET). The
     suite must SAY every case ran: no NOT RUN / SKIP / [FAIL] / traceback on any line but a passing case's own
     (`  ok     <name>`: the words there are the case's name, not a report); its last line is its tally,
     passed == total > 0; and that total equals the count the script's own docstring declares — the declaration
     `check-selftest-counts.py` pins (explainer-serve.py is in its POPULATION). Spec §5 / plan Task 9: the server's
-    suite has no real half, so a wave-1-only tree runs exactly the cases this repository runs."""
-    said = "\n".join(ln for ln in obs["out"].splitlines() if not ln.startswith("  ok     "))
+    suite has no real half, so a wave-1-only tree runs exactly the cases this repository runs. A caller whose suites print
+    other lines gives its own: `aside`, how a line begins that is not searched for the words, and `tally`."""
+    said = "\n".join(ln for ln in obs["out"].splitlines() if not ln.startswith(aside))
     bad = [w for w in SUITE_REFUSED if w in said.lower()]
     lines = [ln.strip() for ln in obs["out"].splitlines() if ln.strip()]
-    m = PASS_LINE_RE.search(lines[-1]) if lines else None
+    m = tally.search(lines[-1]) if lines else None
     every = m is not None and int(m.group(1)) == int(m.group(2)) > 0
     drift = _count_drift(obs.get("doc"), int(m.group(2))) if every else None
     return (obs["rc"] == 0 and not bad and every and drift is None,
@@ -5318,6 +5319,11 @@ W4_ASK_FILE = (f"{ASKS}/2026-12-29-welcome-colour.md",
 W4_WAITING = {"row and ask": (True, True), "neither": (False, False), "row alone": (True, False), "ask alone": (False, True)}
 
 
+def _needs_part(html_text) -> str:
+    """The part of a goal tree page that says what waits on the owner; empty when the page has none."""
+    return html.unescape("".join(re.findall(r'<section class="needs\b.*?</section>', html_text or "", re.S)))
+
+
 def w4_waiting_rule(obs):
     """`w4-page-waiting` (P3 (c)): of four builds, each lists as waiting on the owner the backlog row and the ask its project
     holds, and no other; the one that holds neither says that nothing waits."""
@@ -5325,7 +5331,7 @@ def w4_waiting_rule(obs):
     for name, held in W4_WAITING.items():
         got = obs.get("builds", {}).get(name) or {}
         faults = _run_faults(name, got.get("run"), page=GOAL_TREE_PAGE)
-        needs = html.unescape("".join(re.findall(r'<section class="needs\b.*?</section>', got.get("html") or "", re.S)))
+        needs = _needs_part(got.get("html"))
         for what, there in zip(("row", "ask"), held):
             if (obs.get(what, "") in needs) != there:
                 faults.append(f"{name}: the {what} is {'not ' if there else ''}listed")
@@ -5460,11 +5466,11 @@ W4_ANSWERS = json.dumps({"answers": [{"key": "colour", "asked": "2026-12-29", "q
 
 
 def _w4_git(tree, *argv) -> str:
-    """What `git <argv>` prints in `tree`, a folder of a wave-4 world; NotRun when it fails."""
+    """What `git <argv>` prints in `tree`, a folder of wave 4, less the space around it; NotRun when it fails."""
     r = subprocess.run(["git", *argv], cwd=tree, env=_fixture_git().env(), capture_output=True, text=True)
     if r.returncode:
-        raise NotRun(f"`git {argv[0]}` failed in the wave-4 world: {r.stderr.strip()[:200]}")
-    return r.stdout
+        raise NotRun(f"`git {argv[0]}` failed in {Path(tree).name}: {r.stderr.strip()[:200]}")
+    return r.stdout.strip()
 
 
 def w4_copy(project, name) -> Project:
@@ -5557,6 +5563,15 @@ def w4_page_run(project, argv) -> dict:
     return {**w4_run(project, argv), "at": at, "before": before, "after": w4_page_now(project)}
 
 
+def w4_credited(project, held, run) -> tuple:
+    """What `run()` gives, `run` doing the command that a refusal named; and what tells whether that command wrote the page:
+    `held`, the page before the command that refused; `before`, the page after it; `at`, the moment the named command
+    started; and `after`, the page when it ended."""
+    before, at = w4_page_now(project), time.time_ns()
+    got = run()
+    return got, {"held": held, "before": before, "at": at, "after": w4_page_now(project)}
+
+
 def w4_add(name, thread) -> list:
     """The command that adds the entry `name` to the ledger, with `thread` under the world's goal."""
     return [SESSION_STATE, "--add", name, "write it", "tell the owner", "--goal", "welcome-screen", "--thread", thread,
@@ -5622,7 +5637,7 @@ def _page_age_faults(name, ran) -> list:
         return [f"{name}: no start time"]
     if after[1] is None or before is not None and before[1] is None:
         return [f"{name}: no time of the page"]
-    old = after[1] < ran["at"]
+    old = after[1] <= ran["at"]
     if before is not None:
         old = old or after[1] == before[1]
     return [f"{name}: this run did not write the page"] if old else []
@@ -5632,9 +5647,10 @@ def w4_page_faults(name, ran, state, second=False) -> list:
     """How the page of the run `ran` differs from `state`. "none": as it was before the run, byte for byte, or still not there.
     "new" and "earlier": a page this run wrote, with the world's thread; a new one holds the second thread too when `second`,
     and does not say that the live read could not run; an earlier one says so, and lacks the second thread.
-    A page the run wrote has a time that is not before the run's start and is not the time it had before the run. What this
-    cannot see is a page that another process wrote during the run. On a file system whose times are coarse, such as whole
-    seconds, a page written within the same second as the start can be called not written by this run: a false red only."""
+    A page the run wrote has a time that is after the run's start and is not the time it had before the run. An equal time is
+    refused: both clocks count nanoseconds, and a run takes far longer than one to start. What this cannot see is a page that
+    another process wrote during the run. On a file system whose times are coarse, such as whole seconds, a page written within
+    the same second as the start can be called not written by this run: a false red only."""
     if "before" not in ran or "after" not in ran:
         return [f"{name}: the page was not read before and after the run"]
     before, after = ran["before"], ran["after"]
@@ -5793,11 +5809,12 @@ def w4_shell_line(line) -> tuple:
 def follow_command_file(world, path) -> dict:
     """Do what the command file `path` says, in the project `world`: each line of its one block marked bash, in order. A
     command that exits 2 and names one command between backticks is followed by that command, and then by the next line.
-    Returns `at`, the moment it started, and `commands`, each `(command, exit code, output)` in the order run. It ends at any
+    Returns `at`, the moment it started, `commands`, each `(command, exit code, output)` in the order run, and `page`, which is
+    `w4_credited`'s of the first command that a refusal named, or None. It ends at any
     other exit that is not 0, and at a line it does not run: that line is last, its exit code None and its output the
     reason. There is no shell, so a line that needs one is not run; the block is read whole before its first command. A
     comment at the end of a line is dropped. `?`, `[` and `{` are passed as they are, though a shell can expand them."""
-    did = {"at": time.time_ns(), "commands": []}
+    did = {"at": time.time_ns(), "commands": [], "page": None}
     end = lambda line, why: did["commands"].append((line, None, why)) or did  # noqa: E731
 
     def words(line):
@@ -5827,6 +5844,7 @@ def follow_command_file(world, path) -> dict:
         did["commands"].append((line, rc, out))
         return rc, out
     for line in lines:
+        held = w4_page_now(world)
         rc, out = run(line)
         names = w4_named_commands(out) if rc == 2 else []
         if rc != 0 and len(names) != 1:
@@ -5838,7 +5856,9 @@ def follow_command_file(world, path) -> dict:
             why = "this run has run it already"
         if why:
             return end(names[0], why)
-        if run(names[0])[0] != 0:
+        (rc, _), page = w4_credited(world, held, lambda named=names[0]: run(named))
+        did["page"] = did["page"] or page
+        if rc != 0:
             return did
     return did
 
@@ -6035,29 +6055,34 @@ WAVE4_BASE_COUNTS = {GOAL_TREE: 1138, "scripts/explainer-serve.py": 574, "script
                      "scripts/gen-backlog-page.py": 354, "scripts/brief-compose.py": 353, FEATURES_GEN: 132}
 
 
+# The whole last line of a suite of wave 4, in the three forms they print.
+W4_TALLY = re.compile(r"^(?:self-test: (?=\d+/\d+ passed))?(\d+)/(\d+) (?:self-test cases )?passed$")
+# How a line of theirs begins that reports no case left out: a passing case, in two forms, and what a tested refusal prints.
+W4_ASIDE = ("  ok     ", "  [ok] ", "CANNOT RUN — ")
+
+
 def w4_suites_rule(obs):
-    """`w4-suites-here` (P8 (a)): the suite of each script a cut edited exits 0 with no fewer cases than at the base commit."""
+    """`w4-suites-here` (P8 (a)): the suite of each script a cut edited says that every case ran and passed, as
+    `wave1_suite_rule` reads it, and has no fewer cases than at the base commit. Its last line is its tally and no more."""
     said, total = [], 0
     for rel, least in WAVE4_BASE_COUNTS.items():
-        rc, out = obs.get(rel, (None, "not run"))
-        n = _passed(out)
-        total += n or 0
-        if rc != 0 or n is None:
-            said.append(f"{Path(rel).name}: {_w3_said(rc, out)}")
+        ran = obs.get(rel, {"rc": None, "out": "not run"})
+        ok, why = wave1_suite_rule(ran, W4_ASIDE, W4_TALLY)
+        n = _passed(ran["out"]) or 0
+        total += n
+        if not ok:
+            said.append(f"{Path(rel).name}: {why}")
         elif n < least:
             said.append(f"{Path(rel).name}: {n} cases, {least} at the base commit")
     return _w4_verdict(said, f"{len(WAVE4_BASE_COUNTS)} suites, {total} cases, none fewer than at {WAVE4_BASE[:9]}")
 
 
 def fetch_w4_suites(ctx, run=run_child):
-    return {rel: run(here_tree(ctx), [rel, "--self-test"], timeout=240, speaks=True) for rel in WAVE4_BASE_COUNTS}
-
-
-def _w4_git(cwd, *argv) -> str:
-    r = subprocess.run(["git", *argv], cwd=cwd, env=_fixture_git().env(), capture_output=True, text=True)
-    if r.returncode:
-        raise NotRun(f"`git {argv[0]}` failed for the clone: {r.stderr.strip()[:200]}")
-    return r.stdout.strip()
+    tree, obs = here_tree(ctx), {}
+    for rel in WAVE4_BASE_COUNTS:
+        rc, out = run(tree, [rel, "--self-test"], timeout=240, speaks=True)
+        obs[rel] = {"rc": rc, "out": out, "doc": _declared_doc(Path(tree) / rel)}
+    return obs
 
 
 def commit_of(tree, name="HEAD") -> str:
@@ -6070,8 +6095,12 @@ def wave4_clone(ctx) -> Project:
     the scratch. Its origin is a bare repository there whose one branch is `master` at that commit, whatever the tree under
     test has checked out, because `master` is what the page's runner fetches. The objects are copied, not shared. In its
     world the home's page root is a link to the clone's own, so the page finds the tracked pages beside it, as it does here.
-    Its children get the world's environment and nothing of the caller's."""
+    Its children get a scratch home, the world's environment in place of the caller's, and a stand-in `gh` that records its
+    calls. That is no sandbox: nothing stops a child that opens a socket itself, or reads what this user can read. NOT RUN in a
+    shallow checkout: the page's runner refuses a clone of one, which says nothing about the page."""
     def build():
+        if _w4_git(ctx.src, "rev-parse", "--is-shallow-repository") == "true":
+            raise NotRun("not every commit is in this tree's history (a shallow clone?): the page's runner refuses a clone of it")
         base = Path(tempfile.mkdtemp(prefix="w4-clone", dir=ctx.scratch)).resolve()
         bare, tree = base / "origin.git", base / "clone"
         iso = _mkt_isolate()
@@ -6085,8 +6114,7 @@ def wave4_clone(ctx) -> Project:
         _w4_git(base, "init", "-q", "--bare", str(bare))
         with (bare / "config").open("a") as f:
             f.write(quiet)
-        # From a shallow tree a fetch without --update-shallow exits 0 and leaves no branch.
-        _w4_git(bare, "fetch", "-q", "--no-tags", "--update-shallow", str(Path(ctx.src).resolve()), "HEAD:refs/heads/master")
+        _w4_git(bare, "fetch", "-q", "--no-tags", str(Path(ctx.src).resolve()), "HEAD:refs/heads/master")
         _w4_git(bare, "symbolic-ref", "HEAD", "refs/heads/master")
         _w4_git(base, "clone", "-q", str(bare), str(tree))
         (world.home / "explainers").symlink_to(tree / PAGE_ROOT)
@@ -6106,33 +6134,57 @@ W4_REFRESH_LINE = "To refresh: <code>python3 scripts/regen-pages.py --page goal-
 
 
 def _clone_commits(ctx, p) -> dict:
-    """The commit the clone's origin has as `master`, which the page is built from, and the one under test."""
+    """The commit the clone's origin has as `master`, and the one under test. BOUND: the page does not say which commit it was
+    built from, so a runner that builds it from another one is not seen here."""
     return {"commit": commit_of(p.tree, "refs/remotes/origin/master"), "under test": commit_of(ctx.src)}
 
 
+def w4_goal_ids(p) -> list:
+    """The ids that a goal tree page built in `p` must have: one for each node of its features tree. `tree_nodes` reads `###`
+    headings, so a node nested deeper is read as one of those."""
+    return [f"goal-{n}" for n in tree_nodes(re.sub(r"^#{4,} ", "### ", _read(p.tree / FEATURES), flags=re.M))]
+
+
+def _w4_clone_page(obs) -> tuple:
+    """`(faults, text)` of the page in a clone's observation: the command that the refusal named wrote it, the command that
+    refused did not, and it has a place for each node of the clone's features tree and the part on what waits on the owner."""
+    page, goals = obs.get("page"), obs.get("goals")
+    if not page:
+        return ["the page: no command that a refusal named was run"], ""
+    said = _page_age_faults("the page", page)
+    said += [] if page.get("held", "not read") == page.get("before") else ["the page: the command that refused wrote it"]
+    text = (page.get("after") or (b"",))[0].decode("utf-8", "replace")
+    shown = set(_goal_ids(text))
+    lost = [g for g in goals or [] if g not in shown]
+    said += [f"the page lacks {len(lost)} of {len(goals)} goals: {_few(lost)}"] if lost else []
+    said += [] if goals else ["no goal was read in the clone's features tree"]
+    return said + ([] if _needs_part(text) else ["the page lacks the part on what waits on the owner"]), text
+
+
 def _w4_clone_verdict(said, obs, good) -> tuple:
-    """`_w4_verdict` of a clone's observation, which must hold the commit under test, with that commit in the text."""
+    """`_w4_verdict` of a clone's observation, whose origin must hold the commit under test, with that commit in the text."""
     held, want = obs.get("commit"), obs.get("under test")
     if not held:
         said = [*said, "no commit in the observation"]
     elif held != want:
-        said = [*said, f"the clone holds another commit than the one under test, {want}"]
+        said = [*said, f"the clone's origin holds another commit than the one under test, {want}"]
     ok, text = _w4_verdict(said, good)
-    return ok, f"{text} (the clone's commit: {held}; a file that is not committed is not in the clone and is not tested)"
+    return ok, f"{text} (the clone's origin holds {held}; the page does not say its commit, so that is not tested, nor is a file not committed)"
 
 
 def w4_clone_runner_rule(obs):
     """`w4-clone-runner` (P8 (b)): in a clone of this repository the plain command names one command, that command exits 0,
-    and the page it wrote has our archive link and the refresh line."""
+    and the page it wrote is as `_w4_clone_page` asks and has our archive link and the refresh line."""
     plain = obs.get("plain") or {}
     names = w4_named_commands(plain.get("out") or "")
     said = _run_faults("the plain command", plain, want=2)
     said += [] if len(names) == 1 else [f"the plain command names {len(names)} commands, not one"]
-    said += _run_faults("the command it names", obs.get("named")) + _page_age_faults("the page", obs)
-    text = (obs.get("after") or (b"",))[0].decode("utf-8", "replace")
+    faults, text = _w4_clone_page(obs)
+    said += _run_faults("the command it names", obs.get("named")) + faults
     said += [f"the page lacks {what}" for what, words in (("the archive link", W4_ARCHIVE_LINK), ("the refresh line", W4_REFRESH_LINE))
              if words not in text]
-    return _w4_clone_verdict(said, obs, "the command the plain one names built the page, with the archive link and the refresh line")
+    return _w4_clone_verdict(said, obs, f"the command the plain one names built the page, with {len(obs.get('goals') or [])} goals, what waits on "
+                                      "the owner, the archive link and the refresh line")
 
 
 def fetch_w4_clone_runner(ctx):
@@ -6142,20 +6194,22 @@ def fetch_w4_clone_runner(ctx):
         asked = len(_unanswered(p))
         rc, out, _ = w4_child(p, argv)
         return {"rc": rc, "out": out, "calls": _unanswered(p)[asked:]}
-    obs = {**_clone_commits(ctx, p), "before": w4_page_now(p), "at": time.time_ns(), "plain": run([GOAL_TREE])}
+    held = w4_page_now(p)
+    obs = {**_clone_commits(ctx, p), "goals": w4_goal_ids(p), "plain": run([GOAL_TREE])}
     names = w4_named_commands(obs["plain"]["out"])
     if len(names) == 1:
-        obs["named"] = run(shlex.split(names[0])[1:])
-    return {**obs, "after": w4_page_now(p)}
+        obs["named"], obs["page"] = w4_credited(p, held, lambda: run(shlex.split(names[0])[1:]))
+    return obs
 
 
 def w4_clone_command_rule(obs):
     """`w4-clone-command` (P8 (c)): doing what the command file says ends well in the clone too: the follower ran the command
-    the refusal named, printed the tree, and wrote the page itself; and a new project gets that same file."""
+    the refusal named, which wrote the page that `_w4_clone_page` asks for, and printed the tree; and a new project gets that
+    same file."""
     ran = obs.get("commands", [])
     said = _followed_faults(ran)
     said += [] if any(rc == 0 and re.search(r"^GOAL \d+ · ", out, re.M) for _, rc, out in ran) else ["no command printed the tree"]
-    said += _page_age_faults("the page", obs)
+    said += _w4_clone_page(obs)[0]
     ours, theirs = obs.get("ours"), obs.get("the world's")
     said += [] if ours and ours == theirs else [f"{W4_COMMAND} is not the same file in the clone and in a new project"]
     return _w4_clone_verdict(said, obs, f"{len(ran)} commands, the tree printed, the page built, one command file")
@@ -6164,8 +6218,7 @@ def w4_clone_command_rule(obs):
 def fetch_w4_clone_command(ctx):
     p, new = wave4_clone(ctx), wave4_world(ctx, "w4-clone-file")
     ours, theirs = ((x.tree / W4_COMMAND).read_bytes() for x in (p, new))
-    before = w4_page_now(p)
-    return {**_clone_commits(ctx, p), **follow_command_file(p, p.tree / W4_COMMAND), "before": before, "after": w4_page_now(p),
+    return {**_clone_commits(ctx, p), "goals": w4_goal_ids(p), **follow_command_file(p, p.tree / W4_COMMAND),
             "ours": ours, "the world's": theirs}
 
 
@@ -11115,6 +11168,7 @@ def _w4_page_broken(name, ran, state, second):
         (f"{name}: no page", {**ran, "after": None}), (f"{name}: no time of the page", {**ran, "after": (after[0], None)}),
         (f"{name}: no start time", {**ran, "at": None}), (f"{name}: no start time", {k: v for k, v in ran.items() if k != "at"}),
         (f"{name}: this run did not write the page", {**ran, "after": (after[0], ran["at"] - 1)}),
+        (f"{name}: this run did not write the page", {**ran, "after": (after[0], ran["at"])}),
         (f"{name}: this run did not write the page", {**ran, "before": (b"old", 9000), "after": (after[0], 9000)}),
         (f"{name}: the page lacks the first thread", words(W4_THREAD_WORDS))]
     if state == "earlier":
@@ -11648,43 +11702,82 @@ def _self_test_w4_clone_cases(case) -> dict:
     least = {"scripts/goal-tree.py": 1138, "scripts/explainer-serve.py": 574, "scripts/regen-pages.py": 172,
              "scripts/backlog_vocab.py": 7, "scripts/backlog_status.py": 106, "scripts/session-state.py": 197,
              "scripts/gen-backlog-page.py": 354, "scripts/brief-compose.py": 353, "scripts/gen-features-page.py": 132}
-    suites = {rel: (0, f"  ok     a case\n{n}/{n} passed\n") for rel, n in least.items()}
+    count = lambda n: f"python3 x --self-test  # {n} cases"  # noqa: E731
+    suite_ran = lambda out, n, rc=0: {"rc": rc, "out": out, "doc": count(n)}  # noqa: E731
+    suites = {rel: suite_ran(f"  ok     a case\n{n}/{n} passed\n", n) for rel, n in least.items()}
     case("explain wave 4 P8: w4-suites-here is MET when the suite of each script a cut edited exits 0 with as many cases as at the "
          "base commit, and NOT MET, naming the script, when one has a case fewer, fails, says no count, or was not run",
          lambda: (_told_why(rules["w4-suites-here"], suites, [
-             *((f"{Path(rel).name}: {n - 1} cases, {n} at the base commit", {**suites, rel: (0, f"{n - 1}/{n - 1} passed")})
+             *((f"{Path(rel).name}: {n - 1} cases, {n} at the base commit", {**suites, rel: suite_ran(f"{n - 1}/{n - 1} passed", n - 1)})
                for rel, n in least.items()),
-             *((f"{Path(rel).name}: rc {rc}", {**suites, rel: (rc, out)}) for rel, n in least.items() for rc, out in (
+             *((f"{Path(rel).name}: rc {rc}", {**suites, rel: suite_ran(out, n, rc)}) for rel, n in least.items() for rc, out in (
                  (1, f"{n}/{n} passed"), (0, f"{n}/{n + 1} passed"), (0, "done"))),
              *((f"{Path(rel).name}: ", {k: v for k, v in suites.items() if k != rel}) for rel in least)]),
              {rel for scripts in WAVE4_CUTS.values() for rel in scripts} == set(least)), (READS, True))
+    tree_script = "scripts/goal-tree.py"
+    suite_text = lambda out, n=1138: rules["w4-suites-here"]({**suites, tree_script: suite_ran(out, n)})  # noqa: E731
+    case("explain wave 4 P8: w4-suites-here is NOT MET when a suite with its full tally also prints a case not run, one skipped or "
+         "one that failed, when its tally is not the script's own count, or when its last line only ends in a tally; a passing "
+         "case's words and a tested refusal's are no such report, and each form of the tally is read",
+         lambda: ([(ok, why in text) for why, (ok, text) in (
+             ("goal-tree.py: rc 0, output has not run", suite_text("NOT RUN: 3 cases\n1138/1138 passed")),
+             ("goal-tree.py: rc 0, output has skip", suite_text("SKIPPED: a case\n1138/1138 passed")),
+             ("goal-tree.py: rc 0, output has [fail]", suite_text("  [FAIL] a\n1138/1138 self-test cases passed")),
+             ("goal-tree.py: rc 0, no tally saying every case passed", suite_text("unrelated progress: 1138/1138 passed")),
+             ("goal-tree.py: rc 0, no tally saying every case passed", suite_text("copied 1138/1138 self-test cases passed")),
+             ("goal-tree.py: rc 0, ", suite_text("1138/1138 passed", 1139)))],
+             [suite_text(out)[0] for out in (
+                 "  ok     a skipped case is not run\n  [ok] no [FAIL] line\n1138/1138 self-test cases passed\n",
+                 "CANNOT RUN — --goal only means something with --add\nself-test: 1138/1138 passed", "1138/1138 passed")]),
+         ([(False, True)] * 6, [True] * 3))
     asked: list = []
 
     def suite(tree, argv, **how):
         asked.append((tree, argv, how["speaks"]))
         return 0, f"{len(asked)}/{len(asked)} passed"
     fails = lambda tree, argv, **how: (1, f"{tree} {argv[0]}")  # noqa: E731
-    case("explain wave 4 P8: w4-suites-here runs each suite once, in the copy of this tree, and keeps each one's own output and exit "
-         "code",
-         lambda: (sorted(out for _, out in fetch_w4_suites(types.SimpleNamespace(cache={"here": "/w/here"}), run=suite).values()),
-                  sorted(asked) == sorted(("/w/here", [rel, "--self-test"], True) for rel in least),
-                  fetch_w4_suites(types.SimpleNamespace(cache={"here": "/w/other"}), run=fails) == {
-                      rel: (1, f"/w/other {rel}") for rel in least}),
-         ([f"{n}/{n} passed" for n in range(1, 10)], True, True))
+    with tempfile.TemporaryDirectory(prefix="w4-suites-case-") as td:
+        there = Path(td)
+        (there / "scripts").mkdir()
+        for rel, n in least.items():
+            (there / rel).write_text(f'"""{count(n)}"""\n')
+        case("explain wave 4 P8: w4-suites-here runs each suite once, in the copy of this tree, and keeps each one's own output, exit "
+             "code and docstring",
+             lambda: (sorted(r["out"] for r in fetch_w4_suites(types.SimpleNamespace(cache={"here": there}), run=suite).values()),
+                      sorted(asked) == sorted((there, [rel, "--self-test"], True) for rel in least),
+                      fetch_w4_suites(types.SimpleNamespace(cache={"here": there}), run=fails) == {
+                          rel: suite_ran(f"{there} {rel}", n, 1) for rel, n in least.items()},
+                      {r["doc"] for r in fetch_w4_suites(types.SimpleNamespace(cache={"here": Path("/w/none")}), run=fails).values()}),
+             ([f"{n}/{n} passed" for n in range(1, 10)], True, True, {None}))
 
     # ---- the clone's rules
     runner = "python3 scripts/regen-pages.py --page goal-tree"
     refusal = f"CANNOT RUN — run `{runner}` in this tree."
     whole = (f'<p>To refresh: <code>{runner}</code>, or the Refresh button.</p>'
-             '<p><a href="/work-lines-archive">the work-lines archive</a> (backlog #389).</p>')
-    held = {"commit": head, "under test": head, "before": None, "at": 20, "after": (whole.encode(), 25)}
+             '<p><a href="/work-lines-archive">the work-lines archive</a> (backlog #389).</p>'
+             '<section class="needs none"><p>Needs you: nothing</p></section><h3 id="goal-ropes">ropes</h3><h3 id="goal-knots">knots</h3>')
+    wrote = {"held": None, "before": None, "at": 20, "after": (whole.encode(), 25)}
+    held = {"commit": head, "under test": head, "goals": ["goal-ropes", "goal-knots"], "page": wrote}
     ran = {**held, "plain": _w4_ran(refusal, rc=2), "named": _w4_ran("built")}
-    lacks = lambda words: {**ran, "after": (whole.replace(words, "").encode(), 25)}  # noqa: E731
+    paged = lambda **new: {"page": {**wrote, **new}}  # noqa: E731
+    without = lambda *words: paged(after=(functools.reduce(lambda t, w: t.replace(w, ""), words, whole).encode(), 25))  # noqa: E731
+    lacks = lambda words: {**ran, **without(words)}  # noqa: E731
+    first_page = (whole.encode(), 15)
+    page_broken = [
+        ("the page: no command that a refusal named was run", {"page": None}), ("the page: no page", paged(after=None)),
+        *(("the page: this run did not write the page", new) for new in (
+            paged(after=(whole.encode(), 19)), paged(after=(whole.encode(), 20)), paged(held=(b"old", 25), before=(b"old", 25)))),
+        ("the page: the command that refused wrote it", paged(before=first_page)),
+        ("the page lacks 1 of 2 goals: goal-knots", without(' id="goal-knots"')),
+        ("the page lacks 2 of 2 goals: ", without(' id="goal-ropes"', ' id="goal-knots"')),
+        ("no goal was read in the clone's features tree", {"goals": []}),
+        ("the page lacks the part on what waits on the owner", without('<section class="needs none"><p>Needs you: nothing</p></section>'))]
     other = [("no commit in the observation", {"commit": None}), ("no commit in the observation", {"commit": ""}),
-             ("the clone holds another commit than the one under test, a1b2c3d4", {"commit": "ffff"})]
+             ("the clone's origin holds another commit than the one under test, a1b2c3d4", {"commit": "ffff"})]
     case("explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with "
          "our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one "
-         "fails or was not run, the page is an older one, is absent or lacks a line, or the commit is absent or another",
+         "fails or was not run, that one did not write the page or the refusing one did, the page lacks a line, a goal, every goal "
+         "or the part on what waits on the owner, or the commit is absent or another",
          lambda: _told_why(rules["w4-clone-runner"], ran, [
              ("the plain command: rc 0", {**ran, "plain": _w4_ran(refusal)}),
              ("the plain command: asked `gh api user`", {**ran, "plain": _w4_ran(refusal, rc=2, calls=["api user"])}),
@@ -11692,38 +11785,39 @@ def _self_test_w4_clone_cases(case) -> dict:
              ("names 2 commands, not one", {**ran, "plain": _w4_ran(refusal + " Or `python3 scripts/x.py`.", rc=2)}),
              ("the command it names: rc 1", {**ran, "named": _w4_ran("x", rc=1)}),
              ("the command it names: no exit code", {k: v for k, v in ran.items() if k != "named"}),
-             ("the page: no page", {**ran, "after": None}),
-             ("the page: this run did not write the page", {**ran, "after": (whole.encode(), 19)}),
-             ("the page: this run did not write the page", {**ran, "before": (b"old", 25)}),
              ("the page lacks the archive link", lacks('<a href="/work-lines-archive">the work-lines archive</a>')),
              ("the page lacks the refresh line", lacks("To refresh: ")),
-             *((why, {**ran, **new}) for why, new in other)]), READS)
-    case("explain wave 4 P8: the line of each clone target names the commit it tested and says that files not committed were not, "
-         "MET or NOT MET",
-         lambda: [(ok, f"the clone's commit: {c}; a file that is not committed is not in the clone and is not tested" in text)
-                  for c in (head, "0f0f") for ok, text in (rules["w4-clone-runner"]({**ran, "commit": c}),)],
-         [(True, True), (False, True)])
+             *((why, {**ran, **new}) for why, new in [*page_broken, *other])]), READS)
     plain, show = "python3 scripts/goal-tree.py", "python3 scripts/goal-tree.py --snapshot --print"
     tree_out = "NEEDS YOU — nothing\n\nGOAL 1 · welcome-screen (x)\n└─ fix\n"
     followed = {**held, "commands": [(plain, 2, refusal), (runner, 0, "built"), (show, 0, tree_out)], "ours": b"do", "the world's": b"do"}
     steps = followed["commands"]
-    case("explain wave 4 P8: w4-clone-command is MET when the follower ran the command the refusal named, printed the tree and wrote "
-         "the page, and the file is a new project's, and NOT MET when one of these is not so, or the commit is absent or another",
+    case("explain wave 4 P8: the line of each clone target names the commit its clone's origin holds and says that the page's own "
+         "commit and files not committed were not tested, MET or NOT MET",
+         lambda: [(ok, f"the clone's origin holds {c}; the page does not say its commit, so that is not tested, nor is a file not "
+                  "committed" in text)
+                  for c in (head, "0f0f") for ok, text in (rules["w4-clone-runner"]({**ran, "commit": c}),
+                                                           rules["w4-clone-command"]({**followed, "commit": c}))],
+         [(True, True)] * 2 + [(False, True)] * 2)
+    case("explain wave 4 P8: w4-clone-command is MET when the follower ran the command the refusal named, which wrote the page with "
+         "every goal, and printed the tree, and the file is a new project's, and NOT MET when one of these is not so, or the commit "
+         "is absent or another",
          lambda: _told_why(rules["w4-clone-command"], followed, [
              ("no command was run", {**followed, "commands": []}),
              (f"{show}: rc 1", {**followed, "commands": [*steps[:2], (show, 1, tree_out)]}),
              (f"names `{runner}`, which does not exit 0", {**followed, "commands": [steps[0], (runner, 2, f"run `{show}`"), steps[2]]}),
              ("no command printed the tree", {**followed, "commands": [*steps[:2], (show, 0, "the GOAL 1 · x")]}),
              ("no command printed the tree", {**followed, "commands": [*steps[:2], (show, 1, tree_out)]}),
-             ("the page: no page", {**followed, "after": None}),
              ("is not the same file in the clone and in a new project", {**followed, "ours": b"done"}),
              ("is not the same file in the clone and in a new project", {**followed, "ours": b"", "the world's": b""}),
-             *((why, {**followed, **new}) for why, new in other)]), READS)
+             *((why, {**followed, **new}) for why, new in [*page_broken, *other])]), READS)
     case("explain wave 4 P8: a follower that printed the tree and did not run the command the refusal named is NOT MET over the page "
-         "the runner's target wrote, for the command and for the page's age both",
-         lambda: [(ok, [w in text for w in (f"names `{runner}`, and the next command run is", "this run did not write the page")])
-                  for ok, text in (rules["w4-clone-command"]({**followed, "commands": [steps[0], steps[2]], "before": page, "after": page})
-                                   for page in ((whole.encode(), 19), (whole.encode(), 25)))], [(False, [True, True])] * 2)
+         "the runner's target wrote, for the command and for the page both",
+         lambda: [(ok, [w in text for w in (f"names `{runner}`, and the next command run is", why)]) for why, page in (
+             ("no command that a refusal named was run", None),
+             ("this run did not write the page", {**wrote, "held": first_page, "before": first_page, "after": first_page}))
+                  for ok, text in (rules["w4-clone-command"]({**followed, "commands": [steps[0], steps[2]], "page": page}),)],
+         [(False, [True, True])] * 2)
 
     # ---- the clone itself, of a small repository
     git = lambda at, *argv: subprocess.run(["git", *argv], cwd=at, env=_fixture_git().env(), check=True,  # noqa: E731
@@ -11742,8 +11836,9 @@ def _self_test_w4_clone_cases(case) -> dict:
         second = commit_of(_commit(repo))
         git(repo, "checkout", "-q", "-b", "work")
         (repo / PAGE_ROOT / "features.html").write_text("not committed")
-        git(top, "clone", "-q", "--depth", "1", repo.as_uri(), str(one))
+        git(top, "clone", "-q", repo.as_uri(), str(one))
         git(one, "checkout", "-q", "--detach")
+        git(top, "clone", "-q", "--depth", "1", repo.as_uri(), str(top / "short"))
         outer = {p: sorted(q.name for q in p.iterdir()) for p in (top, repo, repo / ".git")}
 
         def cloned(src, name):
@@ -11760,11 +11855,27 @@ def _self_test_w4_clone_cases(case) -> dict:
                 for k, v in kept.items():
                     os.environ.pop(k, None) if v is None else os.environ.update({k: v})
         made = attempt(lambda: cloned(repo, "s1"), "the small repository's clone: ")
-        case("explain wave 4 P8: the clone holds the commit under test as its origin's `master`, on another branch and from a history of "
-             "one commit too, and a file that was changed and not committed is in it as it was committed",
+        case("explain wave 4 P8: the clone holds the commit under test as its origin's `master`, on another branch and with none "
+             "checked out, and a file that was changed and not committed is in it as it was committed",
              lambda: [(_clone_commits(ctx, p), git(p.tree, "branch", "--show-current"), (p.tree / PAGE_ROOT / "features.html").read_text())
                       for ctx, p, _ in (need(made), cloned(one, "s2"))] + [first != second],
              [({"commit": second, "under test": second}, "master", "second")] * 2 + [True])
+
+        case("explain wave 4 P8: from a shallow clone both clone targets are NOT RUN, saying so",
+             lambda: [(type(e).__name__, "in this tree's history (a shallow clone?)" in str(e)) for e in (
+                 _raised_by(lambda: fetch(Ctx(top / "short", top / "s2"))) for fetch in (fetch_w4_clone_runner, fetch_w4_clone_command))],
+             [("NotRun", True)] * 2)
+
+        def goals(text):
+            tree = Path(tempfile.mkdtemp(dir=top / "s2"))
+            (tree / "docs").mkdir()
+            (tree / FEATURES).write_text(text)
+            return w4_goal_ids(types.SimpleNamespace(tree=tree))
+        knots = "slug: ropes\n### knots\nstate: x\n"
+        case("explain wave 4 P8: the goals a clone's page must have are its own features tree's nodes, those under a deeper heading too, "
+             "and a heading over prose is none",
+             lambda: (goals(knots), goals(knots + "#### hitches\nstate: y\n##### Notes\nProse.\n"), goals("No node.\n")),
+             (["goal-ropes", "goal-knots"], ["goal-ropes", "goal-knots", "goal-hitches"], []))
 
         def places():
             _, p, env = need(made)
@@ -11778,6 +11889,27 @@ def _self_test_w4_clone_cases(case) -> dict:
         case("explain wave 4 P8: making the clone adds nothing beside the repository or in it, and shares no object with it",
              lambda: ([p.name for p in outer if sorted(q.name for q in p.iterdir() if q.name not in ("s1", "s2")) != outer[p]],
                       [str(a) for a in need(made)[1].tree.parent.rglob("alternates")]), ([], []))
+
+        def credited(plain_writes, named_writes):
+            """What is wrong with the page, as the runner's fetch and the follower each saw it, where the plain command refuses and
+            names the runner, and each of the two writes the page or does not."""
+            ctx, p, _ = need(made)
+            write = f"from pathlib import Path; Path({str(p.page)!r}).write_text(" \
+                    "'<h3 id=\"goal-ropes\">ropes</h3><section class=\"needs none\">Needs you: nothing</section>')\n"
+            (p.tree / GOAL_TREE).write_text((write if plain_writes else "") + f"import sys; print({refusal!r}); sys.exit(2)\n")
+            (p.tree / "scripts/regen-pages.py").write_text((write if named_writes else "") + "print('built')\n")
+            (top / "s2/command.md").write_text(f"```bash\npython3 {GOAL_TREE}\n```\n")
+            seen = []
+            for page in (lambda: fetch_w4_clone_runner(ctx)["page"], lambda: follow_command_file(p, top / "s2/command.md")["page"]):
+                p.page.unlink(missing_ok=True)
+                seen.append(_w4_clone_page({"page": page(), "goals": ["goal-ropes"]})[0])
+            return seen
+        stale, refused = "the page: this run did not write the page", "the page: the command that refused wrote it"
+        case("explain wave 4 P8: the page is credited to the command the refusal named, and to no other: one that the refusing command "
+             "wrote is a fault, whether the named one wrote it again or not, for the runner's target and the follower's",
+             lambda: [credited(*who) for who in ((False, True), (True, True), (True, False), (False, False))],
+             [[[]] * 2, [[refused]] * 2, [[stale, refused]] * 2,
+              [["the page: no page", "the page lacks 1 of 1 goals: goal-ropes", "the page lacks the part on what waits on the owner"]] * 2])
 
     # ---- the lists of mutations
     a, b = "scripts/a.py", "scripts/b.py"
