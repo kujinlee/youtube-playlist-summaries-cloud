@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 136 cases
+    python3 scripts/gen-features-page.py --self-test  # 137 cases
 
 WHY THIS EXISTS
 ---------------
@@ -1928,6 +1928,10 @@ def _cut_k_cases(check) -> None:
         in_the_way = [run(prep=_all(folder, no_folder(k)), runner=c) for k, c in ((False, False), (True, False), (False, True))]
         in_clone = [run(prep=_all(folder, without(n)), runner=True) for n in ("features", "backlog")]
         no_file = [run(prep=_all(folder, without(n, True)), runner=c) for n, c in (("features", False), ("backlog", True))]
+        shut = [run(prep=_all(folder, *preps, lambda b, at=at, mode=mode: (b / at).chmod(mode))) for at, mode, *preps in (
+            ("tree/docs", 0o555, without("features")), ("tree/docs", 0o555, without("backlog")),
+            ("tree", 0o555, without("features"), without("backlog"), lambda b: (b / "tree/docs").rmdir()),
+            ("tree/docs", 0o000), ("tree/docs", 0o600, without("features")))]
         no_tree = pool.submit(copying, "features")
         no_docs = pool.submit(copying, "features", "backlog", folder_too=True)
         first_page = run(prep=_all(folder, _seed_in))
@@ -1991,6 +1995,13 @@ def _cut_k_cases(check) -> None:
           "runner's clone too, and no command is given", told(in_the_way), [
               (2, "CANNOT RUN — docs is there and is not a folder (a file, or a link that leads nowhere), so "
                   "docs/features.md cannot be put there. Treat this as NOT RUN.", [])] * 3)
+    check("backlog #1136: a docs folder that cannot be written, or cannot be read, is what the refusal names: no command, and "
+          "no word that a file is missing where that is not known", told(shut), [
+              (2, f"CANNOT RUN — {why}. Treat this as NOT RUN.", []) for why in (
+                  "docs cannot be written, so docs/features.md cannot be put there",
+                  "docs cannot be written, so docs/backlog.md cannot be put there",
+                  "the project folder cannot be written, so docs/features.md cannot be put there",
+                  *["docs cannot be read, so whether docs/features.md is there is not known"] * 2)])
     r = first_page.result()
     check("explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, and "
           "its fragment is kept beside it",
@@ -3389,11 +3400,16 @@ def _no_copy(template: str, wanted: pathlib.Path) -> str | None:
     name = f"docs/{wanted.name}"
     if os.path.lexists(wanted.parent) and not wanted.parent.is_dir():
         return f"docs is there and is not a folder (a file, or a link that leads nowhere), so {name} cannot be put there"
+    if wanted.parent.is_dir() and not os.access(wanted.parent, os.X_OK):
+        return f"docs cannot be read, so whether {name} is there is not known"
     if os.path.lexists(wanted):
         return f"{name} is there and is not a file (a folder, or a link that leads nowhere)"
     if os.environ.get("REGEN_MAIN_CHECKOUT"):
         return (f"{name} is not on origin's branch, which this page is built from: add it there, from {template}, and "
                 f"merge that first")
+    holder = wanted.parent if wanted.parent.is_dir() else wanted.parent.parent
+    if not os.access(holder, os.W_OK):
+        return f"{'docs' if holder == wanted.parent else 'the project folder'} cannot be written, so {name} cannot be put there"
     return None
 
 
@@ -3443,7 +3459,7 @@ def build(out: pathlib.Path | None, fragment_only: pathlib.Path | None) -> int:
     page_markup.use_repo(page_markup.origin_repo(ROOT))
 
     for p, template in ((DOCS / "features.md", TEMPLATE), (DOCS / "backlog.md", "scripts/backlog-template.md")):
-        if not p.is_file():
+        if not os.path.isfile(p):               # False, on every Python, for a file in a folder that cannot be read
             if why := _no_copy(template, p):
                 print(f"CANNOT RUN — {why}. Treat this as NOT RUN.", file=sys.stderr)
                 return 2
