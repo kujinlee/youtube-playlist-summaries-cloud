@@ -14,7 +14,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1233 cases
+    python3 scripts/goal-tree.py --self-test                 # 1236 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -7264,6 +7264,128 @@ def _self_test_real_git(run):
     return run
 
 
+def _composed_here(own, run):
+    """SELF-TEST ONLY (backlog #1140). `run` (`subprocess.run`), except that the composer `write_page` starts runs in this
+    process: through `main` of `own`, a module of brief-compose that no case replaces a part of, with the same arguments
+    and environment. A stand-in composer that does nothing (`-c 1`, `-c pass`) is answered at once. Any other command is
+    a real process, as ever. What only a process shows is in the cases that take `.real`. A composer that took longer than
+    its limit ends as a killed one does; one that never ends is not ended here.
+    Git answers two kinds of question once, and that answer is given again: the composer's two about THIS checkout, which
+    no case changes, and the list of worktrees asked in a folder that is in no repository, the same words in every one."""
+    import subprocess
+    import traceback
+    from unittest import mock
+    real_one = [sys.executable, str(SCRIPTS / "brief-compose.py"), "--content"]
+    idle = [[sys.executable, "-c", nothing, "--content"] for nothing in ("1", "pass")]
+
+    said: dict = {}
+
+    def question(cmd):
+        """What the answer of git is kept under, or None: ask again."""
+        if not isinstance(cmd, list) or cmd[:2] != ["git", "-C"]:
+            return None
+        if cmd[2] == str(SCRIPTS.parent) and cmd[3:] in (["rev-parse", "--short", "HEAD"], ["status", "--porcelain"]):
+            return tuple(cmd)
+        at = pathlib.Path(cmd[2]).resolve()
+        if cmd[3:] == ["worktree", "list", "--porcelain"] and at.is_dir() and not any(
+                p.is_file() or (p / "HEAD").exists() for p in (up / ".git" for up in (at, *at.parents))):
+            return "no repository"
+        return None
+
+    def here(cmd, **kw):
+        key = question(cmd)
+        if key is not None:
+            if key not in said:
+                said[key] = run(cmd, **kw)
+            return said[key]
+        if not isinstance(cmd, list) or kw != {"capture_output": True, "text": True, "timeout": kw.get("timeout")}:
+            return run(cmd, **kw)
+        if cmd[:4] in idle:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[:3] != real_one:
+            return run(cmd, **kw)
+        out, err, began = io.StringIO(), io.StringIO(), time.monotonic()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(sys, "argv", cmd[1:]):
+            try:
+                rc = own.main(cmd[2:])
+            except SystemExit as exc:
+                rc = exc.code
+            except Exception:  # noqa: BLE001 - what a child's traceback is to its parent
+                rc = traceback.format_exc().rstrip("\n")
+        if time.monotonic() - began > kw["timeout"]:
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        if rc is not None and not isinstance(rc, int):      # `sys.exit` prints it and leaves with 1
+            err.write(f"{rc}\n")
+            rc = 1
+        return subprocess.CompletedProcess(cmd, (rc or 0) & 0xFF, out.getvalue(), err.getvalue())
+    here.real = run
+    return here
+
+
+def _self_test_composed_here(case) -> None:
+    """backlog #1140: the composer that runs in the suite's own process answers as a process does. One small script stands
+    for the composer; each of its ways to end is driven here and as a real child, and the two answers are compared."""
+    import subprocess
+    import tempfile
+    from types import SimpleNamespace
+    script = """import argparse, sys
+def main(argv):
+    way = argv[1]
+    if way == "status": return 3
+    if way == "status 256": return 256
+    if way == "prints": print(*argv); print("aside", file=sys.stderr); return None
+    if way == "leaves": raise SystemExit
+    if way == "leaves 4": raise SystemExit(4)
+    if way == "leaves why": raise SystemExit("why")
+    if way == "raises": int("x")
+    if way == "refuses": argparse.ArgumentParser().parse_args(["--unknown"])
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+"""
+    ways = {"status": 3, "status 256": 0, "prints": 0, "leaves": 0, "leaves 4": 4, "leaves why": 1, "raises": 1, "refuses": 2}
+    opts = {"capture_output": True, "text": True, "timeout": 60}
+    real_name = str(SCRIPTS / "brief-compose.py")
+    body: dict = {"__name__": "composer"}
+    exec(compile(script, "brief-compose.py", "exec"), body)  # noqa: S102 - the text above
+    ran = _composed_here(SimpleNamespace(main=body["main"]), lambda cmd, **_kw: "a process")
+    with tempfile.TemporaryDirectory() as td:
+        child = pathlib.Path(td) / "brief-compose.py"
+        child.write_text(script)
+
+        def ends(run, path, way):
+            r = run([sys.executable, str(path), "--content", way], **opts)
+            return r.returncode, r.stdout, r.stderr.splitlines()[-1:]
+        here = {way: ends(ran, real_name, way) for way in ways}
+        there = {way: ends(subprocess.run, child, way) for way in ways}
+    case("backlog #1140: a composer that runs in the suite's own process ends as a real one does: its status, what it printed "
+         "and the last line on stderr are those of a real child, for each of eight ways to end",
+         (here, {way: got[0] for way, got in there.items()}), (there, ways))
+
+    def other(start=(sys.executable, real_name), **kw):
+        try:
+            return ran([*start, "--content", "status"], **(opts | kw))
+        except subprocess.TimeoutExpired:
+            return "timed out"
+    idle = [other((sys.executable, "-c", nothing)) for nothing in ("1", "pass")]
+    case("backlog #1140: a composer over its limit is timed out, a stand-in that does nothing is answered, any other command is a "
+         "process",
+         ([other(timeout=-1)] + [other((sys.executable, "-c", "2")), other((sys.executable, "x.py")), other(text=False), other(cwd="/")],
+          [(r.returncode, r.stdout, r.stderr) for r in idle]), (["timed out"] + ["a process"] * 4, [(0, "", "")] * 2))
+
+    asked: list = []
+    git = _composed_here(None, lambda cmd, **_kw: asked.append(cmd) or len(asked))
+    with tempfile.TemporaryDirectory() as td:
+        (pathlib.Path(td) / ".git").mkdir()
+        (pathlib.Path(td) / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
+        worktrees, me = ["worktree", "list", "--porcelain"], str(SCRIPTS.parent)
+        got = [[git(["git", "-C", at, *words]) for _ in range(2)] for at, words in (
+            ("/", worktrees), (td, worktrees), (me, ["status", "--porcelain"]), (td, ["status", "--porcelain"]), (me, worktrees),
+            (me, ["rev-parse", "--short", "HEAD"]), (me, ["rev-parse", "HEAD"]))]
+    case("backlog #1140: git answers once about this checkout's commit and state and about worktrees where no repository is; "
+         "in a repository, and for any other question, it is asked each time",
+         got, [[1, 1], [2, 3], [4, 4], [5, 6], [7, 8], [9, 9], [10, 11]])
+
+
 def _self_test_cases_t5(case) -> None:
     """backlog #471 Task 5: the NEEDS YOU source and the fate reader read the status WORD. A row with a word waits
     exactly when it is `needs-you`; a marker in its prose is text (and gives a needs-you row its kind and its text).
@@ -10892,6 +11014,7 @@ def _cases_1115_c2(case) -> None:
     import subprocess
     import tempfile
     from types import SimpleNamespace
+    from unittest import mock
     bc = _sibling("brief-compose")
     shipped = (SCRIPTS.parent / bc.SEED_PAGE).read_text(encoding="utf-8")
     marked = lambda mark: shipped.replace(bc.TRAY_BEGIN, f"{bc.TRAY_BEGIN}/* {mark} */", 1)
@@ -10921,7 +11044,8 @@ def _cases_1115_c2(case) -> None:
     with tempfile.TemporaryDirectory() as d:
         base, r, run = _c1_world(d, runner=False)
         (base / "pages-b" / "2026-01-02-brief-plain.html").write_text("<title>x</title><p>no tray</p>", encoding="utf-8")
-        got = [built(base, r, run, f"tree-{s}", marked(f"SEED {s}"), s) for s in ("pages", "pages-b")]
+        with mock.patch.object(subprocess, "run", getattr(subprocess.run, "real", subprocess.run)):   # a real composer
+            got = [built(base, r, run, f"tree-{s}", marked(f"SEED {s}"), s) for s in ("pages", "pages-b")]
         case("explain wave 4 cut 2: a first page has the question box",
              [(rc, boxed(page), f"/* SEED {s} */" in page, f"goal-tree.html  (Ask tray lifted from the seed page {at})\n" in said,
                "WITHOUT" in said) for (rc, at, said, page), s in zip(got, ("pages", "pages-b"))],
@@ -13769,6 +13893,24 @@ def _plan_clause_cases(case) -> None:
              said(alpha), unread("merged log NOT READ: git log origin/master exited 0 with 0 chars"))
 
 
+@contextlib.contextmanager
+def _quick_suite():
+    """SELF-TEST ONLY (backlog #1140). What the suite does once in place of many times, for as long as it runs."""
+    import ast
+    import functools
+    import subprocess
+    from unittest import mock
+    composer = _sibling("brief-compose")     # outside any sweep, so it is a module of its own
+    # git in the repositories the cases build: no sample hooks copied in, no upkeep started after a commit or a fetch
+    quiet = {"GIT_TEMPLATE_DIR": "", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
+    # a script that several cases read as a tree is parsed once: they walk it and change nothing in it
+    with mock.patch.dict(os.environ, quiet), mock.patch.object(ast, "parse", functools.lru_cache(64)(ast.parse)), \
+            mock.patch.object(page_chrome, "strip_css_comments", functools.lru_cache(64)(page_chrome.strip_css_comments)), \
+            mock.patch.object(subprocess, "run", _composed_here(composer, subprocess.run)):
+        yield
+
+
+@_quick_suite()
 def _self_test_body(st) -> None:
     """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep.
 
@@ -16100,9 +16242,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
     # equal what an element expects, the same case holds an element only an EXISTING file satisfies (R1-CX-M1/M2),
     # so a missing page is red on its own.
     _rt = lambda p: p.read_text() if p.is_file() else ""
+    import subprocess
+    from unittest import mock
+    # a composer that is a real process, for the cases about what crosses to one and back
+    _process = lambda: mock.patch.object(subprocess, "run", getattr(subprocess.run, "real", subprocess.run))
     with tempfile.TemporaryDirectory() as d:
         out = pathlib.Path(d) / "p.html"
-        why = write_page(out, log2, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
+        with _process():
+            why = write_page(out, log2, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
         built = _rt(out)
         (pathlib.Path(d) / "a.json").write_text(json.dumps({"answers": [
             {"key": "goal:long-gone", "asked": "10-01 09:00", "q": "where did it go?", "a": "kept"}]}))
@@ -16313,7 +16460,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _env, _tree_root = os.environ.get("EXPLAINER_SERVE_ROOT"), ROOT
         try:
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_root)
-            _why_self = write_page(_gt, log2, "2026-10-28 07:00", answers_path=_ap)
+            with _process():
+                _why_self = write_page(_gt, log2, "2026-10-28 07:00", answers_path=_ap)
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_empty)
             globals()["ROOT"] = _empty       # a tree with no seed page (backlog #1115 cut 2)
             _why_none = write_page(_empty / "goal-tree.html", log2, "2026-10-28 07:00", answers_path=_ap)
@@ -16347,8 +16495,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 (_br / "unreadable.html").mkdir()
             try:
                 os.environ["EXPLAINER_SERVE_ROOT"] = str(_br)
-                _wb = _never_raises(lambda: write_page(_br / "goal-tree.html", log2, "2026-10-28 07:00",
-                                                       answers_path=_ap))
+                with _process():
+                    _wb = _never_raises(lambda: write_page(_br / "goal-tree.html", log2, "2026-10-28 07:00",
+                                                           answers_path=_ap))
             finally:
                 if _env is None:
                     os.environ.pop("EXPLAINER_SERVE_ROOT", None)
@@ -19085,6 +19234,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t7_main(case)   # backlog #1000 Task 7 r1 CX-2/CL-6: an unreadable agenda log, through main
     _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
     _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
+    _self_test_composed_here(case)   # backlog #1140: the composer in the suite's own process
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
     _cases_1115_c6(case)   # backlog #1115 cut 6: the refusal for no threads file names the shipped template
     _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box

@@ -1,0 +1,25 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/suite-speed-1140-r1-claude.md": "100644 43c16c16a1e307427990d220592e85fbc3100bb6",
+    "docs/reviews/codex/suite-speed-1140-r1-codex.md": "100644 8548b4a677ba205be26c38cdc235e529748f3ae8",
+    "docs/reviews/coordinator/suite-speed-1140-r1-coordinator.md": "100644 cd99219719fd0fab98884e70977058eff212d982",
+    "docs/reviews/verdicts/suite-speed-1140-r1-codex.verdict.json": "100644 64d2545ca3130477eb3f7fbda5dbba12378784af",
+    "scripts/goal-tree.py": "100644 3fffad42d2faf299613f8bfb3e2f80f9878a3076"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3f877c7a205d373d62ec9799cdc09bd743e4ba46",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/929248238034/scratchpad/brief-rev-suite-speed-1140-r1.txt",
+  "reason": "claude half filed: 5461 chars, names 3f877c7a205d",
+  "refused": false,
+  "review": "suite-speed-1140-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/suite-speed-1140",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
