@@ -619,3 +619,6 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 11 r2 fold | 11 | fold | `afold-w4-t11-r2-7d06a5163355b717` | 2026-12-30 11:08 | 2026-12-30 11:18 | task 11 |
 | Task 11 r3 review, Claude | 11 | review | `arev-w4-t11-r3-f6e3c344f9046069` | 2026-12-30 11:29 | 2026-12-30 11:35 | task 11 |
 | Task 11 architecture review | 11 | review | `aarch-w4-t11-75190d42f53a3495` | 2026-12-30 11:38 | 2026-12-30 11:55 | task 11 |
+| Task 3-11 joined r1 review, Claude | 8 | review | `a3102bca3e8859413` | 2026-12-30 22:38 | 2026-12-30 23:00 | task 8 |
+| Task 3-11 joined r1 review, Codex | 8 | review | `explain-w4-joined-r1-codex` | 2026-12-30 22:38 | 2026-12-30 22:41 | task 8 |
+| Task 3-11 joined r2 review, Codex | 8 | review | `explain-w4-joined-r2-codex` | 2026-12-30 23:12 | 2026-12-30 23:17 | task 8 |
