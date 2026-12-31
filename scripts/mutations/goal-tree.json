@@ -883,8 +883,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "f'<a href=\"{WORK_LINES_ARCHIVE}\">the work-lines archive</a> (backlog #389).</p>']",
-        "f'the work-lines archive (backlog #389).</p>']"
+        "f'<a href=\"{WORK_LINES_ARCHIVE}\">the work-lines archive</a> (backlog #389).' if archive",
+        "f'the work-lines archive (backlog #389).' if archive"
       ]
     ],
     "expect": [
@@ -14000,8 +14000,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "             + ', and the AGENDA with it. To refresh",
-        "             + '. To refresh"
+        "             + ', and the AGENDA with it.'",
+        "             + '.'"
       ]
     ],
     "expect": [
@@ -15204,5 +15204,60 @@
       ]
     ],
     "expect": "explain wave 4 cut 2: a page in the root is still preferred"
+  },
+  {
+    "name": "explain wave 4 cut 4: the refresh line is drawn with no runner registered",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if runner else '') + '</p>',",
+        "                if True else '') + '</p>',"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: no runner, no refresh line"
+  },
+  {
+    "name": "explain wave 4 cut 4: the work-lines archive is linked whatever the page root holds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    archive = not page_markup.page_absent(WORK_LINES_ARCHIVE[1:])",
+        "    archive = True"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: the archive link needs its page"
+  },
+  {
+    "name": "explain wave 4 cut 4: the page root is not asked which pages it holds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        beside = pages_here(a.out)",
+        "        beside = None"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a goals link needs the goals page"
+  },
+  {
+    "name": "explain wave 4 cut 4: a page written elsewhere drops links by what the page root holds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if out.resolve() == home.resolve() else None)",
+        "            if True else None)"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a page written elsewhere keeps every link"
+  },
+  {
+    "name": "explain wave 4 cut 4: a needs-you row keeps the backlog link its snapshot stored",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if source == \"backlog\" and page_markup.page_absent(\"backlog-table\"):",
+        "    if False:"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a needs-you row with no backlog page is named without a link"
   }
 ]

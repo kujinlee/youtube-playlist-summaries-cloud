@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1165 cases
+    python3 scripts/goal-tree.py --self-test                 # 1174 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -475,6 +475,21 @@ def runner_registered(scripts: pathlib.Path = SCRIPTS) -> bool:
     """True when `scripts/explainer-pages.json` registers a page runner, as `register_pages` of `explainer-serve.py` reads
     it. A registration it refuses raises its `ValueError`: that is never "no runner"."""
     return _sibling("explainer-serve").register_pages(scripts) is not None
+
+
+# The pages a link on this page may lead to, by the name in their address: other generators' and the frozen archive.
+LINKED_PAGES = ("backlog-table", "features", "goals", WORK_LINES_ARCHIVE[1:])
+
+
+def pages_here(out: pathlib.Path) -> list[str] | None:
+    """Those of LINKED_PAGES in the page root, by the features page's rule for what the server would serve. None is every
+    page: `out` is not the page's home, and nothing says where it will be read."""
+    try:
+        home = default_out()
+    except SystemExit:                           # no page root, so `out` was named and lies elsewhere
+        return None
+    return (_sibling("gen-features-page").pages_beside(home.parent, LINKED_PAGES)
+            if out.resolve() == home.resolve() else None)
 
 
 def runner_tree(root: pathlib.Path, main_root: pathlib.Path) -> str:
@@ -5712,6 +5727,8 @@ def needs_lines(snap: dict, now=None) -> list[str]:
 
 
 def _ref_html(source: str, ref: str, href: str | None, where: str | None = None) -> str:
+    if source == "backlog" and page_markup.page_absent("backlog-table"):   # its link was stored with the snapshot
+        return f"<code>{html.escape(ref)}</code>"
     if href:
         return f'<a href="{html.escape(href, quote=True)}">{html.escape(ref)}</a>'
     if source == "asks":   # backlog #862: an ask on a branch or in a worktree says where it lives
@@ -6235,12 +6252,11 @@ def _shared_html(line: str, primary: str, repo) -> str:
 def _xview_html(slug: str) -> str:
     """A node's two links to the SAME node on the other two views (spec §3.5, G8), on the LIVE tree only — each
     built by `page_markup.key_link("node", …)`, the one place a node href is built; a slug it will not link is no
-    link. A leading space, so the name and the links never run together."""
+    link, and with neither there is nothing. A leading space, so the name and the links never run together."""
     links = [("goals", page_markup.key_link("node", slug, view="goals")),
              ("features", page_markup.key_link("node", slug, view="features"))]
-    return (' <span class="xviews">'
-            + " ".join(f'<a class="xview" href="{html.escape(h, quote=True)}">{html.escape(v)}</a>'
-                       for v, h in links if h) + "</span>")
+    drawn = " ".join(f'<a class="xview" href="{html.escape(h, quote=True)}">{html.escape(v)}</a>' for v, h in links if h)
+    return f' <span class="xviews">{drawn}</span>' if drawn else ""
 
 
 def _quiet_html(b: tuple, ids: bool) -> str:
@@ -6272,7 +6288,7 @@ TIMELINE_SHOWN = 6   # newest timeline entries shown open; the rest fold (owner 
 
 
 def render_page(log: list[dict], built: str, live: dict | None = None, answers: list[dict] = (),
-                answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None) -> str:
+                answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None, runner: bool = True) -> str:
     """PURE. The page body: the newest snapshot as the current tree, then the timeline newest first.
 
     `live` is this run's derivation, None when it derived nothing (a bare --page). When it could not be logged (its
@@ -6298,8 +6314,9 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              f'<time class="replayed">{html.escape(newest["at"])}</time>.</b> NEEDS YOU is '
              + (f'read live at <time>{html.escape(live["at"])}</time>' if live is not None
                 else 'from that snapshot too')
-             + ', and the AGENDA with it. To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the '
-             'Refresh button.</p>',
+             + ', and the AGENDA with it.'
+             + (' To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the Refresh button.'
+                if runner else '') + '</p>',
              '<p class="lede">Each thread hangs under the owner request it serves. The relation '
              '(fix, blocker, bookkeeping, side) is declared by hand; the state is read from git and gh '
              'when the snapshot is taken. ✅ merged · ⏳ open or in flight · ⬜ next · ❌ waits '
@@ -6324,10 +6341,11 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                                                      open_rows=open_rows)]
     if answers_error:
         parts.append(f'<p class="warn">⚠ Answers to questions asked here are NOT shown: {html.escape(answers_error)}</p>')
+    archive = not page_markup.page_absent(WORK_LINES_ARCHIVE[1:])
     parts += ['<h2>Timeline</h2>',
-              '<p class="lede">Newest first. A snapshot is logged only when the tree changed. Before this '
-              f'page, the plan history was drawn by the work-lines page, now retired and FROZEN: '
-              f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a> (backlog #389).</p>']
+              '<p class="lede">Newest first. A snapshot is logged only when the tree changed.'
+              + (' Before this page, the plan history was drawn by the work-lines page, now retired and FROZEN: '
+                 f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a> (backlog #389).' if archive else '') + '</p>']
     # owner 2026-11-05 17:28: each entry reads as ONE sentence; its change lines are muted inside; past the newest
     # TIMELINE_SHOWN the entries fold into one "older" block, so the list does not run on
     parts.append(TIMELINE_BEGIN)   # backlog #847: `write_page` composes WITHOUT what lies between, then splices it in
@@ -6489,11 +6507,11 @@ def split_timeline(body: str) -> tuple[str, str] | None:
 
 
 def page_fragment(log: list[dict], built: str, live: dict | None = None, answers=(), answers_error: str = "",
-                  judge: str | None = None, nodes=None, open_rows=None) -> str:
+                  judge: str | None = None, nodes=None, open_rows=None, runner: bool = True) -> str:
     """The whole page as a brief-compose fragment (title, style, body, chrome script). NOT chrome-checked here:
     `write_page` checks the shell it composes (backlog #847 R1-H1)."""
     # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
-    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
+    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows, runner),
                                  log[-1].get("repo"))
     # ⛔ backlog #851: the mark tells the Ask answerer this page is REBUILT on every Refresh, from the log and the
     # answers file — never from this fragment — so it must not recompose it (~27 MB) or write an answer into it.
@@ -6552,7 +6570,7 @@ def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
                composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
-               seeded: list | None = None) -> str:
+               seeded: list | None = None, runner: bool = True) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -6561,6 +6579,7 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     clone has no explainer to lift one from, and a tree without the Ask button is still worth having — but
     it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
+    `runner` False draws no line about the page runner: the project has none.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
     command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
@@ -6575,7 +6594,7 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     answers, answers_error = load_answers(answers_path or ROOT / ANSWERS_REL)
     if answers_error:
         print(f"⚠  goal tree: answers NOT shown — {answers_error}", file=sys.stderr)
-    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows)
+    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows, runner)
     split = split_timeline(fragment)
     shell, cut = split if split else (fragment, "")
     # ⛔ backlog #847 R1-H1: the chrome check runs on the SHELL. On the whole 26.5 MB fragment it took 24-26 s of a
@@ -6891,8 +6910,20 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         if warn:
             print(warn)
         seeded: list[str] = []
-        why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()), seeded=seeded)
+        try:
+            runner = bool(runner_tree(root, main_root))
+        except ValueError as exc:                # a guarded run has refused it already; this one builds
+            print(f"⚠  the page names no runner — {exc}")
+            runner = False
+        # what the page root holds is read at each build, so a page built since is linked by the next one
+        beside = pages_here(a.out)
+        with page_markup.only_pages(None if beside is None else [*beside, "goal-tree"]):
+            why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()),
+                             seeded=seeded, runner=runner)
         print("\n".join(page_report(a.out, why, *seeded)))
+        unlinked = [name for name in LINKED_PAGES if beside is not None and name not in beside]
+        if unlinked:
+            print(f"not linked, no such page in {a.out.parent}: {', '.join(unlinked)}")
     if a.print_:
         shown = live if live is not None else (log[-1] if log else None)
         if shown is None:
@@ -10564,6 +10595,86 @@ def _cases_1115_c2(case) -> None:
         case("explain wave 4 cut 2: a composer that will not load leaves the page without its box, and it is said",
              (len(asked) - len(times), "no page here" in broken, "SystemExit: will not load" in broken,
               boxed(text(base / "broken.html"))), (1, True, True, (0, True)))
+
+
+def _cases_1115_c4(case) -> None:
+    """backlog #1115 cut 4: the page names the page runner, and links another page, only where the project has them. Every
+    case builds its own project, home folder and page root.
+    FAILS IF: a page names a runner nobody registered, a link on it leads to a page that is not there, a dropped link is
+    not reported, or a project that has them all loses one."""
+    import tempfile
+    refresh = ("NEEDS YOU is read live at <time>2026-11-04 12:02</time>, and the AGENDA with it. To refresh: <code>python3 "
+               "scripts/regen-pages.py --page goal-tree</code>, or the Refresh button.</p>")
+    archive = ("Newest first. A snapshot is logged only when the tree changed. Before this page, the plan history was drawn "
+               'by the work-lines page, now retired and FROZEN: <a href="/work-lines-archive">the work-lines archive</a> '
+               f'(<span class="{page_markup.MISSING_CLASS}" title="no such backlog row">backlog #389</span>).</p>')
+    others = ["backlog-table", "features", "goals", "work-lines-archive"]
+    linked = lambda page: sorted(set(re.findall(r'href="/([^"#]*)', page)))
+    not_linked = lambda folder, names: f"not linked, no such page in {folder}: {', '.join(names)}\n"
+
+    def built(world, holds=(), serve="pages", argv=(), marker=False):
+        """(rc, what was printed, the page) of a run of `main`; `holds` is put in the page root first."""
+        base, r, run = world
+        for name in holds:
+            (base / serve / f"{name}.html").write_text("<title>x</title><p>no tray</p>", encoding="utf-8")
+        rc, said, _wrote = _c1_main(list(argv), base, r, run, serve=serve, marker=marker)
+        out = pathlib.Path(argv[-1]) if argv else base / serve / "goal-tree.html"
+        return rc, said, out.read_text(encoding="utf-8") if out.is_file() else ""
+
+    with tempfile.TemporaryDirectory() as d:
+        bare = _c1_world(d + "/bare", runner=False)
+        base = bare[0]
+        first = built(bare)
+        second = built(bare, ["backlog-table", "goals"])       # built since: the next build of this page links to them
+        third = built(bare, ["work-lines-archive", "features"])
+        with_runner = built(_c1_world(d + "/run", runner=True), marker=True)
+        case("explain wave 4 cut 4: no runner, no refresh line",
+             [(rc, refresh in page, "regen-pages" in page, "Refresh button" in page, ", and the AGENDA with it.</p>" in page)
+              for rc, _said, page in (first, with_runner)], [(0, False, False, False, True), (0, True, True, True, False)])
+        case("explain wave 4 cut 4: the archive link needs its page",
+             [(rc, archive in page, "work-lines" in page, "backlog #389" in page, "only when the tree changed.</p>" in page)
+              for rc, _said, page in (second, third)],
+             [(0, False, False, False, True), (0, True, True, True, False)])
+        case("explain wave 4 cut 4: a goals link needs the goals page",
+             [(rc, page.count('href="/goals'), page.count('href="/features'), page.count('class="xviews"'))
+              for rc, _said, page in (first, second, third)], [(0, 0, 0, 0), (0, 1, 0, 1), (0, 1, 2, 1)])
+        case("explain wave 4 cut 4: a dropped link is reported",
+             [[ln + "\n" for ln in said.split("\n") if "not linked" in ln] for _rc, said, _page in (first, second, third)],
+             [[not_linked(base / "pages", x)] if x else [] for x in
+              (others, ["features", "work-lines-archive"], [])])
+        case("explain wave 4 cut 4: a needs-you row with no backlog page is named without a link",
+             [(linked(page), '<span class="src">backlog</span> <code>backlog #5</code> · ' in page,
+               '<span class="src">backlog</span> <a href="/backlog-table#i5">backlog #5</a> · ' in page)
+              for _rc, _said, page in (first, second)],
+             [([], True, False), (["backlog-table", "goals"], False, True)])
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = world = _c1_world(d, runner=False)
+        real = base / "tree" / "docs" / "explainers"
+        real.mkdir(parents=True)
+        (base / "linked").symlink_to(real)
+        (real / "goals.html").mkdir()
+        (real / "features.html").symlink_to(real / "gone.html")
+        rc, said, page = built(world, ["work-lines-archive", "backlog-table"], serve="linked")
+        case("explain wave 4 cut 4: a page root that is a link keeps its links",
+             (rc, archive in page, linked(page), not_linked(base / "linked", ["features", "goals"]) in said),
+             (0, True, ["backlog-table", "work-lines-archive"], True))
+        rc, said, page = built(world, argv=("--out", str(base / "p.html")))
+        case("explain wave 4 cut 4: a page written elsewhere keeps every link",
+             (rc, linked(page), "not linked" in said), (0, others, False))
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = world = _c1_world(d, runner=True)
+        ours = built(world, others, marker=True)
+        kept = built(world, argv=("--out", str(base / "p.html")))   # a page that keeps every link, whatever is there
+        whole = [refresh, archive, '<span class="xviews"><a class="xview" href="/goals#goal-g">goals</a> '
+                 '<a class="xview" href="/features#goal-g">features</a></span>']
+        case("explain wave 4 cut 4: our page is the same",
+             ([x in ours[2] for x in whole], "not linked" in ours[1], ours[2] == kept[2]), ([True] * 3, False, True))
+        (r / "scripts" / "explainer-pages.json").write_text("not json", encoding="utf-8")
+        rc, said, page = built(world, marker=True)
+        case("explain wave 4 cut 4: a registration that cannot be read is said, and the page names no runner",
+             (rc, "regen-pages" in page, said.count("⚠  the page names no runner — scripts/explainer-pages.json: ")), (0, False, 1))
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
@@ -17738,6 +17849,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
     _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box
+    _cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
 
 
 if __name__ == "__main__":

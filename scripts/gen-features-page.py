@@ -185,11 +185,11 @@ def subject_matches(subject: str, slug: str, words: list[str]) -> bool:
 OTHER_PAGES = ("backlog-table", "goals", "goal-tree")
 
 
-def pages_beside(folder: pathlib.Path) -> list[str]:
-    """Those of OTHER_PAGES that `folder` holds and the page server would serve: once every symlink is followed, an HTML
+def pages_beside(folder: pathlib.Path, names=OTHER_PAGES) -> list[str]:
+    """Those of `names` that `folder` holds and the page server would serve: once every symlink is followed, an HTML
     file still inside the folder. The folder may itself be a symlink."""
     root = pathlib.Path(os.path.realpath(folder))
-    real = {name: pathlib.Path(os.path.realpath(root / f"{name}.html")) for name in OTHER_PAGES}
+    real = {name: pathlib.Path(os.path.realpath(root / f"{name}.html")) for name in names}
     return [name for name, page in real.items() if page.is_file() and page.is_relative_to(root)
             and page.suffix.lower() == ".html"]
 
