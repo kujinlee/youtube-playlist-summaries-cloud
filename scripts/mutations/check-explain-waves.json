@@ -4645,5 +4645,93 @@
       ]
     ],
     "expect": "explain wave 4 P9: a block is pasted whole into a shell: a comment and a line continuation are read, a `*` is expanded, and a command that fails, before the last or as the last, ends it with its exit code"
+  },
+  {
+    "name": "explain wave 4 P8: w4-clone-runner does not ask for our archive link, so a clone whose page finds none of the tracked pages passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "((\"the archive link\", W4_ARCHIVE_LINK), (\"the refresh line\", W4_REFRESH_LINE))",
+        "((\"the refresh line\", W4_REFRESH_LINE),)"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, the page is an older one, is absent or lacks a line, or the commit is absent or another"
+  },
+  {
+    "name": "explain wave 4 P8: a clone's commit is not compared with the one under test, so a page built from another commit passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif held != want:",
+        "elif False:"
+      ]
+    ],
+    "expect": "explain wave 4 P8: the line of each clone target names the commit it tested and says that files not committed were not, MET or NOT MET"
+  },
+  {
+    "name": "explain wave 4 P8: the clone is fetched without --update-shallow, so a tree with a short history gives an origin without a branch",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"--update-shallow\", ",
+        ""
+      ]
+    ],
+    "expect": "explain wave 4 P8: the clone holds the commit under test as its origin's `master`, on another branch and from a history of one commit too, and a file that was changed and not committed is in it as it was committed"
+  },
+  {
+    "name": "explain wave 4 P8: w4-clone-command does not compare the command file with a new project's, so a file of our own passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if ours and ours == theirs else",
+        "said += [] if ours else"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-clone-command is MET when the follower ran the command the refusal named, printed the tree and wrote the page, and the file is a new project's, and NOT MET when one of these is not so, or the commit is absent or another"
+  },
+  {
+    "name": "explain wave 4 P8: w4-suites-here does not ask for as many cases as at the base commit, so a suite that lost some passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif n < least:",
+        "elif False:"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-suites-here is MET when the suite of each script a cut edited exits 0 with as many cases as at the base commit, and NOT MET, naming the script, when one has a case fewer, fails, says no count, or was not run"
+  },
+  {
+    "name": "explain wave 4 P8: w4-mutations-grew does not ask that a list grew, so a mutation that replaced one of the base's passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if now < old + n:",
+        "if False:"
+      ]
+    ],
+    "expect": "explain wave 4 P8: a mutation that takes the place of one of the base's under another name adds none: NOT MET, naming the script and both numbers"
+  },
+  {
+    "name": "explain wave 4 P8: w4-mutations-grew tells a new mutation by its text, so one of the base's that was changed passes beside an unrelated new one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if m[\"name\"] not in known]",
+        "if m not in was.get(rel, [])]"
+      ]
+    ],
+    "expect": "explain wave 4 P8: a mutation of the base that was changed and kept its name is not new, though an unrelated new one makes up the number (backlog #1125)"
+  },
+  {
+    "name": "explain wave 4 P8: w4-mutations-grew does not look for the case's name in the script, so a mutation that names no case passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for e in cases if e not in texts.get(rel, \"\")]",
+        "for e in cases if False]"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-mutations-grew is MET when each script a cut edits has a new mutation of that cut's own, and NOT MET, naming the cut and the script, when it has none, one of another wave's or one for two cuts, the case is not in the script, the base held it, or a pin disagrees"
   }
 ]

@@ -1046,13 +1046,14 @@ jobs:
         run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-print-out,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged,w3-template-shipped,w3-root-settings,w3-page-under-project-root,w3-out-flags,w3-no-tree-refusal,w3-tray-on-first-page,w3-no-runner-refresh,w3-own-words,w3-keeps-tray-page,w3-links-present-only,w3-held-words,w3-mutations-grew,w3-no-goal-tree,w3-checker-situations,w3-goal-tree-step,w3-anchors-suite-world,w3-anchors-suite-here,w3-features-suite-world,w3-features-suite-here,w3-page-suite-world,w3-page-suite-here
       - name: explain wave-4 targets that must hold (W4-2)
         # Wave-4 plan Task 3, pin W4-2: `--require` is WAVE4_REQUIRED in the script, one list written twice and compared by
-        # its self-test. A target of wave 4 outside the list is only printed while it is NOT MET, and exits 1 when it reads
-        # MET (the ratchet), so the task that turns one adds it here.
-        # The cap is on the WHOLE step: 1.25 x T + 240 s, rounded up, as for W3-2. T = 360 s, the longest of three
-        # runs on a developer's Mac on 2026-12-30, under heavy load, and not yet in CI, so 690 s -> 12 min.
-        # Needs the full history (fetch-depth: 0 above) for WAVE4_PAGE_BASE, 3523d2c35.
-        timeout-minutes: 12
-        run: python3 scripts/check-explain-waves.py --wave 4 --run --require w4-closure,w4-plain-builds,w4-print-out,w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,w4-backlog-page-unchanged,w4-missing-input-R1,w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R7,w4-missing-input-R8,w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13,w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report,w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines,w4-subset-holds,w4-conventions
+        # its self-test. It holds every target of wave 4; a target added later exits 1 when it reads MET outside the list
+        # (the ratchet), and is only printed while it is red.
+        # The cap is on the WHOLE step: 1.25 x T + 240 s, rounded up, as for W3-2. T = 883 s, the sum of the longest runs
+        # of its parts on a developer's Mac, under heavy load, and not yet in CI: 360 s, then 448 s for the six suites and
+        # 75 s for the clone, on 2026-12-31. So 1344 s -> 23 min.
+        # Needs the full history (fetch-depth: 0 above) for WAVE4_PAGE_BASE, 3523d2c35, and WAVE4_BASE, 024d25dbc.
+        timeout-minutes: 23
+        run: python3 scripts/check-explain-waves.py --wave 4 --run --require w4-closure,w4-plain-builds,w4-print-out,w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,w4-backlog-page-unchanged,w4-missing-input-R1,w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R7,w4-missing-input-R8,w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13,w4-command-shipped,w4-command-text,w4-command-followed,w4-main-page,w4-main-state-report,w4-page-waiting,w4-page-words,w4-page-links,w4-qbox-first-page,w4-no-sweep-lines,w4-subset-holds,w4-conventions,w4-suites-here,w4-clone-runner,w4-clone-command,w4-mutations-grew
       - name: Feature map, with both goal-tree files (W3-3)
         # This repository keeps a goal tree. A plain run passes where neither file is there; this one refuses, so a
         # change that deletes or moves one is caught here.
