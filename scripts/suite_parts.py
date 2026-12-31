@@ -423,7 +423,7 @@ def _self_test_body() -> int:
                                 "b": "c.record('b1', True)\nc.finish(1, 1)\n"})
         case("1 two green parts: every case is relayed with its detail, and there is no problem",
              (out, sorted(got)), (((), 0), [("a1", True, None), ("a2", True, "why"), ("b1", True, None)]))
-        case("2 a green part's output is not shown", text, "")
+        case("2 of a green part that ran every case, no output is shown", text, "")
 
         red = "print('context of r1')\nc.record('r1', False, 'got 1')\nc.record('r2', True)\nc.finish(2, 1)\nsys.exit(1)\n"
         out, got, text = drive({"red": red, "ok": green})

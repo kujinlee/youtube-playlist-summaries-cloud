@@ -282,7 +282,7 @@
       ]
     ],
     "expect": [
-      "2 a green part's output is not shown"
+      "2 of a green part that ran every case, no output is shown"
     ]
   },
   {
