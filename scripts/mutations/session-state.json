@@ -2627,5 +2627,18 @@
     "expect": [
       "explain wave 4 cut 5: a name another script uses is not the suite's"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the thread is handed to master whatever the project's branch",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "ref = f\"origin/{default_branch(run, main, 10)}\"",
+        "ref = (default_branch(run, main, 10), \"origin/master\")[1]"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the state report names the branch"
+    ]
   }
 ]

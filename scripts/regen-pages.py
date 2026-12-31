@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 174 cases
+    python3 scripts/regen-pages.py --self-test             # 175 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -273,6 +273,8 @@ def clone_tree(main: pathlib.Path, sha: str, url: str, tree: pathlib.Path, git=N
     for args, what in ((["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", sha],
                         f"checkout of {sha[:12]}"),
                        (["update-ref", f"refs/remotes/{REMOTE}/{BRANCH}", sha], f"setting {REMOTE}/{BRANCH}"),
+                       (["symbolic-ref", f"refs/remotes/{REMOTE}/HEAD", f"refs/remotes/{REMOTE}/{BRANCH}"],
+                        f"recording {REMOTE}'s default branch"),
                        (["remote", "set-url", REMOTE, url], f"setting {REMOTE}'s URL")):
         _real_dir(tree, f"the clone's {what}")
         rc, out = git(args, tree)
@@ -2575,6 +2577,17 @@ def _self_test_cases() -> int:
          (_ok, os.path.realpath(_in_tree) in _cwds, os.path.realpath(real_main) in _cwds,
           sh("rev-parse", "HEAD", cwd=_in_tree), sh("remote", "get-url", "origin", cwd=_in_tree)),
          (("ok", "ok"), True, True, v2, _in_url))
+    # backlog #1115 cut 5: a page built in the private clone reads the project's branch from the clone's own record. Git
+    # copies the source's checked-out branch into it, and writes none when the source's HEAD is at no branch.
+    _recorded = []
+    for _where in (["checkout", "-q", "-b", "topic"], ["checkout", "-q", "--detach", "HEAD~1"]):
+        _source = tmp / f"cut5-{len(_recorded)}"
+        sh("clone", "-q", str(tmp / "seed"), str(_source), cwd=tmp)
+        sh(*_where, cwd=_source)
+        clone_tree(_source, v2, _in_url, tmp / f"cut5-private-{len(_recorded)}")
+        _recorded.append(_git(["symbolic-ref", "refs/remotes/origin/HEAD"], tmp / f"cut5-private-{len(_recorded)}"))
+    case("explain wave 4 cut 5: the private clone's record names master",
+         [(rc, out.strip()) for rc, out in _recorded], [(0, "refs/remotes/origin/master")] * 2)
     # The DEFAULT destination — `copy=None` — is `serve_copy_path()`: the env's path when set, else `~/.cache/…`
     # under the suite's isolated HOME. Identity, and a real move through the default: a `serve_copy_path` that
     # answers any other path (Codex's r2 mutant: a fixed outside dir) reddens this case, and is refused besides.

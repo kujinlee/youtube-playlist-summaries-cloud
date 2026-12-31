@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1188 cases
+    python3 scripts/goal-tree.py --self-test                 # 1205 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -835,9 +835,41 @@ def wait_expired(text, now) -> "str | None":
     return latest.isoformat() if latest and latest < today else None
 
 
-# backlog #996 r1 CL-M1: `_pr_state`'s word for a PR gh lists as MERGED that master's log does not name (merged into
-# another branch, a stacked PR's base) — ONE string, written by `_pr_state` and read by `_blocker`
-NOT_ON_MASTER = " — not on master's log"
+# backlog #1115: the project's branch. `collect`, `landed_report` and a print with no build each ask for it once
+# (`read_branch`); every git argument and every word below is built from what they hold, and nothing else asks git.
+UNKNOWN_BRANCH = "origin's default branch"
+BRANCH_TIMEOUT_S = 10
+
+
+def read_branch(run, cwd) -> dict:
+    """`branch`: the name of origin's default branch, or None when it was not read; `branch_why`: then the reason, which
+    names the repair, else None. The rule is session-state's `default_branch`, bounded by BRANCH_TIMEOUT_S."""
+    try:
+        return {"branch": _SS.default_branch(run, cwd, BRANCH_TIMEOUT_S), "branch_why": None}
+    except _SS.NoDefaultBranch as exc:
+        return {"branch": None, "branch_why": str(exc)}
+
+
+def branch_of(held: dict) -> "str | None":
+    """PURE. The branch a `src` or a snapshot holds: its name, or None when it was not read. No key is `master`, as a
+    fact: a snapshot was logged without one only after `master` had been fetched."""
+    return held.get("branch", "master")
+
+
+def branch_word(branch) -> str:
+    """PURE. The branch as a message names it."""
+    return branch or UNKNOWN_BRANCH
+
+
+def origin_word(branch) -> str:
+    """PURE. The remote's copy of the branch as a message names it."""
+    return f"origin/{branch}" if branch else UNKNOWN_BRANCH
+
+
+def not_on_branch(branch) -> str:
+    """PURE. `_pr_state`'s word for a PR gh lists as MERGED that the branch's log does not name (merged into another
+    branch, a stacked PR's base). ONE string, written by `_pr_state` and read by `_blocker` (backlog #996)."""
+    return f" — not on {branch_word(branch)}'s log"
 
 
 def _blocker(kind: str, n: int, src: dict) -> dict:
@@ -853,7 +885,7 @@ def _blocker(kind: str, n: int, src: dict) -> dict:
         state, detail = _pr_state(n, src)
         if state == "merged":
             return ({"ref": ref, "state": "done", "when": _merge_time(n, src)}
-                    | ({"off_master": True} if detail.endswith(NOT_ON_MASTER) else {}))
+                    | ({"off_master": True} if detail.endswith(not_on_branch(branch_of(src))) else {}))
         if state == "closed":
             return {"ref": ref, "state": "abandoned", "why": "closed unmerged"}
         return {"ref": ref, "state": "open" if state == "open" else "unread"}
@@ -902,7 +934,7 @@ def eval_done_when(entry, src):
     for b in _declared_blockers([{"after": entry["done_when"]}], src):
         ref, state = b["ref"], b["state"]
         if state == "done" and b.get("off_master"):   # r1 CL-M1: merged, but not into master — the work has not landed
-            by[DW_OPEN].append(f"{ref} merged{NOT_ON_MASTER}")
+            by[DW_OPEN].append(f"{ref} merged{not_on_branch(branch_of(src))}")
             continue
         text = {"done": f"{ref} done {merge_when(b.get('when')) if b.get('when') else ''}".rstrip(),
                 "open": f"{ref} open",
@@ -1079,15 +1111,21 @@ def _seal_marks(src: dict) -> None:
             pass
 
 
-BEHIND_COUNT = ["git", "rev-list", "--count", "--first-parent", "HEAD..origin/master"]
+def behind_count(branch: str) -> list:
+    return ["git", "rev-list", "--count", "--first-parent", f"HEAD..origin/{branch}"]
+
+
+def behind_ancestor(branch: str) -> list:   # r2 CX-2
+    return ["git", "merge-base", "--is-ancestor", "HEAD", f"origin/{branch}"]
+
+
 BEHIND_NO_SOURCE = "this run read no source — add --snapshot"
 BEHIND_SHALLOW = ["git", "rev-parse", "--is-shallow-repository"]   # r2 CX-1
-BEHIND_ANCESTOR = ["git", "merge-base", "--is-ancestor", "HEAD", "origin/master"]   # r2 CX-2
 
 
-def behind_master(root, run, fetch_why, deadline: float) -> tuple:
-    """(count, None) or (None, why) — backlog #1000 Task 8. How many FIRST-PARENT commits origin/master holds that the
-    checkout at `root` does not: one merge each, on a squash-merge master. Called by `collect` AFTER its one fetch
+def behind_master(root, run, fetch_why, deadline: float, branch: str) -> tuple:
+    """(count, None) or (None, why) — backlog #1000 Task 8. How many FIRST-PARENT commits origin/<branch> holds that the
+    checkout at `root` does not: one merge each, on a squash-merged branch. Called by `collect` AFTER its one fetch
     (before it, the remote-tracking ref is as stale as the checkout); a failed fetch is the reason, never a count, and
     a count that exits non-zero or prints no number is NOT READ, never 0. r2 CX-1: in a SHALLOW repository the boundary
     hides the shared ancestry, so a POSITIVE count may take commits HEAD already holds — NOT READ, never that number. r3
@@ -1096,8 +1134,8 @@ def behind_master(root, run, fetch_why, deadline: float) -> tuple:
     `true` or `false` is NOT READ at any count. The count is taken first; the calls are bounded by `deadline`,
     collect's measuring instant."""
     if fetch_why:
-        return None, f"the fetch failed, so origin/master was not brought up to date — {fetch_why}"
-    rc, out = run(BEHIND_COUNT, root, max(0.01, deadline - time.monotonic()))
+        return None, f"the fetch failed, so origin/{branch} was not brought up to date — {fetch_why}"
+    rc, out = run(behind_count(branch), root, max(0.01, deadline - time.monotonic()))
     if rc != 0:
         return None, f"git rev-list --count exited {rc}: {_SS.clean(out, 120)}"
     if not re.fullmatch(r"[0-9]+", out.strip()):
@@ -1114,38 +1152,42 @@ def behind_master(root, run, fetch_why, deadline: float) -> tuple:
     return n, None
 
 
-def behind_ff(root, run, n, deadline: float) -> "bool | None":
-    """backlog #1000 Task 8 r2 CX-2. Whether `git merge --ff-only origin/master` can bring the checkout at `root` level:
-    `git merge-base --is-ancestor HEAD origin/master` exit 0 is True (HEAD is an ancestor), exit 1 is False (diverged),
+def behind_ff(root, run, n, deadline: float, branch: str) -> "bool | None":
+    """backlog #1000 Task 8 r2 CX-2. Whether `git merge --ff-only origin/<branch>` can bring the checkout at `root` level:
+    `git merge-base --is-ancestor HEAD origin/<branch>` exit 0 is True (HEAD is an ancestor), exit 1 is False (diverged),
     any other exit is None (not known). None too, without a call, when there is no distance to close (`n` not a
     positive count). Chosen from the ancestry, never from the checkout's label: a main checkout can sit on a diverged
     branch, and a linked worktree can be a plain ancestor."""
     if type(n) is not int or n <= 0:
         return None
-    rc, _out = run(BEHIND_ANCESTOR, root, max(0.01, deadline - time.monotonic()))
+    rc, _out = run(behind_ancestor(branch), root, max(0.01, deadline - time.monotonic()))
     return {0: True, 1: False}.get(rc)
 
 
-def behind_line(src) -> "str | None":
-    """PURE (backlog #1000 Task 8). The line saying how far behind origin/master the checkout this run READ is —
+def behind_line(src, read: "dict | None" = None) -> "str | None":
+    """PURE (backlog #1000 Task 8). The line saying how far behind origin's default branch the checkout this run READ is —
     `main` prints it immediately before the tree (--print) and before the agenda (--agenda, backlog #1032). None
-    only when the count was read and is 0. `src` None (this run collected nothing: a bare --print) and an unread count are each a NOT READ sentence, never silence and never a
-    number. Built from `src`, never from a snapshot: the snapshot does not hold the count (P12), so neither the page
-    nor the fingerprint carries it."""
+    only when the count was read and is 0. `src` None (this run collected nothing: a bare --print) and an unread count
+    are each a NOT READ sentence, never silence and never a number. Built from `src`, never from a
+    snapshot: the snapshot does not hold the count (P12), so neither the page nor the fingerprint carries it.
+    With no `src` the branch is what `read` holds (`read_branch`'s answer)."""
+    held = (read or {}) if src is None else src
+    origin = origin_word(branch_of(held))
     if src is None:
-        return f"⚠ distance from origin/master NOT READ ({BEHIND_NO_SOURCE})"
+        why = "; ".join(filter(None, (BEHIND_NO_SOURCE, held.get("branch_why"))))
+        return f"⚠ distance from {origin} NOT READ ({why})"
     label = src.get("behind_label") or "this checkout"
     n = src.get("behind")
     if src.get("behind_error") or type(n) is not int:
-        return f"⚠ {label}: distance from origin/master NOT READ ({src.get('behind_error') or 'no count was taken'})"
+        return f"⚠ {label}: distance from {origin} NOT READ ({src.get('behind_error') or 'no count was taken'})"
     if n == 0:
         return None
     # r2 CX-2 (replacing r1 CL-2's label choice): a fast-forward is advised only when the ancestry probe said HEAD is an
     # ancestor of origin/master (`behind_ff` True). Diverged, or not known, is the plain merge, with no ff claim.
-    level = ("`git merge --ff-only origin/master`" if src.get("behind_ff") is True
-             else "a merge of origin/master in (`git merge origin/master`)")
-    return (f"⚠ {label} {n} merge{'' if n == 1 else 's'} behind origin/master — this run read the checkout as it "
-            f"stands: the page's Refresh builds from a fresh origin/master, or bring it level with {level}")
+    level = (f"`git merge --ff-only {origin}`" if src.get("behind_ff") is True
+             else f"a merge of {origin} in (`git merge {origin}`)")
+    return (f"⚠ {label} {n} merge{'' if n == 1 else 's'} behind {origin} — this run read the checkout as it "
+            f"stands: the page's Refresh builds from a fresh {origin}, or bring it level with {level}")
 
 
 def unread_why(snap: dict, key: str) -> "str | None":
@@ -1678,7 +1720,7 @@ def merges_since(at, src: dict) -> dict:
     oldest = min(times.values(), default=at)
     why = [src["errors"].get("merged"), src["errors"].get("gh"),
            undated and f"no merge time was read for {late_text(undated)}",
-           bare and f"no pull request number is in the subject of master commit {late_text(bare)}",
+           bare and f"no pull request number is in the subject of {branch_word(branch_of(src))} commit {late_text(bare)}",
            oldest > at and src.get("merged_reach") != (None, None) and f"the merge log read goes back only to {oldest}"]
     return {"rows": rows} | ({"unread": "; ".join(w for w in why if w)} if any(why) else {})
 
@@ -1774,7 +1816,7 @@ def _pr_state(n: int, src: dict) -> tuple[str, str]:
     st = src["all"].get(n)
     if st == "MERGED":
         return "merged", (f"merged {merge_when(_merge_time(n, src))} · "
-                          f"{src['all_merge_sha'].get(n) or '(sha unread)'}{NOT_ON_MASTER}")
+                          f"{src['all_merge_sha'].get(n) or '(sha unread)'}{not_on_branch(branch_of(src))}")
     if st == "CLOSED":
         when = (src.get("all_closed_at") or {}).get(n)
         return "closed", (f"PR #{n} closed {merge_when(when)} without merging" if when
@@ -1988,7 +2030,7 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         # unread it may fold where read it is drawn. The leaf keeps its shape; the FOLD line says it (`_goal_blocks`)
         inflight_unseen = lw
     if t.get("ledger"):
-        detail += f" · declared in the ledger ({t['ledger']}), not yet on master"
+        detail += f" · declared in the ledger ({t['ledger']}), not yet on {branch_word(branch_of(src))}"
     expired = wait_expired(t.get("waits"), now)
     if t.get("waits") and expired and state in ("next", "inflight"):
         # backlog #612: a declared wait whose latest date has passed is FLAGGED, never shown as a live reason
@@ -2156,7 +2198,7 @@ def derive(goals: list[dict], src: dict, now: str) -> dict:
             + _dw_problems(src["ledger"], src),
             "plans": list(src.get("plans") or []), "plan_notes": list(src.get("plan_notes") or []),
             "cannot": [f"{k}: {v}" for k, v in sorted(src["errors"].items()) if v]} | _priority_fact(src) \
-        | _done_open_fact(out_goals, src.get("nodes")) | _mark_fact(src)
+        | _done_open_fact(out_goals, src.get("nodes")) | _mark_fact(src) | _branch_fact(src)
 
 
 def _mark_fact(src: dict) -> dict:
@@ -2164,6 +2206,13 @@ def _mark_fact(src: dict) -> dict:
     were read fingerprints as before."""
     why = src["errors"].get(ANSWERED_KEY)
     return {"needs_mark_not_read": why} if why else {}
+
+
+def _branch_fact(src: dict) -> dict:
+    """backlog #1115: the branch the snapshot was read at, None when it was not read. No key where the project's branch is
+    what `branch_of` reads without one, so such a project's snapshots fingerprint as before."""
+    branch = branch_of(src)
+    return {} if branch == branch_of({}) else {"branch": branch}
 
 
 def _priority_fact(src: dict) -> dict:
@@ -2212,6 +2261,8 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     def index(s):
         return {(g["slug"], t["key"]): t for g in s["goals"] for t in g["threads"]}
     a, b = index(prev), index(cur)
+    was, on = branch_word(branch_of(prev)), branch_word(branch_of(cur))
+    out += [f"default branch: {was} → {on}"] if was != on else []
     pg, cg = {g["slug"] for g in prev["goals"]}, {g["slug"] for g in cur["goals"]}
     out += [f"goal added: {s}" for s in sorted(cg - pg)]
     out += [f"goal removed: {s}" for s in sorted(pg - cg)]
@@ -2226,7 +2277,7 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
         for k in (k for k in b if k not in a and not b[k].get("ledger") and k not in handed.values()):
             if {tuple(x) for x in b[k]["refs"]} & rr:
                 handed[r] = k
-                out.append(f"declared on master: [{b[k]['relation']}] {k[1].split(' · ', 1)[1]} (was in the ledger "
+                out.append(f"declared on {on}: [{b[k]['relation']}] {k[1].split(' · ', 1)[1]} (was in the ledger "
                            f"as [{a[r]['relation']}] {r[1].split(' · ', 1)[1]} under {r[0]}): "
                            f"{GLYPH[b[k]['state']]} {b[k]['detail']}")
                 break
@@ -2482,17 +2533,25 @@ def _ask_item(gate, a: dict) -> dict:
 # HEAD — so a deleted ask is simply absent (R1-CX-6, R1-CL-4) and no ancestor can outvote its descendant (R1-CX-3).
 # Where a copy lives orders the OPEN copies for the label alone: master, then a branch, this checkout, a worktree.
 ASK_MASTER, ASK_BRANCH, ASK_HERE, ASK_WORKTREE = 0, 1, 2, 3
-ASK_SKIP_REFS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/master")
 # R1-CL-1: the page's ONE fetch brings origin's branch heads, not master alone — an ask pushed from another clone
 ASK_FETCH_REFSPEC = "+refs/heads/*:refs/remotes/origin/*"
-# backlog #1000 T8 r1 CX-1: master NAMED in the same fetch. The wildcard alone exits 0 when remote master is gone and
-# leaves origin/master stale (it does not prune), so every read of origin/master after it would read the stale ref; an
+# backlog #1000 T8 r1 CX-1: the default branch NAMED in the same fetch (`fetch_refspec`). The wildcard alone exits 0 when
+# that branch is gone from the remote and leaves its ref stale (it does not prune), so every later read is stale; an
 # explicit source that is missing fails the fetch ("couldn't find remote ref"), and that failure is said, never read.
-MASTER_FETCH_REFSPEC = "+refs/heads/master:refs/remotes/origin/master"
 # R1-CL-3, as Phase 6 restates R1-CX-5 (architecture-review-2026-12-07-asks-reader): ONE deadline over the ask
 # discovery pass alone (git and the worktrees' files, and this checkout's own read), started when the pass starts — the
 # page's fetch is NOT under it (the real pass: 770 refs, 50 worktrees, ~2 s, 12-07)
 ASKS_BUDGET_S = 30
+
+
+def fetch_refspec(branch: str) -> str:
+    """PURE. The project's branch, named on both sides."""
+    return f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+
+
+def ask_skip_refs(branch) -> tuple:
+    """PURE. The refs the asks reader takes for no branch of their own: origin's HEAD, and its branch once known."""
+    return ("refs/remotes/origin/HEAD", *([f"refs/remotes/origin/{branch}"] if branch else []))
 
 
 def _git_batch(cmd: list, cwd, data: bytes, timeout: float) -> tuple[int, bytes]:
@@ -2568,10 +2627,10 @@ def _status_paths(text: str) -> set:
 #    ever land.
 # 5. AN UNBORN WORKTREE IS NOT A PROBLEM (it has no commit, so it is no source); a worktree whose directory or HEAD
 #    commit is gone IS, and is named — by its own `git status` line, never by blinding the other worktrees' HEADs.
-def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, run, deadline=None, batch=None,
-               fetch_why=None) -> tuple[dict, list[str]]:
-    """backlog #862. ({name: [copy]}, problems): every READABLE copy of every ask — origin/master's TIP, each
-    unmerged branch's TIP (local and origin/*; a merged one's tip is an ancestor of master's), this checkout's files,
+def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, run, branch, deadline=None,
+               batch=None, fetch_why=None, branch_why=None) -> tuple[dict, list[str]]:
+    """backlog #862. ({name: [copy]}, problems): every READABLE copy of every ask — origin/<branch>'s TIP, each
+    unmerged branch's TIP (local and origin/*; a merged one's tip is an ancestor of that one), this checkout's files,
     and each other worktree's files that differ from that worktree's own HEAD — read from git and the files alone
     (never `gh`). A copy is {"where", "order", "here", "ask"}: `ask` is the gate's OPEN ask, or None when that copy
     is ANSWERED. A copy the gate cannot read is a problem naming where it lives, never a copy.
@@ -2582,7 +2641,8 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
     what is left of it, and every filesystem call on a worktree runs in a daemon thread joined to it, as backlog #815
     did). Blobs are
     read as BYTES in ONE `git cat-file --batch` (`batch`, injectable). A dotfile in another worktree's `docs/asks/`
-    (`.DS_Store`, an editor's swap file) is not an ask and is ignored (R1-CL-5); any other name stays a problem."""
+    (`.DS_Store`, an editor's swap file) is not an ask and is ignored (R1-CL-5); any other name stays a problem.
+    With no `branch` its asks are NOT READ (`branch_why`) and every tip is read as not merged."""
     gate = _sibling("check-ask-store")
     batch = batch or _git_batch
     deadline = time.monotonic() + ASKS_BUDGET_S if deadline is None else deadline
@@ -2674,16 +2734,20 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
     rc, out = run(["git", "refs", "verify"], cwd, max(left(), 0.01))
     if rc != 0:
         problems.append(f"a ref git cannot parse is NOT READ (git refs verify exited {rc}: {_SS.clean(out, 200)})")
-    master = None
+    tip = None
     if left() <= 0:
         problems.append(late("the branches' asks"))
     else:
-        rc, out = run(["git", "rev-parse", "--verify", "--quiet", "origin/master^{commit}"], cwd, max(left(), 0.01))
-        if rc != 0 or not out.strip():
-            problems.append(f"origin/master's asks NOT READ (git rev-parse exited {rc}: {_SS.clean(out, 160)})")
+        if not branch:
+            problems.append(f"{UNKNOWN_BRANCH}'s asks NOT READ ({branch_why})")
         else:
-            master = out.strip()
-            sources.append((master, "on master", (ASK_MASTER, "")))
+            rc, out = run(["git", "rev-parse", "--verify", "--quiet", f"origin/{branch}^{{commit}}"], cwd,
+                          max(left(), 0.01))
+            if rc != 0 or not out.strip():
+                problems.append(f"origin/{branch}'s asks NOT READ (git rev-parse exited {rc}: {_SS.clean(out, 160)})")
+            else:
+                tip = out.strip()
+                sources.append((tip, f"on {branch}", (ASK_MASTER, "")))
         rc, out = run(["git", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes/origin"],
                       cwd, max(left(), 0.01))
         refs: dict[str, list[str]] = {}
@@ -2692,9 +2756,9 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
         else:
             for ln in out.splitlines():
                 sha, _, ref = ln.strip().partition(" ")
-                if sha and ref and ref not in ASK_SKIP_REFS:
+                if sha and ref and ref not in ask_skip_refs(branch):
                     refs.setdefault(sha, []).append(ref)
-        listed = set(refs) | {master}      # R2-2: every tip listed, merged or not — a worktree HEAD at one is that ref
+        listed = set(refs) | {tip}      # R2-2: every tip listed, merged or not — a worktree HEAD at one is that ref
         if refs:
             rc, out = run(["git", "rev-list", "--no-walk", "--ignore-missing", *sorted(refs)], cwd, max(left(), 0.01))
             if rc != 0:
@@ -2705,8 +2769,8 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
                 for sha in sorted(set(refs) - present):
                     problems.append(f"{', '.join(refs[sha])} NOT READ (its commit {sha[:12]} is missing)")
                 refs = {s: refs[s] for s in present}
-        if refs and master:                # a ref merged into origin/master: its tip is an ancestor of master's
-            rc, out = run(["git", "for-each-ref", "--no-merged=origin/master", "--format=%(objectname)",
+        if refs and tip:                   # a ref merged into the branch: its tip is an ancestor of the branch's
+            rc, out = run(["git", "for-each-ref", f"--no-merged=origin/{branch}", "--format=%(objectname)",
                            "refs/heads", "refs/remotes/origin"], cwd, max(left(), 0.01))
             if rc != 0:
                 problems.append(f"the branches' asks NOT READ (git for-each-ref exited {rc}: {_SS.clean(out, 160)})")
@@ -2734,8 +2798,8 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
             for r in _worktree_records(out):
                 if not r["bare"] and r["head"] and r["head"] not in listed and r["path"] != here_path:
                     heads.setdefault(r["head"], []).append(r["path"])
-        if heads and master:               # R3-1: a missing commit is left out, never blinding the others
-            rc, out = run(["git", "rev-list", "--ignore-missing", *sorted(heads), "--not", master], cwd,
+        if heads and tip:                  # R3-1: a missing commit is left out, never blinding the others
+            rc, out = run(["git", "rev-list", "--ignore-missing", *sorted(heads), "--not", tip], cwd,
                           max(left(), 0.01))
             if rc != 0:
                 problems.append(f"the worktrees' HEAD commits NOT READ (git rev-list exited {rc}: "
@@ -3201,12 +3265,13 @@ def land_plans(plans: list[dict], merged_rows: list, merged_why, wl, depth: int 
 
 # The ONE read of master's merged subjects: `collect` (after its fetch) and `--landed` (which never fetches) both run
 # it. backlog #497: the committer date, in the owner's LOCAL zone — a squash merge's committer date is its merge.
-MERGED_LOG_ARGS = ["git", "log", "origin/master", f"-n{MERGED_DEPTH}", f"--date=format-local:{MINUTE_FMT}",
-                   "--format=%h%x09%cd%x09%s"]
+def merged_log_args(branch: str) -> list:
+    return ["git", "log", f"origin/{branch}", f"-n{MERGED_DEPTH}", f"--date=format-local:{MINUTE_FMT}",
+            "--format=%h%x09%cd%x09%s"]
 
 
 def parse_merged_log(out: str) -> tuple[dict, list, dict]:
-    """PURE. `(merged_by_pr, merged_rows, merged_at)` from MERGED_LOG_ARGS' output, newest first: the newest sha per
+    """PURE. `(merged_by_pr, merged_rows, merged_at)` from `merged_log_args`' output, newest first: the newest sha per
     PR, `(sha, pr, subject)` per subject that ends in a PR number, and every sha's local minute."""
     by_pr, rows, when = {}, [], {}
     for ln in out.splitlines():
@@ -3220,15 +3285,15 @@ def parse_merged_log(out: str) -> tuple[dict, list, dict]:
     return by_pr, rows, when
 
 
-def read_merged_log(root: pathlib.Path, run) -> tuple:
-    """`(text, None)` or `(None, why)` — a failed or EMPTY log is a why: master is never without commits."""
-    rc, out = run(MERGED_LOG_ARGS, root, 30)
+def read_merged_log(root: pathlib.Path, run, branch: str) -> tuple:
+    """`(text, None)` or `(None, why)` — a failed or EMPTY log is a why: the branch is never without commits."""
+    rc, out = run(merged_log_args(branch), root, 30)
     if rc != 0 or not out.strip():
-        return None, f"git log origin/master exited {rc} with {len(out.strip())} chars"
+        return None, f"git log origin/{branch} exited {rc} with {len(out.strip())} chars"
     return out, None
 
 
-def merged_log_reach(merged_at: dict, root: pathlib.Path, run) -> tuple:
+def merged_log_reach(merged_at: dict, root: pathlib.Path, run, branch: str) -> tuple:
     """`(depth, why)`: how far back the merged log just read goes. `merged_at` holds one entry per commit read, with or
     without a PR number. `(MERGED_DEPTH, None)`: it stopped there, so older merges were not read. `(None, None)`: it is
     the whole history. `(None, why)`: the clone is SHALLOW and holds fewer, so the log ends where the clone was cut and
@@ -3241,7 +3306,7 @@ def merged_log_reach(merged_at: dict, root: pathlib.Path, run) -> tuple:
         return None, f"git rev-parse --is-shallow-repository exited {rc}: {_SS.clean(said, 120)}"
     if said.strip() == "false":
         return None, None
-    return None, (f"shallow history: this clone holds only {len(merged_at)} of origin/master's commits (`git fetch "
+    return None, (f"shallow history: this clone holds only {len(merged_at)} of origin/{branch}'s commits (`git fetch "
                   "--unshallow` reads the rest)")
 
 
@@ -3298,11 +3363,13 @@ def landed_report(paths: list, root: pathlib.Path, run) -> tuple[int, list[str]]
     `check-plan-progress.py` reads), a line per task, the hand count and any note. 2 when anything was NOT READ.
 
     `tasks-from:` is followed under the checkout that holds a `.claude/plans/` file, else under `root`. ⚠ It never
-    fetches: the merged subjects are those of this clone's origin/master as last fetched."""
+    fetches: the merged subjects are those of this clone's copy of origin's default branch, as last fetched. A clone with
+    no record of which branch that is asks the remote once; with no answer they are NOT READ."""
     wl = _sibling("gen-work-lines")
-    log, merged_why = read_merged_log(root, run)
+    held = read_branch(run, root)
+    log, merged_why = read_merged_log(root, run, held["branch"]) if held["branch"] else (None, held["branch_why"])
     _by_pr, rows, when = parse_merged_log(log or "")
-    depth, cut = (None, None) if merged_why else merged_log_reach(when, root, run)
+    depth, cut = (None, None) if merged_why else merged_log_reach(when, root, run, held["branch"])
     rc, lines = 0, []
     for given in paths:
         path = page_chrome.home_path(given).absolute()
@@ -3460,17 +3527,27 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
            "main": root, "errors": errors}
     # backlog #862 R1-CL-1: the ONE fetch brings origin's branch heads (master among them). It is the merged section's
     # call too, so it keeps its own 60 s: the ask pass never caps it (Phase 6, see the comment above `ask_copies`).
-    rc, out = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)
+    # backlog #1115: with no branch read, the fetch names none. `fetch_why` holds a failed FETCH and nothing else.
+    src |= read_branch(run, root)
+    branch = src["branch"]
+    named = [fetch_refspec(branch)] if branch else []
+    rc, out = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC, *named], root, 60)
     fetch_why = None if rc == 0 else f"git fetch origin exited {rc}: {_SS.clean(out, 160)}"
     if rc != 0:
         errors["merged"] = fetch_why
+        # exit 2 alone says the remote answered and has no such branch; an unreachable remote exits 128
+        if branch and run(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], root,
+                          BRANCH_TIMEOUT_S)[0] == 2:
+            errors["merged"] += f" — origin has no branch {branch}: run `git fetch origin`, then `{_SS.SET_HEAD}`"
+    elif not branch:
+        errors["merged"] = src["branch_why"]
     else:
-        out, why = read_merged_log(root, run)
+        out, why = read_merged_log(root, run, branch)
         if why:
             errors["merged"] = why
         else:
             src["merged_by_pr"], src["merged_rows"], src["merged_at"] = parse_merged_log(out)
-            src["merged_reach"] = merged_log_reach(src["merged_at"], root, run)   # the plans and `merges_since` read it
+            src["merged_reach"] = merged_log_reach(src["merged_at"], root, run, branch)   # read by the plans
             src["head"] = out.split("\t", 1)[0]
     rc, out = run(["gh", "pr", "list", "--state", "open", "--limit", str(OPEN_LIMIT), "--json",
                    "number,title,isDraft,mergeStateStatus,statusCheckRollup,headRefOid,isCrossRepository"],
@@ -3531,10 +3608,11 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     # deadline, AFTER the listing and the measure (they own it first: a count is one fast call, a checkout
     # missed by the listing is a silent one). A pass that spends the whole deadline leaves the count NOT READ, said.
     # Never copied into the snapshot (P12): `main` prints `behind_line(src)` beside the --print tree.
-    src["behind"], src["behind_error"] = behind_master(root, run, fetch_why, deadline)
+    src["behind"], src["behind_error"] = (behind_master(root, run, fetch_why, deadline, branch) if branch
+                                           else (None, src["branch_why"]))
     src["behind_label"] = ("main checkout" if not main_why and os.path.realpath(root) == os.path.realpath(main)
                            else f"this checkout ({pathlib.Path(root).name})")
-    src["behind_ff"] = behind_ff(root, run, src["behind"], deadline)   # r2 CX-2: the remedy follows the ancestry
+    src["behind_ff"] = behind_ff(root, run, src["behind"], deadline, branch) if branch else None   # r2 CX-2
     if src["ledger_problems"]:
         # ⛔ X1: an unreadable ledger line may be an owner-wait, so the source is NOT READ — the
         # readable entries are still used.
@@ -3579,8 +3657,8 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     try:
         if main_why:
             raise ValueError(f"the main checkout could not be named ({main_why})")
-        copies, more = ask_copies(main, root, src.get("checkouts"), src.get("checkouts_error"), run,
-                                  deadline=asks_deadline, fetch_why=fetch_why)
+        copies, more = ask_copies(main, root, src.get("checkouts"), src.get("checkouts_error"), run, branch,
+                                  deadline=asks_deadline, fetch_why=fetch_why, branch_why=src["branch_why"])
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "none"
         copies, more = {}, [f"the asks on other branches and worktrees NOT READ "
                             f"({type(exc).__name__}: {_SS.clean(exc, 120)})"]
@@ -3836,25 +3914,31 @@ def _day_of(m: "re.Match", today: _dt.date) -> tuple:
 
 
 def _since_merge(log: list[dict]) -> dict:
-    """PURE. "The last merge", read from the snapshots' recorded master `head`: the newest head, walked back to the
-    first snapshot that recorded it (a snapshot whose head was not read is passed over — it cannot say master had
-    not moved yet, so the window only WIDENS); T is the snapshot before that, the last one at the previous head."""
+    """PURE. "The last merge", read from the recorded `head` of the snapshots of the newest one's branch: the newest
+    head, walked back to the first snapshot that recorded it (a snapshot whose head was not read is passed over — it
+    cannot say the branch had not moved yet, so the window only WIDENS); T is the snapshot before that, the last
+    one at the previous head. Where that one is of another branch it refuses: two heads of two branches are no merge."""
     if not log:
         return {"refused": "the log holds no snapshot, so the last merge cannot be read from it"}
-    head = log[-1].get("head")
+    head, branch = log[-1].get("head"), branch_of(log[-1])
+    on = branch_word(branch)
     if not head:
-        return {"refused": f"the newest snapshot ({log[-1]['at']}) did not record master's head, so the last merge "
+        return {"refused": f"the newest snapshot ({log[-1]['at']}) did not record {on}'s head, so the last merge "
                            "cannot be read from the log — type a time instead"}
     j = len(log) - 1
-    while j > 0 and log[j - 1].get("head") in (head, None):
+    while j > 0 and branch_of(log[j - 1]) == branch and log[j - 1].get("head") in (head, None):
         j -= 1
     if j == 0:
-        return {"refused": f"every logged snapshot back to {log[0]['at']} records master at {head}, so the log does "
+        return {"refused": f"every logged snapshot back to {log[0]['at']} records {on} at {head}, so the log does "
                            "not show when the last merge happened — type a time instead"}
     first = next(k for k in range(j, len(log)) if log[k].get("head") == head)
     prev = log[j - 1]
+    if branch_of(prev) != branch:
+        return {"refused": f"the default branch was {branch_word(branch_of(prev))} in the snapshot at {prev['at']} and is "
+                           f"{on} since the one at {log[j]['at']}, so the log does not show when the last merge happened "
+                           "— type a time instead"}
     return {"at": _instant(prev["at"]), "index": j - 1,
-            "understood": f"the last merge — master moved {prev['head']} → {head}, first recorded in the snapshot at "
+            "understood": f"the last merge — {on} moved {prev['head']} → {head}, first recorded in the snapshot at "
                           f"{log[first]['at']}; compared from the last snapshot at {prev['head']} ({prev['at']})"}
 
 
@@ -5642,13 +5726,17 @@ def story(ch: list[str]) -> str:
         r for r, rest in added if rest.startswith(GLYPH["merged"]) and not rest.startswith(by_cell)]
     moved = [f"{r} → {b}" for r, a, b in trans if b != "merged" and a != b]
     goals = [c.split(": ", 1)[1] for c in ch if c.startswith("goal added: ")]
+    # "declared on <branch>: [rel] name (was in the ledger as …): …" — the heading ends at the first ": ", the ref at the
+    # hand-off note (r1 P2)
+    declared: dict[str, list] = {}
+    for head, _, rest in (c.partition(": ") for c in ch if c.startswith("declared on ")):
+        declared.setdefault(head + ":", []).append(ref(rest.split(" (was in the ledger", 1)[0]))
     bits = [f"{head} {names(refs)}" for head, refs in (
+        ("default branch:", [c.split(": ", 1)[1] for c in ch if c.startswith("default branch: ")]),
         ("goal opened:", goals), ("landed", landed),
         # "added [rel] KEY: GLYPH detail" — a key is refs only, so it ends at the first ": " (timeline-story r2 P2)
         ("added", [r for r, rest in added if not rest.startswith(GLYPH["merged"]) or rest.startswith(by_cell)]),
-        # "declared on master: [rel] name (was in the ledger as …): …" — the ref ends at the hand-off note (r1 P2)
-        ("declared on master:", [ref(c[20:].split(" (was in the ledger", 1)[0]) for c in ch
-                                 if c.startswith("declared on master: ")]),
+        *declared.items(),
         ("moved", moved), ("removed", [ref(c[8:]) for c in ch if c.startswith("removed [")]),
         ("goal removed:", [c.split(": ", 1)[1] for c in ch if c.startswith("goal removed: ")])) if refs]
     for count, one, many in ((sum(a == b for _, a, b in trans) + n("[") - len(trans), "a thread's detail changed",
@@ -6332,7 +6420,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              'GH AND THE IN-FLIGHT LEDGER</p>', '<h1>Goal tree</h1>',
              page_chrome.chrome_bar("goal-tree", built),
              f'<p class="lede">Built <time>{html.escape(built)}</time> · newest snapshot '
-             f'<time class="newest">{html.escape(newest["at"])}</time> (master '
+             f'<time class="newest">{html.escape(newest["at"])}</time> ({html.escape(branch_word(branch_of(newest)))} '
              f'{html.escape(master_head(newest))}) · {len(log)} snapshot(s) logged.</p>',
              # ⭐ Y7: SAY it is a replay. The tree and timeline below are the stored snapshot, not a fresh
              # read, so a change to a source since then is invisible until the next snapshot.
@@ -6962,7 +7050,8 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         if shown is None:
             print(f"CANNOT RUN — no snapshot to print ({LOG_REL} is empty).")
             return 2
-        behind = behind_line(read_src)   # backlog #1000 Task 8: never silent about a distance it did not measure
+        named = None if read_src is not None else read_branch(run or _SS._run, root)
+        behind = behind_line(read_src, named)   # backlog #1000 Task 8: never silent about a distance it did not measure
         if behind is not None:
             print(behind)
         print(render_text(shown, now, nodes=tree(), open_rows=read_open_rows(root, tree())))
@@ -7001,6 +7090,17 @@ BACKLOG_BAD = BACKLOG_FIXTURE + "| x9 | broken row | x |\n"
 
 
 # ── self-test ─────────────────────────────────────────────────────────────────────────────────
+def _self_test_on_master(run):
+    """SELF-TEST ONLY. The stand-in `run` in a project whose default branch is `master` (`_self_test_on`)."""
+    return _SS._self_test_on(run, "master")
+
+
+def _self_test_real_git(run):
+    """SELF-TEST ONLY. `run` asks real git for the branch, over a repository whose fixture wrote the record."""
+    run.lookup = "real git"
+    return run
+
+
 def _self_test_cases_t5(case) -> None:
     """backlog #471 Task 5: the NEEDS YOU source and the fate reader read the status WORD. A row with a word waits
     exactly when it is `needs-you`; a marker in its prose is text (and gives a needs-you row its kind and its text).
@@ -7382,6 +7482,7 @@ def _cases_672(case) -> None:
         (m / ASKS_REL).mkdir()   # dashboard-retire S1: the ask store, empty and READ
         (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
 
+        @_self_test_on_master
         def run_(cmd, cwd, timeout):
             if cmd[:3] == ["git", "rev-parse", "--verify"]:   # backlog #862: origin/master's tip (no ask store)
                 return 0, "0" * 40 + "\n"
@@ -7419,7 +7520,7 @@ def _cases_672(case) -> None:
                 return ((0, BACKLOG_FIXTURE.replace("| 5 |", f"| {row} | **New** | x | S | (t) | OPEN |\n| 5 |", 1))
                         if row and not fetch_rc else (128, "fatal: invalid object name"))
             return run_(cmd, cwd, timeout)
-        _cbr = [collect(m, lambda c, w, t, f=f: run_br(c, w, t, f), read_plans=lambda d: ([], [])) for f in (0, 1)]
+        _cbr = [collect(m, _self_test_on_master(lambda c, w, t, f=f: run_br(c, w, t, f)), read_plans=lambda d: ([], [])) for f in (0, 1)]
         case("⭐ backlog #970 (2): collect() asks for each open PR's head COMMIT and fork bit, reads the rows only that "
              "commit files, never a fork's; a failed fetch is named on the PR it left unread (r1 Codex High, Claude L1/L2)",
              [(c.get("branch_rows"), c.get("branch_rows_error")) for c in _cbr],
@@ -7432,6 +7533,7 @@ def _cases_672(case) -> None:
         _write_world(m, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #11 · split the section\n')
         events, ticks = [], iter(range(100))
 
+        @_self_test_on_master
         def run_ev(cmd, cwd, timeout):
             events.append("run")
             return run_(cmd, cwd, timeout)
@@ -7505,6 +7607,7 @@ def _cases_815(case) -> None:
             (gone, "branch refs/heads/old\nprunable gitdir file points to non-existent location"))))
 
         def run_(listing):
+            @_self_test_on_master
             def run(cmd, cwd, timeout):
                 if cmd[:3] == ["git", "worktree", "list"]:
                     return listing
@@ -7562,6 +7665,7 @@ def _cases_815(case) -> None:
               agenda_recap(_bare)),
              (True, False, "No declared work is running or owed (⚠ CANNOT RUN: the checkouts were not read); no step "
                            "of the plan is left.", "Nothing is running or owed; no step of the plan is left."))
+        @_self_test_on_master
         def no_main(cmd, cwd, timeout):
             return (1, "fatal: not a git repository") if cmd[:2] == ["git", "rev-parse"] else run_((0, porcelain))(
                 cmd, cwd, timeout)
@@ -8190,6 +8294,7 @@ def _cases_996_t3_main(case) -> None:
     import tempfile
 
     def fake(answers):
+        @_self_test_on_master
         def run(cmd, cwd, timeout):
             for prefix, ans in answers:
                 if cmd[:len(prefix)] == prefix:
@@ -8688,6 +8793,7 @@ def _mark_worlds(fn, only=None) -> dict:
                      ("git", "rev-parse"): (0, str(r / "main" / ".git") + "\n")}
                 perturb(r, a)
 
+                @_self_test_on_master
                 def run(cmd, cwd, timeout, a=a):
                     return next((v for p, v in a.items() if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
                 try:
@@ -9100,6 +9206,7 @@ def _cases_1000_t7_main(case) -> None:
     import tempfile
 
     def fake(answers):
+        @_self_test_on_master
         def run(cmd, cwd, timeout):
             for prefix, ans in answers:
                 if cmd[:len(prefix)] == prefix:
@@ -9160,6 +9267,7 @@ def _cases_1000_t7_seal(case) -> None:
     FAILS IF: the unlisted mark passes silently (no CANNOT RUN line naming it), or the control is not read whole."""
     import tempfile
 
+    @_self_test_on_master
     def run(cmd, cwd, timeout):
         return next((v for p, v in ok if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
     saved, held = _git_batch, globals()["collect"]
@@ -9228,9 +9336,10 @@ def _t8_fake_world(d: str, count=(0, "0\n"), fetch=(0, ""), shallow=(0, "false\n
           (("git", "rev-list", "--count"), count), (("git", "rev-list"), (0, "")), (_MW_OPEN, (0, "[]")),
           (("git", "log"), (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n")),
           (("gh", "pr", "list", "--state", "all"), (0, "[]")), (("gh", "repo"), (0, '{"nameWithOwner": "o/r"}')),
-          (tuple(BEHIND_SHALLOW), shallow), (tuple(BEHIND_ANCESTOR), ancestor),
+          (tuple(BEHIND_SHALLOW), shallow), (tuple(behind_ancestor("master")), ancestor),
           (("git", "rev-parse"), (0, str(r / ".git") + "\n"))]
 
+    @_self_test_on_master
     def run(cmd, cwd, timeout):
         return next((v for p, v in ok if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
     return r, run, parse_threads(threads)
@@ -9264,6 +9373,7 @@ def _cases_1000_t8(case) -> None:
     def behind(lines):
         return [ln for ln in lines if "origin/master" in ln and ("behind" in ln or "distance" in ln)]
 
+    @_self_test_real_git
     def hybrid(cmd, cwd, timeout):
         """Real git; gh faked (no network): no open PR, no PR at all, one repository name."""
         if cmd[:1] == ["gh"]:
@@ -10387,7 +10497,8 @@ def _cases_1115_c1(case) -> None:
 
     with tempfile.TemporaryDirectory() as d:
         base, r, run = _c1_world(d, runner=False)
-        no_prs = lambda cmd, cwd, timeout: (1, "no network") if cmd[:1] == ["gh"] else run(cmd, cwd, timeout)
+        no_prs = _self_test_on_master(
+            lambda cmd, cwd, timeout: (1, "no network") if cmd[:1] == ["gh"] else run(cmd, cwd, timeout))
         failed = (_c1_main([], base, r, no_prs, serve="project/docs/explainers", cwd=r)[::2], (r / "docs" / "explainers").exists())
         own = _c1_main([], base, r, run, serve="project/docs/explainers", cwd=r)
         rc, said, wrote = _c1_main([], base, r, run, serve="project/docs/explaners", cwd=r)
@@ -10489,7 +10600,8 @@ def _cases_1115_c1(case) -> None:
              [(rc, _C1_ASK in said, wrote) for rc, said, wrote in got], [(2, True, [])] * 2)
 
         # real git names the main checkout; everything else is read from the fixture, so a run let through DOES build
-        live = lambda cmd, cwd, timeout: (_SS._run if "--git-common-dir" in cmd else fake)(cmd, cwd, timeout)
+        live = _self_test_on_master(
+            lambda cmd, cwd, timeout: (_SS._run if "--git-common-dir" in cmd else fake)(cmd, cwd, timeout))
 
         def from_side(registered=(), broken=()):
             """The plain command run in the worktree, with a runner in each of `registered`, a malformed one in `broken`."""
@@ -10820,7 +10932,8 @@ def _cases_1115_c4(case) -> None:
             sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", str(m), *args],
                    capture_output=True, text=True, timeout=60, check=True)
         # real git names the main checkout; everything else is read from the fixture
-        live = lambda cmd, cwd, timeout: (_SS._run if "--git-common-dir" in cmd else fake)(cmd, cwd, timeout)
+        live = _self_test_on_master(
+            lambda cmd, cwd, timeout: (_SS._run if "--git-common-dir" in cmd else fake)(cmd, cwd, timeout))
         got = [built((base, side, live), marker=m)]
         _c1_register(m, ["goal-tree", "goals"])
         got.append(built((base, side, live), marker=m))
@@ -10866,6 +10979,279 @@ def _cases_1115_c4(case) -> None:
         rc, said, page = built(world, marker=True)
         case("explain wave 4 cut 4: a registration that cannot be read is said, and the page names no runner",
              (rc, "regen-pages" in page, said.count("⚠  the page names no runner — scripts/explainer-pages.json: ")), (0, False, 1))
+
+
+# The texts of this script that say `master` and stay (`unkept_literals` of session-state.py), each with its reason.
+_KEPT_BRANCH_WORDS = {
+    ("branch_of", "master"): "a snapshot with no key was logged at `master`",
+    ("main", " is built only from a fresh origin/master: run `python3 scripts/regen-pages.py --page goal-tree` in "):
+        "the refusal where a page runner is registered: that runner builds from `master` alone",
+    ("main", "for each plan file: which of its tasks master's merged subjects name, by the phrase it declares "
+             "(`lands-as:` / `tasks-from:`), beside its hand-ticked count; exit 2 when a plan or the merged log "
+             "is NOT READ (no fetch, no write; backlog #999)"):
+        "a help text, printed before any lookup can be made",
+    ("_t8_fake_world", "\x00HEAD 0123abcd\x00branch refs/heads/master\x00\x00"): "a fixture: a world on `master`",
+    ("_t8_fake_world", "master"): "a fixture: a world on `master`",
+}
+
+
+def _t8_collect(root, run) -> dict:
+    """SELF-TEST ONLY. `collect` over a world that is no repository: every object it asks git for is `missing`."""
+    held = globals()["_git_batch"]
+    globals()["_git_batch"] = _missing_batch
+    try:
+        return collect(root, run)
+    finally:
+        globals()["_git_batch"] = held
+
+
+def _cases_1115_c5(case) -> None:
+    """backlog #1115 cut 5: every reader takes the project's branch from `default_branch`; a branch that cannot be read is
+    said with its repair, never guessed. A world on `main` or `release/é` is a stand-in or a real clone of its own.
+    FAILS IF: a reader still asks for or says `master` in a project on another branch, or an unread branch is a guess."""
+    import subprocess as sp
+    import tempfile
+    on = _SS._self_test_on
+    repair, unread = f"run `{_SS.SET_HEAD}`", "origin's default branch could not be read ("
+    german = "fatal: Konnte Remote-Referenz nicht finden"
+
+    def git(where, *args):
+        p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], cwd=where,
+                   capture_output=True, text=True, timeout=60, stdin=sp.DEVNULL)
+        if p.returncode:
+            raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:200]}")
+
+    def world_in(root):
+        (root / ".claude").mkdir()
+        (root / ".claude" / "inflight.jsonl").write_text("")
+        (root / ASKS_REL).mkdir(parents=True)
+        (root / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        _write_world(root, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+
+    def cloned(base, name, branch, subject="base (#1)"):
+        """A repository whose one commit is on `branch`, and its clone holding the smallest world. -> (origin, clone)."""
+        origin, clone = base / f"{name}-origin", base / f"{name}-clone"
+        origin.mkdir()
+        git(origin, "init", "-q", "-b", branch)
+        git(origin, "commit", "-q", "--allow-empty", "-m", subject)
+        git(base, "clone", "-q", str(origin), str(clone))
+        world_in(clone)
+        return origin, clone
+
+    def heard(run, calls):
+        """`run`, its calls written into `calls`."""
+        def told(cmd, cwd, timeout):
+            calls.append(cmd)
+            return run(cmd, cwd, timeout)
+        told.lookup = getattr(run, "lookup", "the case's own")
+        return told
+
+    @_self_test_real_git
+    def real(cmd, cwd, timeout):
+        if cmd[:1] == ["gh"]:
+            return (0, '{"nameWithOwner": "o/r"}') if cmd[:2] == ["gh", "repo"] else (0, "[]")
+        return _SS._run(cmd, cwd, timeout)
+
+    asks = lambda calls: [c[1] for c in calls if c[1] in ("symbolic-ref", "ls-remote", "fetch")]
+
+    # ── a branch that cannot be read
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        first = _c1_main([], base, r, run)[0]
+        log = (r / LOG_REL).read_bytes()
+        page = base / "pages" / "goal-tree.html"
+        page.unlink()
+        try:   # an exception that leaves `collect` is this case's red, not a crash of the suite
+            src = _t8_collect(r, on(run, None))
+            rc = _c1_main([], base, r, on(run, None))[0]
+        except Exception as exc:   # noqa: BLE001
+            src, rc = {"errors": {}}, type(exc).__name__
+        case("explain wave 4 cut 5: a failed lookup is an error of the build, not a traceback",
+             (first, src["errors"].get("merged", "").startswith(unread), repair in src["errors"].get("merged", ""), rc,
+              page.is_file(), (r / LOG_REL).read_bytes() == log), (0, True, True, 2, True, True))
+    got = []
+    for fetch in ((0, ""), (128, german)):
+        with tempfile.TemporaryDirectory() as d:
+            calls: list = []
+            r, run, _goals = _t8_fake_world(d, fetch=fetch, count=(0, "2\n"))
+            src = _t8_collect(r, heard(on(run, None), calls))
+            asks_said = src["errors"].get("asks", "")
+            got.append((src["branch"], src["behind"], src["behind_error"] == src["branch_why"], src["behind_ff"],
+                        f"origin's default branch's asks NOT READ ({src['branch_why']})" in asks_said,
+                        "not refreshed: git fetch origin exited 128" in asks_said, "not refreshed" in asks_said,
+                        src["errors"]["merged"].replace(src["branch_why"], "THE LOOKUP'S"),
+                        [c for c in calls if c[1] == "merge-base" or c[:3] == ["git", "rev-list", "--count"]]))
+    case("explain wave 4 cut 5: a failed lookup with a working fetch",
+         got, [(None, None, True, None, True, False, False, "THE LOOKUP'S", []),
+               (None, None, True, None, True, True, True, f"git fetch origin exited 128: {german}", [])])
+    got = []
+    for branch in ("main", "master"):
+        with tempfile.TemporaryDirectory() as d:
+            base, r, run = _c1_world(d, runner=False)
+            first = _c1_main([], base, r, on(run, branch))[0]
+            rc, said, _wrote = _c1_main(["--snapshot", "--page", "--print", "--out", str(base / "p.html")], base, r,
+                                        on(run, None))
+            page = (base / "p.html").read_text(encoding="utf-8")
+            got.append((first, rc, UNKNOWN_BRANCH in html.unescape(page), len(re.findall(r"\bmaster\b", page)),
+                        f"({branch} abc1234)" in page, UNKNOWN_BRANCH in said, "master" in said))
+    case("explain wave 4 cut 5: a failed lookup never says master",
+         got, [(0, 2, True, 0, True, True, False), (0, 2, True, 1, True, True, False)])
+
+    # ── a fetch that fails
+    with tempfile.TemporaryDirectory() as d:
+        root = pathlib.Path(d).resolve() / "alone"
+        root.mkdir()
+        git(root, "init", "-q", "-b", "main")
+        world_in(root)
+        said = collect(root, real)["errors"]["merged"]
+        case("explain wave 4 cut 5: no remote, today's words",
+             (said.startswith("git fetch origin exited 128: "), "set-head" in said), (True, False))
+    gone = "the fetch failed, so origin/{b} was not brought up to date — {why}"
+    fix = " — origin has no branch {}: run `git fetch origin`, then `git remote set-head origin -a`"
+    look = lambda b: [["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{b}"]]
+    got = []
+    for branch, answer in (("main", 2), ("trunk", 128)):
+        with tempfile.TemporaryDirectory() as d:
+            calls = []
+            r, run, _goals = _t8_fake_world(d, fetch=(128, german))
+            probe = lambda cmd, cwd, timeout, run=run, answer=answer: (
+                (answer, "") if cmd[:2] == ["git", "ls-remote"] else run(cmd, cwd, timeout))
+            src = _t8_collect(r, heard(on(probe, branch), calls))
+            why = f"git fetch origin exited 128: {german}"
+            got.append((src["errors"]["merged"].removeprefix(why), src["behind_error"] == gone.format(b=branch, why=why),
+                        [c for c in calls if c[1] == "ls-remote"]))
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        renamed, clone_a = cloned(base, "renamed", "main")
+        git(renamed, "branch", "-m", "main", "trunk")
+        moved, clone_b = cloned(base, "moved", "release/é")
+        moved.rename(base / "elsewhere")
+        for branch, clone in (("main", clone_a), ("release/é", clone_b)):
+            src = collect(clone, real)
+            why, sep, more = src["errors"]["merged"].partition(" — origin has no branch ")
+            got.append((why.startswith("git fetch origin exited 128: ") and "set-head" not in why, sep + more,
+                        src["behind_error"] == gone.format(b=branch, why=why)))
+    case("explain wave 4 cut 5: a gone branch gets the repair, an unreachable remote does not",
+         got, [(fix.format("main"), True, look("main")), ("", True, look("trunk")),
+               (True, fix.format("main"), True), (True, "", True)])
+
+    # ── what is asked of git, and what is said
+    each, nowhere = ("main", "release/é"), pathlib.Path("/nowhere")
+    asked: dict = {}
+    for branch in each:
+        calls = []
+        ask_copies(nowhere, nowhere, [], None, heard(lambda cmd, cwd, timeout: (
+            0, "a" * 40 + (" refs/heads/x\n" if "--format=%(objectname) %(refname)" in cmd else "\n")), calls), branch,
+            batch=_missing_batch)
+        asked[branch] = [w for c in calls for w in c if "origin/" in w]
+    case("explain wave 4 cut 5: every git argument names the branch",
+         [(merged_log_args("main")[:3], behind_count("main"), behind_ancestor("main"), ask_skip_refs("main"), asked["main"]),
+          (merged_log_args("release/é")[:3], behind_count("release/é"), behind_ancestor("release/é"),
+           ask_skip_refs("release/é"), asked["release/é"])],
+         [(["git", "log", f"origin/{b}"], ["git", "rev-list", "--count", "--first-parent", f"HEAD..origin/{b}"],
+           ["git", "merge-base", "--is-ancestor", "HEAD", f"origin/{b}"],
+           ("refs/remotes/origin/HEAD", f"refs/remotes/origin/{b}"),
+           [f"origin/{b}^{{commit}}", f"--no-merged=origin/{b}"]) for b in each])
+    got = []
+    for branch in ("main", "master"):
+        with tempfile.TemporaryDirectory() as d:
+            calls = []
+            r, run, _goals = _t8_fake_world(d)
+            _t8_collect(r, heard(on(run, branch), calls))
+            got.append([c[-1] for c in calls if c[:2] == ["git", "fetch"]])
+    case("explain wave 4 cut 5: the fetch asks for that branch",
+         got, [["+refs/heads/main:refs/remotes/origin/main"], ["+refs/heads/master:refs/remotes/origin/master"]])
+
+    empty = {"at": "T", "goals": [], "undeclared": [], "inflight_loose": []}
+    thread = {"key": "fix · PR #30", "relation": "fix", "refs": [["PR", 30]], "state": "open", "detail": "open"}
+
+    def handed(branch):
+        """The change lines of a thread that was in the ledger and is declared on `branch`."""
+        goal = lambda t: dict(empty, branch=branch, goals=[{"slug": "g", "threads": [t]}])
+        return changes(goal(dict(thread, key="side · PR #30", relation="side", ledger="w1")), goal(thread))
+    behind = {"behind": 3, "behind_error": None, "behind_label": "main checkout", "behind_ff": True}
+
+    def words(branch):
+        """Each sentence that names `branch`."""
+        deaf = lambda cmd, cwd, timeout: (1, "gone") if cmd[1] == "rev-parse" else (0, "")
+        _copies, said = ask_copies(nowhere, nowhere, [], None, deaf, branch, batch=_missing_batch)
+        return (behind_line(dict(behind, branch=branch)), [s for s in said if "origin/" in s], handed(branch),
+                not_on_branch(branch))
+    _copies, said = ask_copies(nowhere, nowhere, [], None, lambda cmd, cwd, timeout: (0, ""), None,
+                               batch=_missing_batch, branch_why="no answer")
+    unnamed_asks = [s for s in said if "asks NOT READ" in s]
+    case("explain wave 4 cut 5: the words that name the branch, whole", [*(words(b) for b in each), unnamed_asks], [
+        ("⚠ main checkout 3 merges behind origin/main — this run read the checkout as it stands: the page's Refresh builds "
+         "from a fresh origin/main, or bring it level with `git merge --ff-only origin/main`",
+         ["origin/main's asks NOT READ (git rev-parse exited 1: gone)"],
+         [f"declared on main: [fix] PR #30 (was in the ledger as [side] PR #30 under g): {GLYPH['open']} open"],
+         " — not on main's log"),
+        ("⚠ main checkout 3 merges behind origin/release/é — this run read the checkout as it stands: the page's Refresh "
+         "builds from a fresh origin/release/é, or bring it level with `git merge --ff-only origin/release/é`",
+         ["origin/release/é's asks NOT READ (git rev-parse exited 1: gone)"],
+         [f"declared on release/é: [fix] PR #30 (was in the ledger as [side] PR #30 under g): {GLYPH['open']} open"],
+         " — not on release/é's log"),
+        ["origin's default branch's asks NOT READ (no answer)"]])
+    lost = {"branch": None, "branch_why": f"origin's default branch could not be read (x); {repair}"}
+    case("explain wave 4 cut 5: the behind line names the branch",
+         [behind_line(dict(behind, branch="main", behind_error="x")), behind_line(None, {"branch": "main"}),
+          behind_line(None, lost), behind_line(None, {"branch": "master"})],
+         ["⚠ main checkout: distance from origin/main NOT READ (x)",
+          "⚠ distance from origin/main NOT READ (this run read no source — add --snapshot)",
+          "⚠ distance from origin's default branch NOT READ (this run read no source — add --snapshot; origin's default "
+          "branch could not be read (x); run `git remote set-head origin -a`)",
+          "⚠ distance from origin/master NOT READ (this run read no source — add --snapshot)"])
+    case("explain wave 4 cut 5: the story of a thread declared on another branch",
+         [story(handed(b)) for b in each], ["Declared on main: PR #30.", "Declared on release/é: PR #30."])
+    case("explain wave 4 cut 5: no reader holds the literal",
+         _SS.unkept_literals(pathlib.Path(__file__).resolve(), _KEPT_BRANCH_WORDS), [])
+
+    # ── --landed
+    whole, offline, clones = [], [], {}
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        plan = base / "plan.md"
+        plan.write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: a\n### Task 6: b\n- [x] s\n", encoding="utf-8")
+        other = base / "other.md"
+        other.write_text(plan.read_text(encoding="utf-8").replace("wave 2", "wave 3"), encoding="utf-8")
+        for branch, task, pr in (("main", 5, 21), ("master", 6, 22)):
+            origin, clone = cloned(base, branch, branch, f"Explain wave 2 Task {task}: a (#{pr})")
+            calls = []
+            before = landed_report([plan], clone, heard(real, calls))
+            whole.append((before, asks(calls)))
+            origin.rename(base / f"{branch}-elsewhere")
+            calls = []
+            offline.append((landed_report([plan], clone, heard(real, calls)) == before, before[0], asks(calls)))
+            git(clone, "remote", "set-head", "origin", "-d")
+            clones[branch] = clone
+        unnamed = [(rc, lines[0], lines[1].startswith(f"tasks landed NOT READ (merged log NOT READ: {unread}"),
+                    repair in lines[1]) for rc, lines in (landed_report([plan], clones["main"], real),
+                                                          landed_report([other], clones["master"], real))]
+    ticked = "steps ticked 1/1 (hand-written, NOT VERIFIED)"
+    case("explain wave 4 cut 5: --landed reads the project's branch", whole, [
+        ((0, [str(plan), "tasks named in merged subjects 1 of 2 (not named: 6)", "Task 5 — named by PR #21",
+              "Task 6 — not named", ticked]), ["symbolic-ref"]),
+        ((0, [str(plan), "tasks named in merged subjects 1 of 2 (not named: 5)", "Task 5 — not named",
+              "Task 6 — named by PR #22", ticked]), ["symbolic-ref"])])
+    case("explain wave 4 cut 5: --landed with a record asks no remote", offline, [(True, 0, ["symbolic-ref"])] * 2)
+    case("explain wave 4 cut 5: --landed with no record and no network is NOT READ", unnamed,
+         [(2, str(plan), True, True), (2, str(other), True, True)])
+
+    # ── the log: two branches are no merge
+    snap = lambda at, head, **key: dict(empty, at=at, head=head, **key)
+    t1, t2 = "2026-11-03 10:00", "2026-11-04 10:00"
+    no_merge = lambda was, now: {"refused": f"the default branch was {was} in the snapshot at {t1} and is {now} since the one "
+                                 f"at {t2}, so the log does not show when the last merge happened — type a time instead"}
+    old = snap(t1, "a1", branch="main")
+    news = [snap(t2, h, branch="trunk") for h in ("b2", "a1")]
+    case("explain wave 4 cut 5: a change of branch is not a merge",
+         [(_since_merge([old, new]), changes(old, new), story(changes(old, new))) for new in news],
+         [(no_merge("main", "trunk"), ["default branch: main → trunk"], "Default branch: main → trunk.")] * 2)
+    case("explain wave 4 cut 5: a snapshot from before the cut is on master",
+         [_since_merge([snap(t1, "a1"), snap(t2, "b2")]).get("understood"),
+          _since_merge([snap(t1, "a1"), snap(t2, "b2", branch="main")])],
+         [f"the last merge — master moved a1 → b2, first recorded in the snapshot at {t2}; compared from the last snapshot at "
+          f"a1 ({t1})", no_merge("master", "main")])
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
@@ -10943,6 +11329,7 @@ def _cases_862(case) -> None:
         commit("the branch re-opens it AFTER master answered")
         git("checkout", "-q", "master")
         git("update-ref", "refs/remotes/origin/master", "master")
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
         git("update-ref", "refs/remotes/origin/only-branch", "only-branch")   # the same commit under a second name
         wt = base / "wt"
         git("worktree", "add", "-q", str(wt), "-b", "wt-branch")
@@ -10955,7 +11342,7 @@ def _cases_862(case) -> None:
         def read():
             cos, cwhy = list_checkouts(m, _SS._run)
             items, probs = needs_from_asks(m / ASKS_REL)
-            copies, more = ask_copies(m, m, cos, cwhy, _SS._run)
+            copies, more = ask_copies(m, m, cos, cwhy, _SS._run, "master")
             got = asks_with_copies(items, copies)
             return sorted((it["ref"], it.get("where")) for it in got), list(probs) + more
         shown, problems = read()
@@ -10990,7 +11377,7 @@ def _cases_862(case) -> None:
         def logged(cmd, cwd, timeout):
             ran.append(cmd[:2])
             return _SS._run(cmd, cwd, timeout)
-        w_copies, w_more = ask_copies(wt, wt, None, "no listing", logged, deadline=time.monotonic() + 60,
+        w_copies, w_more = ask_copies(wt, wt, None, "no listing", logged, "master", deadline=time.monotonic() + 60,
                                       batch=counted, fetch_why="fixture: offline")
         w_got, w_probs = asks_with_copies(w_items, w_copies), []
         case("backlog #862: read FROM a worktree, its own uncommitted ask is its own read, a branch's copy is read from "
@@ -11002,6 +11389,7 @@ def _cases_862(case) -> None:
               ["the asks on origin's branches NOT READ (origin branches not refreshed: fixture: offline)",
                "the worktrees' asks NOT READ (no listing)"], True, True))
 
+        @_self_test_real_git
         def run_(cmd, cwd, timeout):                              # real git; no network and no GitHub
             if cmd[:2] == ["git", "fetch"]:
                 return 0, ""
@@ -11073,6 +11461,7 @@ def _cases_862_r1(case) -> None:
         git("commit", "-q", "-m", msg, cwd=cwd, at=at)
 
     def fake_net(fetch=(0, "")):
+        @_self_test_real_git
         def run_(cmd, cwd, timeout):                   # real git; the network and GitHub are faked
             if cmd[:2] == ["git", "fetch"]:
                 return fetch(cmd, cwd, timeout) if callable(fetch) else fetch
@@ -11158,6 +11547,7 @@ def _cases_862_r1(case) -> None:
         git("rm", "-q", f"{ASKS_REL}/2026-12-03-landed.md", cwd=m)
         commit(m, "delete on master after the merge")
         git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master", cwd=m)
         wt = base / "wt"
         git("worktree", "add", "-q", str(wt), "flip", cwd=m)
         put(wt, "2026-12-03-flip.md", answered)
@@ -11259,10 +11649,12 @@ def _cases_862_r1(case) -> None:
         assert p.returncode == 0, p.stderr
         assert [git("rev-parse", f"b{i}^", cwd=m) for i in (0, 19)] == [tip] * 2, "every branch is master + one ask"
         git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master", cwd=m)
         spawned = []
         real_batch = globals().get("_git_batch")
         inner = fake_net()
 
+        @_self_test_real_git
         def counting(cmd, cwd, timeout):
             if "cat-file" in cmd:
                 spawned.append(cmd)
@@ -11287,6 +11679,7 @@ def _cases_862_r1(case) -> None:
         gate = _sibling("check-ask-store")
         real_read = gate._read_ask_bytes
 
+        @_self_test_real_git
         def slow(cmd, cwd, timeout):
             if cmd[:2] in (["git", "refs"], ["git", "for-each-ref"], ["git", "rev-list"], ["git", "cat-file"]) or \
                     cmd[:3] == ["git", "rev-parse", "--verify"] or cmd[:3] == ["git", "log", "--no-abbrev"]:
@@ -11327,6 +11720,7 @@ def _cases_862_r1(case) -> None:
         spawned.clear()
         listed: list = []                               # the delayed listing was REACHED (fix-862-speed r1 MEDIUM)
 
+        @_self_test_real_git
         def late_listing(cmd, cwd, timeout):
             if cmd[:2] == ["git", "for-each-ref"] and "--no-merged=origin/master" in cmd:
                 listed.append(cmd)
@@ -11396,6 +11790,7 @@ def _cases_862_r2(case) -> None:
         git("add", "-A", cwd=cwd)
         git("commit", "-q", "-m", msg, cwd=cwd)
 
+    @_self_test_real_git
     def run_(cmd, cwd, timeout):                       # real git; the network and GitHub are faked
         if cmd[:2] == ["git", "fetch"]:
             return 0, ""
@@ -11418,7 +11813,7 @@ def _cases_862_r2(case) -> None:
 
     def direct(m, run=_SS._run):
         cos, cwhy = list_checkouts(m, _SS._run)
-        return ask_copies(m, m, cos, cwhy, run)
+        return ask_copies(m, m, cos, cwhy, run, "master")
 
     with tempfile.TemporaryDirectory() as dx:
         base = pathlib.Path(dx).resolve()
@@ -11438,6 +11833,7 @@ def _cases_862_r2(case) -> None:
         git("rm", "-q", f"{ASKS_REL}/2026-12-08-gone.md", cwd=m)
         commit(m, "master deletes it")
         git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master", cwd=m)
         # R2-1: a review worktree (detached at master) with an UNTRACKED open ask
         review = m / ".claude" / "worktrees" / "review-r2"
         git("worktree", "add", "-q", "--detach", str(review), "master", cwd=m)
@@ -11498,6 +11894,7 @@ def _cases_862_r2(case) -> None:
         here = str(m / ASKS_REL)
         given, fetched = [], []
 
+        @_self_test_real_git
         def slow_fetch(cmd, cwd, timeout):
             if cmd[:2] == ["git", "fetch"]:
                 given.append(timeout)
@@ -12037,6 +12434,7 @@ def _cases_862_p6(case) -> None:
         git("commit", "-q", "-m", msg, cwd=cwd)
 
     def net(gh_s=0.0):
+        @_self_test_real_git
         def run_(cmd, cwd, timeout):                   # real git; the network and GitHub are faked
             if cmd[:2] == ["git", "fetch"]:
                 return 0, ""
@@ -12061,7 +12459,7 @@ def _cases_862_p6(case) -> None:
 
     def direct(m):
         cos, cwhy = list_checkouts(m, _SS._run)
-        copies, probs = ask_copies(m, m, cos, cwhy, _SS._run)
+        copies, probs = ask_copies(m, m, cos, cwhy, _SS._run, "master")
         return {n: [c["where"] for c in cs] for n, cs in copies.items()}, probs
 
     # R3-1, the pure half: git's all-zero object id is an unborn worktree's HEAD — no commit, never a source
@@ -12083,6 +12481,7 @@ def _cases_862_p6(case) -> None:
         (m / ".gitignore").write_text(".claude/\n")
         commit(m, "base")
         git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master", cwd=m)
         # a detached worktree whose branch was deleted: its committed ask lives only in its HEAD commit
         git("branch", "tmp", cwd=m)
         git("worktree", "add", "-q", str(base / "tmpwt"), "tmp", cwd=m)
@@ -12464,12 +12863,13 @@ def _plan_landed_cases(case) -> None:
             ["Explain wave 3 Task 1: x (#900)"] + WAVE2_SUBJECTS))
 
         def plans_of(log_answer, shallow="false\n", asked=None) -> tuple:
+            @_self_test_on_master
             def run(cmd, cwd, timeout):
                 if asked is not None and cmd == BEHIND_SHALLOW:
                     asked.append(cmd)
                 if cmd[:2] == ["git", "fetch"]:
                     return 0, ""
-                if cmd == MERGED_LOG_ARGS:
+                if cmd == merged_log_args("master"):
                     return log_answer
                 if cmd == BEHIND_SHALLOW:
                     return 0, shallow
@@ -12642,9 +13042,11 @@ def _plan_clause_cases(case) -> None:
         asked = []
 
         def ask(answer, *paths, shallow=(0, "false\n"), root="/nowhere") -> tuple:
+            @_self_test_on_master
             def run(cmd, cwd, timeout):
                 asked.append(cmd)
-                return answer if cmd == MERGED_LOG_ARGS else shallow if cmd == BEHIND_SHALLOW else (1, "not asked here")
+                return (answer if cmd == merged_log_args("master") else shallow if cmd == BEHIND_SHALLOW
+                        else (1, "not asked here"))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 try:
@@ -12674,7 +13076,7 @@ def _plan_clause_cases(case) -> None:
                    "steps ticked NOT READ", str(silent), "tasks landed NOT DECLARED",
                    "steps ticked 0/1 (hand-written, NOT VERIFIED)"])])
         case("backlog #999: `--landed` reads the merged log and asks whether the clone is shallow — no fetch, no gh",
-             sorted({tuple(c) for c in asked}), sorted([tuple(MERGED_LOG_ARGS), tuple(BEHIND_SHALLOW)]))
+             sorted({tuple(c) for c in asked}), sorted([tuple(merged_log_args("master")), tuple(BEHIND_SHALLOW)]))
 
         # ── r1: what one `--landed` run says of a plan it may not count ──
         def said(text, *subjects, files=(), **kw) -> tuple:
@@ -12763,9 +13165,12 @@ def _self_test_body(st) -> None:
     can run after it and set a mark it did not see."""
     outside = _sibling_outside_probe()
     seen: list = []
-    with _sibling_sweep():
+    asked: list = []
+    with _sibling_sweep(), _SS._self_test_watched(asked):
         with _collect_tap(seen):
             _self_test_cases(st, outside=outside)
+    st.record("explain wave 4 cut 5: every lookup of the default branch in this suite is one its case expects", not asked,
+              None if not asked else f"got {asked!r}, want []")
     for what, bad in _row3b(seen).items():
         st.record(f"⭐ backlog #1000 T7 row 3b (runs LAST): no '{what}' over every collect call the suite made", not bad,
                   None if not bad else f"got {bad!r}, want []")
@@ -15360,6 +15765,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     def fake(answers):
         calls = []
 
+        @_self_test_on_master
         def run(cmd, cwd, timeout):
             calls.append(cmd[:3])
             for prefix, ans in answers:
@@ -15402,7 +15808,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("backlog #497: collect reads each master commit's LOCAL committer minute, keyed by SHA",
              s["merged_at"], {"abc1234": "2026-11-03 19:09", "abc0000": "2026-11-02 10:00"})
         run_c, calls_c = fake(ok)
-        collect(r, lambda cmd, cwd, timeout: (calls_c.append(list(cmd)), run_c(cmd, cwd, timeout))[1])
+        collect(r, _self_test_on_master(lambda cmd, cwd, timeout: (calls_c.append(list(cmd)), run_c(cmd, cwd, timeout))[1]))
         case("backlog #497: ...asking git for the committer date in the owner's LOCAL zone, minute precision",
              [c for c in calls_c if c[:2] == ["git", "log"]][0][-2:],
              [f"--date=format-local:{MINUTE_FMT}", "--format=%h%x09%cd%x09%s"])
@@ -18026,6 +18432,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         (_m / ASKS_REL).mkdir()   # dashboard-retire S1: the ask store, empty and READ
         (_m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
 
+        @_self_test_on_master
         def _run_x3(cmd, cwd, timeout):
             if cmd[:2] == ["git", "rev-parse"]:
                 return 0, str(_m / ".git") + "\n"
@@ -18068,6 +18475,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1115_c6(case)   # backlog #1115 cut 6: the refusal for no threads file names the shipped template
     _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box
     _cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
+    _cases_1115_c5(case)   # backlog #1115 cut 5: the project's branch is read, never assumed
 
 
 if __name__ == "__main__":

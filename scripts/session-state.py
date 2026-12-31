@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 214 cases
+    python3 scripts/session-state.py --self-test  # 220 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -93,7 +93,7 @@ import tempfile
 import time
 import types
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -779,9 +779,9 @@ def _goal_tree():
 
 def thread_handoff(entry: dict, main: Path, run=_run, gt=None) -> str | None:
     """Backlog #507: closing an entry that carries a ledger THREAD hands the thread to `docs/goal-threads.md` on
-    master — the goal tree stops showing the ledger's copy. None when a thread that goal-tree's OWN parser reads from
-    `origin/master` names one of the entry's refs; otherwise the warning, naming the line to add. Measured 2026-11-05
-    04:38: PR #505 merged with its thread only in the ledger, and `--done` left the merged work on no goal without a word.
+    origin's default branch — the goal tree stops showing the ledger's copy. None when a thread that
+    goal-tree's OWN parser reads from that branch (`default_branch`) names one of the entry's refs; otherwise the
+    warning, naming the line to add. Measured 2026-11-05 04:38: PR #505 merged with its thread only in the ledger, and `--done` left the merged work on no goal without a word.
     ⛔ ONE GRAMMAR (done-thread-check r1/r2 Codex): a hand-rolled reader matched refs in a line's WHAT, a bullet above
     every goal, a file goal-tree refuses, and missed `PR #030` = `PR #30`. Both sides go through `parse_thread_line` /
     `parse_threads` and compare parsed (kind, number) pairs; a file that cannot be read OR parsed is NOT CHECKED, said."""
@@ -794,17 +794,21 @@ def thread_handoff(entry: dict, main: Path, run=_run, gt=None) -> str | None:
     if mine is None:
         return f"⚠ this entry's thread does not parse ({why}), so the goal tree never showed it; fix it, then {add}"
     refs = {tuple(r) for r in mine["refs"]}
-    rc, out = run(["git", "show", f"origin/master:{THREADS_REL}"], main, 10)
+    try:
+        ref = f"origin/{default_branch(run, main, 10)}"
+    except NoDefaultBranch as e:
+        return f"⚠ thread NOT CHECKED — {e}; if no tracked line names it, {add}"
+    rc, out = run(["git", "show", f"{ref}:{THREADS_REL}"], main, 10)
     if rc != 0:
-        return f"⚠ thread NOT CHECKED — origin/master:{THREADS_REL} could not be read (exit {rc}: {clean(out, 100)}); if no tracked line names it, {add}"
+        return f"⚠ thread NOT CHECKED — {ref}:{THREADS_REL} could not be read (exit {rc}: {clean(out, 100)}); if no tracked line names it, {add}"
     try:
         goals = gt.parse_threads(out)
     except gt.Malformed as e:
-        return f"⚠ thread NOT CHECKED — origin/master:{THREADS_REL} is malformed ({clean(str(e), 120)}); if no tracked line names it, {add}"
+        return f"⚠ thread NOT CHECKED — {ref}:{THREADS_REL} is malformed ({clean(str(e), 120)}); if no tracked line names it, {add}"
     tracked = {tuple(r) for g in goals for t in g["threads"] for r in t["refs"]}
     if refs & tracked:
         return None
-    return f"⚠ this entry's thread is on NO tracked goal on origin/master — the goal tree drops it now; {add}"
+    return f"⚠ this entry's thread is on NO tracked goal on {ref} — the goal tree drops it now; {add}"
 
 
 def migrate_kinds(path: Path, overrides: dict[str, str] | None = None, apply: bool = False) -> list[tuple[str, str, str, str]]:
@@ -1252,21 +1256,51 @@ _KEPT_BRANCH_WORDS = {
     ("main", "REQUIRED with --add, with --goal: `<relation> · <refs> · <what>`, the threads file's own grammar. The goal "
              "tree shows it under the goal until master's docs/goal-threads.md declares the same refs"):
         "a help text, printed before any lookup can be made",
-    ("thread_handoff", "origin/master:"): "not routed yet",
-    ("thread_handoff", "⚠ thread NOT CHECKED — origin/master:"): "not routed yet",
-    ("thread_handoff", "⚠ this entry's thread is on NO tracked goal on origin/master — the goal tree drops it now; "):
-        "not routed yet",
 }
+
+
+def _self_test_on(run, branch: str | None):
+    """SELF-TEST ONLY. The stand-in `run` in a project whose default branch is `branch`: the local record answers it.
+    None: neither the record nor the remote answers. Every other command goes to `run` as it is."""
+    def known(cmd, cwd, timeout=TIMEOUT):
+        if cmd[:2] == ["git", "symbolic-ref"]:
+            return (0, f"{ORIGIN_REFS}{branch}\n") if branch else (1, "")
+        if cmd[:3] == ["git", "ls-remote", "--symref"] and not branch:
+            return 128, "fatal: no such remote"
+        return run(cmd, cwd, timeout)
+    known.lookup = branch or "none"
+    return known
+
+
+@contextmanager
+def _self_test_watched(seen: list):
+    """SELF-TEST ONLY. While it holds, a stand-in of `run` that is asked for the default branch and does not say that it
+    expects it (an attribute `lookup`) puts (its name, the question) in `seen`; the suite fails at its end on each. It
+    does not raise: `collect` of goal-tree never raises, so a raise could be swallowed. The real `_run` is no stand-in."""
+    real = default_branch
+
+    def watched(run, cwd, timeout, clock=time.monotonic):
+        def told(cmd, where, bound):
+            seen.append((getattr(run, "__qualname__", repr(run)), " ".join(cmd)))
+            return run(cmd, where, bound)
+        told.lookup = "watched"
+        return real(run if run is _run or hasattr(run, "lookup") else told, cwd, timeout, clock=clock)
+    globals()["default_branch"] = watched
+    try:
+        yield
+    finally:
+        globals()["default_branch"] = real
 
 
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
-    with fixture_git.isolated():
-        return _self_test_body()
+    asked: list = []
+    with fixture_git.isolated(), _self_test_watched(asked):
+        return _self_test_body(asked)
 
 
-def _self_test_body() -> int:
+def _self_test_body(asked: list) -> int:
     import io
     import threading
     from contextlib import redirect_stdout
@@ -1843,7 +1877,7 @@ def _self_test_body() -> int:
             _pre_also = [e.get("also") for e in read_ledger(_l15)[0] if e["id"] == "pre"]
             _shown = collect(_r15, run=NO_GIT, now="T")
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
-                _closed = main(["--done", "pre"], root=_r15, run=NO_GIT)
+                _closed = main(["--done", "pre"], root=_r15, run=_self_test_on(NO_GIT, "master"))
             case("an old entry under a former slug is still read",
                  ("[pre] an older job" in _shown, _closed, "pre" in _ids15(), _pre_also),
                  (True, 0, False, [["harness-speed"]]))
@@ -2471,7 +2505,7 @@ def _self_test_body() -> int:
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             added = main(["--add", "k", "Codex r1 on PR #1", "record it", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=r2, run=NO_GIT)
             seen_ids = [e["id"] for e in read_ledger(r2 / LEDGER_REL)[0]]
-            removed = main(["--done", "k"], root=r2, run=NO_GIT)
+            removed = main(["--done", "k"], root=r2, run=_self_test_on(NO_GIT, "master"))
             empty_done = main(["--done", ""], root=r2, run=NO_GIT)
         case("main --add then --done round-trips under the ROOT given; --done '' is refused (2), not the block",
              (added, seen_ids, removed, read_ledger(r2 / LEDGER_REL)[0], empty_done), (0, ["k"], 0, [], 2))
@@ -2479,7 +2513,8 @@ def _self_test_body() -> int:
         # backlog #507: --done on an entry with a thread checks master's tracked lines
         _rq = '> 2026-11-05 04:38 "q"\n'
         _tracked = "## GOAL g\n" + _rq + "- fix · PR #305 · other\n- fix · backlog #11, PR #9 · z\n"
-        _show = lambda text, rc=0: (lambda c, w, timeout=TIMEOUT: (rc, text) if c[:2] == ["git", "show"] else (128, "no"))  # noqa: E731
+        _show = lambda text, rc=0: _self_test_on(  # noqa: E731
+            lambda c, w, timeout=TIMEOUT: (rc, text) if c[:2] == ["git", "show"] else (128, "no"), "master")
         _e = lambda t: {"id": "j", "goal": "g", "thread": t}  # noqa: E731
         case("⭐ backlog #507: a thread whose PR no tracked line names is WARNED, naming the line and its goal",
              (lambda w: (w is not None, "- fix · PR #30 · x" in (w or ""), "## GOAL g" in (w or "")))(
@@ -2510,8 +2545,9 @@ def _self_test_body() -> int:
              False)
         _other = root / "other-main"
         case("backlog #507 r3: master's file is read in the checkout `main` names, not another",
-             [thread_handoff(_e("fix · PR #30 · x"), m, lambda c, w, timeout=TIMEOUT: (0, "## GOAL g\n" + _rq + "- fix · PR #30 · x\n")
-                             if w == _other else (128, "not here")) is None for m in (_other, root)], [True, False])
+             [thread_handoff(_e("fix · PR #30 · x"), m, _self_test_on(
+                 lambda c, w, timeout=TIMEOUT: (0, "## GOAL g\n" + _rq + "- fix · PR #30 · x\n")
+                 if w == _other else (128, "not here"), "master")) is None for m in (_other, root)], [True, False])
         _stub = types.SimpleNamespace(parse_thread_line=lambda line: (None, "the stub refuses"), Malformed=ValueError)
         case("backlog #507 r3: the thread is parsed by the goal-tree module handed in",
              "the stub refuses" in (thread_handoff(_e("fix · PR #30 · x"), root, _show(_tracked), gt=_stub) or ""), True)
@@ -2555,6 +2591,7 @@ def _self_test_body() -> int:
                 asked.append((c, timeout))
                 now5[0] += takes
                 return record if c == _rec5 else remote if c == _ask5 else (99, "another question")
+            answer.lookup = "the case's own"
             try:
                 return default_branch(answer, root, bound, clock=lambda: now5[0]), asked
             except NoDefaultBranch as e:
@@ -2601,6 +2638,7 @@ def _self_test_body() -> int:
         def _counted5(c, w, timeout=TIMEOUT):
             _heard5.append(c)
             return _run(c, w, timeout)
+        _counted5.lookup = "real git"
         _src5, _clone5 = _origin5("wt5", "release/é")
         _git5(_clone5, "worktree", "add", "-q", str(root / "wt5-tree"), "-b", "side")
         case("explain wave 4 cut 5: a worktree reads the record of its main checkout",
@@ -2638,6 +2676,54 @@ def _self_test_body() -> int:
         (_two5 / "other.py").unlink()
         case("explain wave 4 cut 5: a name another script uses is not the suite's",
              (_with5, branch_literals(_two5 / "one.py")), ([("helper", "on master")], []))
+        _on5 = "## GOAL g\n" + _rq + "- fix · PR #30 · x\n"
+        _adds5 = ["add under `## GOAL g` of docs/goal-threads.md:  - fix · PR #30 · x",
+                  "add under `## GOAL g` of docs/goal-threads.md:  - fix · PR #9 · x"]
+        _said5 = lambda ref, branch, out, rc=0: thread_handoff(  # noqa: E731
+            _e(f"fix · PR #{ref} · x"), root, _self_test_on(lambda c, w, timeout=TIMEOUT: (
+                (rc, out) if c == ["git", "show", f"origin/{branch}:docs/goal-threads.md"] else (128, f"asked {c}")), branch))
+        case("explain wave 4 cut 5: the state report names the branch",
+             [_said5(30, "main", _on5), _said5(30, "trunk", _on5),
+              [w in (_said5(9, "main", _on5) or "") for w in ("on NO tracked goal", "main", "master", "NOT CHECKED")]],
+             [None, None, [True, True, False, False]])
+        case("explain wave 4 cut 5: the words that name the branch, whole",
+             [(_said5(9, b, _on5), _said5(30, b, "fatal: gone", 128)) for b in ("main", "release/é")],
+             [("⚠ this entry's thread is on NO tracked goal on origin/main — the goal tree drops it now; " + _adds5[1],
+               "⚠ thread NOT CHECKED — origin/main:docs/goal-threads.md could not be read (exit 128: fatal: gone); if no "
+               "tracked line names it, " + _adds5[0]),
+              ("⚠ this entry's thread is on NO tracked goal on origin/release/é — the goal tree drops it now; " + _adds5[1],
+               "⚠ thread NOT CHECKED — origin/release/é:docs/goal-threads.md could not be read (exit 128: fatal: gone); if no "
+               "tracked line names it, " + _adds5[0])])
+        _done5, _cut5 = [], []
+        for _n5, _b5 in (("done-a", "main"), ("done-b", "master")):
+            _o5, _c5 = _origin5(_n5, _b5, _on5)
+            _o5.rename(root / f"{_n5}-moved")
+            _heard5.clear()
+            _done5.append((thread_handoff(_e("fix · PR #30 · x"), _c5, _counted5), _heard5[0],
+                           [c for c in _heard5 if c[1] == "ls-remote"]))
+            _git5(_c5, "remote", "set-head", "origin", "-d")
+            _bounds5 = []
+
+            def _timed5(c, w, timeout=TIMEOUT):
+                _bounds5.append(timeout)
+                return _run(c, w, timeout)
+            _timed5.lookup = "real git"
+            _cut5.append((thread_handoff(_e("fix · PR #30 · x"), _c5, _timed5) or "", _bounds5))
+        case("explain wave 4 cut 5: --done with a record asks no remote", _done5, [(None, _rec5, [])] * 2)
+        case("explain wave 4 cut 5: --done with no record and no network says NOT CHECKED",
+             [(w.startswith("⚠ thread NOT CHECKED — origin's default branch could not be read ("),
+               "run `git remote set-head origin -a`; if no tracked line names it, " + _adds5[0] in w,
+               b[0], [0 < t <= 10 for t in b[1:]]) for w, b in _cut5], [(True, True, 10, [True])] * 2)
+        _told5 = []
+        with _self_test_watched(_told5):
+            for _known5 in (lambda c, w, t: (1, ""), _self_test_on(lambda c, w, t: (1, ""), "main")):
+                with suppress(NoDefaultBranch):
+                    default_branch(_known5, root, 10)
+                _told5.append("—")
+        case("explain wave 4 cut 5: a lookup no case expects fails the suite",
+             [t if t == "—" else (t[0].rsplit(".", 1)[-1], t[1]) for t in _told5],
+             [("<lambda>", "git symbolic-ref -q refs/remotes/origin/HEAD"),
+              ("<lambda>", "git ls-remote --symref origin HEAD"), "—", "—"])
         case("⭐ an entry that only MENTIONS the owner is not a wait; one marked WAITS-ON-OWNER: is",
              [waits_on_owner({"what": "PAUSED 04:03 by owner: resume later"}),
               waits_on_owner({"what": f"{OWNER_MARKER} roles page answers", "on_done": "fold"}),
@@ -2723,6 +2809,7 @@ def _self_test_body() -> int:
              (wt_add, in_main, wt_done, [e["id"] for e in read_ledger(repo / LEDGER_REL)[0]], (wt / LEDGER_REL).exists()),
              (0, ["main-job", "wt-job"], 0, ["wt-job"], False))
 
+    case("explain wave 4 cut 5: every lookup of the default branch in this suite is one its case expects", asked, [])
     print(f"\n{ran - failures}/{ran} self-test cases passed")
     return 1 if failures else 0
 

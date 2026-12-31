@@ -2676,7 +2676,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        detail += f\" · declared in the ledger ({t['ledger']}), not yet on master\"\n",
+        "        detail += f\" · declared in the ledger ({t['ledger']}), not yet on {branch_word(branch_of(src))}\"\n",
         "        pass\n"
       ]
     ],
@@ -3786,12 +3786,13 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "ref(c[20:].split(\" (was in the ledger\", 1)[0])",
-        "ref(c[20:])"
+        "ref(rest.split(\" (was in the ledger\", 1)[0])",
+        "ref(rest)"
       ]
     ],
     "expect": [
-      "timeline story, from the REAL producer: a hand-off names its ref alone, never the ledger note (r1 P2)"
+      "timeline story, from the REAL producer: a hand-off names its ref alone, never the ledger note (r1 P2)",
+      "explain wave 4 cut 5: the story of a thread declared on another branch"
     ]
   },
   {
@@ -4294,8 +4295,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    outside = _sibling_outside_probe()\n    seen: list = []\n    with _sibling_sweep():\n",
-        "    seen: list = []\n    with _sibling_sweep():\n        outside = _sibling_outside_probe()\n"
+        "    outside = _sibling_outside_probe()\n    seen: list = []\n    asked: list = []\n    with _sibling_sweep(), _SS._self_test_watched(asked):\n",
+        "    seen: list = []\n    asked: list = []\n    with _sibling_sweep(), _SS._self_test_watched(asked):\n        outside = _sibling_outside_probe()\n"
       ]
     ],
     "expect": [
@@ -4310,8 +4311,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    with _sibling_sweep():\n        with _collect_tap(seen):\n            _self_test_cases(st, outside=outside)",
-        "    if True:\n        with _collect_tap(seen):\n            _self_test_cases(st, outside=outside)"
+        "    with _sibling_sweep(), _SS._self_test_watched(asked):\n        with _collect_tap(seen):",
+        "    with _SS._self_test_watched(asked):\n        with _collect_tap(seen):"
       ]
     ],
     "expect": [
@@ -8447,8 +8448,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "sources.append((master, \"on master\", (ASK_MASTER, \"\")))",
-        "(master, \"on master\", (ASK_MASTER, \"\"))"
+        "sources.append((tip, f\"on {branch}\", (ASK_MASTER, \"\")))",
+        "(tip, f\"on {branch}\", (ASK_MASTER, \"\"))"
       ]
     ],
     "expect": "⭐ backlog #862: a merged branch and a squash-merged one are each shown ONCE, on master"
@@ -8546,8 +8547,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        if rc != 0 or not out.strip():\n            problems.append(f\"origin/master's asks NOT READ",
-        "        if False:\n            problems.append(f\"origin/master's asks NOT READ"
+        "            if rc != 0 or not out.strip():\n                problems.append(f\"origin/{branch}'s asks NOT READ (git rev-parse",
+        "            if False:\n                problems.append(f\"origin/{branch}'s asks NOT READ (git rev-parse"
       ]
     ],
     "expect": "backlog #862: with no origin/master to read, its asks are NOT READ, named — never 'nothing waits on you'"
@@ -8832,8 +8833,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, min(60, ASKS_BUDGET_S))"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, *named], root, 60)",
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, *named], root, min(60, ASKS_BUDGET_S))"
       ]
     ],
     "expect": "⭐ backlog #862 Phase 6: a fetch slower than the whole ask budget is given its own 60 s and succeeds — the merged section is not failed and the branches' asks are read (R1-CX-5's 'one deadline over the fetch' reversed by architecture-review-2026-12-07-asks-reader)"
@@ -8843,8 +8844,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
-        "    asks_deadline_top = time.monotonic() + ASKS_BUDGET_S\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, *named], root, 60)",
+        "    asks_deadline_top = time.monotonic() + ASKS_BUDGET_S\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, *named], root, 60)"
       ],
       [
         "    asks_deadline = time.monotonic() + ASKS_BUDGET_S\n    own_asks: dict = {}",
@@ -9681,8 +9682,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    while j > 0 and log[j - 1].get(\"head\") in (head, None):",
-        "    while j > 0 and log[j - 1].get(\"head\") in (head,):"
+        "log[j - 1].get(\"head\") in (head, None):",
+        "log[j - 1].get(\"head\") in (head,):"
       ]
     ],
     "expect": [
@@ -11183,7 +11184,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "({\"off_master\": True} if detail.endswith(NOT_ON_MASTER) else {})",
+        "({\"off_master\": True} if detail.endswith(not_on_branch(branch_of(src))) else {})",
         "{}"
       ]
     ],
@@ -12280,11 +12281,11 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)\n",
-        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, None, time.monotonic() + MEASURE_BUDGET_S)\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)\n"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, *named], root, 60)\n",
+        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, None, time.monotonic() + MEASURE_BUDGET_S, branch)\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, *named], root, 60)\n"
       ],
       [
-        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, fetch_why, deadline)\n",
+        "    src[\"behind\"], src[\"behind_error\"] = (behind_master(root, run, fetch_why, deadline, branch) if branch\n                                           else (None, src[\"branch_why\"]))\n",
         "    pass\n"
       ]
     ],
@@ -12310,8 +12311,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "BEHIND_COUNT = [\"git\", \"rev-list\", \"--count\", \"--first-parent\", \"HEAD..origin/master\"]\n",
-        "BEHIND_COUNT = [\"git\", \"rev-list\", \"--count\", \"HEAD..origin/master\"]\n"
+        "\"--count\", \"--first-parent\", f\"HEAD..origin/{branch}\"",
+        "\"--count\", f\"HEAD..origin/{branch}\""
       ]
     ],
     "expect": [
@@ -12349,7 +12350,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        return f\"⚠ distance from origin/master NOT READ ({BEHIND_NO_SOURCE})\"\n",
+        "        return f\"⚠ distance from {origin} NOT READ ({why})\"\n",
         "        return None\n"
       ]
     ],
@@ -12375,8 +12376,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
-        "run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)"
+        "ASK_FETCH_REFSPEC, *named], root",
+        "ASK_FETCH_REFSPEC], root"
       ]
     ],
     "expect": [
@@ -12388,8 +12389,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "             else \"a merge of origin/master in (`git merge origin/master`)\")",
-        "             else \"`git merge --ff-only origin/master`\")"
+        "else f\"a merge of {origin} in (`git merge {origin}`)\")",
+        "else f\"`git merge --ff-only {origin}`\")"
       ]
     ],
     "expect": [
@@ -13454,8 +13455,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if rc != 0 or not out.strip():\n        return None, f\"git log origin/master",
-        "    if rc != 0:\n        return None, f\"git log origin/master"
+        "    if rc != 0 or not out.strip():\n        return None, f\"git log origin/",
+        "    if rc != 0:\n        return None, f\"git log origin/"
       ]
     ],
     "expect": [
@@ -15314,5 +15315,174 @@
       ]
     ],
     "expect": "explain wave 4 cut 4: our page is the same"
+  },
+  {
+    "name": "explain wave 4 cut 5: the fetch asks for master in every project",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return f\"+refs/heads/{branch}:refs/remotes/origin/{branch}\"",
+        "return \"+refs/heads/master:refs/remotes/origin/master\""
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the fetch asks for that branch"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the merged log is read from master in every project",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return [\"git\", \"log\", f\"origin/{branch}\",",
+        "return [\"git\", \"log\", \"origin/master\","
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: every git argument names the branch"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the behind count is taken against master in every project",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"--count\", \"--first-parent\", f\"HEAD..origin/{branch}\"]\n\n\ndef behind_ancestor",
+        "\"--count\", \"--first-parent\", \"HEAD..origin/master\"]\n\n\ndef behind_ancestor"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: every git argument names the branch"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the asks reader skips master, not the project's branch",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "*([f\"refs/remotes/origin/{branch}\"] if branch",
+        "*([\"refs/remotes/origin/master\"] if branch"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: every git argument names the branch"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the unread merged log's reason says master",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"git log origin/{branch} exited {rc} with",
+        "f\"git log origin/master exited {rc} with"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: no reader holds the literal"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: a branch that cannot be read is raised out of collect",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    src |= read_branch(run, root)\n",
+        "    src |= {\"branch\": _SS.default_branch(run, root, BRANCH_TIMEOUT_S), \"branch_why\": None}\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: a failed lookup is an error of the build, not a traceback"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: after a failed fetch the lookup's sentence is the error",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "errors[\"merged\"] = fetch_why\n",
+        "errors[\"merged\"] = src[\"branch_why\"] or fetch_why\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: no remote, today's words"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the gone branch's repair is given for a remote that did not answer",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "BRANCH_TIMEOUT_S)[0] == 2:",
+        "BRANCH_TIMEOUT_S)[0] != 0:"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: a gone branch gets the repair, an unreachable remote does not"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the word for a branch that was not read is master",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "UNKNOWN_BRANCH = \"origin's default branch\"\n",
+        "UNKNOWN_BRANCH = \"master\"\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the behind line names the branch"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: a snapshot whose branch was not read is read as master",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return held.get(\"branch\", \"master\")",
+        "return held.get(\"branch\") or \"master\""
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: a failed lookup never says master"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the lookup's sentence is said of the fetch",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "fetch_why = None if rc == 0 else",
+        "fetch_why = src[\"branch_why\"] if rc == 0 else"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: a failed lookup with a working fetch"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the last merge is read across two branches",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if branch_of(prev) != branch:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: a change of branch is not a merge"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the story's change lines leave out a change of branch",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if was != on else []",
+        "if False else []"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: a change of branch is not a merge"
+    ]
   }
 ]
