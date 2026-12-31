@@ -5231,7 +5231,7 @@ def w4_plain_rule(obs):
     root, with the project's nodes on it, writes nothing in the home folder, and names no script the project lacks."""
     ran, page = obs.get("run") or {}, obs.get("page")
     out = ran.get("out") or ""
-    named = re.search(r"^goal tree page -> (.+)$", out, re.M)
+    named = re.search(r"^goal tree page -> (.+?)(?:  \(Ask tray lifted.*\))?$", out, re.M)     # the path, not the note on the tray
     absent = w4_absent(out, obs.get("files", []))
     said = _run_faults("the plain command", ran, page=GOAL_TREE_PAGE)
     said += [] if named and named[1] == page else [f"it names {named[1]}, not {page}" if named else "it names no page"]
@@ -11449,8 +11449,9 @@ def _w4_target_cases(case):
          [[[], [], []], [[], ["goal-tree"], []], [[], ["goal-tree"], ["goal-tree"]], [[], [], []], [["a", "b"], ["b"], ["b"]]])
 
     # ---- P2
-    built = {"run": _w4_ran(f"goal tree page -> {page}\nrun scripts/goal-tree.py again", wrote=[rel, "x"]), "page": page,
-             "html": _w4_page(), "nodes": nodes, "files": ["goal-tree.py"]}
+    lifted = "  (Ask tray lifted from the seed page a/seed.html)"        # what the script prints after the path
+    built = {"run": _w4_ran(f"goal tree page -> {page}{lifted}\nrun scripts/goal-tree.py again", wrote=[rel, "x"]),
+             "page": page, "html": _w4_page(), "nodes": nodes, "files": ["goal-tree.py"]}
     ran = built["run"]
     case("explain wave 4 P2: w4-plain-builds is MET when the plain command writes the page it names under the page root, and "
          "NOT MET when it fails, names another page or none, leaves the page as it was, shows no node, writes in the home "
@@ -11458,7 +11459,7 @@ def _w4_target_cases(case):
          lambda: _told_why(rules["w4-plain-builds"], built, [
              *ran_badly(built, "run", "the plain command"),
              ("rc 2", {**built, "run": {**ran, "rc": 2, "out": "CANNOT RUN — no page"}}),
-             ("names /else/goal-tree.html", {**built, "run": {**ran, "out": "goal tree page -> /else/goal-tree.html"}}),
+             ("names /else/goal-tree.html", {**built, "run": {**ran, "out": "goal tree page -> /else/goal-tree.html" + lifted}}),
              ("names no page", {**built, "run": {**ran, "out": "done"}}),
              ("the page was not written", {**built, "run": {**ran, "wrote": ["x"]}}),
              ("no node id", {**built, "html": "<p>empty</p>"}),

@@ -4645,5 +4645,16 @@
       ]
     ],
     "expect": "explain wave 4 P9: a first example with an open quote is NOT MET, and the reason says that it cannot be split into words"
+  },
+  {
+    "name": "explain wave 4 P2: the note on the question box is read as part of the page's path, so the plain command never names its page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    named = re.search(r\"^goal tree page -> (.+?)(?:  \\(Ask tray lifted.*\\))?$\", out, re.M)",
+        "    named = re.search(r\"^goal tree page -> (.+)$\", out, re.M)"
+      ]
+    ],
+    "expect": "explain wave 4 P2: w4-plain-builds is MET when the plain command writes the page it names under the page root, and NOT MET when it fails, names another page or none, leaves the page as it was, shows no node, writes in the home folder, or names a script the project does not have"
   }
 ]
