@@ -7847,18 +7847,21 @@ def _task5_cases(case, part: str = "all") -> None:
         case("T5 row 15c: a runner that crashes is the NOT RUN deny naming RuntimeError, not an unreadable command",
              (denies_naming(out, "NOT RUN", "RuntimeError"), NOT_READ in str(kind(out))), (True, False))
 
-        # this gate's own clone cannot be read (a folder that is no repository): no start is let through on that
+        # this gate's own clone cannot be read: no start is let through on that. Its `.git` names a folder that is not
+        # there, so git stops at it and never finds a repository above the temporary folder
         no_repo = T / "no-repository"
         no_repo.mkdir()
+        (no_repo / ".git").write_text(f"gitdir: {T / 'not-there'}\n")
         got = []
         for home_ in (no_repo, w):
             fresh(w)
-            got.append([kind(safe(hook, H(c), run_of=lambda c_: frun, now=AT, limit=1, ci_yml=ci, home=str(home_)))
-                        for c in ("gh pr create", "ALLOW_CI_OVER_CAPACITY=1 gh pr create")])
+            for c in ("gh pr create", "ALLOW_CI_OVER_CAPACITY=1 gh pr create"):
+                got.append(kind(safe(hook, H(c), run_of=lambda c_: frun, now=AT, limit=1, ci_yml=ci, home=str(home_))))
+                got.append(len(recs(w) or []))
         case("T5 row 15e: a home clone whose checkouts cannot be read is the NOT RUN deny saying so, and the override "
              "admits it; with a home that can be read the same start is not denied",
-             ([k[0] for k in got[0]], all(x in str(got[0][0]) for x in ("NOT RUN", "checkouts could not be read")),
-              got[1][0][0] != "deny"), (["deny", "admit"], True, True))
+             (got[0][0], all(x in str(got[0]) for x in ("NOT RUN", "checkouts could not be read")), got[1],
+              got[2][0], got[3], got[4][0] != "deny", got[5]), ("deny", True, 0, "admit", 0, True, 1))
 
         def counted_calls(cmd, resolve):
             calls = []
