@@ -623,7 +623,7 @@ EXPECTED_MUTATIONS = {
     # from the others and named whole, a case's own project, and the suite's exit code.
     # 2026-12-28, backlog #1100: 137 -> 139. A count and the no-area sentence shown together; the band clause of that sentence.
     # 2026-12-28, backlog #1092: 139 -> 140. The entry for a ~ in --out or --fragment-only is now one for each option.
-    "scripts/gen-features-page.py": 140,
+    "scripts/gen-features-page.py": 141,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could

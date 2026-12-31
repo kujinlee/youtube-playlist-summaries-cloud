@@ -12,8 +12,11 @@ python3 scripts/goal-tree.py --print
 ```
 
 If the first command is refused (exit 2) and the refusal names a command, run that command, in the tree it names, then
-go on. A project whose page has its own runner answers this way, and the runner builds the page. If the command it names
-copies a template, the project has no file of that name yet: run it, say so, and run the first command again.
+go on. A project whose page has its own runner answers this way, and the runner builds the page.
+
+One refusal is different: `docs/goal-threads.md` does not exist. Do not run its copy command yet. First look whether the
+project keeps its threads under another name. If it does, move that file to `docs/goal-threads.md` and do not copy. Only
+if there is none, run the copy command. Say which you did, and run the first command again.
 
 The build logs a snapshot and the second command prints it. ⛔ If the build said `CANNOT RUN` and named no command, or the
 command it named said so, nothing was logged and the printed tree is the LAST snapshot replayed: say so above it.
@@ -26,9 +29,10 @@ branch, `gh pr list` and `.claude/inflight.jsonl`. It logs the snapshot to the m
 (NEEDS YOU on top, then the current tree, then the timeline).
 The NEEDS YOU block is printed first: decisions only the owner can make, open now. Lead the reply with it.
 
-1. **The tree is the script's output, not mine.** Copy its tree into a fenced block unchanged. ⛔ If the build exits 2
-   (CANNOT RUN), say so above the tree: nothing was logged. If it exits 1, `docs/goal-threads.md` is malformed: fix the
-   line it names and run it again.
+1. **The tree is the script's output, not mine.** Copy its tree into a fenced block unchanged. ⛔ Judge the
+   build by the last command you ran for it, not by a refusal you followed. If that one ended with `CANNOT RUN`, say so
+   above the tree: nothing was logged. If it exits 1 and names a line of `docs/goal-threads.md`, that file is malformed:
+   fix the line and build again.
 2. **A thread the file does not declare is the one thing to add by hand.** Check this session's threads
    against `docs/goal-threads.md` (`gh pr list --state open`, PRs merged this session, background tasks,
    backlog rows filed) and add any missing one under its goal — the root is the owner's request, quoted with its

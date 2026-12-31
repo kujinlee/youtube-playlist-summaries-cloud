@@ -1947,7 +1947,7 @@ def _cut_k_cases(check) -> None:
 
     refused = lambda name, line: (  # noqa: E731
         2, [f"CANNOT RUN — <w>/tree/docs/{name}.md is missing. Treat this as NOT RUN.", line], [])
-    cp = lambda name: f"cp '<w>/tree/scripts/{name}-template.md' '<w>/tree/docs/{name}.md'"  # noqa: E731
+    cp = lambda name: f"cp -n '<w>/tree/scripts/{name}-template.md' '<w>/tree/docs/{name}.md'"  # noqa: E731
     ended = lambda runs: ([(r["rc"], r["err"].splitlines(), r["made"]) for r in runs[:-1]],  # noqa: E731
                           [(r["rc"], F in r["made"]) for r in runs[-1:]])
     check("explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one "
@@ -3330,9 +3330,10 @@ def _self_test_body() -> int:
 
 def _copy_command(template: str, wanted: pathlib.Path) -> str:
     """The one line that puts `template` at `wanted`, making its folder when that is missing. It works from any folder:
-    the paths are whole, and quoted for the shell."""
+    the paths are whole, and quoted for the shell. A file that is at `wanted` when the line is run is kept (`-n`); the
+    exit code then differs between systems."""
     made = "" if wanted.parent.is_dir() else f"mkdir -p {shlex.quote(str(wanted.parent))} && "
-    return f"{made}cp {shlex.quote(str(ROOT / template))} {shlex.quote(str(wanted))}"
+    return f"{made}cp -n {shlex.quote(str(ROOT / template))} {shlex.quote(str(wanted))}"
 
 
 def main() -> int:

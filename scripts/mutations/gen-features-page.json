@@ -1352,11 +1352,22 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "cp {shlex.quote(str(ROOT / template))} ",
-    "cp {template} "
+    "cp -n {shlex.quote(str(ROOT / template))} ",
+    "cp -n {template} "
    ]
   ],
   "expect": "explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as printed from a subfolder of a project whose path holds a space, and the page builds"
+ },
+ {
+  "name": "explain wave 4 cut 6: the copy command replaces a file made after it was printed",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "return f\"{made}cp -n ",
+    "return f\"{made}cp "
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one command that copies its template; that command run, the page builds"
  },
  {
   "name": "explain wave 3 cut K: a page that is not UTF-8 is taken as seen to have no tray",

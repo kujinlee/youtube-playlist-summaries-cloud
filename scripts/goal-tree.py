@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1161 cases
+    python3 scripts/goal-tree.py --self-test                 # 1162 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -6814,7 +6814,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 copy = _sibling("gen-features-page")._copy_command(THREADS_TEMPLATE, threads)
                 print(f"CANNOT RUN — {THREADS_REL} does not exist, so there is no tree to draw. If the project keeps its "
                       f"threads under another name, move that file there; if it has none, start from the shipped "
-                      f"template {THREADS_TEMPLATE}: `{copy}`")
+                      f"template {THREADS_TEMPLATE}:\n{copy}")
                 return 2
             goals = parse_threads(threads.read_text(), tree())   # before any fetch: a bad heading writes nothing
             src = collect(root, run, nodes=tree())
@@ -10431,9 +10431,9 @@ def _cases_1115_c6(case) -> None:
     import tempfile
     shipped = SCRIPTS / "goal-threads-template.md"
 
-    # no threads file: one project keeps it under another name, one has no docs folder, and one's path needs quoting
-    got, made = [], []
-    for prefix, left in (("plain-", "docs/our-threads.md"), ("a reader's ", None)):
+    # no threads file: one project keeps it under another name; the other has no docs folder, and a path that needs quoting
+    got, made, kept = [], [], []
+    for prefix, left in (("plain-", "docs/our-threads.md"), ("a reader's `own` ", None)):
         with tempfile.TemporaryDirectory(prefix=prefix) as d:
             base, r, run = _c1_world(d, runner=False)
             if left:
@@ -10444,13 +10444,18 @@ def _cases_1115_c6(case) -> None:
                 rc, said, wrote = _c1_main(argv, base, r, run)
                 got.append((rc, said.startswith(f"CANNOT RUN — {THREADS_REL} does not exist"),
                             "scripts/goal-threads-template.md" in said, said.count("\n"), wrote))
-            command = re.findall(r"`([^`]+)`", said)
-            ran = [sp.run(["/bin/sh", "-c", c], cwd=base, capture_output=True, text=True, timeout=60).returncode for c in command]
-            f = r / THREADS_REL
+            copy = lambda: sp.run(["/bin/sh", "-c", said.splitlines()[-1]], cwd=base, capture_output=True, timeout=60).returncode  # noqa: E731,B023
+            f, ran = r / THREADS_REL, copy()
             made.append((ran, f.is_file() and f.read_bytes() == shipped.read_bytes(), not left or (r / left).is_file()))
-    case("explain wave 4 cut 6: the refusal names the template", got, [(2, True, True, 1, [])] * 4)
+            own = f"## GOAL {prefix}\n".encode()   # a file made after the refusal was printed
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(own)
+            copy()                                 # its exit code is the system's own, so it is not held
+            kept.append((ran, f.read_bytes() == own))
+    case("explain wave 4 cut 6: the refusal names the template", got, [(2, True, True, 2, [])] * 4)
     case("explain wave 4 cut 6: the refusal's one command puts the template where this project's threads file is read",
-         made, [([0], True, True)] * 2)
+         made, [(0, True, True)] * 2)
+    case("explain wave 4 cut 6: the refusal's command keeps a threads file made after it was printed", kept, [(0, True)] * 2)
 
     text = shipped.read_text(encoding="utf-8") if shipped.is_file() else ""
 
