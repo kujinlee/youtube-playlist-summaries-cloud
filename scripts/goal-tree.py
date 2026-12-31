@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1174 cases
+    python3 scripts/goal-tree.py --self-test                 # 1175 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -10631,6 +10631,13 @@ def _cases_1115_c4(case) -> None:
         case("explain wave 4 cut 4: no runner, no refresh line",
              [(rc, refresh in page, "regen-pages" in page, "Refresh button" in page, ", and the AGENDA with it.</p>" in page)
               for rc, _said, page in (first, with_runner)], [(0, False, False, False, True), (0, True, True, True, False)])
+        log, at = read_log(bare[1] / LOG_REL), "2026-11-04 12:02"
+        write_page(base / "no.html", log, at, runner=False)
+        write_page(base / "yes.html", log, at, runner=True)
+        case("explain wave 4 cut 4: each step of the page is told whether there is a runner",
+             ["regen-pages" in x for x in (render_page(log, at, runner=False), render_page(log, at, runner=True),
+              page_fragment(log, at, runner=False), page_fragment(log, at, runner=True),
+              (base / "no.html").read_text(encoding="utf-8"), (base / "yes.html").read_text(encoding="utf-8"))], [False, True] * 3)
         case("explain wave 4 cut 4: the archive link needs its page",
              [(rc, archive in page, "work-lines" in page, "backlog #389" in page, "only when the tree changed.</p>" in page)
               for rc, _said, page in (second, third)],
