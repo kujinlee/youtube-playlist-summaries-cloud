@@ -2755,5 +2755,57 @@
     "expect": [
       "⭐ #1126: of a subject or a failure text of any length only a short start is kept and cleaned, and the line shows the same words"
     ]
+  },
+  {
+    "name": "backlog #1132: a second element of one kind takes the place of the first",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "for t in COMMAND_TAGS if t not in parts and ",
+        "for t in COMMAND_TAGS if "
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a name without a slash is read as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "re.fullmatch(r\"/[",
+        "re.fullmatch(r\"/?["
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a name of more than one word, or with a tag in it, is read as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "[^\\s<]+\", name)",
+        ".+\", name)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a message that does not repeat the name is dropped without a word",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "(parts.get(\"command-message\") or name[1:]) != name[1:]:",
+        "False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: a paste in ANY element of a command leaves its notice"
+    ]
   }
 ]
