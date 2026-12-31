@@ -3737,7 +3737,7 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
     moment that child starts: one short local git call, which ends by itself."""
     override, end = False, time.monotonic() + seconds
 
-    def runner(at):
+    def limited_run(at):
         """A call gets no more than what is left of the limit: a ring reaches the main thread only, and the GitHub reads
         made side by side would hold the answer until their own deadline."""
         return run_of(at) if run_of else deadline_run(min(INVOCATION_DEADLINE_S, end - time.monotonic()), cwd=at)
@@ -3775,7 +3775,7 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
                     at = cwd if place.holds(cwd) else place.top       # a start in home from outside runs in home
                     try:
                         outcome, _, lines = reserve_command(       # each start carries its own override (R2-CX-B4)
-                            command, cwd, runner(at), time.time() if now is None else now, False,
+                            command, cwd, limited_run(at), time.time() if now is None else now, False,
                             os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)
                     except CannotRun as exc:
                         reason = " ".join(str(exc).split())[:400]
@@ -7893,13 +7893,14 @@ def _task5_cases(case, part: str = "all") -> None:
         given, real_run = [], g_["deadline_run"]
         g_["deadline_run"] = lambda seconds, cwd=None: given.append(seconds) or frun
         try:
-            for s_ in (30, 10, 100):
-                fresh(w)
-                safe(hook, H("gh pr create"), now=AT, limit=1, ci_yml=ci, home=str(w), seconds=s_)
+            fresh(w)
+            hook(H("gh pr create"), now=AT, limit=2, ci_yml=ci, home=str(w), seconds=30)
+            hook(H("gh pr ready 7"), now=AT, limit=3, ci_yml=ci, home=str(w), seconds=10)
+            hook(H("gh pr reopen 7"), now=AT, limit=4, ci_yml=ci, home=str(w), seconds=100)
         finally:
             g_["deadline_run"] = real_run
         case("T5 row 17b: a call gets what is left of the hook's limit, and never more than its own deadline",
-             [0 < got_ <= most for got_, most in zip(given, (30, 10, INVOCATION_DEADLINE_S))], [True] * 3)
+             [0 < got_ <= most for got_, most in zip(given, (30, 10, INVOCATION_DEADLINE_S))], [True, True, True])
         fresh(w)
         fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
         old_deadline = g_["LOCK_DEADLINE_S"]
