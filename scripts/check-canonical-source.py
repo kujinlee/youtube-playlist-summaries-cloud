@@ -309,7 +309,7 @@ STAGEABLE_PREFIXES = ("scripts/", "supabase/", "docs/", "node_modules/typescript
 # STRICTER one: `check-plan-code.py`'s `_staged_root` tests every root, a file root too, with
 # `startswith(r + "/")`, so it calls `.claude/settings.json/foo` staged — harmless there, since nothing
 # can exist under a file (PR #595 r1, both halves).
-STAGEABLE_FILES = frozenset({".claude/settings.json"})
+STAGEABLE_FILES = frozenset({".claude/settings.json", ".claude/commands/goal-tree.md"})
 
 
 def unstageable_cites(canons: list[dict]) -> list[str]:
