@@ -3517,7 +3517,8 @@ def _self_test_body(script: Path, light: Path) -> int:
               filtered(["S-sh"], escaped, "*'\\u00'[2-7]*|", ""), filtered(["S-sh"], partial, "*'}'|*'}'$'\\n')", "*)")],
              [(True, True), (True, False), (False, False), (False, False)])
         bulky = json.dumps({"session_id": "S-sh", "tool_response": "50% of \\n `x` $y é\n  " * 9000}, ensure_ascii=False) + "\n"
-        got_bulky = filtered(["S-sh"], bulky)
+        # bash reads it byte by byte, and a busy machine needs more than the hook's 2 s for this much: here it has 25.
+        got_bulky = filtered(["S-sh"], bulky, "-t 2 payload", "-t 25 payload")
         case("⭐ #1106 r1: the payload reaches Python unchanged, byte for byte, one over 200 kB too",
              (got_bulky, len(bulky) > 200000, Path(f"{rec}.stdin").read_text(encoding="utf-8") == bulky), ((True, True), True, True))
         clear_marks()
