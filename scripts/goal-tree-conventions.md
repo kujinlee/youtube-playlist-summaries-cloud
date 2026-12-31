@@ -33,8 +33,8 @@ Without any one of these, the command stops with exit code 2 and says what it co
 **An old page or none.** If an earlier run read everything, the page is built again from what that run read, and it says
 that the new read could not run. If no run has ever read everything, there is no page.
 
-**Keep the folder of questions in git.** Git does not store an empty folder, so `docs/asks/` must hold an empty file named
-`.gitkeep`. With no file in it, the folder is missing in every new clone of your project.
+**Keep the folder of questions in git.** Git does not store an empty folder. While you have no questions, `docs/asks/` must
+hold an empty file named `.gitkeep`, or the folder is missing in every new clone of your project.
 
 ## What may be missing
 
@@ -57,7 +57,8 @@ new name into that record in each clone, here for `trunk`:
 |---|---|---|
 | A goal heading in the threads file whose name is not in the features file | 1 | The message gives the line number and the name. The page is not touched. |
 | A line under a goal that is not a thread and not a request | 1 | The message gives the line number and the line. The page is not touched. |
-| A file in `docs/asks/` whose name or text does not have the form below | 2 | The message names the file. You get an old page or none. |
+| A file in `docs/asks/` whose name is of another kind, or whose first line does not begin with `# ` | 2 | The message names the file. You get an old page or none. |
+| A question without a `**Decide:**` line that has at least two choices under it | 0 | The page is built, and says that the question names no decision. |
 | A ledger line that is damaged | 2 | The message gives the line number. You get an old page or none. |
 | `docs/goal-tree-answers.json` is not JSON, or has another shape | 0 | The page is built without the answers, and a warning says why. |
 
@@ -118,8 +119,13 @@ The box loses accented letters. We can fix it now or leave it for the next relea
 - Leave it for the next release
 ```
 
-The page shows the question under NEEDS YOU until the file has an answer. `.agents/skills/needs-you/SKILL.md` says how to
-write the answer.
+The page shows the question under NEEDS YOU until the file has an answer. To answer, add this at the end of the same file. The
+first line must be exactly `## Answer`:
+
+```markdown
+## Answer
+Fix it now, because two readers asked for it.
+```
 
 ## Two things that can surprise you
 
