@@ -1299,5 +1299,16 @@
       ]
     ],
     "expect": "explain wave 4 cut 1: the server reads the goal tree page from the page root"
+  },
+  {
+    "name": "backlog #906: the clock guard no longer sees a fixed sleep, so a case may wait for 'it would have happened by now' again",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "                if called(n, \"time.sleep\") and not loop:\n",
+        "                if called(n, \"time.sleep\") and loop:\n"
+      ]
+    ],
+    "expect": "backlog #906: the detector finds each shape planted, at two spellings, and leaves its fair neighbour alone"
   }
 ]
