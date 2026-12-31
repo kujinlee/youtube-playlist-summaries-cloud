@@ -6930,6 +6930,8 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
             print(exc)
             return 2
         except Exception as exc:                 # noqa: BLE001 - without the composer the page root is unknown
+            # The page runner's build ends here too (it gives no --out): the page that is served stays as it was, and the
+            # runner says that it was not rebuilt.
             print(f"CANNOT RUN — scripts/brief-compose.py did not say where pages go ({type(exc).__name__}: {exc}): put "
                   f"that file back, then build the page again. Nothing was logged or written.")
             return 2
@@ -10841,9 +10843,13 @@ def _cases_1115_c2(case) -> None:
             subprocess.run, time.monotonic = faked, lambda: clock[0]
             with tree(base, "tree", shipped):
                 composer_is(second_passes)           # loading it takes a second of the one limit
-                why = write_page(base / "slow.html", [snap], "2026-11-04 12:02", seeded=named)
-                used[0] = COMPOSE_TIMEOUT + 1.0      # the first run took it all
-                write_page(base / "none-left.html", [snap], "2026-11-04 12:02", seeded=named)
+                try:
+                    why = write_page(base / "slow.html", [snap], "2026-11-04 12:02", seeded=named)
+                    used[0] = COMPOSE_TIMEOUT + 1.0      # the first run took it all
+                    write_page(base / "none-left.html", [snap], "2026-11-04 12:02", seeded=named)
+                except (Exception, SystemExit) as got:   # a FAIL of the case below, not the end of the suite
+                    why = f"raised {got!r}"
+                    asked.append(why)
                 times = list(asked)
                 broken = []
                 for exc in (SystemExit("will not load"), ImportError("will not load")):
@@ -10869,14 +10875,17 @@ def _cases_1115_c2(case) -> None:
 
     with tempfile.TemporaryDirectory() as d:
         base, r, run = _c1_world(d, runner=False)
-        try:
-            composer_is(failing(SyntaxError("will not load")))
-            rc, _at, said, page = built(base, r, run, "tree", shipped, "pages")
-        finally:
-            globals()["_sibling"] = sib
+        got = []
+        for exc in (SyntaxError("will not load"), ImportError("no such part")):
+            try:
+                composer_is(failing(exc))
+                rc, _at, said, page = built(base, r, run, f"tree-{type(exc).__name__}", shipped, "pages")
+            finally:
+                globals()["_sibling"] = sib
+            got.append((rc, said.count("CANNOT RUN — scripts/brief-compose.py did not say"),
+                        f"{type(exc).__name__}: {exc}" in said, page, (r / LOG_REL).exists()))
         case("explain wave 4 cut 2: with a composer that will not load a direct build is refused in one line that names it",
-             (rc, said.count("CANNOT RUN — scripts/brief-compose.py did not say"), "SyntaxError: will not load" in said, page),
-             (2, 1, True, ""))
+             got, [(2, 1, True, "", False)] * 2)
 
 
 def _self_test_cases_1115_c4(case) -> None:

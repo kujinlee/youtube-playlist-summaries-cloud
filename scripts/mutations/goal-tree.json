@@ -15536,5 +15536,18 @@
     "expect": [
       "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, or in a clone whose settings send a push elsewhere, changes that branch of the remote and no other"
     ]
+  },
+  {
+    "name": "backlog #1135: a composer that will not load is refused in words only when it does not compile",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        except Exception as exc:                 # noqa: BLE001 - without the composer the page root is unknown\n",
+        "        except SyntaxError as exc:\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 2: with a composer that will not load a direct build is refused in one line that names it"
+    ]
   }
 ]
