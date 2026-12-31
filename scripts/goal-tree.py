@@ -11150,10 +11150,12 @@ def _self_test_cases_1131_owner(case) -> None:
             return (whose, rc, "\udcff" in said, said.count("\n"), wrote)
         at.parent.mkdir()
         got = []
-        for folder in ("/gone/a --> b/é\udcff", "/gone/c"):
-            with owned_page(pathlib.Path(folder)):
-                pass
-            got.append(answers())
+        with owned_page(pathlib.Path("/gone/a --> b/é\udcff")):
+            pass
+        got.append(answers())
+        with owned_page(pathlib.Path("/gone/c")):
+            pass
+        got.append(answers())
         case("backlog #1131: the file names a folder whatever characters that has, for the page and for a link to it",
              got, [(["", "/gone/a --> b/é\udcff"], 2, False, 1, []), (["/gone/c", ""], 2, False, 1, [])])
         shut = base / "shut"
@@ -11293,12 +11295,12 @@ def _self_test_cases_1131_owner(case) -> None:
     @contextlib.contextmanager
     def ends_at(step, how):
         """`how` is raised where a build has done as much as `step` says."""
-        write, page, owned = _replace_into, write_page, owned_page
+        into, page, owned = _replace_into, write_page, owned_page
 
         def replace(path, text):
             if path.name == {"fragment": "goal-tree.html", "page": "goal-tree.project", "nothing written": "goal-tree.fragment.html"}.get(step):
                 raise how
-            write(path, text)
+            into(path, text)
             if step == "owner" and path.suffix == ".project":
                 raise how
 
