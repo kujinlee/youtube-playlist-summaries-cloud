@@ -42,8 +42,8 @@ as harmless, so these are refused at the limit though they start nothing:
     inside a loop, or given as a heredoc without a quoted delimiter that holds `$` or a backquote;
   - a read beside a program this reader does not know (`npm`, `python3 x.py`, `git -C dir fetch`, `sed` that does more
     than print lines), inside `( … )`, or after `GH_PAGER=…` or any other NAME=value on the same command;
-  - a read after an assignment to a name longer than a few letters (`run_id=7;`), which is not told from a setting, or
-    beside `$((…))` or `${x:0:7}`;
+  - a read after an assignment to a name longer than a few letters (`run_id=7;`), or of two or more letters with a
+    capital among them (`PR=7;`), which is not told from a setting, or beside `$((…))` or `${x:0:7}`;
   - a file named by a variable whose value is built from another one (`F=$S/n.txt`);
   - `gh pr close|edit|comment`, `gh api "$path"`, `gh api --cache 1h`, `gh api -iX GET`, `gh workflow list`,
     `gh auth status`, `gh release view`, `-Ro/r` written as one word, and `sort --reverse` (`sort -r` passes);
@@ -2221,7 +2221,8 @@ def _api_reads(ws: list) -> bool:
 
 def _proof_a(ws: list) -> bool:
     """A read-only `gh` (or one of the two listed writers): every option in its pair's closed set. A read may name its
-    repository after the subcommand too, with a literal that is not empty and starts with no `-`."""
+    repository after the subcommand too, with a literal that is not empty and starts with no `-`: `--repo=` is taken off
+    only where flag and value are one word, so in `-R --repo=x` it is part of the value, which then starts with `-`."""
     if not ws or ws[0].lit != "gh":
         return False
     i = _gh_skip(ws, 1)
@@ -2242,7 +2243,7 @@ def _proof_a(ws: list) -> bool:
         return False
     while i < len(ws):
         w, after = ws[i], i if key in _NO_REPO_AFTER else _gh_repo_flag(ws, i)
-        if after is None or after > i and ws[after - 1].lit.replace("--repo=", "", 1)[:1] in ("", "-"):
+        if after is None or after > i and ws[after - 1].lit.replace("--repo=", "", after == i + 1)[:1] in ("", "-"):
             return False
         if after > i:
             i = after
@@ -2688,7 +2689,8 @@ def _known(segs: list, command: str) -> dict:
     nothing after it is known. And only a name every other place in the command merely READS, as `$NAME` or `${NAME}`:
     a second assignment, a `for NAME`, a `${NAME:=x}` or the bare letters anywhere else leave it unknown. A name past
     the first `_KNOWN_NAMES`, each counted whether it became known or not, is unknown, and so is a value that breaks
-    `_KNOWN_GROWTH`: the hook has 60 seconds, and unknown is the strict answer."""
+    `_KNOWN_GROWTH`: both keep a long command short to read. What unknown does depends on its place: a write to a file
+    named by an unknown variable counts, and an unknown variable as an operand of a read does not."""
     known, looked, uses = {}, 0, command.count("$")
     text = re.sub(r"[\\'\"]", "", command.replace(_CONT, ""))
     for s in segs:
@@ -6197,7 +6199,7 @@ def _task3_cases(case, part: str = "all") -> None:
                                            "run view 1", "run watch 1", "issue view 2", "issue list") for f in flags]
             + ["gh pr view -R o/r 7 --json state", "gh run list -R a/b --repo=o/r -L 5 && ls", 'gh pr view "$x" -R o/r'],
             ["gh pr view 7 " + f for f in ("-R", "--repo", "--repo=", "-R ''", '-R "$x"', "-R $x", "--repo=$x", "--repo -w",
-                                           "--repo=-w", "-R {a,b}", "-Ro/r", "-R o/r --web", "-R o/r | sh")]
+                                           "--repo=-w", "-R {a,b}", "-R --repo=x", "--repo --repo=o/r", "-Ro/r", "-R o/r --web", "-R o/r | sh")]
             + ["gh " + c + " " + f for c in ("repo view", "api a", "pr merge 7", "run cancel 1", "pr create", "pr ready 7",
                                              "run rerun 1") for f in flags])
         b948["two harmless commands that spell a start between them"] = (

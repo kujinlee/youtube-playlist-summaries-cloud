@@ -6802,5 +6802,18 @@
     "expect": [
       "T2 row 4: a limit that rings while a child is being started ends the work and the child"
     ]
+  },
+  {
+    "name": "b948 -- `--repo=` is taken off a value that stands in a word of its own",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"--repo=\", \"\", after == i + 1)",
+        "\"--repo=\", \"\", 1)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a repository named after the subcommand of a read: its neighbours still count"
+    ]
   }
 ]
