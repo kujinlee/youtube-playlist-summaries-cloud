@@ -2774,8 +2774,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "(parts.get(\"command-message\") or name[1:]) != name[1:]:",
-        "False:"
+        "or parts.get(\"command-message\") != name[1:]:",
+        "or False:"
       ]
     ],
     "expect": [
@@ -2789,6 +2789,19 @@
       [
         "re.fullmatch(r\"/[^\\s<]+\", name)",
         "name"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a name with no message beside it is read as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "parts.get(\"command-message\")",
+        "parts.get(\"command-message\", name[1:])"
       ]
     ],
     "expect": [

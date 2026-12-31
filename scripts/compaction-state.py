@@ -406,9 +406,10 @@ COMMAND_TAGS = ("command-message", "command-name", "command-args")
 
 def _prompt_text(text: str) -> str:
     """A text that is ONE slash command as the harness writes it, and nothing else, reads as `/name args`; any other is
-    handed back as it is, tags too (r3 CX3-1, backlog #1132). The harness writes the three elements side by side, each at
-    most once: a name that is one word after a slash, and a message that repeats it without the slash. A pasted block is not
-    shown in either. Only `find` and `startswith` read the tags: a regular expression tries every opener against the whole
+    handed back as it is, tags too (r3 CX3-1, backlog #1132). The harness writes the elements side by side, each at most
+    once: a name that is one word after a slash, and a message that repeats it without the slash. Both are required: all 34
+    records of real transcripts that begin with one of these tags have both. So a command written without its message would
+    be shown with its tags. A pasted block is not shown in either. Only `find` and `startswith` read the tags: a regular expression tries every opener against the whole
     text (20 s for 200 kB of openers), and nothing can interrupt it."""
     text = withhold_pasted(text)
     rest, parts = text.strip(), {}
@@ -419,7 +420,7 @@ def _prompt_text(text: str) -> str:
             return text
         parts[tag], rest = rest[len(tag) + 2:end].strip(), rest[end + len(tag) + 3:].lstrip()
     name = parts.get("command-name", "")
-    if not re.fullmatch(r"/[^\s<]+", name) or (parts.get("command-message") or name[1:]) != name[1:]:
+    if not re.fullmatch(r"/[^\s<]+", name) or parts.get("command-message") != name[1:]:
         return text
     return f"{name} {parts.get('command-args', '')}".strip()
 
@@ -1940,7 +1941,7 @@ def _self_test_body(script: Path, light: Path) -> int:
     t0 = time.thread_time()   # this thread's own work, so a busy machine cannot turn it red
     many_names = "<command-name>" * 14000
     case("⭐ #1129: a command reads as `/name args`, and 14,000 openers with no closer (200 kB) cost under 1 s of work, not 20 s",
-         ([_prompt_text(t) for t in (many_names, "<command-name> /a </command-name>", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
+         ([_prompt_text(t) for t in (many_names, "<command-message>a</command-message><command-name> /a </command-name>", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
                                      "<command-name>/c</command-name> <command-args>open")]
           == [many_names, "/a", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
               "<command-name>/c</command-name> <command-args>open"],
@@ -1989,13 +1990,16 @@ def _self_test_body(script: Path, light: Path) -> int:
     case("⭐ r3 CX3-1: only a text that is ONE command's wrapper and nothing else reads as `/name args`; any other is shown as it is",
          [_prompt_text(t) for t in odd],
          [odd[0], odd[1], "/x PR 9", odd[3], odd[4], "<command-name>/x</command-name><command-args>do [pasted content and EVERYTHING "
-          "after it, 29 chars — not shown: the paste's boundary is ambiguous]", "/x"])
-    by_hand = ("<command-name>word</command-name>", "<command-name>/x and more</command-name>", "<command-name>/x</command-name><command-name>/y</command-name>",
+          "after it, 29 chars — not shown: the paste's boundary is ambiguous]", odd[6]])
+    by_hand = ("<command-message>ord</command-message><command-name>word</command-name>",
+               "<command-message>x and more</command-message><command-name>/x and more</command-name>",
+               "<command-message>y</command-message><command-name>/x</command-name><command-name>/y</command-name>",
+               "<command-name>/x</command-name><command-args></command-args>", "<command-message></command-message><command-name>/x</command-name>",
                "<command-message><command-name>/wrong</command-name></command-message><command-name>/right</command-name>"
                "<command-args>keep this</command-args>", "<command-message>my words</command-message><command-name>/x</command-name>",
                "<command-name>/x<command-args>y</command-args></command-name>", "<command-args>only this</command-args>")
     harness = [f"<command-name>/x</command-name>\n   <command-message>{m}</command-message>\n   <command-args>{a}</command-args>"
-               for m, a in (("x", ""), ("x", "say <command-name>/y</command-name>"), ("", "PR 7"))]
+               for m, a in (("x", ""), ("x", "say <command-name>/y</command-name>"), ("x", "PR 7"))]
     case("⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`",
          [_prompt_text(t) for t in (*by_hand, *harness)],
          [*by_hand, "/x", "/x say <command-name>/y</command-name>", "/x PR 7"])
