@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 241 cases
+    python3 scripts/compaction-state.py --self-test  # 242 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -1712,10 +1712,24 @@ def _self_test_body(script: Path, light: Path) -> int:
             try:
                 rc = own.main(cmd[2:])
             except SystemExit as exc:
-                rc = exc.code if isinstance(exc.code, int) else 1
+                rc = 0 if exc.code is None else exc.code
             except Exception:  # noqa: BLE001 — what a child's traceback is to its parent
                 rc = 1
+        rc = rc & 0xFF if isinstance(rc, int) else 1   # what the system keeps of a status, and what `os._exit` does with no number
         return (rc, "") if time.monotonic() - began <= timeout else (None, f"timed out after {timeout:g} s and was killed")
+
+    def stopped(*args):
+        raise SystemExit(*args)
+    real_main, me = own.main, [sys.executable, str(light / script.name)]
+    ends = []
+    for main_, limit in ((lambda _: 3, 9), (lambda _: 256, 9), (lambda _: None, 9), (lambda _: stopped(), 9), (lambda _: stopped(4), 9),
+                         (lambda _: stopped("why"), 9), (lambda _: 1 // 0, 9), (lambda _: 0, -1)):
+        own.main = main_
+        ends.append(in_process(me, limit)[0])
+    own.main = real_main
+    case("#1134: a child that runs in the suite's own process ends as a real one does: its status, 0 for a status that is a whole "
+         "number of 256s or an exit that names none, 1 for one that is no number or a raise, None when it took longer than its limit",
+         ends, [3, 0, 1, 0, 4, 1, 1, None])
     with tempfile.TemporaryDirectory() as td:
         crafted = Path(td).resolve() / "crafted.py"
         crafted.write_text("a = 1\n\n\n@print\ndef _self_test_body():\n    pass\n\n\ndef end():\n    return 2\n")
