@@ -3545,7 +3545,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         if branch and run(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], root,
                           BRANCH_TIMEOUT_S)[0] == 2:
             errors["merged"] += (f" — origin has no branch {branch}: if {branch} is this project's branch, send it up: "
-                                 f"`git push origin {shlex.quote(branch)}`; if the default branch has another name, "
+                                 f"`git push origin {shlex.quote('refs/heads/' + branch)}`; if the default branch has another name, "
                                  f"name it: `{_SS.SET_HEAD}`")
     elif not branch:
         errors["merged"] = src["branch_why"]
@@ -11156,7 +11156,7 @@ def _cases_1115_c5(case) -> None:
         case("explain wave 4 cut 5: no remote, today's words",
              (said.startswith("git fetch origin exited 128: "), "symbolic-ref" in said), (True, False))
     gone = "the fetch failed, so origin/{b} was not brought up to date — {why}"
-    fix = (" — origin has no branch {0}: if {0} is this project's branch, send it up: `git push origin {0}`; if the default "
+    fix = (" — origin has no branch {0}: if {0} is this project's branch, send it up: `git push origin refs/heads/{0}`; if the default "
            "branch has another name, name it: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`")
     look = lambda b: [["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{b}"]]
     got = []
@@ -11189,7 +11189,7 @@ def _cases_1115_c5(case) -> None:
         base = pathlib.Path(d).resolve()
         for name, there, record, verb, right in (("empty", None, "main", "push", "main"),
                                                  ("other", "trunk", "main", "symbolic-ref", "trunk"),
-                                                 ("typo", "main", "it's", "symbolic-ref", "main")):
+                                                 ("typo", "main", "it''s", "symbolic-ref", "main")):
             if there:
                 _origin, clone = cloned(base, name, there)
             else:
@@ -11209,8 +11209,8 @@ def _cases_1115_c5(case) -> None:
             got.append((f"origin has no branch {record}:" in said, [c[1] for c in told], told[0][-1] if told else None,
                         after["branch"], after["errors"].get("merged")))
     case("explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message",
-         got, [(True, ["push", "symbolic-ref"], record, right, None)
-               for record, right in (("main", "main"), ("main", "trunk"), ("it's", "main"))])
+         got, [(True, ["push", "symbolic-ref"], f"refs/heads/{record}", right, None)
+               for record, right in (("main", "main"), ("main", "trunk"), ("it''s", "main"))])
 
     # ── what is asked of git, and what is said
     each, nowhere = ("main", "release/é"), pathlib.Path("/nowhere")
