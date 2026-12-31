@@ -8,11 +8,13 @@
     python3 scripts/goal-tree.py                             # log a snapshot and build the page, where no page runner
                                                              # is registered (backlog #1115); refused where this tree
                                                              # or its main checkout registers one, unless
-                                                             # REGEN_MAIN_CHECKOUT is set (backlog #610)
+                                                             # REGEN_MAIN_CHECKOUT is set (backlog #610), and where
+                                                             # the home folder's page is another project's: the file
+                                                             # goal-tree.project beside it says whose (backlog #1131)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1219 cases
+    python3 scripts/goal-tree.py --self-test                 # 1231 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -11129,17 +11131,26 @@ def _self_test_cases_1131_owner(case) -> None:
             got.append((first, made.returncode, at.read_bytes() != before, _c1_main([], base, *next_one, serve=None)[0]))
         case("backlog #1131: a page composed again from its saved fragment still belongs to its project", got, [(0, 0, True, 2)] * 2)
 
-    names = ("/gone/a --> b/é\udcff", "/gone/c")
-    got = []
     with _two_projects() as (base, at, (mine, _other)), mock.patch.dict(os.environ, {"HOME": str(base / "home")}):
-        for name in names:
-            with contextlib.ExitStack() as held:
-                record_page_owner(lock_home_page(held), at, pathlib.Path(name))
+        link = base / "link.html"
+        link.symlink_to(at)
+
+        def answers():
             at.write_text("a page", encoding="utf-8")
             rc, said, wrote = _c1_main([], base, *mine, serve=None)
-            got.append(([other_project(at, pathlib.Path(n)) for n in names], rc, "\udcff" in said, said.count("\n"), wrote))
+            return ([other_project(at, pathlib.Path("/gone/a --> b/é\udcff")), other_project(link, pathlib.Path("/gone/c"))],
+                    rc, "\udcff" in said, said.count("\n"), wrote)
+        with contextlib.ExitStack() as held:
+            record_page_owner(lock_home_page(held), at, pathlib.Path("/gone/a --> b/é\udcff"))
+        got = [answers()]
+        with contextlib.ExitStack() as again:
+            fd = lock_home_page(again)
+            record_page_owner(fd, link, pathlib.Path("/gone/c"))
+        gone = (at.exists(), link.is_symlink())
+        got.append(answers())
         case("backlog #1131: the file names a folder whatever characters that has, a longer name or a shorter one before it",
-             got, [(["", names[0]], 2, False, 1, []), ([names[1], ""], 2, False, 1, [])])
+             got, [(["", "/gone/a --> b/é\udcff"], 2, False, 1, []), (["/gone/c", ""], 2, False, 1, [])])
+        case("backlog #1131: a new owner's build removes the old page that a link names, and keeps the link", gone, (False, True))
         shut = base / "shut"
         shut.mkdir()
         at.with_name("goal-tree.project").write_text(json.dumps(str(shut / "project")), encoding="ascii")
@@ -11430,7 +11441,7 @@ def _self_test_cases_1115_c4(case) -> None:
 # The texts of this script that say `master` and stay (`unkept_literals` of session-state.py), each with its reason.
 _KEPT_BRANCH_WORDS = {
     ("branch_of", "master"): "a snapshot with no key was logged at `master`",
-    ("main", " is built only from a fresh origin/master: run `python3 scripts/regen-pages.py --page goal-tree` in "):
+    ("_main", " is built only from a fresh origin/master: run `python3 scripts/regen-pages.py --page goal-tree` in "):
         "the refusal where a page runner is registered: that runner builds from `master` alone",
     ("_t8_fake_world", "\x00HEAD 0123abcd\x00branch refs/heads/master\x00\x00"): "a fixture: a world on `master`",
     ("_t8_fake_world", "master"): "a fixture: a world on `master`",
@@ -16039,6 +16050,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
                         "pathlib.Path(a[a.index('--content') + 1]).read_text())\n", encoding="utf-8")
         out_shim = pathlib.Path(d) / "shim.html"
         why_shim = write_page(out_shim, log2, "2026-10-28 07:00", composer=[sys.executable, str(shim)])
+        _bw = []
+        write_page(pathlib.Path(d) / "bw.html", log2, "2026-10-28 07:00", composer=[sys.executable, "-c", "1"],
+                   before_write=lambda: _bw.append([p.name for p in pathlib.Path(d).glob("bw.*")]))
+        case("backlog #1131: what is to be done before a page is written is done once, with neither of its files there",
+             (_bw, sorted(p.name for p in pathlib.Path(d).glob("bw.*"))), ([[]], ["bw.fragment.html", "bw.html"]))
         case("⛔ r1 B: brief-compose exiting 0 with NO tray on disk is reported, and the page is still written",
              (why_shim.startswith("brief-compose exited 0 but"), "carries no Ask tray" in why_shim,
               _rt(out_shim).lower().startswith("<!doctype html>")), (True, True, True))

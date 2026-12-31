@@ -15887,5 +15887,31 @@
     "expect": [
       "backlog #1131: neither the page nor its saved fragment holds the path of the checkout"
     ]
+  },
+  {
+    "name": "backlog #1131: the page is written before the file that names its project",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        before_write()\n    side = out.with_suffix(\"\")\n    _replace_into(side.with_name(side.name + \".fragment.html\"), fragment)\n    _replace_into(out, page)\n",
+        "        _replace_into(out.with_suffix(\".fragment.html\"), fragment)\n        _replace_into(out, page)\n        before_write()\n    side = out.with_suffix(\"\")\n    _replace_into(side.with_name(side.name + \".fragment.html\"), fragment)\n    _replace_into(out, page)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: what is to be done before a page is written is done once, with neither of its files there"
+    ]
+  },
+  {
+    "name": "backlog #1131: a link to the old page is removed in its place",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "pathlib.Path(os.path.realpath(old)).unlink",
+        "old.unlink"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a new owner's build removes the old page that a link names, and keeps the link"
+    ]
   }
 ]
