@@ -10879,7 +10879,7 @@ def _cases_1115_c2(case) -> None:
              (2, 1, True, ""))
 
 
-def _cases_1115_c4(case) -> None:
+def _self_test_cases_1115_c4(case) -> None:
     """backlog #1115 cut 4: the page names the page runner, and links another page, only where the project has them. Every
     case builds its own project, home folder and page root.
     FAILS IF: a page names a runner nobody registered, a link on it leads to a page that is not there and that no runner
@@ -18552,7 +18552,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
     _cases_1115_c6(case)   # backlog #1115 cut 6: the refusal for no threads file names the shipped template
     _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box
-    _cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
+    _self_test_cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
     _cases_1115_c5(case)   # backlog #1115 cut 5: the project's branch is read, never assumed
 
 
