@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 171 cases
+    python3 scripts/agent-watchdog.py --self-test  # 173 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -818,11 +818,24 @@ def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: d
             lines.append(f"  active {w.name}: last activity {active[w.name] / 60:.0f} min ago")
     for key in sorted(set(broken) - {w.name for w in watches}):   # r1 H2: the ledger re-read, not one builder
         lines.append(f"  CANNOT RUN {key}: {broken[key]}. A builder declared since may be NOT WATCHED.")
-    rest = [shlex.quote(w.spec()) for w in watches if w.name in active]
+    rest = [w for w in watches if w.name in active]
     if rest:
-        lines.append(f"  This watchdog has EXITED. To keep watching the active ones: "
-                     f"python3 scripts/agent-watchdog.py {quiet_s / 60:g} {' '.join(rest)}")
+        lines.append(f"  This watchdog has EXITED. To keep watching the active ones: {by_name(quiet_s, rest)}")
     return "\n".join(lines)
+
+
+def by_name(quiet_s: float, rest: "list[Watch]") -> str:
+    """The command that watches the builders in `rest` without the ledger, quoted for the shell."""
+    return f"python3 scripts/agent-watchdog.py {quiet_s / 60:g} {' '.join(shlex.quote(w.spec()) for w in rest)}"
+
+
+def observable(w: Watch) -> bool:
+    """Can this builder be watched now? One that cannot ends a by-name watch at its first poll."""
+    try:
+        observe(w)
+    except (CannotRun, OSError, ValueError):
+        return False
+    return True
 
 
 def _holds(fd: int, path: str) -> bool:
@@ -847,10 +860,13 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
     from_ledger = FROM_LEDGER in argv
     ask = ledger or (lambda: ledger_builders(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), wall()))
     main_dir = None
+    readable: list = []     # backlog #1133: the builders the ledger names, also when it has a problem
+    quiet_s, watches = 0.0, []
 
     def from_the_ledger():
-        nonlocal main_dir
+        nonlocal main_dir, readable
         found, main_dir, problem = ask()
+        readable = [Watch(id_, wt) for id_, wt, _why in found]
         if problem:
             raise CannotRun(f"the in-flight ledger could not be read whole ({problem}): an unread line may be "
                             "a builder nobody watches")
@@ -869,7 +885,10 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
                                 "that exists with uncommitted changes or a change in the last "
                                 f"{QUIET_MIN} min); there is nothing to watch")
     except CannotRun as exc:
-        print(f"⛔ agent-watchdog CANNOT RUN: {exc}. Nothing is being watched.\n{USAGE}", file=sys.stderr)
+        known = {w.name: w for w in watches + readable + watches}     # given pairs first, and they win over the ledger
+        rest = [w for w in known.values() if observable(w)]
+        others = f"\nTo watch the builders it could read until that is put right: {by_name(quiet_s, rest)}" if rest else ""
+        print(f"⛔ agent-watchdog CANNOT RUN: {exc}. Nothing is being watched.{others}\n{USAGE}", file=sys.stderr)
         return 2
     pid = os.getpid() if pid is None else pid
     beat_path = None
@@ -1832,6 +1851,34 @@ def _self_test_body() -> int:
                 rc = f"raised {exc}"
         case(f"⭐ #848 main --from-ledger with {label} is CANNOT RUN (exit 2) naming why, before anything sleeps",
              (rc, "CANNOT RUN" in err848.getvalue(), want in err848.getvalue()), (2, True, True))
+
+    def told(argv, ledger):
+        """What the by-name command printed for a ledger that cannot be read whole asks for, read by the script's own
+        parser; None with no such command, or with an exit other than 2."""
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            try:
+                rc = main(argv, clock=never, sleep=never, wall=lambda: NOW848, ledger=ledger)
+            except RuntimeError as exc:
+                rc = f"raised {exc}"
+        lines = [l for l in err.getvalue().split("\n") if "python3 scripts/agent-watchdog.py" in l]
+        if rc != 2 or len(lines) != 1:
+            return None
+        return refused(parse_args, shlex.split(lines[0].split("python3 scripts/agent-watchdog.py", 1)[1]))
+
+    case("⭐ backlog #1133: a real ledger with one unreadable line, read with --from-ledger, ends with the command that "
+         "watches the readable builders by name",
+         told(["30", "--from-ledger"], lambda: ledger_builders(m848, time.time())),
+         (1800.0, [Watch("b-dirty", g848), Watch("b-rel", os.path.join(os.path.realpath(m848), "wt", "rel"))]))
+    spaced = w.wt("w b")[0]
+    case("⭐ backlog #1133: that command keeps the window and each given pair as given, leaves out a builder that cannot be "
+         "observed, and is not printed when that leaves none",
+         (told(["10", f"pair-a={wa}", "--from-ledger"],
+               lambda: ([("gone", os.path.join(wa, "no-such"), "x"), ("blind", "", "NOT WATCHABLE"),
+                         ("pair-a", spaced, "x"), ("build-b", spaced, "x")], "/m", "line 3 is not JSON")),
+          told(["30", "--from-ledger"],
+               lambda: ([("gone", os.path.join(wa, "no-such"), "x")], "/m", "line 4 is not JSON"))),
+         ((600.0, [Watch("pair-a", wa), Watch("build-b", spaced)]), None))
     case("#848 without --from-ledger the ledger is never read: a pair alone still needs no ledger",
          refused(parse_args, ["30", "a=/w/a"]), (1800.0, [Watch("a", "/w/a", None)]))
     err848 = io.StringIO()

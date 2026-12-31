@@ -515,8 +515,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "rest = [shlex.quote(w.spec()) for w in watches if w.name in active]",
-        "rest = [shlex.quote(w.spec()) for w in watches]"
+        "rest = [w for w in watches if w.name in active]",
+        "rest = list(watches)"
       ]
     ],
     "expect": [
@@ -530,8 +530,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "{quiet_s / 60:g} {' '.join(rest)}",
-        "{quiet_s:g} {' '.join(rest)}"
+        "{quiet_s / 60:g} {' '",
+        "{quiet_s:g} {' '"
       ]
     ],
     "expect": [
@@ -927,8 +927,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "shlex.quote(w.spec())",
-        "w.spec()"
+        "shlex.quote(w.spec()) for w in rest",
+        "w.spec() for w in rest"
       ]
     ],
     "expect": [
@@ -2092,6 +2092,45 @@
     ],
     "expect": [
       "⭐ backlog #1128 fresh_watches: a heartbeat directory that is there and cannot be listed is CANNOT RUN with its reason, whatever the error; one that is gone is no cover"
+    ]
+  },
+  {
+    "name": "backlog #1133: the builders of a ledger with a fault are not named",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        readable = [Watch(id_, wt) for id_, wt, _why in found]\n",
+        "        readable = []\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: a real ledger with one unreadable line, read with --from-ledger, ends with the command that watches the readable builders by name"
+    ]
+  },
+  {
+    "name": "backlog #1133: a builder that cannot be observed is in the by-name command",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "for w in known.values() if observable(w)]",
+        "for w in known.values()]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: that command keeps the window and each given pair as given, leaves out a builder that cannot be observed, and is not printed when that leaves none"
+    ]
+  },
+  {
+    "name": "backlog #1133: a ledger entry replaces the given pair of its name",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "for w in watches + readable + watches}",
+        "for w in watches + readable}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: that command keeps the window and each given pair as given, leaves out a builder that cannot be observed, and is not printed when that leaves none"
     ]
   }
 ]
