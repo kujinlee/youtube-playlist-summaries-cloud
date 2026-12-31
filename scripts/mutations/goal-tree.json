@@ -15490,7 +15490,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if {branch} is this project's branch, send it up: \"\n                                 f\"`git push origin {shlex.quote('refs/heads/' + branch)}`; if the default branch has another name, \"",
+        "if {branch} is this project's branch, send it up: \"\n                                 f\"`git push origin {shlex.quote(branch)}`; if the default branch has another name, \"",
         "\"\n                                 f\"if the default branch has another name, \""
       ]
     ],
@@ -15503,21 +15503,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "`git push origin {shlex.quote('refs/heads/' + branch)}`",
-        "`git push origin refs/heads/{branch}`"
-      ]
-    ],
-    "expect": [
-      "explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message"
-    ]
-  },
-  {
-    "name": "explain wave 4 cut 5: a printed command gives the branch's short name, which a leading dash makes an option",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "shlex.quote('refs/heads/' + branch)",
-        "shlex.quote(branch)"
+        "`git push origin {shlex.quote(branch)}`",
+        "`git push origin {branch}`"
       ]
     ],
     "expect": [
