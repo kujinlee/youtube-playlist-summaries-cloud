@@ -1915,8 +1915,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "if when >= int(written)",
-        "if when > int(written)"
+        "if int(when) >= int(written)",
+        "if int(when) > int(written)"
       ]
     ],
     "expect": [
@@ -1928,8 +1928,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "int(written)]",
-        "written]"
+        ">= int(written):",
+        ">= written:"
       ]
     ],
     "expect": [
@@ -1941,8 +1941,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "if head.strip() or not",
-        "if not"
+        "if head.strip() or \"\\0\" not in",
+        "if \"\\0\" not in"
       ]
     ],
     "expect": [
@@ -1954,7 +1954,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "strip() or not records:",
+        "strip() or \"\\0\" not in log:",
         "strip():"
       ]
     ],
@@ -2331,8 +2331,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "part = git(\"rev-parse\", \"--is-shallow-repository\")[1].strip() != \"false\"",
-        "part = False"
+        "part = rc != 0 or \"\\nparent \" in own.split(\"\\n\\n\")[0]",
+        "part = rc != 0"
       ]
     ],
     "expect": [
@@ -2344,8 +2344,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        ".strip() != \"false\"",
-        ".strip() == \"true\""
+        "part = rc != 0 or ",
+        "part = "
       ]
     ],
     "expect": [
@@ -2500,8 +2500,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "\"--no-replace-objects\", ",
-        ""
+        "git(\"--no-replace-objects\", \"log\"",
+        "git(\"log\""
       ]
     ],
     "expect": [
@@ -2637,6 +2637,71 @@
     ],
     "expect": [
       "⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group"
+    ]
+  },
+  {
+    "name": "#1126: any shallow branch makes the history a part",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "rc, own = git(\"--no-replace-objects\", \"cat-file\", \"commit\", last)",
+        "rc, own = 0, \"x\\nparent \" * (git(\"rev-parse\", \"--is-shallow-repository\")[1].strip() != \"false\")"
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: a history read to its first commit is whole, though another branch is shallow, that commit is replaced by one with a parent, or its message says `parent`"
+    ]
+  },
+  {
+    "name": "#1126: the first commit is read as its replacement",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "git(\"--no-replace-objects\", \"cat-file\"",
+        "git(\"cat-file\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: a history read to its first commit is whole, though another branch is shallow, that commit is replaced by one with a parent, or its message says `parent`"
+    ]
+  },
+  {
+    "name": "#1126: a message that says `parent` is a parent",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "own.split(\"\\n\\n\")[0]",
+        "own"
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: a history read to its first commit is whole, though another branch is shallow, that commit is replaced by one with a parent, or its message says `parent`"
+    ]
+  },
+  {
+    "name": "#1126: the reading of the log is outside the bound",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        if late():\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: the reading of a log that arrives late ends inside the bound too, and what was read by then is said as a part"
+    ]
+  },
+  {
+    "name": "#1126: the reading leaves no time for what follows it",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "deadline - READ_RESERVE",
+        "deadline"
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: the reading of a log that arrives late ends inside the bound too, and what was read by then is said as a part"
     ]
   }
 ]
