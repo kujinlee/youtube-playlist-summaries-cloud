@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 500 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 501 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -5867,7 +5867,8 @@ def fetch_w4_followed(ctx):
 def w4_examples(text) -> tuple:
     """The page's two examples, each from its first fenced block that has one, or None, and why there is no first one, or
     None: the words of the command that adds an entry to the ledger, less `python3` and less a comment after it, and the line
-    of a thread. A command that cannot be split into words, as one with an open quote, is no example."""
+    of a thread. A command that cannot be split into words, as one with an open quote, is no example, and neither is one whose
+    block holds another command: a reader pastes the whole block, and only the one command is run here."""
     blocks = [re.sub(r"\\\n\s*", " ", b) for b in fenced(text)]
     adds = re.search(rf"^python3 {re.escape(SESSION_STATE)} --add .+$", "\n".join(blocks), re.M)
     thread = re.search(r"^- .+$", "\n".join(blocks), re.M)
@@ -5876,6 +5877,10 @@ def w4_examples(text) -> tuple:
         words = shlex.split(w4_shell_line(adds[0])[0])[1:] if adds else None
     except ValueError as e:
         why = f"the first example cannot be split into words: {e}"
+    block = next((b for b in blocks if adds and adds[0] in b.splitlines()), "")
+    more = [ln for ln in block.splitlines() if ln.strip() and not ln.lstrip().startswith("#") and ln != adds[0]]
+    if more:
+        words, why = None, f"the block of the first example holds another command: {more[0]}"
     return words, thread and thread[0], why
 
 
@@ -11392,6 +11397,12 @@ def _w4_words_cases(case):
          lambda: [(ok, "the first example cannot be split into words: No closing quotation" in said, "no example of the command" in said)
                   for ok, said in (rules["w4-conventions"]({**conv, "text": doc(ex=(noted + ln, line))}) for ln in ("k 'a b", 'k "it'))],
          [(False, True, False)] * 2)
+    case("explain wave 4 P9: a first example whose block holds another command is no example, before it or after; a comment line is none",
+         lambda: [w4_examples(doc(ex=(ln, line)))[::2] for ln in (
+             f"cd /no/such && exit 9\n{noted}k a", f"{noted}k a\nfalse", f"# add it\n{noted}k a")],
+         [(None, "the block of the first example holds another command: cd /no/such && exit 9"),
+          (None, "the block of the first example holds another command: false"),
+          (["scripts/session-state.py", "--add", "k", "a"], None)])
     return {"w4-main-page": main_page, "w4-main-state-report": told, "w4-command-shipped": ships, "w4-command-text": text,
             "w4-command-followed": went, "w4-conventions": conv}
 
