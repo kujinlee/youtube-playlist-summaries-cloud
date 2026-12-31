@@ -66,7 +66,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1168 cases
+    python3 scripts/ci-capacity.py --self-test  # 1169 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -3725,21 +3725,20 @@ class Home:
 def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = None, limit: Optional[int] = None,
          ci_yml: Optional[Path] = None, home: Optional[str] = None, seconds: float = HOOK_LIMIT_S) -> str:
     """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every path ends in
-    `_answer_of`: the override is read FIRST, so no failure after it can lose it. `home`: this gate's clone (default
-    CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds.
+    `_answer_of`: the override is read FIRST, so no failure after it can lose it but the limit's end (BOUND). `home`: this
+    gate's clone (default CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds.
 
     The whole of it has `seconds`: the harness lets a command through when its hook outlives the timeout, so what runs
     out of time is refused here first, whichever step was slow. What a ring
     leaves behind: the lock is let go (`_locked`), a child is ended (`deadline_run`), and the reservation file is the old
     one or the new one, since `_save` renames; a `.tmp-<pid>` file may stay beside it, which nothing reads. A ring after
-    the save leaves the reservation of a command that was refused: it ends at RESERVATION_TTL_S, and its pending
+    the save leaves the reservation of a command that may have been refused: it ends at RESERVATION_TTL_S, and its pending
     cancel, which no Post event will ask for, at PENDING_TTL_S. `_home_git` ends its own child, but for a ring in the
     moment that child starts: one short local git call, which ends by itself.
 
     BOUND. When the limit rings, the override counts only if every counting start had been read with its own by then;
     a ring before that refuses even a command whose every start has one. Where the starts cannot be listed at all (a
-    parser crash, unread JSON), the loose scan decides: an override beside ANY trigger admits the whole command. A ring
-    after the save leaves the reservation of a command that may have been refused, until its own time runs out."""
+    parser crash, unread JSON), the loose scan decides: an override before ANY command in it admits the whole."""
     override, own, end = False, False, time.monotonic() + seconds
 
     def limited_run(at):
@@ -3794,10 +3793,12 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
     done, out = _alarm_bounded(answered, seconds)
     if done:
         return out
-    return json.dumps(_answer_of("unknown", "CANNOT", own, [], f"no answer within the hook's time limit of "
-                                 f"{seconds:g} seconds; an override counts then only if every start was read with its "
-                                 "own before the limit: run the command again, split it, or run it from a script file"),
-                      ensure_ascii=False)
+    # "some": what the limit cut short is not always the reading of the command
+    reason = f"no answer within the hook's time limit of {seconds:g} seconds"
+    if not own:
+        reason += ("; run the command again or split it: an override counts here only once every start was read with its own, "
+                   "and a reservation that this command left is named by the next refusal")
+    return json.dumps(_answer_of("some", "CANNOT", own, [], reason), ensure_ascii=False)
 
 
 def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
@@ -7877,27 +7878,53 @@ def _task5_cases(case, part: str = "all") -> None:
             finally:
                 g_[step] = real
 
+        def rung_at(step, cmd, seconds):
+            """The limit ends as `step` begins: the case's own hand sets the alarm off, so a slow machine changes nothing.
+            The third part: the step was reached."""
+            real, reached = g_[step], []
+
+            def cut_short(*args, **kw):
+                reached.append(step)
+                if callable(signal.getsignal(signal.SIGALRM)):        # a hook without a limit has no alarm to set off
+                    signal.setitimer(signal.ITIMER_REAL, 0.001, RING_AGAIN_S)
+                    time.sleep(5)
+                return real(*args, **kw)
+            g_[step] = cut_short
+            fresh(w)
+            try:
+                return (*kind(hk(cmd, seconds=seconds)), reached == [step])
+            finally:
+                g_[step] = real
+
         def says(got, seconds):
             return got[0], "NOT RUN" in str(got), f"the hook's time limit of {seconds:g} seconds" in str(got)
         case("T5 row 17b: a reading that outlives the hook's time limit is refused, and the refusal names the limit",
              [says(late("_parsed_starts", "gh pr create", 0.3), 0.3), says(late("_parsed_starts", "gh pr ready 7", 0.6), 0.6)],
              [("deny", True, True)] * 2)
         case("T5 row 17b: a limit that rings before each start was read with its own override refuses the command",
-             [says(late("_parsed_starts", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 0.4), 0.4),
-              says(late("_parsed_starts", "ALLOW_CI_OVER_CAPACITY=1 gh pr view 7; gh pr create", 0.5), 0.5)],
-             [("deny", True, True)] * 2)
-        case("T5 row 17b: a limit that rings after every start was read with its own override admits, with the NOT RUN "
-             "line", says(late("reserve_command", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 2), 2), ("admit", True, True))
+             [(*says(got, s_), got[-1]) for got, s_ in (
+                 (rung_at("_parsed_starts", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 40), 40),
+                 (rung_at("_parsed_starts", "ALLOW_CI_OVER_CAPACITY=1 gh pr view 7; gh pr create", 41), 41))],
+             [("deny", True, True, True)] * 2)
+        kept, lost = (rung_at("reserve_command", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 42),
+                      rung_at("reserve_command", "ALLOW_CI_OVER_CAPACITY=1 gh pr create; gh pr ready 7", 43))
+        case("T5 row 17b: a limit that rings after the starts were read admits only if each has its own override, with the NOT RUN line",
+             [(*says(kept, 42), kept[-1]), (*says(lost, 43), lost[-1])], [("admit", True, True, True), ("deny", True, True, True)])
+        case("T5 row 17b: a refusal at the limit says to run the command again or split it and names no way round the gate; an admit gives no advice",
+             [("run the command again or split it" in str(got), "script" in str(got), "could not be read" in str(got)) for got in (lost, kept)],
+             [(True, False, False), (False, False, False)])
         case("T5 row 17b: a limit that rings before the override is read refuses the command",
-             says(late("_hook_input", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 0.5), 0.5), ("deny", True, True))
-        got = says(late("_save", "gh pr create", 2), 2)
+             [(*says(got, 44), got[-1]) for got in [rung_at("_hook_input", "ALLOW_CI_OVER_CAPACITY=1 gh pr create", 44)]],
+             [("deny", True, True, True)])
+        got = rung_at("_save", "gh pr create", 45)
+        got = (*says(got, 45), got[-1])
         fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
         try:
             free = safe(fcntl.flock, fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
         finally:
             os.close(fd)
         case("T5 row 17b: a limit that rings while the reservation is written refuses the command, lets the lock go and "
-             "leaves the file as it was", (got, free, w_body()), (("deny", True, True), None, "[]"))
+             "leaves the file as it was", (got, free, w_body()), (("deny", True, True, True), None, "[]"))
         fresh(w)
         case("T5 row 17b (control): inside the limit the same commands are answered as before",
              ([kind(hk(c, seconds=s_))[0] for c, s_ in (("ls", 30), ("gh pr view 7", 40), ("gh pr create", 45))],

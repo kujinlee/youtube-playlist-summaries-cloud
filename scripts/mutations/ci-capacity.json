@@ -6730,8 +6730,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if done:\n        return out\n    return json.dumps(_answer_of(\"unknown\"",
-        "    if done:\n        return out\n    return \"\" and json.dumps(_answer_of(\"unknown\""
+        "    return json.dumps(_answer_of(\"some\", \"CANNOT\"",
+        "    return \"\" and json.dumps(_answer_of(\"some\", \"CANNOT\""
       ]
     ],
     "expect": [
@@ -6756,8 +6756,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "\"CANNOT\", own, [], f\"no answer",
-        "\"CANNOT\", override, [], f\"no answer"
+        "_answer_of(\"some\", \"CANNOT\", own, [], reason)",
+        "_answer_of(\"some\", \"CANNOT\", override, [], reason)"
       ]
     ],
     "expect": [
@@ -6814,6 +6814,32 @@
     ],
     "expect": [
       "backlog #948 a repository named after the subcommand of a read: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 limit -- one start's own override speaks for every start when the limit rings",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                        own = override  # every",
+        "                        own = any(s.override for s in counting)  # every"
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a limit that rings after the starts were read admits only if each has its own override, with the NOT RUN line"
+    ]
+  },
+  {
+    "name": "b948 limit -- the advice of a refusal is printed on an admit too",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not own:\n        reason +=",
+        "    if True:\n        reason +="
+      ]
+    ],
+    "expect": [
+      "T5 row 17b: a refusal at the limit says to run the command again or split it and names no way round the gate; an admit gives no advice"
     ]
   }
 ]
