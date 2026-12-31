@@ -8852,7 +8852,7 @@
         "    asks_deadline = asks_deadline_top\n    own_asks: dict = {}"
       ]
     ],
-    "expect": "⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls of 0.6 s on a 1 s budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started"
+    "expect": "⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls that together outlast its budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started"
   },
   {
     "name": "backlog #862 Phase 6: R3-4 this checkout's read raising drops the copies read elsewhere",

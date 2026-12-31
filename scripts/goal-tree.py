@@ -12537,13 +12537,15 @@ def _cases_862_p6(case) -> None:
         git("add", "-A", cwd=cwd)
         git("commit", "-q", "-m", msg, cwd=cwd)
 
+    passed: list = []          # seconds the fake `gh` calls took; the case that asks about time adds them to the clock
+
     def net(gh_s=0.0):
         @_self_test_real_git
         def run_(cmd, cwd, timeout):                   # real git; the network and GitHub are faked
             if cmd[:2] == ["git", "fetch"]:
                 return 0, ""
             if cmd[:3] == ["gh", "pr", "list"]:
-                time.sleep(gh_s)
+                passed.append(gh_s)
                 return 0, "[]"
             if cmd[:2] == ["gh", "repo"]:
                 return 0, '{"nameWithOwner": "o/r"}'
@@ -12605,14 +12607,14 @@ def _cases_862_p6(case) -> None:
             return r[0].get("2026-12-10-det", ("",))[0], r[0].get("2026-12-10-w", ("",))[0], r[1]
 
         # the ask pass owns its clock: two slow `gh` calls BEFORE the pass leave its budget whole
-        saved = globals().get("ASKS_BUDGET_S")
+        ticks = time.monotonic
         try:
-            globals()["ASKS_BUDGET_S"] = 1.0
-            quick, slow = read(m, net(0.0)), read(m, net(0.6))
+            time.monotonic = lambda: ticks() + sum(passed)       # the clock moves, nothing waits (backlog #1122)
+            quick, slow = read(m, net(0.0)), read(m, net(ASKS_BUDGET_S * 0.6))
         finally:
-            globals()["ASKS_BUDGET_S"] = saved
-        case("⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls of 0.6 s on a "
-             "1 s budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started",
+            time.monotonic = ticks
+        case("⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls that together "
+             "outlast its budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started",
              (at(quick), at(slow)), (("in worktree det", "on branch w", ""),) * 2)
 
         # R3-4: this checkout's own read raising — the branch copies are still shown, the read named ONCE
