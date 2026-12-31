@@ -1566,5 +1566,16 @@
    ]
   ],
   "expect": "index: a node claiming and inheriting no area says so"
+ },
+ {
+  "name": "backlog #1089: a card shows six commits while the note on keyword matches says five",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "CHANGE_CAP = 5 ",
+    "CHANGE_CAP = 6 "
+   ]
+  ],
+  "expect": "backlog #1089: the note on keyword matches gives the number of commits a card shows: all of 3 that match, and of 9 as many as the note says"
  }
 ]

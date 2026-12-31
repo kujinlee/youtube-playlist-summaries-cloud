@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 574 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 575 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -531,18 +531,18 @@ REGEN_FAILED_SUFFIX = ".regen-failed"
 # the banner describes that page; when a custom root serves some other file, no marker sits beside it — and none
 # should, since no rebuild of it was attempted. ONE rule, "beside the page", and the writer and the reader each apply
 # it to the page they hold.
-# WHICH file a generator writes is not one directory. The goals and goal-tree generators write a hard-coded
+# WHICH file a generator writes is not one directory. The goals generator writes a hard-coded
 # `DEFAULT_OUT = pathlib.Path.home() / "explainers" / "<page>.html"` whatever `EXPLAINER_SERVE_ROOT` says
-# (GENERATED_DIR). gen-backlog-page and gen-features-page write under brief-compose's `served_root` — the root this
-# server serves, `ROOT` — so their page is `ROOT / "<page>.html"`, absolute in this process's cwd, and their marker
-# goes there, where `/_stale` reads.
+# (GENERATED_DIR). gen-backlog-page, gen-features-page and goal-tree write under brief-compose's `served_root` — the
+# root this server serves, `ROOT` — so their page is `ROOT / "<page>.html"`, absolute in this process's cwd, and their
+# marker goes there, where `/_stale` reads.
 # regen-pages' suite holds every generator to `generated_page` by ASKING it (the case "every generator writes its
 # page where generated_page says"), with the variable unset and set.
 GENERATED_DIR = pathlib.Path.home() / "explainers"
 _HOME_GENERATED = GENERATED_DIR      # the real one: the suite redirects GENERATED_DIR and never writes here
 # The REGENERABLE pages whose generator writes under the SERVED root (`ROOT`), not GENERATED_DIR. A literal, held to
 # each generator's own answer by regen-pages' suite — so a generator that moves its output turns that case red.
-SERVED_ROOT_PAGES = frozenset({"backlog-table", "features"})
+SERVED_ROOT_PAGES = frozenset({"backlog-table", "features", "goal-tree"})
 
 
 def generated_page(name: str) -> pathlib.Path:
@@ -9070,6 +9070,29 @@ def _self_test_body(shard: "str | None" = None) -> int:
              "the goals page still answers GENERATED_DIR",
              lambda: [_features_page_under("served-a"), _features_page_under("served-b")]
              == [("served-a/features.html", "gen/goals.html"), ("served-b/features.html", "gen/goals.html")])
+        # backlog #1115: the goal tree page is written under the served root as well. A page of the same name lies in
+        # GENERATED_DIR, so a server that still looks there answers with the other file. Two roots.
+        def _goal_tree_page_under(name):
+            d = pathlib.Path(tempfile.mkdtemp(dir=root))
+            _r, _g = d / name, d / "gen"
+            for folder, text in ((_r, f"<p>the tree in {name}</p>"), (_g, "<p>the home folder's tree</p>")):
+                folder.mkdir()
+                (folder / "goal-tree.html").write_text(text)
+                os.utime(folder / "goal-tree.html", (100, 100))
+            _sav = (globals()["ROOT"], globals()["GENERATED_DIR"])
+            try:
+                globals()["ROOT"], globals()["GENERATED_DIR"] = _r, _g
+                page = generated_page("goal-tree")
+                mark_failed(page, "exit 1")
+                return (page.relative_to(d).as_posix(), f"<p>the tree in {name}</p>".encode() in _drive_get("/goal-tree")[1],
+                        _drive_get("/_stale?p=/goal-tree")[1], sorted(p.name for p in _r.iterdir()),
+                        sorted(p.name for p in _g.iterdir()))
+            finally:
+                globals()["ROOT"], globals()["GENERATED_DIR"] = _sav
+        case("explain wave 4 cut 1: the server reads the goal tree page from the page root",
+             lambda: [_goal_tree_page_under("served-a"), _goal_tree_page_under("served-b")]
+             == [(f"{n}/goal-tree.html", True, b"failed", ["goal-tree.html", "goal-tree.html.regen-failed"],
+                  ["goal-tree.html"]) for n in ("served-a", "served-b")])
         case("a regenerate TIMEOUT is 504 NOT REBUILT, never a reported success",
              lambda: _drive_regen({"page": _page}, _timeout_runner)[0] == 504)
 

@@ -4403,5 +4403,27 @@
       ]
     ],
     "expect": "explain wave 4 P1: the closure step is pinned"
-  }
+  },
+ {
+  "name": "explain wave 3 P7: the note on keyword matches is compared as before (backlog #1089)",
+  "file": "scripts/check-explain-waves.py",
+  "edits": [
+   [
+    "keyword matches).*?(</p>)', re.S), r\"\\1\\2\"))",
+    "keyword matches).*?(</p>)', re.S), r\"\\g<0>\"))"
+   ]
+  ],
+  "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone"
+ },
+ {
+  "name": "explain wave 3 P7: every paragraph after the note on keyword matches is set aside with it (backlog #1089)",
+  "file": "scripts/check-explain-waves.py",
+  "edits": [
+   [
+    "keyword matches).*?(</p>)",
+    "keyword matches).*(</p>)"
+   ]
+  ],
+  "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone"
+ }
 ]

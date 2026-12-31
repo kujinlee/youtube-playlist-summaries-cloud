@@ -1282,10 +1282,21 @@
     "file": "scripts/explainer-serve.py",
     "edits": [
       [
-        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", \"features\"})",
-        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\"})"
+        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", \"features\", \"goal-tree\"})",
+        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", \"goal-tree\"})"
       ]
     ],
     "expect": "explain wave 3 cut J: generated_page names the features page under the served root, at two roots, while the goals page still answers GENERATED_DIR"
+  },
+  {
+    "name": "explain wave 4 cut 1: the server looks for the goal tree page in the home folder again",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "\"features\", \"goal-tree\"})",
+        "\"features\"})"
+      ]
+    ],
+    "expect": "explain wave 4 cut 1: the server reads the goal tree page from the page root"
   }
 ]
