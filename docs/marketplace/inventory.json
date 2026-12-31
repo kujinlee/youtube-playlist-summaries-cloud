@@ -1895,7 +1895,7 @@
         "cost_hours": 4.25,
         "grade": "argued"
       },
-      "notes": "Split from backlog-status by explain wave 2 Task 5b: the four status words, the pending set (PENDING, is_pending, bound_pending) and the migration record's path and loader, so the page generator and check-docs read the vocabulary without the one-time classifier. Modelled on page-chrome's row. No experiment scenario has reached it, so C4 is unanswered and the grade is argued. C3 pass, argued: ROOT and RECORD_PATH are resolved from its own file, never the caller's directory; with no record beside it every row is pending (today's rule). C2 pass: no service, no host tool. Its only sibling load is fixture_git, for its suite. Hours are agent-implemented work, argued: nothing was run to price them. 0.25 h is the record's floor (the guard refuses 0 h): no defect of its own is named."
+      "notes": "Split from backlog-status by explain wave 2 Task 5b: the four status words, the pending set (PENDING, is_pending, bound_pending) and the migration record's path and loader, so the page generator and check-docs read the vocabulary without the one-time classifier. Modelled on page-chrome's row. No experiment scenario has reached it, so C4 is unanswered and the grade is argued. C3 pass, argued: ROOT and RECORD_PATH are resolved from its own file, never the caller's directory; with no record beside it no row is pending, and each is read by its own status word. C2 pass: no service, no host tool. Its only sibling load is fixture_git, for its suite. Hours are agent-implemented work, argued: nothing was run to price them. 0.25 h is the record's floor (the guard refuses 0 h): no defect of its own is named."
     },
     {
       "id": "check-reference-namespace",

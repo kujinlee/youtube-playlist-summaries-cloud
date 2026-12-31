@@ -9019,7 +9019,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        bits.append(f\"⚠ answered in {stem} — if so, write NEEDS-OWNER answered\")",
+        "        bits.append(f\"⚠ answered in {stem} — {SETTLED_REMEDY}\")",
         "        pass"
       ]
     ],
