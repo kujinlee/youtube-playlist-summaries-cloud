@@ -4491,5 +4491,60 @@
       ]
     ],
     "expect": "explain wave 4 P5: w4-served is MET when the server gives the page and answers the page's own request, and NOT MET when either is not 200, the page is another, the answer is not JSON or not ok, the same request without the page's header is answered too, or the server asked `gh` what had no answer"
+  },
+  {
+    "name": "explain wave 4 P4: a page's time is not compared with the time it had before the run, so an old page dated in the future passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "old = old or after[1] == before[1]",
+        "old = old or False"
+      ]
+    ],
+    "expect": "explain wave 4 P4: a page dated in the future that the run left as it was is not a page the run wrote, whatever words it holds, and one whose time or start is unknown is not either"
+  },
+  {
+    "name": "explain wave 4 P4: a row that leaves the page alone asks only that a page is there, so one changed under the run passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "same = after is not None and after[0] == before[0]",
+        "same = after is not None"
+      ]
+    ],
+    "expect": "explain wave 4 P4: where the row leaves the page alone, a page changed under the run, gone, or there where none was is NOT MET"
+  },
+  {
+    "name": "explain wave 4 P4: a row asks for any one of its words, not for every one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for w in row.words if w not in out]",
+        "for w in row.words if not any(x in out for x in row.words)]"
+      ]
+    ],
+    "expect": "explain wave 4 P4: each row's own MET observation is MET, and NOT MET, naming it, with any one field changed: the exit code, each word, a traceback, an absent script, the page of either run, the damage, or the first build"
+  },
+  {
+    "name": "explain wave 4 P7: w4-command-followed does not ask that the command a refusal names is the next one run, so a skipped rebuild passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if then != names[0]:",
+        "if then is None:"
+      ]
+    ],
+    "expect": "explain wave 4 P7: a refusal whose named command is not the next one run is NOT MET, though an earlier run left a page and the last command printed the thread"
+  },
+  {
+    "name": "explain wave 4 P4: w4-main-page does not judge the exit code, so a run that failed over a page passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_run_faults(\"the build on main\", ran)",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 4 P4: w4-main-page is MET when the plain command builds the page where the only branch is `main`, and NOT MET when it fails though a page is there, gives no exit code, leaves no page of its own, or the page lacks the thread or says `master`"
   }
 ]

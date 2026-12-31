@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 464 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 484 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -214,22 +214,25 @@ def _known_waves() -> str:
     return ", ".join(str(n) for n in sorted(WAVES))
 
 
-def wave_tree(n: int, src: Path, dst: Path, extra=(), drop=(), files=None) -> Path:
-    """Wave `n`'s tree: a git repository holding its subset's files (read from the map), plus `extra`, minus `drop`,
-    plus `files`. A wave this instrument does not know is NOT RUN, naming the known ones."""
-    if n not in WAVES:
-        raise NotRun(f"no wave {n} (the waves are {_known_waves()})")
-    subset = WAVES[n].subset
+def subset_files(src: Path, subset: str) -> set:
+    """Every file the map's `subset` ships."""
     css = _css()
     try:
         m = css.load_map(src / MAP, src)
         if subset not in m.subsets:
             raise NotRun(f"the map {MAP} declares no subset {subset!r}")
         by_id = {c["id"]: c for c in m.components}
-        rels = set().union(*(css.component_files(m, by_id[cid], src) for cid in m.subsets[subset]["components"]))
+        return set().union(*(css.component_files(m, by_id[cid], src) for cid in m.subsets[subset]["components"]))
     except (css.Refused, css.CannotRun) as e:     # backlog #789: BOTH become NotRun here, at the seam
         raise NotRun(f"the map {MAP} is refused or cannot be read: {e}") from e
-    return _copy(src, dst, (rels | set(extra)) - set(drop), files)
+
+
+def wave_tree(n: int, src: Path, dst: Path, extra=(), drop=(), files=None) -> Path:
+    """Wave `n`'s tree: a git repository holding its subset's files (read from the map), plus `extra`, minus `drop`,
+    plus `files`. A wave this instrument does not know is NOT RUN, naming the known ones."""
+    if n not in WAVES:
+        raise NotRun(f"no wave {n} (the waves are {_known_waves()})")
+    return _copy(src, dst, (subset_files(src, WAVES[n].subset) | set(extra)) - set(drop), files)
 
 
 def _map_files(dst: Path) -> Path:
@@ -5160,11 +5163,14 @@ def w4_closure_rule(obs):
     return subset_closed_rule({"rc": None, "lines": [], **obs})
 
 
+def _ships(entries, f) -> bool:
+    """Whether a list of files holds `f`. An entry that ends in `/` ships what is below it."""
+    return any(f == e or e.endswith("/") and f.startswith(e) for e in entries)
+
+
 def w4_owners(components, subset) -> dict:
-    """`{file: the components of the subset that ship it}` for the three files a project's reader needs beside the scripts. An
-    entry that ends in `/` ships what is below it."""
-    return {f: [c["id"] for c in components if c["id"] in subset
-                and any(f == e or e.endswith("/") and f.startswith(e) for e in c["files"])] for f in W4_THREE}
+    """`{file: the components of the subset that ship it}` for the three files a project's reader needs beside the scripts."""
+    return {f: [c["id"] for c in components if c["id"] in subset and _ships(c["files"], f)] for f in W4_THREE}
 
 
 def w4_subset_rule(obs):
@@ -5188,7 +5194,7 @@ def w4_pages(ctx) -> dict:
     def build():
         p = wave4_world(ctx, "w4-pages")
         obs = {"project": p, "page": str(p.tree / GOAL_TREE_PAGE), "nodes": tree_nodes(_read(p.tree / FEATURES)),
-               "files": sorted(f.name for f in (p.tree / "scripts").iterdir() if f.is_file())}
+               "files": _w4_scripts(p)}
         for name, argv, page in (("printed", [GOAL_TREE, "--print-out"], GOAL_TREE_PAGE), ("first", [GOAL_TREE], GOAL_TREE_PAGE),
                                  ("features", [FEATURES_GEN], FEATURES_PAGE), ("backlog", [GENERATOR], f"{PAGE_ROOT}/{PAGE_SLUG}.html"),
                                  ("again", [GOAL_TREE], GOAL_TREE_PAGE)):
@@ -5227,7 +5233,7 @@ def w4_plain_rule(obs):
     ran, page = obs.get("run") or {}, obs.get("page")
     out = ran.get("out") or ""
     named = re.search(r"^goal tree page -> (.+)$", out, re.M)
-    absent = sorted(set(re.findall(r"[\w-]+\.(?:py|sh)\b", out)) - set(obs.get("files", [])))
+    absent = w4_absent(out, obs.get("files", []))
     said = _run_faults("the plain command", ran, page=GOAL_TREE_PAGE)
     said += [] if named and named[1] == page else [f"it names {named[1]}, not {page}" if named else "it names no page"]
     said += [] if set(_goal_ids(obs.get("html"))) & {f"goal-{n}" for n in obs.get("nodes", [])} else ["no node id on the page"]
@@ -5431,6 +5437,456 @@ def w4_sweeps_rule(obs):
     return _w4_verdict(said, "both sweep lines here, neither in the world")
 
 
+# --- P4: a project that lacks one input of the table
+LEDGER, ANSWERS = ".claude/inflight.jsonl", "docs/goal-tree-answers.json"
+W4_SECOND_WORDS = "the setup note says how to begin"
+W4_SECOND = f"- fix · backlog #2 · {W4_SECOND_WORDS}\n"
+W4_COULD_NOT = "could NOT run"
+W4_NO_LOGIN = """#!/bin/sh
+echo 'To get started with GitHub CLI, please run:  gh auth login' >&2
+exit 4
+"""
+W4_ANSWERS = json.dumps({"answers": [{"key": "colour", "asked": "2026-12-29", "q": "Which colour?", "a": "Blue."}]})
+
+
+def _w4_git(tree, *argv) -> str:
+    """What `git <argv>` prints in `tree`, a folder of a wave-4 world; NotRun when it fails."""
+    r = subprocess.run(["git", *argv], cwd=tree, env=_fixture_git().env(), capture_output=True, text=True)
+    if r.returncode:
+        raise NotRun(f"`git {argv[0]}` failed in the wave-4 world: {r.stderr.strip()[:200]}")
+    return r.stdout
+
+
+def w4_copy(project, name) -> Project:
+    """The project as it stands, copied with its origin and its programs, so that a change of any of them stays in the copy.
+    The home folder and the log of `gh` calls are the first one's."""
+    old, new = project.tree.parent, Path(tempfile.mkdtemp(prefix=name, dir=project.tree.parent.parent)).resolve()
+    for d, to in ((project.tree, "tree"), (old / "origin.git", "origin.git"), (project.world.bindir, "bin")):
+        shutil.copytree(d, new / to, symlinks=True)
+    _w4_git(new / "tree", "remote", "set-url", "origin", str(new / "origin.git"))
+    world = dataclasses.replace(project.world, bindir=new / "bin", env={**project.world.env, "PATH": str(new / "bin")})
+    return Project(world, new / "tree", project.gh_log)
+
+
+def _w4_there(p: Path):
+    """What is at `p`: a file's text, the names in a folder, or None."""
+    return sorted(x.name for x in p.iterdir()) if p.is_dir() else _read(p) if p.is_file() else None
+
+
+def _w4_changed(read, change):
+    """A row's `make`: it changes one input of a project, and returns that input as read from the disk before and after."""
+    def make(p):
+        before = read(p)
+        change(p)
+        return before, read(p)
+    return make
+
+
+def _w4_gone(rel):
+    return _w4_changed(lambda p: _w4_there(p.tree / rel),
+                       lambda p: shutil.rmtree(p.tree / rel) if (p.tree / rel).is_dir() else (p.tree / rel).unlink())
+
+
+def _w4_added(rel, text):
+    return _w4_changed(lambda p: _w4_there(p.tree / rel), lambda p: (p.tree / rel).write_text(_read(p.tree / rel) + text))
+
+
+def _w4_only_main(p):
+    """The project's one branch, `master`, is named `main`, and its origin's too."""
+    for d in (p.tree.parent / "origin.git", p.tree):
+        _w4_git(d, "branch", "-M", "main")
+    _w4_git(p.tree, "fetch", "-q", "--prune", "origin")
+
+
+@dataclass(frozen=True)
+class Row:
+    """One row of the table of missing inputs: how to `make` the project lack the input, which returns the input as it was
+    and as it is; the plain command's exit code and the words it says; the state of the page after the run, where an
+    earlier build and a second thread came before it and where there was no page; and the words that name the input."""
+    row: str
+    make: typing.Callable
+    exit_code: int
+    words: tuple
+    page_after_snapshot: str
+    page_with_none: str
+    lacks: str
+
+
+# The table of spec §2 of wave 4, its only copy in code.
+W4_ROWS = (
+    Row("R1", _w4_gone(THREADS), 2, (f"{THREADS} does not exist", "scripts/goal-threads-template.md"), "none", "none", THREADS),
+    Row("R2", _w4_gone(FEATURES), 2, (f"{FEATURES} cannot be read",), "none", "none", FEATURES),
+    Row("R3", _w4_gone(BACKLOG), 2, (f"{BACKLOG} NOT READ",), "earlier", "none", BACKLOG),
+    Row("R4", _w4_gone(ASKS), 2, (f"{ASKS}/ is missing",), "earlier", "none", f"{ASKS}/"),
+    Row("R5", _w4_changed(lambda p: _w4_git(p.tree, "remote"), lambda p: _w4_git(p.tree, "remote", "remove", "origin")), 2,
+        ("git fetch origin exited 128",), "earlier", "none", "origin"),
+    Row("R6", _w4_changed(lambda p: _read(p.world.bindir / "gh"), lambda p: (p.world.bindir / "gh").write_text(W4_NO_LOGIN)), 2,
+        ("gh pr list: exited",), "earlier", "none", "gh"),
+    Row("R7", _w4_changed(lambda p: _w4_git(p.tree, "for-each-ref", "--format=%(refname)"), _w4_only_main), 0, (), "new", "new",
+        "master"),
+    Row("R8", _w4_gone(LEDGER), 0, (), "new", "new", LEDGER),
+    Row("R9", _w4_gone(ANSWERS), 0, (), "new", "new", ANSWERS),
+    Row("R10", _w4_added(THREADS, "\n## GOAL no-such-node\n\n- fix · backlog #3 · a thread under it\n"), 1,
+        (f"names no node of {FEATURES}",), "none", "none", "goal heading"),
+    Row("R11", _w4_added(THREADS, "- no thread at all\n"), 1, ("MALFORMED — line",), "none", "none", "not a thread"),
+    Row("R12", _w4_added(LEDGER, "{not json\n"), 2, ("unreadable", "NOT READ"), "earlier", "none", "ledger line"),
+    Row("R13", _w4_changed(lambda p: _w4_there(p.tree / ANSWERS), lambda p: (p.tree / ANSWERS).write_text("[]\n")), 0,
+        ("answers NOT shown",), "new", "new", ANSWERS),
+)
+
+
+def w4_page_now(project):
+    """The project's goal tree page: its bytes and its time in nanoseconds, or None where there is no page."""
+    f = project.tree / GOAL_TREE_PAGE
+    return (f.read_bytes(), f.stat().st_mtime_ns) if f.is_file() else None
+
+
+def w4_page_run(project, argv) -> dict:
+    """One run as `w4_run` records it, with the moment it started and the goal tree page read before it and after it."""
+    before, at = w4_page_now(project), time.time_ns()
+    return {**w4_run(project, argv), "at": at, "before": before, "after": w4_page_now(project)}
+
+
+def w4_add(name, thread) -> list:
+    """The command that adds the entry `name` to the ledger, with `thread` under the world's goal."""
+    return [SESSION_STATE, "--add", name, "write it", "tell the owner", "--goal", "welcome-screen", "--thread", thread,
+            "--after", "none", "--done-when", "none"]
+
+
+def _w4_scripts(p) -> list:
+    return sorted(f.name for f in (p.tree / "scripts").iterdir() if f.is_file())
+
+
+def w4_complete(ctx) -> dict:
+    """The project each row starts from, made once a run of this instrument: it has every input of the table, a ledger with
+    one entry and an answers file among them. And a copy of it in which the page is built, and a second thread was then
+    added to the threads file."""
+    def build():
+        p = wave4_world(ctx, "w4-rows", files={ANSWERS: W4_ANSWERS})
+        added = w4_run(p, w4_add("setup", "fix · backlog #3 · the search box keeps an accent"))
+        if added["rc"] != 0:
+            raise NotRun(f"no ledger entry in the wave-4 world: {_w3_said(added['rc'], added['out'])}")
+        built = w4_copy(p, "w4-built")
+        first = w4_page_run(built, [GOAL_TREE])
+        with (built.tree / THREADS).open("a") as f:
+            f.write(W4_SECOND)
+        return {"with no page": p, "after a snapshot": built, "first": first, "files": _w4_scripts(p)}
+    if "w4-complete" not in ctx.cache:
+        ctx.cache["w4-complete"] = attempt(build)
+    return need(ctx.cache["w4-complete"])
+
+
+def fetch_w4_row(row, ctx) -> dict:
+    """The row's two runs of the plain command, each in its own copy of the project after the row's `make`."""
+    whole = w4_complete(ctx)
+    obs = {"first": whole["first"], "files": whole["files"]}
+    for name in ("with no page", "after a snapshot"):
+        p = w4_copy(whole[name], f"w4-{row.row}")
+        changed = row.make(p)
+        obs[name] = {**w4_page_run(p, [GOAL_TREE]), "input": changed}
+        shutil.rmtree(p.tree.parent)
+    return obs
+
+
+def w4_absent(out, files) -> list:
+    """The scripts `out` names that are none of `files`."""
+    return sorted(set(re.findall(r"[\w-]+\.(?:py|sh)\b", out)) - set(files))
+
+
+def w4_page_faults(name, ran, state, second=False) -> list:
+    """How the page of the run `ran` differs from `state`. "none": as it was before the run, byte for byte, or still not there.
+    "new" and "earlier": a page this run wrote, with the world's thread; a new one holds the second thread too when `second`,
+    and does not say that the live read could not run; an earlier one says so, and lacks the second thread.
+    A page the run wrote has a time that is not before the run's start and is not the time it had before the run. What this
+    cannot see is a page that another process wrote during the run."""
+    if "before" not in ran or "after" not in ran:
+        return [f"{name}: the page was not read before and after the run"]
+    before, after = ran["before"], ran["after"]
+    if state == "none":
+        if before is None:
+            return [f"{name}: a page where there was none"] if after is not None else []
+        same = after is not None and after[0] == before[0]
+        return [] if same else [f"{name}: the page built before is not as it was"]
+    if after is None:
+        return [f"{name}: no page"]
+    if ran.get("at") is None:
+        return [f"{name}: no start time"]
+    if after[1] is None or before is not None and before[1] is None:
+        return [f"{name}: no time of the page"]
+    old = after[1] < ran["at"]
+    if before is not None:
+        old = old or after[1] == before[1]
+    text = html.unescape(after[0].decode("utf-8", "replace"))
+    said = [f"{name}: this run did not write the page"] if old else []
+    said += [] if W4_THREAD_WORDS in text else [f"{name}: the page lacks the first thread"]
+    if state == "earlier":
+        said += [] if W4_COULD_NOT in text else [f"{name}: the page does not say `{W4_COULD_NOT}`"]
+        return said + ([f"{name}: the page holds the second thread"] if W4_SECOND_WORDS in text else [])
+    said += [f"{name}: the page says `{W4_COULD_NOT}`"] if W4_COULD_NOT in text else []
+    return said + ([f"{name}: the page lacks the second thread"] if second and W4_SECOND_WORDS not in text else [])
+
+
+def w4_row_rule(row, obs):
+    """`w4-missing-input-<row>` (P4 (a)-(d)): with the row's input gone or damaged, in a project with no page and in one whose
+    page was built before its second thread was added, the plain command exits as the row says, says the row's words, which
+    an undamaged project does not, names no script the project lacks, and leaves the page in the row's state."""
+    first, files = obs.get("first") or {}, obs.get("files", [])
+    said = _run_faults("the first build", first) + w4_page_faults("the first build", first, "new")
+    built = first.get("after")
+    if built and W4_SECOND_WORDS.encode() in built[0]:
+        said.append("the first build: the page holds the second thread")
+    said += [f"an undamaged project says `{w}` too" for w in row.words if w in (first.get("out") or "")]
+    for name, state in (("with no page", row.page_with_none), ("after a snapshot", row.page_after_snapshot)):
+        ran = obs.get(name) or {}
+        out, change = ran.get("out") or "", ran.get("input")
+        said += _run_faults(name, ran, want=row.exit_code)
+        said += [f"{name}: does not say `{w}`" for w in row.words if w not in out]
+        said += [f"{name}: a traceback"] if "Traceback (most recent call last)" in out else []
+        absent = w4_absent(out, files)
+        said += [f"{name}: names an absent script: {_few(absent)}"] if absent else []
+        said += [] if change and change[0] != change[1] else [f"{name}: the input was not changed"]
+        if name == "with no page":
+            said += [f"{name}: a page was there before the run"] if ran.get("before") is not None else []
+        elif ran.get("before") != built:
+            said.append(f"{name}: the page before the run is not the first build's")
+        said += w4_page_faults(name, ran, state, second=name == "after a snapshot")
+    return _w4_verdict(said, f"rc {row.exit_code} twice, with the row's words; the page: {row.page_with_none} where there was "
+                             f"none, {row.page_after_snapshot} after a snapshot")
+
+
+# --- P4 (e): a project whose only branch is `main`
+def w4_main_page_rule(obs):
+    """`w4-main-page`: the plain command exits 0 and writes the page, which holds the thread and not the word `master`."""
+    ran = obs.get("run") or {}
+    said = _run_faults("the build on main", ran) + w4_page_faults("the build on main", ran, "new")
+    said += ["the page says `master`"] if ran.get("after") and b"master" in ran["after"][0] else []
+    return _w4_verdict(said, "rc 0, and a page with the thread that does not say `master`")
+
+
+W4_REPORTS = ("--add listed", "--add unlisted", "--done listed", "--done unlisted")
+
+
+def w4_main_report_rule(obs):
+    """`w4-main-state-report`: an entry added and closed, once for a thread that is in the committed threads file and once
+    for one that is not: only the second is warned of, by the name of the branch `main`, and nothing says that a thread was
+    not checked, or `master`."""
+    out = {name: (obs.get(name) or {}).get("out") or "" for name in W4_REPORTS}
+    said = [f for name in W4_REPORTS for f in _run_faults(name, obs.get(name))]
+    said += [f"{name}: says `{w}`" for name in W4_REPORTS for w in ("NOT CHECKED", "master") if w in out[name]]
+    said += [] if "on NO tracked goal" in out["--done unlisted"] else ["--done unlisted: does not say `on NO tracked goal`"]
+    said += [] if re.search(r"\bmain\b", out["--done unlisted"]) else ["--done unlisted: does not name the branch `main`"]
+    said += ["--done listed: warns"] if re.search(r"^\s*⚠", out["--done listed"], re.M) else []
+    return _w4_verdict(said, "the thread that is not on `main` is warned of, and the one that is there is not")
+
+
+def fetch_w4_main_report(ctx):
+    p = wave4_world(ctx, "w4-main-report", branch="main")
+    threads = {"listed": f"fix · backlog #1 · {W4_THREAD_WORDS}", "unlisted": f"fix · backlog #2 · {W4_SECOND_WORDS}"}
+    obs = {f"--add {name}": w4_run(p, w4_add(name, thread)) for name, thread in threads.items()}
+    return {**obs, **{f"--done {name}": w4_run(p, [SESSION_STATE, "--done", name]) for name in threads}}
+
+
+# --- P7: the command file
+W4_COMMAND = W4_THREE[0]
+
+
+def w4_packaged(sets, component, f) -> dict:
+    """`{package: whether it lists the file f}` for each package of the shipping sets that has the component: among the
+    component's own files, and in the package's `installed_files` where it has that list."""
+    return {name: _ships(p["components"][component]["files"], f) and _ships(p.get("installed_files", [f]), f)
+            for name, p in sets["packages"].items() if component in p.get("components", {})}
+
+
+def w4_command_shipped_rule(obs):
+    """`w4-command-shipped` (P7 (a)): a component of the subset ships the command file, and its package lists it."""
+    said = [] if obs.get("subset") else [f"in no component of the subset: {W4_COMMAND}"]
+    for c in obs.get("subset", []):
+        packages = obs.get("packages", {}).get(c) or {}
+        said += [] if packages else [f"{c}: in no package of {SETS}"]
+        said += [f"{c}: not among the files of {name}" for name, there in packages.items() if not there]
+    return _w4_verdict(said, f"{W4_COMMAND} is shipped by {', '.join(obs.get('subset', []))}, and its package lists it")
+
+
+def fetch_w4_command_shipped(ctx):
+    owners = fetch_w4_subset(ctx)["owners"][W4_COMMAND]
+    sets = json.loads((ctx.src / SETS).read_text())
+    return {"subset": owners, "packages": {c: w4_packaged(sets, c, W4_COMMAND) for c in owners}}
+
+
+W4_KEPT = ("goal-tree.py --print", "CANNOT RUN", "session-state.py --add")
+W4_PORT = re.compile(r"127\.0\.0\.1|localhost|:\d{2,5}(?!\d)|\bports?\b[\s:=]*\d+")
+
+
+def w4_command_text_rule(obs):
+    """`w4-command-text` (P7 (b), (d)): the command file names no script outside the subset, with its folder or without, no
+    port and no backlog or pull request by number; and it keeps the call that prints the tree, what CANNOT RUN means, the
+    call that adds an entry, and its four numbered rules."""
+    text, files = obs.get("text") or "", obs.get("files", [])
+    names = {f.rpartition("/")[2] for f in files}
+    named = [n.removeprefix("./") for n in dict.fromkeys(re.findall(r"[\w./-]+\.(?:py|sh)\b", text))]
+    said = [f"no script of the subset: {n}" for n in named if n not in (files if "/" in n else names)]
+    said += [f"a port: {p}" for p in dict.fromkeys(W4_PORT.findall(text))]
+    said += [f"a row: {r}" for r in dict.fromkeys(re.findall(r"#\d+", text))]
+    said += [f"lacks `{k}`" for k in W4_KEPT if k not in text]
+    rules = re.findall(r"^(\d+)\. ", text, re.M)
+    said += [] if rules == ["1", "2", "3", "4"] else [f"numbered rules {', '.join(rules) or 'none'}, not 1 to 4"]
+    return _w4_verdict(said, f"{len(named)} scripts, each of the subset; no port, no row; the four kept things are there")
+
+
+def fetch_w4_command_text(ctx):
+    files = sorted(f for f in subset_files(ctx.src, WAVE4_SUBSET) if f.endswith((".py", ".sh")))
+    return {"text": _read(ctx.src / W4_COMMAND), "files": files}
+
+
+def follow_command_file(world, path) -> dict:
+    """Do what the command file `path` says, in the project `world`: each line of its one block marked bash, in order. A
+    command that exits 2 and names one command between backticks is followed by that command, and then by the next line.
+    Returns `at`, the moment it started, and `commands`, each `(command, exit code, output)` in the order run. It ends at any
+    other exit that is not 0, and at a line it does not run: that line is last, its exit code None and its output the
+    reason. There is no shell, so a line that needs one is not run; the block is read whole before its first command."""
+    did = {"at": time.time_ns(), "commands": []}
+    end = lambda line, why: did["commands"].append((line, None, why)) or did  # noqa: E731
+
+    def refused(line):
+        """Why the follower does not run `line`, or None."""
+        held = next((c for c in ";|&$<>`" if c in line), "\\" if line.endswith("\\") else None)
+        if held:
+            return f"it holds `{held}`, which only a shell can run"
+        try:
+            return None if shlex.split(line)[0] == "python3" else "it does not begin with python3"
+        except ValueError as e:
+            return f"it cannot be split into words: {e}"
+    blocks = fenced(_read(path), "bash")
+    if len(blocks) != 1:
+        return end("the command file", f"{len(blocks)} blocks marked bash, not one")
+    lines = [ln.strip() for ln in blocks[0].splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    for line in lines:
+        if refused(line):
+            return end(line, refused(line))
+
+    def run(line):
+        rc, out, _ = w4_child(world, shlex.split(line)[1:])
+        did["commands"].append((line, rc, out))
+        return rc, out
+    for line in lines:
+        rc, out = run(line)
+        names = w4_named_commands(out) if rc == 2 else []
+        if rc != 0 and len(names) != 1:
+            return did
+        if rc == 0:
+            continue
+        why = "this run has run it already" if names[0] in [c for c, _, _ in did["commands"]] else refused(names[0])
+        if why:
+            return end(names[0], why)
+        if run(names[0])[0] != 0:
+            return did
+    return did
+
+
+def fenced(text, lang="") -> list:
+    """The text of each fenced block of a Markdown `text` that is marked `lang`, or of every one when it is empty."""
+    return [body for mark, body in re.findall(r"^```([^\n`]*)\n(.*?)^```[ \t]*$", text, re.M | re.S) if lang in ("", mark.strip())]
+
+
+def w4_named_commands(out) -> list:
+    """The different commands a refusal names between backticks."""
+    return list(dict.fromkeys(re.findall(r"`(python3 scripts/[^`]+)`", out)))
+
+
+def w4_followed_rule(obs):
+    """`w4-command-followed` (P7 (c)): doing what the command file says ends well. Every command exits 0, or exits 2 naming
+    one command, which is the next one run and exits 0; one of them prints the thread's line; and the page is one that this
+    run wrote."""
+    ran = obs.get("commands", [])
+    said = [] if ran else ["no command was run"]
+    for n, (line, rc, out) in enumerate(ran):
+        names = w4_named_commands(out) if rc == 2 else []
+        if rc is None:
+            said.append(f"{line}: not run: {out}")
+        elif rc != 0 and len(names) != 1:
+            said.append(f"{line}: {_w3_said(rc, out)}")
+        elif names:
+            then = ran[n + 1][0] if n + 1 < len(ran) else None
+            if then != names[0]:
+                said.append(f"{line}: exit 2 names `{names[0]}`, and the next command run is " + (f"`{then}`" if then else "none"))
+    said += [] if any(rc == 0 and W4_THREAD_WORDS in out for _, rc, out in ran) else ["no command printed the thread"]
+    return _w4_verdict(said + w4_page_faults("the page", obs, "new"), f"{len(ran)} commands, the thread printed, the page built")
+
+
+def fetch_w4_followed(ctx):
+    p = wave4_world(ctx, "w4-followed")
+    before = w4_page_now(p)
+    did = follow_command_file(p, ctx.src / W4_COMMAND)
+    return {**did, "before": before, "after": w4_page_now(p)}
+
+
+# --- P9: the conventions page
+def w4_examples(text) -> tuple:
+    """The page's two examples, each from its first fenced block that has one, or None: the words of the command that adds
+    an entry to the ledger, less `python3`, and the line of a thread."""
+    blocks = [re.sub(r"\\\n\s*", " ", b) for b in fenced(text)]
+    adds = re.search(rf"^python3 {re.escape(SESSION_STATE)} --add .+$", "\n".join(blocks), re.M)
+    thread = re.search(r"^- .+$", "\n".join(blocks), re.M)
+    return shlex.split(adds[0])[1:] if adds else None, thread and thread[0]
+
+
+def w4_without_line(text) -> list:
+    """The rows of the table whose input has no line of its own on the page. A line is a table row or a list item that names
+    the input and says something of it; one line serves one row, so two rows on one file need two lines."""
+    lines = [ln for ln in re.sub(r"^```.*?^```", "", text, flags=re.M | re.S).splitlines() if re.match(r"\s*[|*-] ", ln)]
+    holds = {}
+    for r in W4_ROWS:
+        name = re.compile(rf"(?<!\w){re.escape(r.lacks)}(?!\w)")
+        holds[r.row] = [n for n, ln in enumerate(lines) if name.search(ln) and len(re.findall(r"\w+", name.sub("", ln))) > 2]
+    taken = {}
+
+    def place(row, tried):
+        """Give `row` a line, moving a row that has it to another line where there is one."""
+        for n in holds[row]:
+            if n not in tried:
+                tried.add(n)
+                if n not in taken or place(taken[n], tried):
+                    taken[n] = row
+                    return True
+        return False
+    return [r.row for r in W4_ROWS if not place(r.row, set())]
+
+
+def w4_conventions_rule(obs):
+    """`w4-conventions` (P9 (a)-(d)): the conventions page is shipped by the subset, has a line for each input of the table and
+    a sentence on the file an empty folder of asks needs; its first example runs, its second is accepted, and the tree then
+    shows both. Whether what the page says is true is for its reader: this does not judge it."""
+    text, (adds, thread) = obs.get("text") or "", w4_examples(obs.get("text") or "")
+    said = [] if obs.get("owners") else [f"in no component of the subset: {W4_THREE[2]}"]
+    said += [f"no line of its own for {row}" for row in w4_without_line(text)]
+    sentences = re.split(r"(?<=[.!?])\s+|\n\s*\n|\n(?=\s*[|#*-])", text)
+    said += [] if any(f"{ASKS}/" in s and ".gitkeep" in s for s in sentences) else [f"no sentence names both `{ASKS}/` and `.gitkeep`"]
+    said += [] if adds else ["no example of the command that adds an entry"]
+    said += [] if thread else ["no example of a thread line"]
+    said += _run_faults("the first example", obs.get("add")) + _run_faults("with the second example", obs.get("shown"))
+    shown = (obs.get("shown") or {}).get("out") or ""
+    if adds and f"declared in the ledger ({adds[2]})" not in shown:
+        said.append(f"the entry {adds[2]} is not shown as declared in the ledger")
+    block = re.search(r"^GOAL \d+ · welcome-screen\b.*?(?=^\s*$|\Z)", shown, re.M | re.S)
+    if thread and thread.rpartition(" · ")[2] not in (block[0] if block else ""):
+        said.append("the thread is not under welcome-screen")
+    return _w4_verdict(said, f"a line for each of {len(W4_ROWS)} inputs, and both examples run")
+
+
+def fetch_w4_conventions(ctx):
+    """The page as this repository holds it, and its examples done in a new project, where they are there to do."""
+    text = _read(ctx.src / W4_THREE[2])
+    adds, thread = w4_examples(text)
+    obs = {"owners": fetch_w4_subset(ctx)["owners"][W4_THREE[2]], "text": text}
+    if adds and thread:
+        p = wave4_world(ctx, "w4-conventions")
+        obs["add"] = w4_run(p, adds)
+        with (p.tree / THREADS).open("a") as f:
+            f.write(thread + "\n")
+        obs["shown"] = w4_run(p, [GOAL_TREE, "--snapshot", "--print"])
+    return obs
+
+
 # --- the risk "cut 3" of spec §4: here, the backlog page is as it was
 # The commit whose backlog generator the tree's own is compared with. It holds no cut that touches that page.
 WAVE4_PAGE_BASE = "3523d2c35e987671e4bd49e28e0d16fc88dfe94e"
@@ -5492,15 +5948,26 @@ WAVE4_TARGETS: list[Target] = [
     Target("w4-no-sweep-lines", lambda ctx: {"in the world": w4_run(wave4_world(ctx, "w4-report"), [SESSION_STATE]),
                                              "here": w4_run(w4_here(ctx), [SESSION_STATE])}, w4_sweeps_rule),
     Target("w4-backlog-page-unchanged", fetch_w4_backlog, w4_backlog_rule),
+    *(Target(f"w4-missing-input-{r.row}", functools.partial(fetch_w4_row, r), functools.partial(w4_row_rule, r)) for r in W4_ROWS),
+    Target("w4-main-page", lambda ctx: {"run": w4_page_run(wave4_world(ctx, "w4-main", branch="main"), [GOAL_TREE])},
+           w4_main_page_rule),
+    Target("w4-main-state-report", fetch_w4_main_report, w4_main_report_rule),
+    Target("w4-command-shipped", fetch_w4_command_shipped, w4_command_shipped_rule),
+    Target("w4-command-text", fetch_w4_command_text, w4_command_text_rule),
+    Target("w4-command-followed", fetch_w4_followed, w4_followed_rule),
+    Target("w4-conventions", fetch_w4_conventions, w4_conventions_rule),
 ]
 # W4-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). A target outside it
 # that reads MET exits 1 (the ratchet), so the task that turns one moves it here.
 WAVE4_REQUIRED = ("w4-closure", "w4-plain-builds", "w4-print-out", "w4-here-refuses", "w4-page-nodes-threads", "w4-served",
-                  "w4-features-links", "w4-backlog-page-unchanged")
+                  "w4-features-links", "w4-backlog-page-unchanged",
+                  *(f"w4-missing-input-R{n}" for n in (2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)))
 W4_2 = "python3 scripts/check-explain-waves.py --wave 4 --run --require " + ",".join(WAVE4_REQUIRED)
 # The other targets, NOT MET until a later task of the plan's cut: `{id: the task that turns it}`.
 W4_NOT_YET_REQUIRED = {"w4-subset-holds": 12, "w4-page-waiting": 6, "w4-page-words": 7, "w4-page-links": 7,
-                       "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11}
+                       "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-missing-input-R1": 9, "w4-missing-input-R7": 8,
+                       "w4-main-page": 8, "w4-main-state-report": 8, "w4-command-shipped": 10, "w4-command-text": 10,
+                       "w4-command-followed": 10, "w4-conventions": 12}
 
 
 WAVES: dict[int, Wave] = {
@@ -10306,6 +10773,410 @@ def _w4_page(thread_under="welcome-screen", nodes=("welcome-screen", "reader-sit
             + f'{extra}<details><section class="goal"><h3>GOAL 1</h3>{line}</section></details></body></html>')
 
 
+def _w4_row_obs(r):
+    """The MET observation of the row `r`, built from its record alone: what each of its runs printed, and the page before
+    and after it. A time is a number of nanoseconds, and a later run has a later one."""
+    page = lambda *said: "".join(f"<p>{html.escape(s)}</p>" for s in said).encode()  # noqa: E731
+    built = (page(W4_THREAD_WORDS), 1500)
+    after = {"new": lambda second: (page(W4_THREAD_WORDS, *second), 2500), "none": None,
+             "earlier": lambda second: (page(W4_THREAD_WORDS, "the live read could NOT run"), 2500)}
+
+    def run(state, before, second=()):
+        return {**_w4_ran("said: " + " / ".join(r.words), rc=r.exit_code), "at": 2000, "before": before,
+                "after": before if state == "none" else after[state](second), "input": ("as it was", None)}
+    return {"first": {**_w4_ran("goal tree page -> x"), "at": 1000, "before": None, "after": built},
+            "files": ["goal-tree.py"], "with no page": run(r.page_with_none, None),
+            "after a snapshot": run(r.page_after_snapshot, built, [W4_SECOND_WORDS])}
+
+
+def _w4_page_broken(name, ran, state, second):
+    """`(reason, run)` for each way the page of `ran` can differ from `state`, one at a time."""
+    before, after = ran["before"], ran["after"]
+    unread = [(f"{name}: the page was not read before and after the run", {k: v for k, v in ran.items() if k != gone})
+              for gone in ("before", "after")]
+    if state == "none":
+        return unread + ([(f"{name}: a page where there was none", {**ran, "after": (b"x", 2500)})] if before is None else [
+            (f"{name}: the page built before is not as it was", {**ran, "after": x}) for x in (None, (before[0] + b" ", before[1]))])
+    words = lambda old, new="": {**ran, "after": (after[0].replace(old.encode(), new.encode()), after[1])}  # noqa: E731
+    out = unread + [
+        (f"{name}: no page", {**ran, "after": None}), (f"{name}: no time of the page", {**ran, "after": (after[0], None)}),
+        (f"{name}: no start time", {**ran, "at": None}), (f"{name}: no start time", {k: v for k, v in ran.items() if k != "at"}),
+        (f"{name}: this run did not write the page", {**ran, "after": (after[0], ran["at"] - 1)}),
+        (f"{name}: this run did not write the page", {**ran, "before": (b"old", 9000), "after": (after[0], 9000)}),
+        (f"{name}: the page lacks the first thread", words(W4_THREAD_WORDS))]
+    if state == "earlier":
+        return out + [(f"{name}: the page does not say `could NOT run`", words("could NOT run")),
+                      (f"{name}: the page holds the second thread", words("the live read", W4_SECOND_WORDS))]
+    return out + [(f"{name}: the page says `could NOT run`", words("<p>", "<p>could NOT run "))] + (
+        [(f"{name}: the page lacks the second thread", words(W4_SECOND_WORDS))] if second else [])
+
+
+def _w4_row_broken(r):
+    """`(reason, observation)` for each field of the row `r` changed alone in its MET observation."""
+    good = _w4_row_obs(r)
+    out = [("the first build: rc 7", {**good, "first": {**good["first"], "rc": 7}}),
+           ("the first build: no exit code", {**good, "first": {**good["first"], "rc": None}}),
+           ("the first build: the page holds the second thread",
+            {**good, "first": {**good["first"], "after": (good["first"]["after"][0] + W4_SECOND_WORDS.encode(), 1500)}}),
+           *((f"an undamaged project says `{w}` too", {**good, "first": {**good["first"], "out": f"x {w} y"}}) for w in r.words)]
+    for name, state in (("with no page", r.page_with_none), ("after a snapshot", r.page_after_snapshot)):
+        ran = good[name]
+        put = lambda name=name, ran=ran, **new: {**good, name: {**ran, **new}}  # noqa: E731
+        out += [(f"{name}: rc 7", put(rc=7)), (f"{name}: no exit code", put(rc=None)),
+                *((f"{name}: does not say `{w}`", put(out=ran["out"].replace(w, "-"))) for w in r.words),
+                (f"{name}: a traceback", put(out=ran["out"] + "\nTraceback (most recent call last):")),
+                (f"{name}: names an absent script: gone.py", put(out=ran["out"] + " run scripts/gone.py")),
+                (f"{name}: the input was not changed", put(input=("as it was", "as it was"))),
+                (f"{name}: the input was not changed", put(input=None)),
+                *((why, {**good, name: bad}) for why, bad in _w4_page_broken(name, ran, state, name == "after a snapshot"))]
+    return out + [("with no page: a page was there before the run", {**good, "with no page": {
+                      **good["with no page"], "before": good["first"]["after"]}}),
+                  ("after a snapshot: the page before the run is not the first build's", {**good, "after a snapshot": {
+                      **good["after a snapshot"], "before": (b"another", 1500)}})]
+
+
+def _w4_spec_rows(text) -> list:
+    """The thirteen rows of the spec's table, `(row, what it lacks, exit code, words, page after a snapshot, page with
+    none)`, less the notes in brackets. The one word the table gives in prose is the template's path."""
+    rows = []
+    for ln in text.splitlines():
+        cells = [re.sub(r"\s*(\[F\d+\]|\(cut \d+\))", "", c).strip() for c in ln.strip("|").split("|")]
+        if re.fullmatch(r"R\d+", cells[0]) and len(cells) == 6:
+            words = tuple(re.findall(r"`([^`]+)`", cells[3])) + (
+                (W4_THREE[1],) if "the path of the shipped template" in cells[3] else ())
+            rows.append((cells[0], cells[1], int(cells[2]), words, *cells[4:]))
+    return rows
+
+
+def _w4_row_cases(case):
+    """Explain wave 4, plan Task 4: the table of missing inputs, its worlds, and the rule of its thirteen targets."""
+    rules = {t.id: t.rule for t in WAVE4_TARGETS}
+    thirteen = [f"R{n}" for n in range(1, 14)]
+    case("explain wave 4 P4: the table has the thirteen rows R1 to R13, each a target of its own", lambda: (
+        [r.row for r in W4_ROWS], [t.id for t in WAVE4_TARGETS if t.id.startswith("w4-missing-input-")]),
+         (thirteen, [f"w4-missing-input-{r}" for r in thirteen]))
+    name = "explain wave 4 P4: each row says what the spec's table says, cell by cell"
+    spec = REPO / "docs/superpowers/specs/2026-12-29-explain-plugin-wave-4-design.md"
+
+    def cells():
+        """What the spec's table says, and what the rows say, the input a row names shown as the spec's own cell where that
+        cell holds it."""
+        said = _w4_spec_rows(_read(spec))
+        lacks = [cell[1] if W4_ROWS[n].lacks in cell[1] else W4_ROWS[n].lacks for n, cell in enumerate(said)]
+        return len(said), [(r.row, lack, r.exit_code, r.words, r.page_after_snapshot, r.page_with_none)
+                           for r, lack in zip(W4_ROWS, lacks)] == said or said
+    if spec.is_file():
+        case(name, cells, (13, True))
+    else:
+        _fixture_git().not_run(name, "the spec of wave 4 is not in this tree")
+
+    def row(n):
+        return W4_ROWS[n - 1]
+
+    def one(n, run, **new):
+        """The verdict on row `n` when its `run` has `new`, and its text."""
+        good = _w4_row_obs(row(n))
+        return rules[f"w4-missing-input-R{n}"]({**good, run: {**good[run], **new}})
+    # One MET and one NOT MET for each letter of P4, on observations written out here.
+    page = lambda *said: " / ".join(said).encode()  # noqa: E731
+    first = {**_w4_ran("built"), "at": 10, "before": None, "after": (page(W4_THREAD_WORDS), 15)}
+    lost = {**_w4_ran("CANNOT RUN — docs/backlog.md NOT READ", rc=2), "input": ("a table", None), "at": 20}
+    r3 = {"first": first, "files": [], "with no page": {**lost, "before": None, "after": None},
+          "after a snapshot": {**lost, "before": first["after"], "after": (page(W4_THREAD_WORDS, "could NOT run"), 25)}}
+    fine = {**_w4_ran("built"), "input": ("a line", None), "at": 20}
+    r8 = {"first": first, "files": [], "with no page": {**fine, "before": None, "after": (page(W4_THREAD_WORDS), 25)},
+          "after a snapshot": {**fine, "before": first["after"], "after": (page(W4_THREAD_WORDS, W4_SECOND_WORDS), 25)}}
+
+    def with_(obs, run, **new):
+        return {**obs, run: {**obs[run], **new}}
+    case("explain wave 4 P4: a missing input is MET on the exit code, the words and the page its row gives, and NOT MET when "
+         "the message lacks a word, it exits otherwise, the page is not the run's own, or the page is not the earlier one",
+         lambda: [_told_why(rules["w4-missing-input-R3"], r3, [
+             ("with no page: does not say `docs/backlog.md NOT READ`", with_(r3, "with no page", out="CANNOT RUN")),
+             ("with no page: rc 0", with_(r3, "with no page", rc=0)),
+             ("after a snapshot: the page does not say `could NOT run`",
+              with_(r3, "after a snapshot", after=(page(W4_THREAD_WORDS), 25)))]),
+             _told_why(rules["w4-missing-input-R8"], r8, [
+                 ("with no page: no page", with_(r8, "with no page", after=None)),
+                 ("after a snapshot: the page lacks the second thread",
+                  with_(r8, "after a snapshot", after=(page(W4_THREAD_WORDS), 25)))])], [(True, [])] * 2)
+    # The old page with the right words: its time is the one it had before the run, and lies after the run's start.
+    held = {"new": page(W4_THREAD_WORDS, W4_SECOND_WORDS), "earlier": page(W4_THREAD_WORDS, "could NOT run")}
+    old = "after a snapshot: this run did not write the page"
+    case("explain wave 4 P4: a page dated in the future that the run left as it was is not a page the run wrote, whatever "
+         "words it holds, and one whose time or start is unknown is not either",
+         lambda: [(ok, why in text) for why, (ok, text) in (
+             (old, rules["w4-missing-input-R8"](with_(r8, "after a snapshot", before=(held["new"], 99), after=(held["new"], 99)))),
+             (old, rules["w4-missing-input-R3"](with_(r3, "after a snapshot", before=(held["earlier"], 99),
+                                                      after=(held["earlier"], 99)))),
+             ("no time of the page", rules["w4-missing-input-R8"](with_(r8, "after a snapshot", after=(held["new"], None)))),
+             ("no start time", rules["w4-missing-input-R3"](with_(r3, "after a snapshot", at=None))))], [(False, True)] * 4)
+    case("explain wave 4 P4: where the row leaves the page alone, a page changed under the run, gone, or there where none was "
+         "is NOT MET", lambda: [(ok, why in text) for why, (ok, text) in (
+             ("after a snapshot: the page built before is not as it was",
+              one(1, "after a snapshot", after=(page(W4_THREAD_WORDS, "x"), 1500))),
+             ("after a snapshot: the page built before is not as it was", one(2, "after a snapshot", after=None)),
+             ("with no page: a page where there was none", one(3, "with no page", after=(page("x"), 2500))))],
+         [(False, True)] * 3)
+    case("explain wave 4 P4: each row's own MET observation is MET, and NOT MET, naming it, with any one field changed: the exit "
+         "code, each word, a traceback, an absent script, the page of either run, the damage, or the first build",
+         lambda: {r.row: _told_why(rules[f"w4-missing-input-{r.row}"], _w4_row_obs(r), _w4_row_broken(r)) for r in W4_ROWS},
+         {r: (True, []) for r in thirteen})
+
+    def damaged():
+        """Each row's `make` in a copy of one project: whether the input it read back changed, and whether the project
+        copied, its origin and its programs are as they were; and the branches R7 leaves."""
+        with tempfile.TemporaryDirectory(prefix="w4-rows-") as td:
+            d = Path(td).resolve()
+            p = wave4_world(Ctx(_commit(_map_files(d / "src")), d), "p", files={LEDGER: '{"id": "a"}\n', ANSWERS: W4_ANSWERS})
+            state = lambda q: (_files_now(q.tree), _w4_git(q.tree, "remote", "-v"), _w4_git(q.tree, "for-each-ref"),  # noqa: E731
+                               _w4_git(q.tree.parent / "origin.git", "for-each-ref"), _read(q.world.bindir / "gh"))
+            was, changed, refs = state(p), {}, None
+            for r in W4_ROWS:
+                q = w4_copy(p, r.row)
+                before, after = r.make(q)
+                changed[r.row] = before != after and bool(before)
+                refs = _w4_git(q.tree, "for-each-ref", "--format=%(refname)").split() if r.row == "R7" else refs
+            return changed, state(p) == was, [r for r in refs if not r.endswith("/HEAD")]     # which newer gits fetch
+    case("explain wave 4 P4: each row changes its own input, read back from the disk, in a copy that leaves the project, its "
+         "origin and its programs alone", damaged,
+         ({r: True for r in thirteen}, True, ["refs/heads/main", "refs/remotes/origin/main"]))
+
+    def rows_run():
+        """Two rows run whole over a stand-in generator whose page is its threads file, and which exits 2 with no asks."""
+        gen = ("import pathlib as P, sys\nif not P.Path('docs/asks').is_dir(): sys.exit('no asks')\n"
+               "f = P.Path('docs/explainers/goal-tree.html'); f.parent.mkdir(parents=True, exist_ok=True)\n"
+               "f.write_text(P.Path('docs/goal-threads.md').read_text()); print('built')\n")
+        with tempfile.TemporaryDirectory(prefix="w4-whole-") as td:
+            d = Path(td).resolve()
+            src = _map_files(d / "src")
+            (src / GOAL_TREE).write_text(gen)
+            (src / SESSION_STATE).write_text("import pathlib as P\nP.Path('.claude').mkdir(exist_ok=True)\n"
+                                             "P.Path('.claude/inflight.jsonl').write_text('{}\\n'); print('added')\n")
+            ctx = Ctx(_commit(src), d)
+            out = []
+            for n in (8, 4):
+                obs = fetch_w4_row(row(n), ctx)
+                a, b = obs["with no page"], obs["after a snapshot"]
+                out.append([(a["rc"], b["rc"]), a["before"] is None, a["after"] and a["after"][0].decode() == W4_THREADS,
+                            b["before"] == obs["first"]["after"], b["after"][0].decode() == W4_THREADS + (W4_SECOND if n == 8 else ""),
+                            (b["after"][1] > b["at"], b["after"] == b["before"]), a["input"][0] != a["input"][1]])
+            return out
+    case("explain wave 4 P4: a row runs the plain command twice, in a project with no page and in one whose page was built "
+         "before the second thread was added, and keeps the page's bytes and time before and after each run", rows_run,
+         [[(0, 0), True, True, True, True, (True, False), True], [(1, 1), True, None, True, True, (False, True), True]])
+
+
+def _w4_words_cases(case):
+    """Explain wave 4, plan Task 4: the project with no `master`, the command file and the conventions page."""
+    READS = (True, [])
+    rules = {t.id: t.rule for t in WAVE4_TARGETS}
+    page = lambda *said: " / ".join(said).encode()  # noqa: E731
+
+    # ---- P4 (e)
+    built = {**_w4_ran("goal tree page -> x"), "at": 10, "before": None, "after": (page(W4_THREAD_WORDS), 15)}
+    main_page = {"run": built}
+    case("explain wave 4 P4: w4-main-page is MET when the plain command builds the page where the only branch is `main`, and "
+         "NOT MET when it fails though a page is there, gives no exit code, leaves no page of its own, or the page lacks the "
+         "thread or says `master`",
+         lambda: _told_why(rules["w4-main-page"], main_page, [
+             ("the build on main: rc 2", {"run": {**built, "rc": 2}}), ("the build on main: rc 1", {"run": {**built, "rc": 1}}),
+             ("the build on main: no exit code", {"run": {**built, "rc": None}}),
+             ("the build on main: no page", {"run": {**built, "after": None}}),
+             ("the build on main: this run did not write the page", {"run": {**built, "after": (page(W4_THREAD_WORDS), 9)}}),
+             ("the build on main: the page lacks the first thread", {"run": {**built, "after": (page("empty"), 15)}}),
+             ("the page says `master`", {"run": {**built, "after": (page(W4_THREAD_WORDS, "on origin/master"), 15)}})]), READS)
+    off = "⚠ this entry's thread is on NO tracked goal on origin/main"
+    told = {"--add listed": _w4_ran("ledger: added listed"), "--add unlisted": _w4_ran("ledger: added unlisted"),
+            "--done listed": _w4_ran("ledger: removed listed"), "--done unlisted": _w4_ran(f"ledger: removed unlisted\n{off}")}
+    case("explain wave 4 P4: w4-main-state-report is MET when the thread that is not in the file is warned of, naming `main`, and "
+         "the one that is there is not, and NOT MET when a call fails, says NOT CHECKED or `master`, or either is told "
+         "otherwise",
+         lambda: _told_why(rules["w4-main-state-report"], told, [
+             *((f"{k}: rc 7", {**told, k: {**told[k], "rc": 7}}) for k in told),
+             *((f"{k}: no exit code", {x: v for x, v in told.items() if x != k}) for k in told),
+             *((f"{k}: says `{w}`", {**told, k: {**told[k], "out": told[k]["out"] + f"\n{w}"}}) for k in told
+               for w in ("NOT CHECKED", "master")),
+             ("--done unlisted: does not say `on NO tracked goal`", {**told, "--done unlisted": _w4_ran("removed on main")}),
+             ("--done unlisted: does not name the branch `main`",
+              {**told, "--done unlisted": _w4_ran(off.replace("/main", "/remains"))}),
+             ("--done listed: warns", {**told, "--done listed": _w4_ran(f"ledger: removed listed\n{off}")})]), READS)
+
+    def texts():
+        """The texts the world builder writes for a project on `main` that hold the word `master`, and how many it wrote: each
+        committed file that is no file of the subset, the `gh`, and what git says of its branches; then the same on `trunk`
+        with one document that holds the word."""
+        with tempfile.TemporaryDirectory(prefix="w4-main-") as td:
+            d = Path(td).resolve()
+            ctx, out = Ctx(_commit(_map_files(d / "src")), d), []
+            for branch, files in (("main", None), ("trunk", {"notes.md": "the master copy\n"})):
+                p = wave4_world(ctx, "p", branch=branch, files=files)
+                own = [f for f in _w4_git(p.tree, "ls-files").split() if not (ctx.src / f).is_file() or f in (
+                    THREADS, FEATURES, BACKLOG, f"{ASKS}/.gitkeep")]
+                all_ = {**{f: _read(p.tree / f) for f in own}, "gh": _read(p.world.bindir / "gh"),
+                        "refs": _w4_git(p.tree, "for-each-ref") + _read(p.tree / ".git/HEAD") + _read(p.tree / ".git/config"),
+                        "origin": _w4_git(p.tree.parent / "origin.git", "for-each-ref"),
+                        "origin's HEAD": _read(p.tree.parent / "origin.git/HEAD"), "threads": W4_THREAD_WORDS + W4_SECOND}
+                out.append(([k for k, v in all_.items() if "master" in v],
+                            [f for f in (THREADS, FEATURES, BACKLOG) if not all_.get(f)], branch in all_["refs"]))
+            return out
+    case("explain wave 4 P4: a project built on `main` holds the word `master` in no text its builder writes", texts,
+         [([], [], True), (["notes.md"], [], True)])
+
+    # ---- P7
+    kept = ("Run it:\n\n```bash\npython3 scripts/goal-tree.py\npython3 scripts/goal-tree.py --print\n```\n\nCANNOT RUN means so. "
+            "Use `scripts/session-state.py --add x` and session-state.py, [mm-dd hh:mm], PR #N, backlog #N.\n"
+            "1. one\n2. two\n3. three\n4. four\n")
+    text = {"text": kept, "files": ["scripts/goal-tree.py", "scripts/session-state.py", ".claude/hooks/a.sh"]}
+    add = lambda s: {**text, "text": kept + s + "\n"}  # noqa: E731
+    case("explain wave 4 P7: w4-command-text is MET on a text that names only the subset's scripts and keeps its four things, "
+         "`PR #N`, `backlog #N` and a banner's time among them, and NOT MET, naming it, with another script, a port or a row "
+         "number written in any of their forms, or one of the four things gone",
+         lambda: _told_why(rules["w4-command-text"], text, [
+             ("no script of the subset: scripts/regen-pages.py", add("scripts/regen-pages.py")),
+             ("no script of the subset: regen-pages.py", add("see regen-pages.py")),
+             ("no script of the subset: other/goal-tree.py", add("other/goal-tree.py")),
+             ("no script of the subset: b.sh", add("b.sh")),
+             ("a port: 127.0.0.1", add("http://127.0.0.1/x")), ("a port: localhost", add("on localhost")),
+             ("a port: :8080", add("at host:8080/x")), ("a port: port 9", add("on port 9000")),
+             ("a row: #41", add("backlog #41")), ("a row: #5", add("PR #5")),
+             ("lacks `goal-tree.py --print`", {**text, "text": kept.replace(" --print", "")}),
+             ("lacks `CANNOT RUN`", {**text, "text": kept.replace("CANNOT RUN", "")}),
+             ("lacks `session-state.py --add`", {**text, "text": kept.replace("--add", "")}),
+             ("numbered rules 1, 2, 4, not 1 to 4", {**text, "text": kept.replace("3. three\n", "")})]), READS)
+    ships = {"subset": ["goal-tree"], "packages": {"goal-tree": {"comprehensibility": True}}}
+    case("explain wave 4 P7: w4-command-shipped is MET when a component of the subset ships the file and its package lists it, "
+         "and NOT MET without either",
+         lambda: _told_why(rules["w4-command-shipped"], ships, [
+             ("in no component of the subset", {"subset": [], "packages": {}}),
+             ("goal-tree: in no package of docs/marketplace/shipping-sets.json", {**ships, "packages": {}}),
+             ("goal-tree: not among the files of comprehensibility", {**ships, "packages": {"goal-tree": {"comprehensibility": False}}})]),
+         READS)
+    sets = {"packages": {"one": {"installed_files": ["a", "b"], "components": {"x": {"files": ["a"]}, "y": {"files": ["d/"]}}},
+                         "two": {"components": {"z": {"files": ["a"]}}}}}
+    case("explain wave 4 P7: a package lists a component's file when the component's own files hold it, or a folder it is in, and "
+         "so does the package's list of installed files where it has one",
+         lambda: [w4_packaged(sets, c, f) for c, f in (("x", "a"), ("x", "b"), ("y", "d/e"), ("z", "a"), ("z", "b"), ("w", "a"))],
+         [{"one": True}, {"one": False}, {"one": False}, {"two": True}, {"two": False}, {}])
+
+    def followed(*blocks):
+        """What the follower gives for a file with `blocks`, over stand-in scripts of one project: `ok.py` says its words;
+        `needs.py` exits 2 naming `make.py` until that one ran; `stuck.py` exits 2 naming it always; `one.py` exits 1;
+        `two.py` exits 2 naming two commands; `none.py` names none."""
+        f = d / "command.md"
+        f.write_text("Text.\n\n" + "\n".join(f"```{lang}\n{body}\n```\n" for lang, body in blocks))
+        (p.tree / "made").unlink(missing_ok=True)
+        t0 = time.time_ns()
+        got = follow_command_file(p, f)
+        return got["at"] >= t0 and [(c.replace("scripts/", ""), rc, out.strip()) for c, rc, out in got["commands"]]
+
+    def standins():
+        make = "`python3 scripts/make.py`"
+        for name, body in (("ok", "import sys; print('ok', *sys.argv[1:])"), ("make", "open('made', 'w').close(); print('made')"),
+                           ("needs", f"import os, sys; made = os.path.exists('made'); print('ready' if made else 'run {make} or `x`');"
+                                     " sys.exit(0 if made else 2)"),
+                           ("stuck", f"import sys; print('run {make}'); sys.exit(2)"), ("one", "import sys; print('no'); sys.exit(1)"),
+                           ("two", f"import sys; print('{make} or `python3 scripts/ok.py`'); sys.exit(2)"),
+                           ("none", "import sys; print('run `make`'); sys.exit(2)"),
+                           ("shell", "import sys; print('run `python3 scripts/ok.py; x`'); sys.exit(2)")):
+            (p.tree / f"scripts/{name}.py").write_text(body + "\n")
+    py = "python3 scripts/"
+    with tempfile.TemporaryDirectory(prefix="w4-follow-") as td:
+        d = Path(td).resolve()
+        p = attempt(lambda: wave4_world(Ctx(_commit(_map_files(d / "src")), d), "p"))
+        case("explain wave 4 P7: the follower runs a block's commands in order; one that exits 2 with a command between backticks "
+             "is followed by that command, and then by the next of the block; blank lines, comments and other blocks are not run",
+             lambda: (need(p), standins()) and [
+                 followed(("text", "x; y"), ("bash", f"# first\n{py}needs.py\n\n{py}ok.py --print 'a b'"), ("", "no")),
+                 followed(("bash", f"{py}ok.py 7"))],
+             [[("python3 needs.py", 2, "run `python3 scripts/make.py` or `x`"), ("python3 make.py", 0, "made"),
+               ("python3 ok.py --print 'a b'", 0, "ok --print a b")], [("python3 ok.py 7", 0, "ok 7")]])
+        shell = [f"{py}ok.py{x}" for x in ("; ls", " | x", " & x", " $HOME", " < x", " > x", " `x`", " \\")]
+        case("explain wave 4 P7: the follower ends at an exit of 1, at an exit 2 that names no command or two, at a named command it "
+             "has run already, and before any command at a line only a shell can run, or at no bash block or two",
+             lambda: (need(p), standins()) and [
+                 followed(("bash", f"{py}one.py\n{py}ok.py")), followed(("bash", f"{py}two.py\n{py}ok.py")),
+                 followed(("bash", f"{py}none.py\n{py}ok.py")), followed(("bash", f"{py}stuck.py\n{py}make.py\n{py}stuck.py")),
+                 followed(("bash", f"{py}shell.py")),
+                 *([x[1] for x in followed(("bash", f"{py}ok.py\n{ln}"))] + [followed(("bash", f"{py}ok.py\n{ln}"))[-1][0]] for ln in shell),
+                 followed(("text", "x")), followed(("bash", f"{py}ok.py"), ("bash", f"{py}ok.py"))],
+             [[("python3 one.py", 1, "no")], [("python3 two.py", 2, "`python3 scripts/make.py` or `python3 scripts/ok.py`")],
+              [("python3 none.py", 2, "run `make`")],
+              [("python3 stuck.py", 2, "run `python3 scripts/make.py`"), ("python3 make.py", 0, "made"), ("python3 make.py", 0, "made"),
+               ("python3 stuck.py", 2, "run `python3 scripts/make.py`"), ("python3 make.py", None, "this run has run it already")],
+              [("python3 shell.py", 2, "run `python3 scripts/ok.py; x`"),
+               ("python3 ok.py; x", None, "it holds `;`, which only a shell can run")],
+              *([None, ln.replace("scripts/", "")] for ln in shell),
+              [("the command file", None, "0 blocks marked bash, not one")], [("the command file", None, "2 blocks marked bash, not one")]])
+
+    plain, runner, show = (f"python3 scripts/{x}" for x in ("goal-tree.py", "regen-pages.py", "goal-tree.py --print"))
+    went = {"at": 20, "commands": [(plain, 0, "built"), (show, 0, f"- {W4_THREAD_WORDS}")], "before": None,
+            "after": (page(W4_THREAD_WORDS), 25)}
+    ours = {**went, "commands": [(plain, 2, f"run `{runner}` in this tree"), (runner, 0, "built"), went["commands"][1]]}
+    follow = rules["w4-command-followed"]
+    case("explain wave 4 P7: w4-command-followed is MET when every command exits 0, or exits 2 naming the next one run, and NOT MET "
+         "when one fails, is not run, names two or none, no command was run, the thread is not printed, or the page is not "
+         "newer than the follower's start",
+         lambda: (_told_why(follow, went, [
+             ("no command was run", {**went, "commands": []}),
+             (f"{plain}: rc 1", {**went, "commands": [(plain, 1, "x"), went["commands"][1]]}),
+             (f"{show}: rc 3", {**went, "commands": [went["commands"][0], (show, 3, W4_THREAD_WORDS)]}),
+             (f"{plain}: not run: it holds `;`", {**went, "commands": [(plain, None, "it holds `;`")]}),
+             (f"{plain}: rc 2", {**went, "commands": [(plain, 2, "run `make`"), went["commands"][1]]}),
+             (f"{plain}: rc 2", {**went, "commands": [(plain, 2, f"`{runner}` or `{show}`"), went["commands"][1]]}),
+             ("no command printed the thread", {**went, "commands": [went["commands"][0], (show, 0, "nothing")]}),
+             ("the page: no start time", {**went, "at": None}), ("the page: no page", {**went, "after": None}),
+             ("the page: this run did not write the page", {**went, "after": (page(W4_THREAD_WORDS), 19)})]),
+             _told_why(follow, ours, [
+                 (f"{runner}: rc 1", {**ours, "commands": [ours["commands"][0], (runner, 1, "x"), ours["commands"][2]]})])),
+         (READS, READS))
+    case("explain wave 4 P7: a refusal whose named command is not the next one run is NOT MET, though an earlier run left a page and "
+         "the last command printed the thread",
+         lambda: [(ok, f"{plain}: exit 2 names `{runner}`, and the next command run is {then}" in said) for then, (ok, said) in (
+             (f"`{show}`", follow({**ours, "at": 30, "commands": [ours["commands"][0], ours["commands"][2]]})),
+             (f"`{show}`", follow({**ours, "commands": [ours["commands"][0], ours["commands"][2]]})),
+             ("none", follow({**ours, "commands": [ours["commands"][2], ours["commands"][0]]})))], [(False, True)] * 3)
+
+    # ---- P9
+    entry = "python3 scripts/session-state.py --add my-work 'x' 'y' --goal welcome-screen \\\n  --thread 'fix · backlog #1 · z'"
+    line = "- fix · backlog #2 · the note is short"
+    lack = ("docs/goal-threads.md", "docs/features.md", "docs/backlog.md", "docs/asks/", "origin", "gh", "master",
+            ".claude/inflight.jsonl", "docs/goal-tree-answers.json", "goal heading", "not a thread", "ledger line",
+            "docs/goal-tree-answers.json")
+    listed = [f"| {x} | what is seen without it |" for x in lack]
+    doc = lambda rows=listed, keep="`docs/asks/` must hold a `.gitkeep`.", ex=(entry, line): "\n".join(  # noqa: E731
+        ["# What a project has", "", *rows, "", "Some words. " + keep, "", *(f"```\n{x}\n```\n" for x in ex)])
+    shown = _w4_ran("GOAL 1 · welcome-screen (x)\n├─ declared in the ledger (my-work), z\n└─ fix · backlog #2 · the note is short\n\n"
+                    "GOAL 2 · site-pages\n└─ x\n")
+    conv = {"owners": ["goal-tree"], "text": doc(), "add": _w4_ran("ledger: added my-work"), "shown": shown}
+    case("explain wave 4 P9: w4-conventions is MET when the page is shipped, gives each input a line of its own, says what the empty "
+         "folder needs, and both of its examples run and are shown, and NOT MET, naming it, with any one of these gone",
+         lambda: _told_why(rules["w4-conventions"], conv, [
+             ("in no component of the subset", {**conv, "owners": []}),
+             *((f"no line of its own for {W4_ROWS[n].row}", {**conv, "text": doc([x for i, x in enumerate(listed) if i != n])})
+               for n in range(12) if n != 8),
+             ("no line of its own for", {**conv, "text": doc(listed[:-1])}), ("no line of its own for", {**conv, "text": doc([" ".join(listed)])}),
+             ("no line of its own for R2", {**conv, "text": doc([listed[0], "| docs/features.md | |", *listed[2:]])}),
+             ("no sentence names both `docs/asks/` and `.gitkeep`", {**conv, "text": doc(keep="`docs/asks/` is a folder. Add a `.gitkeep`.")}),
+             ("no example of the command that adds an entry", {**conv, "text": doc(ex=(line,))}),
+             ("no example of a thread line", {**conv, "text": doc(ex=(entry,))}),
+             ("the first example: rc 2", {**conv, "add": _w4_ran("usage: x", rc=2)}),
+             ("the first example: no exit code", {k: v for k, v in conv.items() if k != "add"}),
+             ("with the second example: rc 1", {**conv, "shown": {**shown, "rc": 1}}),
+             ("the entry my-work is not shown as declared in the ledger", {**conv, "shown": _w4_ran(shown["out"].replace("my-work", "other"))}),
+             ("the thread is not under welcome-screen", {**conv, "shown": _w4_ran(shown["out"].replace("the note is short", "-"))}),
+             ("the thread is not under welcome-screen",
+              {**conv, "shown": _w4_ran(shown["out"].replace("the note is short", "-") + "the note is short")})]), READS)
+    case("explain wave 4 P9: the examples are read from the page's fenced blocks, a command over two lines as one, and a page without "
+         "them has none",
+         lambda: [w4_examples(doc()), w4_examples(doc(ex=("python3 scripts/session-state.py --add b x y", "- side · backlog #9 · q"))),
+                  w4_examples("- fix · backlog #1 · in no block")],
+         [(["scripts/session-state.py", "--add", "my-work", "x", "y", "--goal", "welcome-screen", "--thread", "fix · backlog #1 · z"], line),
+          (["scripts/session-state.py", "--add", "b", "x", "y"], "- side · backlog #9 · q"), (None, None)])
+    return {"w4-main-page": main_page, "w4-main-state-report": told, "w4-command-shipped": ships, "w4-command-text": text,
+            "w4-command-followed": went, "w4-conventions": conv}
+
+
 def _w4_target_cases(case):
     """Explain wave 4, plan Task 3: each target's rule at one MET observation, and NOT MET, with its reason, when any one
     of the things its row lists is broken alone."""
@@ -10602,7 +11473,8 @@ def _w4_target_cases(case):
     good = {"w4-closure": closed, "w4-subset-holds": owned, "w4-plain-builds": built, "w4-print-out": printed,
             "w4-here-refuses": refused, "w4-page-nodes-threads": tree, "w4-page-waiting": waits, "w4-page-words": worded,
             "w4-page-links": linked(*both), "w4-served": served_, "w4-qbox-first-page": first, "w4-features-links": linking,
-            "w4-no-sweep-lines": lines, "w4-backlog-page-unchanged": pair}
+            "w4-no-sweep-lines": lines, "w4-backlog-page-unchanged": pair, **_w4_words_cases(case),
+            **{f"w4-missing-input-{r.row}": _w4_row_obs(r) for r in W4_ROWS}}
 
     def verdicts(change):
         """What each target of the wave says of its MET observation after `change`: its id, or its id and what is wrong."""
@@ -10613,17 +11485,21 @@ def _w4_target_cases(case):
         return out
     case("explain wave 4 P1: every target of the wave is NOT MET, with a reason, on an empty observation of its own kind whose "
          "runs exited as they should, and on none at all", lambda: [verdicts(emptied), verdicts(lambda _: {})],
-         [[*good], [*good]])
+         [[t.id for t in WAVE4_TARGETS]] * 2)
 
     # ---- the required list
     listed = ("w4-closure,w4-plain-builds,w4-print-out,w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,"
-              "w4-backlog-page-unchanged")
+              "w4-backlog-page-unchanged,w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,"
+              "w4-missing-input-R6,w4-missing-input-R8,w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,"
+              "w4-missing-input-R12,w4-missing-input-R13")
     case("explain wave 4 P1: the targets not yet required are the ones W4_NOT_YET_REQUIRED names, each with the task that turns "
          "it, and no target is in both lists",
          lambda: (",".join(WAVE4_REQUIRED), W4_NOT_YET_REQUIRED,
                   sorted([*WAVE4_REQUIRED, *W4_NOT_YET_REQUIRED]) == sorted(t.id for t in WAVE4_TARGETS)),
          (listed, {"w4-subset-holds": 12, "w4-page-waiting": 6, "w4-page-words": 7, "w4-page-links": 7,
-                   "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11}, True))
+                   "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-missing-input-R1": 9, "w4-missing-input-R7": 8,
+                   "w4-main-page": 8, "w4-main-state-report": 8, "w4-command-shipped": 10, "w4-command-text": 10,
+                   "w4-command-followed": 10, "w4-conventions": 12}, True))
 
 
 def _self_test_wave4(case):
@@ -10641,7 +11517,9 @@ def _self_test_wave4(case):
 
     # Typed whole as well: neither the wave's number nor a target may leave the step unseen.
     run_step = ("python3 scripts/check-explain-waves.py --wave 4 --run --require w4-closure,w4-plain-builds,w4-print-out,"
-                "w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,w4-backlog-page-unchanged")
+                "w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,w4-backlog-page-unchanged,w4-missing-input-R2,"
+                "w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R8,"
+                "w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13")
 
     def without(old, new):
         """Whether the pin is red, naming the whole step, on a ci.yml whose run step has `new` for `old`."""
@@ -10649,7 +11527,7 @@ def _self_test_wave4(case):
         return wf != ci and (pin_red(wf, W4_2) or "").startswith(f"no step runs `{run_step}`: ")
     case("explain wave 4 P1: the run step is pinned",
          lambda: (pin_red(ci, W4_2), without(run_step, "true"), without("--wave 4", "--wave 3"),
-                  without(",w4-backlog-page-unchanged", ""), without("w4-closure,", "")), (None, True, True, True, True))
+                  without(",w4-missing-input-R13", ""), without("w4-closure,", "")), (None, True, True, True, True))
 
     def subset_without(*gone):
         """The ids of the subset, read by the map's own loader from a copy of the map whose subset lacks `gone`."""
@@ -10673,6 +11551,7 @@ def _self_test_wave4(case):
           ["missing from the map: goal-tree"], ["missing from the map: suite-stop"],
           ["missing from the map: page-chrome"]))
     _w4_world_cases(case)
+    _w4_row_cases(case)
     _w4_target_cases(case)
 
 
