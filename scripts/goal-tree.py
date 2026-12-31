@@ -11138,8 +11138,11 @@ def _self_test_cases_1131_owner(case) -> None:
         def answers():
             at.write_text("a page", encoding="utf-8")
             rc, said, wrote = _c1_main([], base, *mine, serve=None)
-            return ([other_project(at, pathlib.Path("/gone/a --> b/é\udcff")), other_project(link, pathlib.Path("/gone/c"))],
-                    rc, "\udcff" in said, said.count("\n"), wrote)
+            try:
+                whose = [other_project(at, pathlib.Path("/gone/a --> b/é\udcff")), other_project(link, pathlib.Path("/gone/c"))]
+            except ValueError as exc:
+                whose = repr(exc)
+            return (whose, rc, "\udcff" in said, said.count("\n"), wrote)
         with contextlib.ExitStack() as held:
             record_page_owner(lock_home_page(held), at, pathlib.Path("/gone/a --> b/é\udcff"))
         got = [answers()]
