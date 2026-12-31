@@ -4614,29 +4614,29 @@ def _copy_mechanism_cases(case) -> None:
     # ⛔ review r3 R3-F3: a stop signal arriving mid-git (a SIGALRM whose handler raises, as the runner's
     # `_on_signal` raises SystemExit) takes the timeout's path. A fake `git` on PATH stands in for a fetch; the
     # signal is sent only once it says it is ready. The grace and drain set are THIS module's: `_stop_git` reads
-    # them here, so the defaults (5 s + 2 s) would take about 7 s and fail the bound below.
+    # them here. ⛔ Each case gives its own `grace`: a git that cleans up gets a LONG one, spent only when the case
+    # fails, since a short one races the trap on a busy machine; a git that ignores SIGTERM always spends it all, so
+    # it gets a short one. No case reads a clock: each asserts what is alive when `_git` returns.
     class _Stop(BaseException):
         pass
 
-    def _stopped_git(script):
+    def _stopped_git(script, grace):
         t = world()["t"]
         fbin, ready = t / "fakegit-bin", t / "fakegit-ready"
         fbin.mkdir(exist_ok=True)
         ready.unlink(missing_ok=True)
         (fbin / "git").write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {ready}"))
         (fbin / "git").chmod(0o755)
-        sent: list[float] = []
 
         def send_when_ready():
             deadline = time.monotonic() + 30
             while not ready.exists() and time.monotonic() < deadline:
                 time.sleep(0.02)
-            sent.append(time.monotonic())
             os.kill(os.getpid(), signal.SIGALRM)
         saved_path, saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
         saved_k = (globals()["GIT_GRACE"], globals()["GIT_DRAIN"])
         os.environ["PATH"] = f"{fbin}{os.pathsep}{saved_path}"
-        globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = 0.5, 0.5
+        globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = grace, 0.5
 
         def _raise(_s, _f):
             raise _Stop()
@@ -4654,26 +4654,30 @@ def _copy_mechanism_cases(case) -> None:
             signal.signal(signal.SIGALRM, saved_alrm)
             os.environ["PATH"] = saved_path
             globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = saved_k
-        return got, time.monotonic() - (sent[0] if sent else 0)
+        return got
 
     def _stop_term():
         mark = world()["t"] / "fakegit-cleaned"
         mark.unlink(missing_ok=True)
-        got = _stopped_git(f"trap 'echo cleaned > {mark}; exit 143' TERM\nREADY\nwhile :; do sleep 0.05; done\n")
-        return got[0], mark.read_text().strip() if mark.exists() else "MISSING"
+        got = _stopped_git(f"trap 'echo cleaned > {mark}; exit 143' TERM\nREADY\nwhile :; do sleep 0.05; done\n", 30)
+        return got, mark.read_text().strip() if mark.exists() else "MISSING"
     case("⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) "
          "runs — and the signal is still re-raised",
          lambda: _stop_term() == ("re-raised", "cleaned"))
 
     def _stop_kill():
-        holder = world()["t"] / "fakegit-holder"
-        got = _stopped_git(f"trap '' TERM\nsleep 6 &\necho $! > {holder}\nREADY\nwhile :; do sleep 0.05; done\n")
-        with contextlib.suppress(OSError, ValueError):
-            os.kill(int(holder.read_text().strip()), signal.SIGKILL)
-        return got[0], got[1] < 2
+        pids = world()["t"] / "fakegit-pids"       # git's own pid, then its child's, which holds git's pipes for 15 s
+        got = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {pids}\nREADY\nwhile :; do sleep 0.05; done\n",
+                           0.5)
+        git, holder = (int(n) for n in pids.read_text().split())
+        alive = pid_alive(git), pid_alive(holder)
+        for pid in (p for p, up in zip((git, holder), alive) if up):
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+        return got, alive
     case("⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a "
          "child of git — are drained for a BOUNDED time, not until that child exits",
-         lambda: _stop_kill() == ("re-raised", True))
+         lambda: _stop_kill() == ("re-raised", (False, True)))
 
     def _moves_to_given():
         w = world()
