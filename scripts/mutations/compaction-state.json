@@ -2331,7 +2331,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "part = rc != 0 or \"\\nparent \" in own.split(\"\\n\\n\")[0]",
+        "part = rc != 0 or \"\\nparent \" in own.split(\"\\n\\n\", 1)[0]",
         "part = rc != 0"
       ]
     ],
@@ -2448,7 +2448,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "{clean(log, 160)}",
+        "{clean(log[:LOG_CUT], 160)}",
         "{log}"
       ]
     ],
@@ -2670,7 +2670,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "own.split(\"\\n\\n\")[0]",
+        "own.split(\"\\n\\n\", 1)[0]",
         "own"
       ]
     ],
@@ -2702,6 +2702,58 @@
     ],
     "expect": [
       "⭐ #1126: the reading of a log that arrives late ends inside the bound too, and what was read by then is said as a part"
+    ]
+  },
+  {
+    "name": "backlog #1126: a subject is kept whole, however long",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "[^\\0]{0,%d})\" % LOG_CUT",
+        "[^\\0]*)\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: of a subject or a failure text of any length only a short start is kept and cleaned, and the line shows the same words"
+    ]
+  },
+  {
+    "name": "backlog #1126: a text that is no log is cleaned whole",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "head = log[:LOG_CUT].partition",
+        "head = log.partition"
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: of a subject or a failure text of any length only a short start is kept and cleaned, and the line shows the same words"
+    ]
+  },
+  {
+    "name": "backlog #1126: git's words on a failure are cleaned whole",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "clean(log[:LOG_CUT]",
+        "clean(log[:]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: of a subject or a failure text of any length only a short start is kept and cleaned, and the line shows the same words"
+    ]
+  },
+  {
+    "name": "backlog #1126: the cut is shorter than what the line shows",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "LOG_CUT = 1000 ",
+        "LOG_CUT = 100 "
+      ]
+    ],
+    "expect": [
+      "⭐ #1126: of a subject or a failure text of any length only a short start is kept and cleaned, and the line shows the same words"
     ]
   }
 ]

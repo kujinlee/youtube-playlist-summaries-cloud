@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 244 cases
+    python3 scripts/compaction-state.py --self-test  # 245 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -226,6 +226,7 @@ NR = "NOT READ"         # backlog #1120: what the start-up line says of a part i
 HANDOFF_BOUND = 4.0     # seconds for ALL the git calls of the start-up line and the reading of the log; session-state.sh starts the mode with 6 s or more
 READ_RESERVE = 0.1      # of them, seconds kept for what follows the reading
                         # left. A call whose pipe a process outside its group still holds adds session-state's DRAIN, at most 1 s
+LOG_CUT = 1000          # characters kept of one commit's record, and of a text git gave instead of a log; the line shows 160 at most
 MASTER_REF = "refs/remotes/origin/master"
 GH_TIMEOUT = 8          # per call, inside the child
 GIT_TIMEOUT = 3
@@ -707,12 +708,12 @@ def merges_since(log: str, written: float, late=lambda: False) -> tuple[int, int
     from a log of NUL + `<epoch> <id> <subject>` records. It reads one, and stops where `late()` says so. Times need not follow
     the chain; of two with one time, the first in it is the latest. NUL is the one character no subject can hold; `_run` turns a
     subject's \\r into a line end. git's times are whole seconds, so a commit in the file's own second counts as newer. A log it
-    cannot read raises ValueError."""
-    head = log.partition("\0")[0]
+    cannot read raises ValueError. No more than LOG_CUT characters of a record are kept: a subject has no bound of its own."""
+    head = log[:LOG_CUT].partition("\0")[0]
     if head.strip() or "\0" not in log:
         raise ValueError(f"git log gave no commit it can read: {clean(head, 60)!r}")
     read, newer, last = 0, [], ""
-    for rec in re.finditer("\0([^\0]*)", log):
+    for rec in re.finditer("\0([^\0]{0,%d})" % LOG_CUT, log):
         when, _, rest = rec[1].partition(" ")
         last, _, subject = rest.partition(" ")
         read += 1
@@ -752,7 +753,7 @@ def handoff_line(root: Path, now: float, bound: float = HANDOFF_BOUND) -> str:
     rc, log = git("--no-replace-objects", "log", "--first-parent", "--no-show-signature", "--format=%x00%ct %H %s",
                   MASTER_REF, "--")   # no limit: 1040 commits took 0.11 s, and a slow git runs into the bound
     if rc:
-        return line(f"{age}; merges since then: {NR} — git log exited {rc}: {clean(log, 160)}")
+        return line(f"{age}; merges since then: {NR} — git log exited {rc}: {clean(log[:LOG_CUT], 160)}")
     try:
         read, count, newest, last = merges_since(log, written, lambda: time.monotonic() > deadline - READ_RESERVE)
     except ValueError as exc:
@@ -760,7 +761,7 @@ def handoff_line(root: Path, now: float, bound: float = HANDOFF_BOUND) -> str:
     # An unread commit can be newer than every one read, so a part is never said as the whole. The last commit read names a
     # parent in its own record where a shallow clone, or the bound, cut the history. git does not show the record: a part.
     rc, own = git("--no-replace-objects", "cat-file", "commit", last)
-    part = rc != 0 or "\nparent " in own.split("\n\n")[0]
+    part = rc != 0 or "\nparent " in own.split("\n\n", 1)[0]
     merged = (f'MERGED SINCE: {count}{" or more" if part else ""} on origin/master, the newest{" read" if part else ""} "{clean(newest, 120)}"'
               if count else f"None of the {read} commits read on origin/master is newer{' (there may be more, not read; one may be newer)' if part else ''}")
     _, moved = git("log", "-g", "-1", "--no-show-signature", "--date=unix", "--format=%gd", MASTER_REF, "--")
@@ -3759,6 +3760,28 @@ def _self_test_body(script: Path, light: Path) -> int:
               safe(lambda: merges_since("\0" "7 i1 a\0" "9 i2 b", 5.0, lambda: True)),
               safe(lambda: merges_since("\0" "7 i1 a\0" "9 i2 b", 5.0, lambda: False))),
              ([True] * 4, [True] * 3, True, True, 1, (1, 1, "a", "i1"), (2, 2, "b", "i2")))
+        # A text far longer than the line shows of it, in each place where git's own words are cleaned.
+        clean_was, seen_, long_got = ss_.clean, [], []
+
+        def spy(value, *a):
+            seen_.append(len(str(value)))
+            return clean_was(value, *a)
+        ss_.clean = spy
+        try:
+            for size_ in (5000, 9000):
+                long_ = "Lands " + "w \x1b" * size_
+                for rc_, log_text in ((0, f"\0{T0 + 900} i1 {long_}\n\0{T0} i2 x\n"), (0, long_), (128, long_)):
+                    ss_._run = lambda cmd, cwd, t: (rc_, log_text) if "--first-parent" in cmd else run_was(cmd, cwd, 30.0)
+                    seen_.clear()
+                    text_ = aged(T0 + 300, T0 + 9000)
+                    long_got.append((max(seen_) <= 2000, clean_was(long_, 120)[:50] in text_, f'"{clean_was(long_, 120)}"' in text_))
+                count_, newer_, subject_, last_ = merges_since(f"\0" f"9 i1 {long_}\n\0" "3 i2 x\n", 5.0)
+                long_got.append((len(subject_) <= 2000, long_.startswith(subject_), (count_, newer_, last_) == (2, 1, "i2")))
+        finally:
+            ss_.clean, ss_._run = clean_was, run_was
+        case("⭐ #1126: of a subject or a failure text of any length only a short start is kept and cleaned, and the line shows the "
+             "same words",
+             long_got, [(True, True, True), (True, True, False), (True, True, False), (True, True, True)] * 2)
         nowhere, no_log, no_move = (f"HANDOFF AGE: {NR} — the main checkout could not be found", f"merges since then: {NR} — git log exited 124: timed out",
                                     f"last moved: {NR}")
         case("⭐ #1120: the git calls share ONE bound, none is made after one that ran out, and the line says NOT READ for what is missing",
