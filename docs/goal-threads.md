@@ -272,18 +272,7 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1089, PR #830 · the features page's note on keyword matches says what a match can get wrong
 - side · backlog #1128, PR #831 · the Stop hook keeps time to read the watchdogs, and says when it could not
 - side · backlog #1129, PR #831 · the capture before a compaction survives one late source, and has the owner's words sent while a turn ran (backlog #1130)
-- follows · backlog #1115 · wave 4 Task 3 behaviours review
-- part of · backlog #1115 · Task 4: the targets for P4, P7 and P9
-- part of · backlog #1115 · Task 11: no line about a run the project lacks
-- part of · backlog #1115 · wave 4 Task 5, the question box on a first page
-- part of · backlog #1115 · Task 6: the needs-you row of a new project's backlog is listed
-- part of · backlog #1115 · wave 4 Task 7, links only to pages the project has
-- part of · backlog #1115 · wave 4 Tasks 9 and 10, threads template and command file
-- part of · backlog #1115 · wave 4 Task 8, the project's branch is read from the remote
-- part of · backlog #1115 · Task 12: the conventions page
-- part of · backlog #1115 · explain wave 4 Task 13: a clone of this repository builds the same page, and every case is required
 - side · backlog #1127, backlog #1126, backlog #1133, backlog #1137, backlog #1122 · five small harness defects
-- part of · backlog #1115 · Task 13 and the reviewed small defects as one pull request
 - fix · backlog #906 · tests of the page server no longer race the clock
 - side · backlog #1134 · a faster self-test for the compaction capture
-- side · backlog #1123 · three small harness defects, with backlogs #1124 and #1076
+- side · backlog #1123, backlog #1124, backlog #1076, backlog #1136 · four small harness defects
