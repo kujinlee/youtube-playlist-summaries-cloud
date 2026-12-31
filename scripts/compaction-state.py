@@ -1632,7 +1632,7 @@ def _light_scripts(script: Path) -> Path:
     text under test, unchanged, so a mutant's child runs the mutant. Python compiles the script it starts anew each time,
     so that text is in a file of its own and `script`'s name holds a starter that runs it as itself. That file and the
     siblings a child loads have bytecode that Python checks against a hash of the source, so a stale one is never run.
-    Nothing writes in this folder after this."""
+    After this only Python writes in this folder: the bytecode of what the suite itself loads."""
     import ast
     import py_compile
     text = script.read_text(encoding="utf-8")
@@ -1715,21 +1715,26 @@ def _self_test_body(script: Path, light: Path) -> int:
                 rc = 0 if exc.code is None else exc.code
             except Exception:  # noqa: BLE001 — what a child's traceback is to its parent
                 rc = 1
-        rc = rc & 0xFF if isinstance(rc, int) else 1   # what the system keeps of a status, and what `os._exit` does with no number
+        if rc is None and "--capture" not in cmd:   # `sys.exit` leaves with 0 for no status; a capture's `os._exit` raises on it
+            rc = 0
+        rc = rc & 0xFF if isinstance(rc, int) else 1   # what the system keeps of a status, and what is left by one that is no number
         return (rc, "") if time.monotonic() - began <= timeout else (None, f"timed out after {timeout:g} s and was killed")
 
     def stopped(*args):
         raise SystemExit(*args)
     real_main, me = own.main, [sys.executable, str(light / script.name)]
     ends = []
-    for main_, limit in ((lambda _: 3, 9), (lambda _: 256, 9), (lambda _: None, 9), (lambda _: stopped(), 9), (lambda _: stopped(4), 9),
-                         (lambda _: stopped("why"), 9), (lambda _: 1 // 0, 9), (lambda _: 0, -1)):
+    for main_, mode, limit in ((lambda _: 3, "--print-child", 9), (lambda _: 256, "--print-child", 9), (lambda _: None, "--capture", 9),
+                               (lambda _: None, "--print-child", 9), (lambda _: stopped(), "--print-child", 9),
+                               (lambda _: stopped(4), "--print-child", 9), (lambda _: stopped("why"), "--print-child", 9),
+                               (lambda _: 1 // 0, "--print-child", 9), (lambda _: 0, "--print-child", -1)):
         own.main = main_
-        ends.append(in_process(me, limit)[0])
+        ends.append(in_process([*me, mode], limit)[0])
     own.main = real_main
     case("#1134: a child that runs in the suite's own process ends as a real one does: its status, 0 for a status that is a whole "
-         "number of 256s or an exit that names none, 1 for one that is no number or a raise, None when it took longer than its limit",
-         ends, [3, 0, 1, 0, 4, 1, 1, None])
+         "number of 256s or an exit that names none, 1 for one that is no number or a raise, None when it took longer than its limit; "
+         "a `main` that gives no status is 1 for a capture and 0 for a print",
+         ends, [3, 0, 1, 0, 0, 4, 1, 1, None])
     with tempfile.TemporaryDirectory() as td:
         crafted = Path(td).resolve() / "crafted.py"
         crafted.write_text("a = 1\n\n\n@print\ndef _self_test_body():\n    pass\n\n\ndef end():\n    return 2\n")
@@ -2969,7 +2974,7 @@ def _self_test_body(script: Path, light: Path) -> int:
         (nogh / "gh").write_text("#!/bin/sh\nexit 1\n")
         os.chmod(nogh / "gh", 0o755)
         os.environ["PATH"] = f"{nogh}:{saved_path}"
-        globals()["run_capture"] = in_process   # one capture and one print went through real processes; from here to the shell half, none
+        globals()["run_capture"] = in_process   # one capture and one print went through real processes; from here to the shell half, only a subagent's do
         lost = root / "lost"   # no `.git`: git cannot name a main checkout from here
         lost.mkdir()
         lost_said = [hook(m, lost, "S-lost", 20000.0, trigger="auto") for m in ("--snapshot", "--print")]
@@ -2978,8 +2983,11 @@ def _self_test_body(script: Path, light: Path) -> int:
              ([NC in o and "the main checkout could not be found (git rev-parse" in o for o in lost_said],
               sorted(p.name for p in lost.iterdir())), ([True, True], []))
         hook("--snapshot", wa, "S-two", 20000.0, trigger="manual")
+        globals()["run_capture"] = real_run_capture   # a subagent's own children: their limit and their memory are a process's
         hook("--snapshot", wb, "S-two", 20005.0, trigger="auto", agent_id="aq1", agent_type="general-purpose")
-        by_main, by_agent = (hook("--print", wa, "S-two", 20010.0), hook("--print", wa, "S-two", 20010.0, agent_id="aq1"))
+        by_agent = hook("--print", wa, "S-two", 20010.0, agent_id="aq1")
+        globals()["run_capture"] = in_process
+        by_main = hook("--print", wa, "S-two", 20010.0)
         by_other = hook("--print", wa, "S-two", 20010.0, agent_id="aq2")
         case("⭐ #1105: a subagent's capture goes to a folder of its own, and the main agent, that subagent and another one are "
              "each shown only their own",
