@@ -169,7 +169,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 385 cases
+    python3 scripts/check-stalled-work.py --self-test  # 386 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -3945,14 +3945,16 @@ def _self_test_body() -> int:
         # 64 of them over 8 workers take 8 s. Only ONE deadline shared by every call stops that. Judged by the `git log`
         # calls STARTED, never by the clock: 8 workers at 1 s or more a call start about 24 in 3 s on any machine, and
         # a slower one starts fewer; a hook that gives each call a fresh deadline starts all 64 (backlog #1104).
+        # The branches are a minute old by the machine's clock, which the hook reads itself: younger than the limit for
+        # unpushed work, so no answer needs more calls on a branch than its `git log`, whatever the date.
         import fixture_git
         slow = tmp / "slow"
         g(tmp, "clone", "-q", str(remote), str(slow))
-        g(slow, "commit", "-q", "--allow-empty", "-m", "old", date=f"@{NOW - 9 * 3600} +0000")
-        old_tip = g(slow, "rev-parse", "HEAD")
+        g(slow, "commit", "-q", "--allow-empty", "-m", "fresh", date=f"@{int(time.time()) - 60} +0000")
+        fresh_tip = g(slow, "rev-parse", "HEAD")
         g(slow, "reset", "-q", "--hard", "origin/master")
         subprocess.run(["git", "-C", str(slow), "update-ref", "--stdin"], check=True, text=True, env=fixture_git.env(),
-                       input="".join(f"create refs/heads/s{i:02d} {old_tip}\n" for i in range(64)))
+                       input="".join(f"create refs/heads/s{i:02d} {fresh_tip}\n" for i in range(64)))
         sb = tmp / "slowbin"
         sb.mkdir()
         started = tmp / "slow-started"
@@ -3963,19 +3965,52 @@ def _self_test_body() -> int:
             (sb / f).chmod(0o755)
         subprocess.run([str(sb / "git"), "--version"], capture_output=True, timeout=60)  # macOS's first-exec scan
 
+        HOOK_SH = str(ROOT / ".claude/hooks/stalled-work.sh")
+
+        def start_cost():
+            """What this machine needs now to start the hook and come back: `--help` ends it before it measures."""
+            t0 = time.monotonic()
+            subprocess.run(["bash", HOOK_SH, "--help"], input="{}", capture_output=True, text=True, timeout=60)
+            return time.monotonic() - t0
+
         def hook_slow():
+            """The return may come 4 s and four `start_cost`s after the deadline, the cost taken just before and just
+            after: a busy machine is slow in all three (measured: 0.3 s late at a cost of 0.2 s, 3.6 at 1.8, 27 at 9).
+            A delay that `--help` meets too is not seen here: the harness's own limit bounds that one (HOOK_TIMEOUT_S)."""
             started.write_text("")
             subprocess.run([str(sb / "git"), "-C", str(slow), "log", "-1"], capture_output=True, env=fixture_git.env())
             recorded = len(started.read_text().split())          # the stub records a call: a count of 0 is a real one
             started.write_text("")
-            hk = subprocess.run(["bash", str(ROOT / ".claude/hooks/stalled-work.sh"), "--repo", str(slow),
+            cost, t0 = start_cost(), time.monotonic()
+            hk = subprocess.run(["bash", HOOK_SH, "--repo", str(slow),
                                  "--deadline", "3"], input="{}", capture_output=True, text=True, timeout=HOOK_TIMEOUT_S,
                                 env=dict(os.environ, PATH=f"{sb}{os.pathsep}{os.environ['PATH']}"))
+            took = time.monotonic() - t0
+            late = took - 3 - 4 - 4 * max(cost, start_cost())
             ctx = json.loads(hk.stdout)["hookSpecificOutput"]["additionalContext"]
             return (recorded, len(started.read_text().split()) < 64, ctx.startswith("STALLED WORK CHECK — CANNOT RUN."),
-                    "passed its 3s deadline" in ctx)
-        check("R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, a framed CANNOT RUN",
-              hook_slow, (1, True, True, True))
+                    "passed its 3s deadline" in ctx, "in time" if late <= 0 else f"{took:.1f} s, {late:.1f} s too late")
+        check("R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, and returns soon after it, a framed CANNOT RUN",
+              hook_slow, (1, True, True, True, "in time"))
+
+        def ends_at(asked):
+            """Where the one deadline ends when the hook is asked for `asked` seconds, on a clock that stands at 5000."""
+            class Still:
+                def __getattr__(self, name):
+                    return getattr(real_time, name)
+
+                def monotonic(self):
+                    return 5000.0
+            real_time, seen = globals()["time"], []
+            globals()["time"] = Still()
+            try:
+                hook_output(["--repo", str(QUIET), "--hook", "--deadline", str(asked)], "{}",
+                            lambda repo, b=None: seen.append(b.end) or [], NOW, runs=_no_runs)
+            finally:
+                globals()["time"] = real_time
+            return seen
+        check("R2-2: the hook's one deadline ends as many seconds after its start as were asked for, by the clock it is given",
+              lambda: (ends_at(300), ends_at(700)), ([5300.0], [5700.0]))
     finally:
         os.environ.clear()
         os.environ.update(saved)

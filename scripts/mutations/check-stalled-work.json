@@ -916,7 +916,7 @@
       ]
     ],
     "expect": [
-      "R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, a framed CANNOT RUN"
+      "R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, and returns soon after it, a framed CANNOT RUN"
     ]
   },
   {
@@ -3814,6 +3814,32 @@
     ],
     "expect": [
       "#1103: two merges that no step names are both in the note"
+    ]
+  },
+  {
+    "name": "backlog #1104 r1: the hook's one deadline is twice what was asked for",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "collect(Budget(a.deadline), a.repo",
+        "collect(Budget(2 * a.deadline), a.repo"
+      ]
+    ],
+    "expect": [
+      "R2-2: the hook's one deadline ends as many seconds after its start as were asked for, by the clock it is given"
+    ]
+  },
+  {
+    "name": "backlog #1104 r1: the hook comes back long after its deadline",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        return hook_block(*cannot_run_report(exc, scratch))\n",
+        "        time.sleep(20 if a.deadline == 3 else 0)\n        return hook_block(*cannot_run_report(exc, scratch))\n"
+      ]
+    ],
+    "expect": [
+      "R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, and returns soon after it, a framed CANNOT RUN"
     ]
   }
 ]
