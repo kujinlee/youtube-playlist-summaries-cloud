@@ -964,7 +964,8 @@ def seed_retry(rc: int, output: str, repo: pathlib.Path) -> tuple[list[str], str
         return [], ""
     seed = repo / SEED_PAGE
     if not seed.is_file():
-        return [], f"   (the seed page {seed} is not in this tree, so no first-page retry was made)"
+        return [], f"   (the seed page {seed} is not in this tree, so no first-page retry was made: "\
+                   "put that file back, then build the page again)"
     return ["--source", str(seed)], ""
 
 
@@ -4726,7 +4727,7 @@ const out = {};
              "neither",
              _retries == [(["--source", str(_with_seed / SEED_PAGE)], ""),
                           ([], f"   (the seed page {_no_seed / SEED_PAGE} is not in this tree, so no first-page retry "
-                               "was made)"),
+                               "was made: put that file back, then build the page again)"),
                           ([], ""), ([], "")], f"{_retries}")
         case("⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one "
              "letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)",

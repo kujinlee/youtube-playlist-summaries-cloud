@@ -6557,9 +6557,9 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
 
-    Returns "" when the tray was lifted, else the reason it was not. A missing tray is NOT fatal — a fresh
-    clone has no explainer to lift one from, and a tree without the Ask button is still worth having — but
-    it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
+    Returns "" when the tray was lifted, else the reason it was not. A missing tray is NOT fatal — a project
+    may hold neither a page nor the seed page to lift one from, and a tree without the Ask button is still worth
+    having — but it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
@@ -10550,12 +10550,15 @@ def _cases_1115_c2(case) -> None:
                         raise SystemExit("will not load")
                     return sib(name)
                 globals()["_sibling"] = unloadable
-                broken = write_page(base / "broken.html", [snap], "2026-11-04 12:03")
+                try:
+                    broken = write_page(base / "broken.html", [snap], "2026-11-04 12:03")
+                except SystemExit as exc:           # a FAIL of the case below, not the end of the suite
+                    broken = f"raised {exc!r}"
         finally:
             subprocess.run = real
             globals()["_sibling"] = sib
         case("explain wave 4 cut 2: the second run has what is left of the one time limit",
-             ([s for s, _t in times], times[0][1] == COMPOSE_TIMEOUT, 0 < times[-1][1] < COMPOSE_TIMEOUT, "did not finish" in why, named,
+             ([s for s, _t in times], times[0][1] == COMPOSE_TIMEOUT, 0 <= times[-1][1] <= COMPOSE_TIMEOUT - 0.01, "did not finish" in why, named,
               boxed(text(base / "slow.html"))), ([False, True], True, True, True, [], (0, True)))
         case("explain wave 4 cut 2: the report names the seed page only for a page that has its tray",
              [page_report(base / "p.html", w, seed="a/seed.html") for w in ("", "no tray")],
