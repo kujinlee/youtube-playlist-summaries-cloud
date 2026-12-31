@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1217 cases
+    python3 scripts/goal-tree.py --self-test                 # 1219 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -10981,6 +10981,15 @@ def _self_test_cases_1131(case) -> None:
              [build(other, "home/explainers"), build(mine), build(mine, marker=True), build(other)], [0, 2, 0, 2])
         at.write_text(re.sub("<!--goal-tree: .*-->", "", at.read_text(encoding="utf-8")), encoding="utf-8")
         case("backlog #1131: a page that names no project is replaced", [build(other), build(mine)], [0, 2])
+        snap, none = json.loads((mine[0] / LOG_REL).read_text(encoding="utf-8").splitlines()[-1]), [sys.executable, "-c", "1"]
+        odd, plain = pathlib.Path("/gone/a --> b/é\udcff"), pathlib.Path("/gone/c")
+        with contextlib.redirect_stderr(io.StringIO()):
+            write_page(base / "odd.html", [snap], "2026-11-04 12:02", composer=none, project=pathlib.Path("/gone/a --> b/é\udcff"))
+            write_page(base / "plain.html", [snap], "2026-11-04 12:02", composer=none, project=pathlib.Path("/gone/c"))
+        case("backlog #1131: a page names its project's folder whatever characters that has, and is no other project's to it",
+             [other_project(base / "odd.html", odd), other_project(base / "odd.html", plain),
+              other_project(base / "plain.html", odd), other_project(base / "plain.html", plain)],
+             ["", str(odd), str(plain), ""])
         preview = base / "p.html"
         case("backlog #1131: only the home folder's page names its project: a preview is replaced by any",
              [(build(who, argv=["--out", str(preview)]), str(mine[0]) in preview.read_text(encoding="utf-8")[-500:])
