@@ -13847,27 +13847,34 @@ def _plan_clause_cases(case) -> None:
              said(alpha), unread("merged log NOT READ: git log origin/master exited 0 with 0 chars"))
 
 
+@contextlib.contextmanager
+def _quick_suite():
+    """SELF-TEST ONLY (backlog #1140). What the suite does once in place of many times, for as long as it runs."""
+    import ast
+    import functools
+    import subprocess
+    from unittest import mock
+    composer = _sibling("brief-compose")     # outside any sweep, so it is a module of its own
+    # git in the repositories the cases build: no sample hooks copied in, no upkeep started after a commit or a fetch
+    quiet = {"GIT_TEMPLATE_DIR": "", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
+    # a script that several cases read as a tree is parsed once: they walk it and change nothing in it
+    with mock.patch.dict(os.environ, quiet), mock.patch.object(ast, "parse", functools.lru_cache(64)(ast.parse)), \
+            mock.patch.object(page_chrome, "strip_css_comments", functools.lru_cache(64)(page_chrome.strip_css_comments)), \
+            mock.patch.object(subprocess, "run", _composed_here(composer, subprocess.run)):
+        yield
+
+
+@_quick_suite()
 def _self_test_body(st) -> None:
     """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep.
 
     backlog #1000 Task 7 Phase 6, row 3b: every call the suite makes to the module's `collect` is tapped
     (`_collect_tap`), and row 3b judges what they all returned AFTER the last case — structurally last, so no case
     can run after it and set a mark it did not see."""
-    import ast
-    import functools
-    import subprocess
-    from unittest import mock
     outside = _sibling_outside_probe()
-    composer = _sibling("brief-compose")     # before the sweep, so it is a module of its own
     seen: list = []
     asked: list = []
-    # git in the repositories the cases build: no sample hooks copied in, no upkeep started after a commit or a fetch
-    quiet = {"GIT_TEMPLATE_DIR": "", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
-    # a script three cases read as a tree is parsed once: they walk it and change nothing in it
-    with _sibling_sweep(), _SS._self_test_watched(asked), mock.patch.dict(os.environ, quiet), \
-            mock.patch.object(ast, "parse", functools.lru_cache(64)(ast.parse)), \
-            mock.patch.object(page_chrome, "strip_css_comments", functools.lru_cache(64)(page_chrome.strip_css_comments)), \
-            mock.patch.object(subprocess, "run", _composed_here(composer, subprocess.run)):
+    with _sibling_sweep(), _SS._self_test_watched(asked):
         with _collect_tap(seen):
             _self_test_cases(st, outside=outside)
     st.record("explain wave 4 cut 5: every lookup of the default branch in this suite is one its case expects", not asked,
