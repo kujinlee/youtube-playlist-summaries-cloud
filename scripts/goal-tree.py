@@ -7327,6 +7327,7 @@ def _self_test_composed_here(case) -> None:
     for the composer; each of its ways to end is driven here and as a real child, and the two answers are compared."""
     import subprocess
     import tempfile
+    from functools import partial
     from types import SimpleNamespace
     script = """import argparse, sys
 def main(argv):
@@ -7356,7 +7357,7 @@ if __name__ == "__main__":
             r = run([sys.executable, str(path), "--content", way], **opts)
             return r.returncode, r.stdout, r.stderr.splitlines()[-1:]
         here = {way: ends(ran, real_name, way) for way in ways}
-        there = {way: ends(subprocess.run, child, way) for way in ways}
+        there = {way: ends(partial(subprocess.run, env=os.environ | {"PYTHON_COLORS": "0"}), child, way) for way in ways}
     case("backlog #1140: a composer that runs in the suite's own process ends as a real one does: its status, what it printed "
          "and the last line on stderr are those of a real child, for each of eight ways to end",
          (here, {way: got[0] for way, got in there.items()}), (there, ways))
@@ -7379,7 +7380,8 @@ if __name__ == "__main__":
         (pathlib.Path(td) / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
         worktrees, me = ["worktree", "list", "--porcelain"], str(SCRIPTS.parent)
         got = [[git(["git", "-C", at, *words]) for _ in range(2)] for at, words in (
-            ("/", worktrees), (td, worktrees), (me, ["status", "--porcelain"]), (td, ["status", "--porcelain"]), (me, worktrees),
+            ("/", worktrees), (td, worktrees), (me, ["status", "--porcelain"]), (td, ["status", "--porcelain"]),
+            (str(pathlib.Path(td) / ".git"), worktrees),
             (me, ["rev-parse", "--short", "HEAD"]), (me, ["rev-parse", "HEAD"]))]
     case("backlog #1140: git answers once about this checkout's commit and state and about worktrees where no repository is; "
          "in a repository, and for any other question, it is asked each time",
