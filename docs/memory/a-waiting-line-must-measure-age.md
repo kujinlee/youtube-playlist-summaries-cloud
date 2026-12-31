@@ -1,6 +1,6 @@
 ---
 name: a-waiting-line-must-measure-age
-description: "FIRES-WHEN: I write '⏳ Waiting on …' for dispatched work, or brief an agent that runs a long background job. The waiting line must carry AGES; agents run long jobs in the FOREGROUND and report as their FINAL TEXT (no SendMessage)"
+description: "FIRES-WHEN: I write '⏳ Waiting on …' for dispatched work, or brief an agent that runs a long background job. The waiting line must carry AGES; agents wait for a long job WITHIN the turn, no call over 270 s, and report as their FINAL TEXT (no SendMessage)"
 metadata:
   node_type: memory
   type: feedback
@@ -11,7 +11,7 @@ metadata:
 **The rule: a "waiting" line that measures nothing hides a stall. Every waiting line carries AGES, and every agent brief forbids ending a turn on a promise.**
 
 **How to apply:**
-- **Agent brief:** never end the turn waiting on a background job — run it in the FOREGROUND with a bounded timeout, then end with ONE report. **"Your final message IS your report (≤N lines). Do not use SendMessage."** (owner, option A, 2026-11-01 14:10). Never wait via a Monitor for anything that can run past 30 min.
+- **Agent brief:** never end the turn waiting on a background job. A job under about 270 s runs in the FOREGROUND; a longer one writes to a log file, and foreground calls under 270 s each poll it. Then end with ONE report. **"Your final message IS your report (≤N lines). Do not use SendMessage."** (owner, option A, 2026-11-01 14:10). Never wait via a Monitor for anything that can run past 30 min.
 - **My waiting line** comes from the stall check (`scripts/check-stalled-work.py`, backlog #410) with ages; otherwise check worktree heads against their remotes and scratchpad review files against coordinator docs before writing it.
 - **An agent whose last message says "will report when …" is stalled** as soon as the job should have finished.
 - **An idle notification with no result** (1 in 326 measured): read the last assistant text of `~/.claude/projects/<slug>/<session>/subagents/agent-<id>.jsonl`.
