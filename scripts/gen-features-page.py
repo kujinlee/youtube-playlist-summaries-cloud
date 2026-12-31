@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 135 cases
+    python3 scripts/gen-features-page.py --self-test  # 136 cases
 
 WHY THIS EXISTS
 ---------------
@@ -1970,12 +1970,18 @@ def _cut_k_cases(check) -> None:
           ([refused("features", f"mkdir -p '<w>/tree/docs' && {cp('features')}"), refused("backlog", cp("backlog"))],
            [(0, True)]))
     told = lambda runs: [(r["rc"], r["err"], r["made"]) for r in (x.result() for x in runs)]  # noqa: E731
-    check("explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused with what "
-          "to merge, and no command", told(in_clone), [
+    with tempfile.TemporaryDirectory(prefix="beside-") as td:
+        for name in ("features", "goals", "other"):
+            (pathlib.Path(td) / f"{name}.html").write_text("x")
+        beside = [pages_beside(pathlib.Path(td), names) for names in (("features", "goal-tree"), ("other", "goals"))]
+    check("explain wave 4 cut 4: the pages looked for in a folder are the ones the caller names", beside,
+          [["features"], ["other", "goals"]])
+    check("explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused with what to merge, and no command",
+          told(in_clone), [
               (2, f"CANNOT RUN — docs/{n}.md is not on origin's branch, which this page is built from: add it there, from "
                   f"scripts/{n}-template.md, and merge that first. Treat this as NOT RUN.", []) for n in ("features", "backlog")])
-    check("explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, and no "
-          "command is given", told(no_file), [
+    check("explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, and no command is given",
+          told(no_file), [
               (2, f"CANNOT RUN — docs/{n}.md is there and is not a file (a folder, or a link that leads nowhere). Treat this "
                   "as NOT RUN.", []) for n in ("features", "backlog")])
     r = first_page.result()

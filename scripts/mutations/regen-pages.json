@@ -742,5 +742,16 @@
     "expect": [
       "explain wave 4 cut 5: the private clone's record names master"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 4: a rebuilt page's line about links it left out is dropped",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "if ln.startswith(\"not linked, \")]",
+        "if False]"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a rebuilt page's line about links it left out is repeated, and a failed page's is not repeated twice"
   }
 ]

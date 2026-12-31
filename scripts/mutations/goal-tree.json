@@ -15510,5 +15510,16 @@
     "expect": [
       "explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 3: the remedy on a settled row is the older form's words",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)\"\n\n\ndef settled",
+        "\"if so, mark it `NEEDS-OWNER answered`\"\n\n\ndef settled"
+      ]
+    ],
+    "expect": "explain wave 4 cut 3: the flag on a settled row names the word it found, and a status word as the remedy"
   }
 ]

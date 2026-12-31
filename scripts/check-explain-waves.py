@@ -6025,12 +6025,14 @@ def fetch_w4_backlog(ctx, present=wave3_base_present):
 
 # --- P8: this repository's own page, its suites and its lists of mutations
 # The scripts each cut of wave 4 edits. Cut 7, the command file, edits none.
-WAVE4_CUTS = {1: (GOAL_TREE, "scripts/explainer-serve.py", "scripts/regen-pages.py"), 2: (GOAL_TREE,),
-              3: ("scripts/backlog_vocab.py", "scripts/backlog_status.py"), 4: (GOAL_TREE,),
-              5: (GOAL_TREE, SESSION_STATE, "scripts/regen-pages.py"), 6: (GOAL_TREE,), 8: (SESSION_STATE,)}
+WAVE4_CUTS = {1: (GOAL_TREE, "scripts/explainer-serve.py", "scripts/regen-pages.py"), 2: (GOAL_TREE, "scripts/brief-compose.py"),
+              3: ("scripts/backlog_vocab.py", "scripts/backlog_status.py", "scripts/gen-backlog-page.py", GOAL_TREE),
+              4: (GOAL_TREE, FEATURES_GEN, "scripts/regen-pages.py"), 5: (GOAL_TREE, SESSION_STATE, "scripts/regen-pages.py"),
+              6: (GOAL_TREE, FEATURES_GEN), 8: (SESSION_STATE,)}
 # The cases each script's suite passed at WAVE4_BASE.
 WAVE4_BASE_COUNTS = {GOAL_TREE: 1138, "scripts/explainer-serve.py": 574, "scripts/regen-pages.py": 172,
-                     "scripts/backlog_vocab.py": 7, "scripts/backlog_status.py": 106, SESSION_STATE: 197}
+                     "scripts/backlog_vocab.py": 7, "scripts/backlog_status.py": 106, SESSION_STATE: 197,
+                     "scripts/gen-backlog-page.py": 354, "scripts/brief-compose.py": 353, FEATURES_GEN: 132}
 
 
 def w4_suites_rule(obs):
@@ -11644,7 +11646,8 @@ def _self_test_w4_clone_cases(case) -> dict:
 
     # ---- the suites
     least = {"scripts/goal-tree.py": 1138, "scripts/explainer-serve.py": 574, "scripts/regen-pages.py": 172,
-             "scripts/backlog_vocab.py": 7, "scripts/backlog_status.py": 106, "scripts/session-state.py": 197}
+             "scripts/backlog_vocab.py": 7, "scripts/backlog_status.py": 106, "scripts/session-state.py": 197,
+             "scripts/gen-backlog-page.py": 354, "scripts/brief-compose.py": 353, "scripts/gen-features-page.py": 132}
     suites = {rel: (0, f"  ok     a case\n{n}/{n} passed\n") for rel, n in least.items()}
     case("explain wave 4 P8: w4-suites-here is MET when the suite of each script a cut edited exits 0 with as many cases as at the "
          "base commit, and NOT MET, naming the script, when one has a case fewer, fails, says no count, or was not run",
@@ -11667,7 +11670,7 @@ def _self_test_w4_clone_cases(case) -> dict:
                   sorted(asked) == sorted(("/w/here", [rel, "--self-test"], True) for rel in least),
                   fetch_w4_suites(types.SimpleNamespace(cache={"here": "/w/other"}), run=fails) == {
                       rel: (1, f"/w/other {rel}") for rel in least}),
-         ([f"{n}/{n} passed" for n in range(1, 7)], True, True))
+         ([f"{n}/{n} passed" for n in range(1, 10)], True, True))
 
     # ---- the clone's rules
     runner = "python3 scripts/regen-pages.py --page goal-tree"

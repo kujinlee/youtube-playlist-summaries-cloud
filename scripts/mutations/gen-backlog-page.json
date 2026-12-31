@@ -1848,5 +1848,16 @@
       ]
     ],
     "expect": "backlog #1085: a ~ that no shell expanded is the home folder in --out: the page is written there, the run names it there, and no folder named ~ is made where the command ran"
+  },
+  {
+    "name": "explain wave 4 cut 3: the refusal does not say what stands between the status word and other text",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "\"space before any other text\")",
+        "\"mark before any other text\")"
+      ]
+    ],
+    "expect": "explain wave 4 cut 3: the refusal says what to write, for a cell in an older form, an empty one and a word with a comma"
   }
 ]

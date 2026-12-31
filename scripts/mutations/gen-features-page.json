@@ -1610,5 +1610,16 @@
    ]
   ],
   "expect": "explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, and no command is given"
+ },
+ {
+  "name": "explain wave 4 cut 4: the pages looked for are always this page's own three",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "for name in names}",
+    "for name in OTHER_PAGES}"
+   ]
+  ],
+  "expect": "explain wave 4 cut 4: the pages looked for in a folder are the ones the caller names"
  }
 ]

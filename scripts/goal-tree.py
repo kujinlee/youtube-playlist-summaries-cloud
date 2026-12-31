@@ -14963,9 +14963,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
          [_cf[n] for n in (2, 86, 198, 307)], [None, None, None, None])
     case("⛔ backlog #496: every corpus row stays LISTED — a flag, never a hide (C2)",
          sorted(_cf), [2, 86, 198, 306, 307, 384])
-    case("backlog #496 clause 1: the flag names the word it found and the remedy",
-         _cf[306], "may already be settled: its status says “DECIDED” after the NEEDS-OWNER marker — "
-                   "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)")
+    case("explain wave 4 cut 3: the flag on a settled row names the word it found, and a status word as the remedy",
+         [_cf[306], settled_in_prose("NEEDS-OWNER — answered by the owner: A")],
+         [f"may already be settled: its status says “{w}” after the NEEDS-OWNER marker — "
+          "if so, change its status word (only a row still in the older form takes `NEEDS-OWNER answered`)"
+          for w in ("DECIDED", "answered by the owner")])
 
     def _one(status):
         t = BACKLOG_FIXTURE.replace("NEEDS-OWNER — waits on you", status)

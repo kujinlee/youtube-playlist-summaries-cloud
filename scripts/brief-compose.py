@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 353 cases
+    python3 scripts/brief-compose.py --self-test  # 354 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -4729,6 +4729,10 @@ const out = {};
                           ([], f"   (the seed page {_no_seed / SEED_PAGE} is not in this tree, so no first-page retry "
                                "was made: put that file back, then build the page again)"),
                           ([], ""), ([], "")], f"{_retries}")
+        case("explain wave 4 cut 2: a missing seed page's note names that file and says to put it back and build again",
+             [seed_retry(1, _named, _t / n) for n in ("no-seed", "gone")] == [
+                 ([], f"   (the seed page {_t / n / SEED_PAGE} is not in this tree, so no first-page retry was made: put that file "
+                      "back, then build the page again)") for n in ("no-seed", "gone")])
         case("⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one "
              "letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)",
              _fresh_runs == [(0, 1, False), (1, "absent", True)],

@@ -987,7 +987,7 @@ def _self_test_cases() -> int:
     case("a clean run reports no failure line",
          report(regen(["x"], {"x": "x.py"}, lambda s, t, w: (0, "")), 0.1)[1:], [])
     left_out = "goal tree page -> /p\nnot linked, no such page in /p: goals\n"
-    case("a rebuilt page's line about links it left out is repeated, and a failed page's is not repeated twice",
+    case("explain wave 4 cut 4: a rebuilt page's line about links it left out is repeated, and a failed page's is not repeated twice",
          [report(regen(["x"], {"x": "x.py"}, lambda s, t, w: (rc, said)), 0.1)[1:]
           for rc, said in ((0, left_out), (0, left_out.replace("goals", "features")), (1, left_out))],
          [["x: not linked, no such page in /p: goals"], ["x: not linked, no such page in /p: features"],
