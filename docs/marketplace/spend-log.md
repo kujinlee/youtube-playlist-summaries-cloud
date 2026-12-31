@@ -622,3 +622,4 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 3-11 joined r1 review, Claude | 8 | review | `a3102bca3e8859413` | 2026-12-30 22:38 | 2026-12-30 23:00 | task 8 |
 | Task 3-11 joined r1 review, Codex | 8 | review | `explain-w4-joined-r1-codex` | 2026-12-30 22:38 | 2026-12-30 22:41 | task 8 |
 | Task 3-11 joined r2 review, Codex | 8 | review | `explain-w4-joined-r2-codex` | 2026-12-30 23:12 | 2026-12-30 23:17 | task 8 |
+| Task 3-11 joined r3 review, Claude | 8 | review | `arev-w4-joined-r3-3ce95ca1d903e87a` | 2026-12-30 23:37 | 2026-12-31 00:12 | task 8 |
