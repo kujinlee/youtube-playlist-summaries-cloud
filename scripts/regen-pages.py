@@ -1979,7 +1979,8 @@ def _self_test_cases() -> int:
 
     # ⛔ Each case gives its own `grace`: a git that cleans up gets a LONG one, spent only when the case fails, since a
     # short one races the trap on a busy machine; a git that ignores SIGTERM always spends it all, so it gets a short
-    # one. No case reads a clock: each asserts what is alive when `_git` returns.
+    # one. No case reads a clock: each asserts what is alive when `_git` returns, and the bound each wait on git was
+    # given (backlog #906).
     def _stopped_git(script, grace):
         _ready.unlink(missing_ok=True)
         _fgit.write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {_ready}"))
@@ -1987,13 +1988,15 @@ def _self_test_cases() -> int:
 
         def _send_when_ready():
             deadline = time.monotonic() + 30
-            while not _ready.exists() and time.monotonic() < deadline:
+            while not (_ready.exists() and waits) and time.monotonic() < deadline:
                 time.sleep(0.02)
             os.kill(os.getpid(), signal.SIGALRM)
         _saved_path, _saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
-        _saved_k = (_server().GIT_GRACE, _server().GIT_DRAIN)   # `_stop_git` reads the SERVER's globals
+        srv, waits = _server(), []                              # `_stop_git` reads the SERVER's globals
+        _saved_k = {k: getattr(srv, k) for k in ("GIT_GRACE", "GIT_DRAIN", "subprocess")}
         os.environ["PATH"] = f"{_fbin}{os.pathsep}{_saved_path}"
-        _server().GIT_GRACE, _server().GIT_DRAIN = grace, 0.5
+        srv.GIT_GRACE, srv.GIT_DRAIN = grace, 0.4
+        srv.subprocess = srv._module_with(srv.subprocess, Popen=srv._told_popen(None, waits))
 
         def _raise(_s, _f):
             raise _Stop()
@@ -2010,14 +2013,14 @@ def _self_test_cases() -> int:
         finally:
             signal.signal(signal.SIGALRM, _saved_alrm)
             os.environ["PATH"] = _saved_path
-            _server().GIT_GRACE, _server().GIT_DRAIN = _saved_k
-        return got
+            vars(srv).update(_saved_k)
+        return got, waits
     _lockmark = tmp / "fakegit-cleaned"
     _stop_term = _stopped_git(f"trap 'echo cleaned > {_lockmark}; exit 143' TERM\nREADY\n"
                               "while :; do sleep 0.05; done\n", 30)
     case("⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) "
          "runs — and the signal is still re-raised",
-         (_stop_term, _read(_lockmark).strip()), ("re-raised", "cleaned"))
+         (_stop_term, _read(_lockmark).strip()), (("re-raised", [("communicate", 60), ("communicate", 30)]), "cleaned"))
     _pids = tmp / "fakegit-pids"        # git's own pid, then its child's, which holds git's pipes for 15 s
     _stop_kill = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {_pids}\nREADY\n"
                               "while :; do sleep 0.05; done\n", 0.5)
@@ -2028,7 +2031,8 @@ def _self_test_cases() -> int:
             os.kill(_pid, signal.SIGKILL)
     case("⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a "
          "child of git — are drained for a BOUNDED time, not until that child exits",
-         (_stop_kill, _alive), ("re-raised", (False, True)))
+         (_stop_kill, _alive), (("re-raised", [("communicate", 60), ("communicate", 0.5), ("communicate", 0.4),
+                                                ("wait", 0.4)]), (False, True)))
 
     # ⛔⛔ review r2 F1's residual: the private dir is removed only while its PATH still names the directory this
     # run created. Each swap happens inside the block, after the clone, as the repro did. These PIN behaviour;
