@@ -111,7 +111,7 @@ snapshot directly. If this script dies, `.claude/hooks/compaction-boundary.sh` r
 
     python3 scripts/check-compaction-boundary.py --hook < payload.json   # what the PreCompact hook runs
     python3 scripts/check-compaction-boundary.py --summary               # verdict counts from the log
-    python3 scripts/check-compaction-boundary.py --self-test  # 120 cases
+    python3 scripts/check-compaction-boundary.py --self-test  # 122 cases
 
 EVERY FILE IS OPENED NON-BLOCKING AND MUST BE A REGULAR FILE: a FIFO at the transcript or the log hung `open()`
 past the hook's own bounds (r1 Codex 6), and the runner's timeout then allows the compaction with NO snapshot.
@@ -217,14 +217,16 @@ def _tag(block: str, name: str) -> str | None:
 def row_gives(d: dict) -> tuple[int | None, object]:
     """(the context size, the model) that ONE transcript row gives; None for what it does not give. PURE. The only place
     a row's kind is judged for the size and the model (#1118): a REPLY (an assistant row with a usage, whose model is not
-    `NO_CALL`) gives both; the harness's MODEL NOTICE gives the model; every other row gives nothing."""
+    `NO_CALL`) gives both; the harness's MODEL NOTICE gives the model, unless that is `NO_CALL` too; every other row gives
+    nothing."""
     m = d.get("message") if isinstance(d.get("message"), dict) else {}
     u, a = m.get("usage"), d.get("attachment")
     if d.get("type") == "assistant" and isinstance(u, dict) and m.get("model") != NO_CALL:
         return sum(int(u.get(k) or 0) for k in
                    ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")), m.get("model")
     if d.get("type") == "attachment" and isinstance(a, dict) and a.get("type") == MODEL_NOTICE:
-        return None, a["identity"].get("modelId") if isinstance(a.get("identity"), dict) else None
+        named = a["identity"].get("modelId") if isinstance(a.get("identity"), dict) else None
+        return None, None if named == NO_CALL else named
     return None, None
 
 
@@ -1255,6 +1257,17 @@ def _self_test_body() -> int:
         return got, sizes
     case("⭐ #1118 main --hook: a `<synthetic>` row gives nothing, however it is marked — the size, the model and its own setting stay",
          not_a_call, ([HELD] * 3 + [FORCED, HELD], [250_000] * 3 + [300_000, 250_000]))
+    case("#1124 main --hook: W 300k — a model notice naming `<synthetic>` after a 200k model's reply names nothing; one naming a 1M "
+         "model is read",
+         lambda: offers([(OLD, 199_000)], w=300_000, after=[notice("<synthetic>"), SAID])
+         + offers([(OLD, 199_000)], w=300_000, after=[notice(NEW), SAID]), [NO_ROOM, HELD_450])
+
+    def not_a_reply():
+        sizes = []
+        rows = [json.dumps({**json.loads(asst(T0 + 25, 301_000, model=OLD)), "type": t}) for t in ("user", "system", "assistant")]
+        return [offers(BIG, after=[row, SAID], sizes=sizes)[0][2:] for row in rows], sizes
+    case("#1124 main --hook: a row of another type that carries a usage and a model gives neither; the same row as a reply gives both",
+         not_a_reply, ([HELD[2:]] * 2 + [("allow-ceiling", 180_000, "no-headroom")], [250_000] * 2 + [301_000]))
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1

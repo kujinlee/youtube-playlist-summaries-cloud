@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1210 cases
+    python3 scripts/goal-tree.py --self-test                 # 1212 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -3545,8 +3545,8 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         if branch and run(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], root,
                           BRANCH_TIMEOUT_S)[0] == 2:
             errors["merged"] += (f" — origin has no branch {branch}: if {branch} is this project's branch, send it up: "
-                                 f"`git push origin {shlex.quote(branch)}`; if the default branch has another name, "
-                                 f"name it: `{_SS.SET_HEAD}`")
+                                 f"`git push origin {shlex.quote(f'refs/heads/{branch}:refs/heads/{branch}')}`; if the default branch has "
+                                 f"another name, name it: `{_SS.SET_HEAD}`")
     elif not branch:
         errors["merged"] = src["branch_why"]
     else:
@@ -6961,7 +6961,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         threads = root / THREADS_REL
         # the declared threads lend a step their `waits`; read only by the modes that derive (not --page)
         declared = ([t for g in parse_threads(read_source(root, THREADS_REL), tree()) for t in g["threads"]]
-                    if (a.record_agenda or a.snapshot or a.agenda) and threads.is_file() else [])
+                    if (a.record_agenda or a.snapshot or a.agenda) and os.path.isfile(threads) else [])
         if a.record_agenda:
             try:
                 text = a.record_agenda.read_text(encoding="utf-8")
@@ -6979,7 +6979,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         if a.tick_agenda is not None:
             print(tick_agenda(agenda_path, a.tick_agenda, now))
         if a.snapshot or a.agenda:   # ONE derivation: --agenda is this reading, printed and not logged (backlog #1032)
-            if not threads.is_file():
+            if not os.path.isfile(threads):   # `Path.is_file` raises in a folder that cannot be read before 3.14
                 copy = _sibling("gen-features-page")._copy_command(THREADS_TEMPLATE, threads)
                 if why := _sibling("gen-features-page")._no_copy(THREADS_TEMPLATE, threads):
                     print(f"CANNOT RUN — {why}.")
@@ -10427,7 +10427,7 @@ def _c1_main(argv, base, root, run, serve="pages", marker=False, stdin="", cwd=N
     at `root`, with the home folder `base/home`, EXPLAINER_SERVE_ROOT `base/<serve>` (None: unset), REGEN_MAIN_CHECKOUT
     set only for `marker` (True: to `root`; else to the path it is), and the clock fixed."""
     seen = lambda: {p.relative_to(base).as_posix(): p.read_bytes() for p in base.rglob("*")
-                    if p.is_file() and ".git" not in p.relative_to(base).parts}
+                    if os.path.isfile(p) and ".git" not in p.relative_to(base).parts}   # `is_file` raises in a shut folder before 3.14
     held, env = globals()["_git_batch"], {k: os.environ.get(k) for k in _C1_ENV}
     was, buf, stdin_was, cwd_was = seen(), io.StringIO(), sys.stdin, os.getcwd()
     try:
@@ -10683,6 +10683,8 @@ def _cases_1115_c6(case) -> None:
                 f.mkdir()
             elif kind == "link":
                 f.symlink_to("elsewhere.md")
+            elif kind == "shut":
+                f.parent.chmod(0o600)
 
             def read(self, *a, **k):
                 if kind == "denied" and self == f:
@@ -10690,6 +10692,7 @@ def _cases_1115_c6(case) -> None:
                 return real(self, *a, **k)
             with mock.patch.object(pathlib.Path, "read_text", read):
                 rc, said, wrote = _c1_main(argv, base, r, run, marker=marker)
+            f.parent.chmod(0o755)
             return rc, said if len(said) <= 200 else f"{len(said)} characters: {said}", wrote
     origin = (2, "CANNOT RUN — docs/goal-threads.md is not on origin's branch, which this page is built from: add it there, "
                  "from scripts/goal-threads-template.md, and merge that first.\n", [])
@@ -10699,6 +10702,9 @@ def _cases_1115_c6(case) -> None:
     case("explain wave 4 cut 6: a folder or a broken link in the threads file's place is refused as no file, and gives no "
          "command, in a page runner's clone too",
          [stands("folder", []), stands("link", ["--agenda"]), stands("folder", [], marker=True)], [no_file] * 3)
+    case("backlog #1136: a docs folder that cannot be read is what the refusal names, with no command and no traceback",
+         [stands("shut", argv) for argv in ([], ["--agenda"])],
+         [(2, "CANNOT RUN — docs cannot be read, so whether docs/goal-threads.md is there is not known.\n", [])] * 2)
     case("explain wave 4 cut 6: a threads file that cannot be read is refused in one line with the reason, and nothing is "
          "written", [stands("bytes", []), stands("denied", []), stands("bytes", ["--agenda"])],
          [(2, f"CANNOT RUN — docs/goal-threads.md cannot be read ({why}), so the goal tree cannot be read; nothing was logged "
@@ -11156,8 +11162,8 @@ def _cases_1115_c5(case) -> None:
         case("explain wave 4 cut 5: no remote, today's words",
              (said.startswith("git fetch origin exited 128: "), "symbolic-ref" in said), (True, False))
     gone = "the fetch failed, so origin/{b} was not brought up to date — {why}"
-    fix = (" — origin has no branch {0}: if {0} is this project's branch, send it up: `git push origin {0}`; if the default "
-           "branch has another name, name it: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`")
+    fix = (" — origin has no branch {0}: if {0} is this project's branch, send it up: "
+           "`git push origin refs/heads/{0}:refs/heads/{0}`; if the default branch has another name, name it: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`")
     look = lambda b: [["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{b}"]]
     got = []
     for branch, answer in (("main", 2), ("trunk", 128)):
@@ -11189,6 +11195,7 @@ def _cases_1115_c5(case) -> None:
         base = pathlib.Path(d).resolve()
         for name, there, record, verb, right in (("empty", None, "main", "push", "main"),
                                                  ("other", "trunk", "main", "symbolic-ref", "trunk"),
+                                                 # two quotes: left unquoted, the name still parses, as another one
                                                  ("typo", "main", "it''s", "symbolic-ref", "main")):
             if there:
                 _origin, clone = cloned(base, name, there)
@@ -11209,8 +11216,37 @@ def _cases_1115_c5(case) -> None:
             got.append((f"origin has no branch {record}:" in said, [c[1] for c in told], told[0][-1] if told else None,
                         after["branch"], after["errors"].get("merged")))
     case("explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message",
-         got, [(True, ["push", "symbolic-ref"], record, right, None)
+         got, [(True, ["push", "symbolic-ref"], f"refs/heads/{record}:refs/heads/{record}", right, None)
                for record, right in (("main", "main"), ("main", "trunk"), ("it''s", "main"))])
+    # Two names are options of `git push`: read as an option, `--mirror` deletes `keep` there and `--all` sends `mine`. Each
+    # clone holds a setting that picks the destination of a push that names none.
+    got = []
+    with tempfile.TemporaryDirectory() as d:
+        for name, setting, value in (("--mirror", "push.default", "upstream"), ("main", "push.default", "upstream"),
+                                     ("--all", "remote.origin.push", "refs/heads/*:refs/heads/me/*")):
+            origin, clone = cloned(pathlib.Path(d).resolve(), name.strip("-"), "keep")
+            for refuses in ("receive.denyCurrentBranch", "receive.denyDeleteCurrent"):   # as a bare remote takes them
+                git(origin, "config", refuses, "ignore")
+            git(clone, "branch", "mine")
+            git(clone, "commit", "-q", "--allow-empty", "-m", "not sent (#2)")
+            git(clone, "update-ref", f"refs/heads/{name}", "HEAD")
+            git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{name}")
+            for key, to in ((setting, value), (f"branch.{name}.remote", "origin"), (f"branch.{name}.merge", "refs/heads/keep")):
+                git(clone, "config", key, to)
+            git(clone, "checkout", "-q", "mine")
+            git(clone, "branch", "-q", "-D", "keep")
+            sent = lambda: {ref: sha for sha, ref in (x.split() for x in _SS._run(
+                ["git", "for-each-ref", "--format=%(objectname) %(refname)"], origin, 60)[1].splitlines())}
+            before, said = sent(), collect(clone, real)["errors"].get("merged") or ""
+            for cmd in [shlex.split(c) for c in re.findall(r"`(git push [^`]*)`", said)]:
+                real(cmd, clone, 60)
+            after = sent()
+            got.append((sorted(before), sorted(after), {k: after.get(k) for k in before} == before))
+    case("backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, or in a clone whose "
+         "settings send a push elsewhere, changes that branch of the remote and no other",
+         got, [(["refs/heads/keep"], ["refs/heads/--mirror", "refs/heads/keep"], True),
+               (["refs/heads/keep"], ["refs/heads/keep", "refs/heads/main"], True),
+               (["refs/heads/keep"], ["refs/heads/--all", "refs/heads/keep"], True)])
 
     # ── what is asked of git, and what is said
     each, nowhere = ("main", "release/é"), pathlib.Path("/nowhere")
@@ -11828,14 +11864,15 @@ def _cases_862_r1(case) -> None:
 
         def slow_fetch(cmd, cwd, timeout):
             given.append(timeout)
-            time.sleep(min(timeout, 1.2))
-            return (124, "timed out") if timeout < 1.2 else (0, "")
-        saved = globals().get("ASKS_BUDGET_S")
+            passed.append(min(timeout, ASKS_BUDGET_S + 10))      # the clock moves, nothing waits (backlog #1122)
+            return (124, "timed out") if timeout < ASKS_BUDGET_S + 10 else (0, "")
+        passed: list = []
+        ticks = time.monotonic
         try:
-            globals()["ASKS_BUDGET_S"] = 1.0
+            time.monotonic = lambda: ticks() + sum(passed)
             s = collect(m, fake_net(fetch=slow_fetch), read_plans=lambda d: ([], []))
         finally:
-            globals()["ASKS_BUDGET_S"] = saved
+            time.monotonic = ticks
         err = s["errors"].get("asks", "")
         many = sum(1 for it in s["needs"] for x in [it] + list(it.get("also") or [])
                    if x.get("source") == "asks" and x["ref"].startswith("2026-12-03-many-"))
@@ -12511,13 +12548,15 @@ def _cases_862_p6(case) -> None:
         git("add", "-A", cwd=cwd)
         git("commit", "-q", "-m", msg, cwd=cwd)
 
+    passed: list = []          # seconds the fake `gh` calls took; the case that asks about time adds them to the clock
+
     def net(gh_s=0.0):
         @_self_test_real_git
         def run_(cmd, cwd, timeout):                   # real git; the network and GitHub are faked
             if cmd[:2] == ["git", "fetch"]:
                 return 0, ""
             if cmd[:3] == ["gh", "pr", "list"]:
-                time.sleep(gh_s)
+                passed.append(gh_s)
                 return 0, "[]"
             if cmd[:2] == ["gh", "repo"]:
                 return 0, '{"nameWithOwner": "o/r"}'
@@ -12579,14 +12618,14 @@ def _cases_862_p6(case) -> None:
             return r[0].get("2026-12-10-det", ("",))[0], r[0].get("2026-12-10-w", ("",))[0], r[1]
 
         # the ask pass owns its clock: two slow `gh` calls BEFORE the pass leave its budget whole
-        saved = globals().get("ASKS_BUDGET_S")
+        ticks = time.monotonic
         try:
-            globals()["ASKS_BUDGET_S"] = 1.0
-            quick, slow = read(m, net(0.0)), read(m, net(0.6))
+            time.monotonic = lambda: ticks() + sum(passed)       # the clock moves, nothing waits (backlog #1122)
+            quick, slow = read(m, net(0.0)), read(m, net(ASKS_BUDGET_S * 0.6))
         finally:
-            globals()["ASKS_BUDGET_S"] = saved
-        case("⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls of 0.6 s on a "
-             "1 s budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started",
+            time.monotonic = ticks
+        case("⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls that together "
+             "outlast its budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started",
              (at(quick), at(slow)), (("in worktree det", "on branch w", ""),) * 2)
 
         # R3-4: this checkout's own read raising — the branch copies are still shown, the read named ONCE

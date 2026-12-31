@@ -8852,7 +8852,7 @@
         "    asks_deadline = asks_deadline_top\n    own_asks: dict = {}"
       ]
     ],
-    "expect": "⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls of 0.6 s on a 1 s budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started"
+    "expect": "⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls that together outlast its budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started"
   },
   {
     "name": "backlog #862 Phase 6: R3-4 this checkout's read raising drops the copies read elsewhere",
@@ -14157,8 +14157,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "or a.snapshot or a.agenda) and threads",
-        "or a.snapshot) and threads"
+        "or a.snapshot or a.agenda) and os.path.isfile(threads)",
+        "or a.snapshot) and os.path.isfile(threads)"
       ]
     ],
     "expect": [
@@ -14274,8 +14274,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not threads.is_file():\n                copy = ",
-        "            if not (a.agenda or threads.is_file()):\n                copy = "
+        "            if not os.path.isfile(threads):   # ",
+        "            if not (a.agenda or os.path.isfile(threads)):   # "
       ]
     ],
     "expect": [
@@ -15490,8 +15490,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if {branch} is this project's branch, send it up: \"\n                                 f\"`git push origin {shlex.quote(branch)}`; if the default branch has another name, \"",
-        "\"\n                                 f\"if the default branch has another name, \""
+        "send it up: \"\n                                 f\"`git push origin {shlex.quote(f'refs/heads/{branch}:refs/heads/{branch}')}`; if the default branch has \"\n                                 f\"another name, name it:",
+        "\"\n                                 f\"if the default branch has \"\n                                 f\"another name, name it:"
       ]
     ],
     "expect": [
@@ -15503,8 +15503,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "`git push origin {shlex.quote(branch)}`",
-        "`git push origin {branch}`"
+        "`git push origin {shlex.quote(f'refs/heads/{branch}:refs/heads/{branch}')}`",
+        "`git push origin refs/heads/{branch}:refs/heads/{branch}`"
       ]
     ],
     "expect": [
@@ -15521,5 +15521,31 @@
       ]
     ],
     "expect": "explain wave 4 cut 3: the flag on a settled row names the word it found, and a status word as the remedy"
+  },
+  {
+    "name": "backlog #1137: the printed push gives the short name of the branch, which can be an option",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "shlex.quote(f'refs/heads/{branch}:refs/heads/{branch}')",
+        "shlex.quote(branch)"
+      ]
+    ],
+    "expect": [
+      "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, or in a clone whose settings send a push elsewhere, changes that branch of the remote and no other"
+    ]
+  },
+  {
+    "name": "backlog #1137: the printed push names no destination",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f'refs/heads/{branch}:refs/heads/{branch}')}`",
+        "f'refs/heads/{branch}')}`"
+      ]
+    ],
+    "expect": [
+      "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, or in a clone whose settings send a push elsewhere, changes that branch of the remote and no other"
+    ]
   }
 ]

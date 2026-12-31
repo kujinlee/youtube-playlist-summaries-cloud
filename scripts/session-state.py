@@ -1271,6 +1271,17 @@ def _self_test_on(run, branch: str | None):
     return known
 
 
+def _self_test_answers(name: str, known: list):
+    """SELF-TEST ONLY. A stand-in for `run` that answers what its case is about: `known` is [(first words, answer)], and
+    the first match answers. It raises on any other command, so no case passes on an answer that nobody chose."""
+    def answers(cmd, cwd, timeout=TIMEOUT):
+        for words, answer in known:
+            if cmd[:len(words)] == words:
+                return answer
+        raise AssertionError(f"the stand-in `{name}` has no answer for {cmd[:3]}")
+    return answers
+
+
 @contextmanager
 def _self_test_watched(seen: list):
     """SELF-TEST ONLY. While it holds, a stand-in of `run` that is asked for the default branch and does not say that it
@@ -1764,7 +1775,10 @@ def _self_test_body(asked: list) -> int:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         led = root / LEDGER_REL
-        NO_GIT = lambda c, w, timeout=TIMEOUT: (128, "fatal: not a git repository")  # noqa: E731 — never a real repo
+        _not_git = (["git"], (128, "fatal: not a git repository"))   # any git command; never a real repo
+        _no_sweeps = [(["gh", "issue", "list"], (0, "[]")), (["gh", "api"], (0, '{"t": 0, "a": []}'))]
+        NO_GIT = _self_test_answers("NO_GIT", [_not_git])
+        NOTHING_OPEN = _self_test_answers("NOTHING_OPEN", [_not_git, (["gh", "pr", "list"], (0, "[]")), *_no_sweeps])
         def attempt(fn, *args):
             """'accepted', 'refused', or 'raised <Type>' — ANY exception becomes a value, so a case fails by NAME."""
             try:
@@ -1879,7 +1893,7 @@ def _self_test_body(asked: list) -> int:
             ledger_add(_l15, "pre", "an older job", "close it", "11-20 10:00", goal="dev-speed-first",
                        thread="side · PR #9 · y", after=[], also=["harness-speed"])
             _pre_also = [e.get("also") for e in read_ledger(_l15)[0] if e["id"] == "pre"]
-            _shown = collect(_r15, run=NO_GIT, now="T")
+            _shown = collect(_r15, run=NOTHING_OPEN, now="T")
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
                 _closed = main(["--done", "pre"], root=_r15, run=_self_test_on(NO_GIT, "master"))
             case("an old entry under a former slug is still read",
@@ -2400,7 +2414,7 @@ def _self_test_body(asked: list) -> int:
         case("⭐ r4 C4-F5: fetch given the caller's main-checkout answer asks git NOTHING — one answer for heading and ledger",
              git_calls, ["gh"])
         asked_git = []
-        got = fetch(root / "fetch-nogit", lambda c, w, timeout=TIMEOUT: (asked_git.append(c[0]), (128, "not a repo"))[1])
+        got = fetch(root / "fetch-nogit", lambda c, w, timeout=TIMEOUT: (asked_git.append(c[0]), NOTHING_OPEN(c, w))[1])
         case("...and without one it asks git itself, and says the main checkout could not be found",
              (asked_git, any("main checkout could not be found" in p for p in got[3])), (["gh", "git"], True))
         case("collect() asks gh for the PRs, the sweep-red issues and the green markers ONCE each, and wires the PR, the "
@@ -2435,12 +2449,13 @@ def _self_test_body(asked: list) -> int:
              f"full: {root / LEDGER_REL}" in out, True)
         bare = root / "no-ledger-here"
         bare.mkdir()
-        out = collect(bare, run=lambda cmd, cwd, timeout=TIMEOUT: (124, "timed out after 30s"), now="21:20 PDT")
+        out = collect(bare, run=_self_test_answers("gh timeout", [_not_git, (["gh"], (124, "timed out after 30s"))]), now="21:20 PDT")
         case("⭐ a gh TIMEOUT prints CANNOT RUN that SAYS it timed out (r3 F6), at the time given",
              ("CANNOT RUN — gh exited 124: timed out after 30s" in out, "at 21:20 PDT;" in out,
               out.endswith("=== END IN FLIGHT ===")), (True, True, True))
         case("a gh list holding a non-object is CANNOT RUN, not a crash",
-             "gh output unparseable" in collect(bare, run=lambda c, w, timeout=TIMEOUT: (0, "[null]"), now="T"), True)
+             "gh output unparseable" in collect(bare, run=_self_test_answers(
+                 "gh non-object", [_not_git, (["gh", "pr", "list"], (0, "[null]")), *_no_sweeps]), now="T"), True)
         case("_run turns a real timeout into exit 124 with the words 'timed out'",
              _run([sys.executable, "-c", "import time; time.sleep(5)"], root, 0.3), (124, "timed out after 0.3s"))
 
@@ -2499,7 +2514,7 @@ def _self_test_body(asked: list) -> int:
               _run(["sh", "-c", "ps -o pgid= -p $$"], root, 5)[1].strip() == str(os.getpgrp())), (True, False))
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = main([], root=bare, run=lambda c, w, timeout=TIMEOUT: (0, "[]"))
+            rc = main([], root=bare, run=NOTHING_OPEN)
         case("⭐ main() PRINTS the block — the hook's whole output",
              (rc, buf.getvalue().startswith("=== IN FLIGHT"), "none (gh answered)" in buf.getvalue()), (0, True, True))
         r2 = root / "second-root"
@@ -2828,7 +2843,7 @@ def _self_test_body(asked: list) -> int:
         case("⭐ r1 F4: ...and the compact block's `full:` path is the MAIN checkout's, absolute, not the worktree's",
              (f"full: {repo.resolve() / LEDGER_REL}" in out, f"full: {wt / LEDGER_REL}" in out), (True, False))
         case("collect() where git cannot name the main checkout SAYS the real ledger may not have been read",
-             "in a linked worktree the real one was NOT READ" in collect(bare, run=NO_GIT, now="T"), True)
+             "in a linked worktree the real one was NOT READ" in collect(bare, run=NOTHING_OPEN, now="T"), True)
         _in_neither8 = _sweep_lines(wt, repo)
         _workflows(wt, ci="name: full-sweep-green\n")
         case("explain wave 4 cut 8: a workflow in the linked worktree alone keeps both lines",

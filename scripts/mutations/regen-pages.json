@@ -748,10 +748,32 @@
     "file": "scripts/regen-pages.py",
     "edits": [
       [
-        "if ln.startswith(\"not linked, \")]",
-        "if False]"
+        "startswith((\"not linked, \", \"goal tree: \"))]",
+        "startswith(\"goal tree: \")]"
       ]
     ],
     "expect": "explain wave 4 cut 4: a rebuilt page's line about links it left out is repeated, and a failed page's is not repeated twice"
+  },
+  {
+    "name": "backlog #1136: a build of all pages is silent about the goal tree's snapshot again",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "ln.startswith((\"not linked, \", \"goal tree: \"))",
+        "ln.startswith(\"not linked, \")"
+      ]
+    ],
+    "expect": "backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, a failed build's too, and a failed build's words are not repeated twice"
+  },
+  {
+    "name": "backlog #1136: a failed page's snapshot line is lost where its words are cut to their end",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "if ln.startswith(\"goal tree: \") and ln not in ends[r[\"page\"]]]",
+        "if False]"
+      ]
+    ],
+    "expect": "backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, a failed build's too, and a failed build's words are not repeated twice"
   }
 ]

@@ -51,8 +51,9 @@ THE SIX SIGNALS:
   (d) STALE AGENDA (backlog #647, backlog #1096) — STALE-AGENDA when the NEWEST LOGGED goal-tree snapshot in the main
       checkout (`.claude/goal-tree-log.jsonl`, its last line) has an agenda set more than 24 h before THIS check's
       clock, or older than a merge no step names — goal-tree's own `plan_stale`, which the page's STALE line is made
-      from. A plan whose steps are all done, and one past its declared end, have no age here: the page says those in
-      their own words. No log, a last line that cannot be read, or merges the snapshot could not read, is a NOTE `stale
+      from. When the agenda log holds a plan recorded after that snapshot, that plan is the one judged (backlog #1123).
+      A plan whose steps are all done, and one past its declared end, have no age here: the page says those in
+      their own words (a plan recorded after the snapshot can differ: `newest_plan`'s BOUND). No log, a last line that cannot be read, or merges the snapshot could not read, is a NOTE `stale
       agenda NOT CHECKED`, and the hook prints it even when nothing else is stalled.
       ⚠ BOUND: it reads the newest LOGGED snapshot, not live master: a merge after the last goal-tree build is in no
       snapshot, so neither the page nor this note shows it until the next build (r1 Claude). A snapshot whose git or gh
@@ -169,7 +170,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 385 cases
+    python3 scripts/check-stalled-work.py --self-test  # 392 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -853,10 +854,36 @@ def agenda_item(f: dict) -> Item:
                 "(the page's Refresh does not clear it)")
 
 
+def newest_plan(snap: dict, path: Path, gt) -> dict:
+    """`snap`, holding the newest agenda of the agenda log at `path` when it does not hold that one already (backlog
+    #1123): a plan recorded after the snapshot is the plan to judge. goal-tree's own `agenda_gap` says whether it holds
+    it. A log that holds no agenda leaves `snap` as it is; one that cannot be read RAISES, and the caller makes it a NOTE.
+    A path that is neither a file nor a folder RAISES before it is opened: a pipe there has no end to read to.
+    Its `merges` are those the snapshot holds from after the plan was set. A plan older than the snapshot whose own plan
+    was set later, or was not read, has merges nobody listed: that is `unread`, a NOTE, never clear.
+    ⚠ BOUND: nothing is read for the new plan. A pull request merged after the snapshot shows at the next logged one, and
+    each step with a source says `cannot`, so a plan over 24 h old whose steps are all done, one with a source among
+    them, is called stale by its age until then. The advice, to re-plan, is right for it too. What the snapshot could not read is said of a plan
+    set before the snapshot's minute too, though it may lie before that plan: that takes a clock that moved back."""
+    if path.exists() and not (path.is_file() or path.is_dir()):
+        raise ValueError(f"{path.name} is neither a file nor a folder")
+    plans = gt.agendas(gt.read_agenda_log(path)) if gt.agenda_gap(snap, path) else []
+    if not plans:
+        return snap
+    unread = {"errors": {"merged": "read at the next snapshot"}, "ledger": [], "merged_by_pr": None, "open": {}}
+    plan, (kind, own) = plans[-1], gt.snap_agenda(snap)
+    listed = own.get("merges") if kind == "ok" else None
+    merges = {"rows": [m for m in (listed or {"rows": []})["rows"] if m[1] > plan["at"]]}
+    if plan["at"] < snap["at"]:
+        why = listed.get("unread") if listed and own["at"] <= plan["at"] else "the newest snapshot did not list them"
+        merges |= {"unread": why} if why else {}
+    return dict(snap, agenda=dict(gt.derive_agenda(plan, unread), merges=merges))
+
+
 def agenda_facts(main: Path, now: float, gt_loader=None) -> tuple[list[dict], list[str]]:
     """backlog #647. The NEWEST logged goal-tree snapshot in the main checkout — the one the page renders — read from
-    the end of the log by goal-tree's own reader, no network -> ([stale-agenda fact] or [], note codes). The plan's age
-    is judged at `now`, this check's clock, never the snapshot's (backlog #1096). No log, merges not read, or
+    the end of the log by goal-tree's own reader, no network -> ([stale-agenda fact] or [], note codes). A plan recorded
+    after that snapshot is judged in place of the snapshot's (`newest_plan`). The plan's age is judged at `now`, this check's clock, never the snapshot's (backlog #1096). No log, merges not read, or
     one that cannot be read, is a NOTE: NOT CHECKED, never clear. The last line passes goal-tree's own `is_snapshot`,
     the test `read_log` applies to every line (r1 Codex: `{}` read as clear). ⚠ BOUND: only the LAST line is read, so a
     malformed EARLIER line, which makes the page's `read_log` refuse the whole log, is not seen here. When the newest
@@ -873,6 +900,7 @@ def agenda_facts(main: Path, now: float, gt_loader=None) -> tuple[list[dict], li
         snap = json.loads(tail.decode("utf-8"))
         if not gt.is_snapshot(snap):
             raise ValueError("its last line is not a snapshot")
+        snap = newest_plan(snap, main / gt.AGENDA_REL, gt)
         got = agenda_stale(snap, gt, time.strftime(gt.MINUTE_FMT, time.localtime(now)))
     except Exception as exc:  # noqa: BLE001 - NOT CHECKED, named, never clear
         return [], [f"agenda-unread:{type(exc).__name__}: {exc}"]
@@ -2513,6 +2541,73 @@ def _self_test_body() -> int:
         (AGD / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_SNAP) + "\n")
         def _gt_boom():
             raise RuntimeError("goal-tree did not load")
+        # backlog #1123: a plan recorded after the newest snapshot is the one judged. The snapshot's own is stale twice over
+        AG_REC = {"kind": "agenda", "at": "2026-11-04 09:00", "id": 1, "window": "w", "until": "2026-11-09 09:00",
+                  "change_if": None, "steps": [{"when": "today", "text": "backlog #11 · a", "refs": [["backlog", 11]]}]}
+        AG_NEXT = [{"kind": "replaced", "at": "2026-11-05 08:30", "of": 1, "states": [{"n": 1, "state": "open"}]},
+                   dict(AG_REC, at="2026-11-05 08:30", id=2)]
+        def _recorded(*recs):
+            (AGD / GT.AGENDA_REL).write_text("".join(json.dumps(x) + "\n" for x in recs))
+            return [agenda_facts(AGD, AG_CLOCK + s) for s in (120, 86400)]
+        AG_LATE = "backlog #40 (merged 11-04 10:00)"
+        (AGD / GT.LOG_REL).write_text(json.dumps(dict(AG_SNAP, agenda=dict(
+            AG_SNAP["agenda"], merges={"rows": [[62, "2026-11-04 12:00", []]]}))) + "\n")
+        check("⭐ #1123: a plan recorded after the newest snapshot is the one judged: clear at once, then stale by ITS age; "
+              "with the snapshot's own plan the newest recorded, or an empty agenda log, the snapshot's is judged",
+              lambda: (_recorded(AG_REC, *AG_NEXT), _recorded(AG_REC), _recorded()),
+              ([([], []), ([{"kind": "agenda", "age": "24 h 29 m"}], [])],
+               *[[([{"kind": "agenda", "subject": f"PR #62 (merged 11-04 12:00), {AG_LATE}", "age": a}], [])
+                 for a in ("24 h 01 m", "47 h 59 m")]] * 2))
+        AG_UNLISTED = ["agenda-unread:the merges after this plan was set: the newest snapshot did not list them"]
+        def _held(ag, *recs):
+            (AGD / GT.LOG_REL).write_text(json.dumps(dict(AG_SNAP, agenda=ag)) + "\n")
+            return _recorded(*recs)[0]
+        check("⭐ #1123: a plan older than a snapshot that holds none, or holds one not read, is judged too, and the merges nobody "
+              "listed are a NOTE; a plan recorded after that snapshot has none to list",
+              lambda: [_held(ag, *recs) for ag in (None, {"malformed": "x"}) for recs in ((AG_REC,), (AG_REC, *AG_NEXT))],
+              [([{"kind": "agenda", "subject": AG_LATE, "age": "24 h 01 m"}], AG_UNLISTED), ([], [])] * 2)
+        check("#1123: when the snapshot holds the newest plan, its own steps are read: a plan that is all done has no age",
+              lambda: _held(dict(AG_SNAP["agenda"], steps=[dict(AG_STEPS[0], state="merged")]), AG_REC),
+              ([{"kind": "agenda", "subject": AG_LATE}], []))
+        def _clock_back(old_at, merges):
+            """The plan that replaces the snapshot's own is stamped 11-04 11:00, before the snapshot: the clock moved back."""
+            own = dict(AG_SNAP["agenda"], at=old_at, merges=merges)
+            return _held(own, dict(AG_REC, at=old_at), dict(AG_NEXT[0], at="2026-11-04 11:00"),
+                         dict(AG_REC, at="2026-11-04 11:00", id=2))
+        AG_TWO = {"rows": [[62, "2026-11-04 12:00", []], [61, "2026-11-04 10:30", []]]}
+        AG_62 = [{"kind": "agenda", "subject": "PR #62 (merged 11-04 12:00)"}]
+        check("⭐ #1123: a merge the snapshot lists from after the new plan was set is late for it, and one from before is not; what the "
+              "snapshot could not read is a NOTE, and so is a list that starts after the new plan",
+              lambda: [_clock_back("2026-11-04 09:00", AG_TWO), _clock_back("2026-11-04 09:00", AG_TWO | {"unread": "cut"}),
+                       _clock_back("2026-11-04 11:30", AG_TWO)],
+              [(AG_62, []), (AG_62, ["agenda-unread:the merges after this plan was set: cut"]), (AG_62, AG_UNLISTED)])
+        check("⭐ #1123: a new plan with a step that names a pull request, or one as its status, is judged by its age",
+              lambda: [_held(AG_SNAP["agenda"], AG_REC, AG_NEXT[0], dict(AG_REC, at="2026-11-04 08:00", id=2, steps=[
+                  {"when": "today", "text": t, "refs": [["PR", 5]]}]))[0][0].get("age")
+                  for t in ("PR #5 · land it", "backlog #11 · a · status: PR #5")], ["25 h 01 m"] * 2)
+        (AGD / GT.LOG_REL).write_text(json.dumps(AG_SNAP) + "\n")
+        check("⛔ #1123: an agenda log that cannot be read is a NOTE naming why, never a verdict on a plan that may be replaced",
+              lambda: [(f, note_lines(n, None)) for f, n in _recorded(AG_REC, {"kind": "x"})],
+              [([], ["stale agenda NOT CHECKED: Malformed: agenda-log.jsonl line 2 is not an agenda "
+                     "record (not an agenda record)"])] * 2)
+        def _pipe():
+            """A pipe at the log's path. An open of it never ends: the timer ends it, more than once, as a reader may swallow one."""
+            (AGD / GT.AGENDA_REL).unlink()
+            os.mkfifo(AGD / GT.AGENDA_REL)
+            def _late(*_):
+                raise TimeoutError("still waiting for the pipe")
+            old = signal.signal(signal.SIGALRM, _late)
+            timer = signal.setitimer(signal.ITIMER_REAL, 2, 1)
+            try:
+                got = agenda_facts(AGD, AG_CLOCK)
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, old)
+                signal.setitimer(signal.ITIMER_REAL, *timer)
+            return got
+        check("⛔ #1123: a pipe at the agenda log's path is a NOTE at once: nothing waits for it", _pipe,
+              ([], ["agenda-unread:ValueError: agenda-log.jsonl is neither a file nor a folder"]))
+        (AGD / GT.AGENDA_REL).unlink()
         check("#647: goal-tree failing to LOAD is a NOTE naming why, never clear",
               lambda: (lambda r: (r[0], note_lines(r[1], None)))(agenda_facts(AGD, AG_CLOCK, gt_loader=_gt_boom)),
               ([], ["stale agenda NOT CHECKED: RuntimeError: goal-tree did not load"]))
