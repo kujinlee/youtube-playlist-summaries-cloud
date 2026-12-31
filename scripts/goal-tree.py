@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1157 cases
+    python3 scripts/goal-tree.py --self-test                 # 1165 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -6458,7 +6458,8 @@ section.needs .src{font-family:var(--mono);font-size:.72rem;color:var(--ink-fain
 PAGE_TITLE = "Goal tree"
 # The lift is bounded: a Refresh runs `goal-tree.py` with no arguments (= `--snapshot --page`) and explainer-serve
 # waits REGEN_TIMEOUTS["goal-tree"] (60 s) for the WHOLE run. ONE child — tray search, lift and compose — runs under
-# this one timeout (backlog #847, Phase 6), and a child that hangs must leave time to write the tray-less page.
+# this one timeout (backlog #847, Phase 6), and a child that hangs must leave time to write the tray-less page. A first
+# page runs a second child, which has what the first left of this time (backlog #1115 cut 2).
 # ⚠ MEASURED 2026-12-06 on this branch (backlog #847 Phase 6 build, two runs; 527 snapshots, a 26.6 MB page, outside
 # the repo): `write_page` 9.6-9.7 s with the tray lifted, 9.3 s with the child replaced by one that exits at once, and
 # the whole driving process 11.8-11.9 s. A HUNG child therefore costs ~11.5 + COMPOSE_TIMEOUT; at 30 that is ~41.5 s,
@@ -6538,9 +6539,20 @@ def _compose_reason(rc: int, stderr: str, stdout: str) -> str:
     return text
 
 
+def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
+    """`brief-compose.seed_retry` for a compose that ended `rc` and printed `output`: (one retry's arguments, a note).
+    A composer that will not load, or that lacks the function, gives no retry and the note names the exception: the page
+    is still written, without its tray."""
+    try:
+        return _sibling("brief-compose").seed_retry(rc, output, ROOT)
+    except (Exception, SystemExit) as exc:      # noqa: BLE001 - said on the page, with the reason it has no tray
+        return [], f"(no first-page retry: scripts/brief-compose.py gave no answer ({type(exc).__name__}: {exc}))"
+
+
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
-               composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None) -> str:
+               composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
+               seeded: list | None = None) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -6552,6 +6564,9 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
     command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
+
+    A project's first page has no other page to lift a tray from. Then the compose is run once more with the shipped seed
+    page as its source (`brief-compose.seed_retry` decides both), and `seeded`, when given, receives that page's path.
 
     ⛔ backlog #847 (Phase 6): where "NOT fatal" ends. Everything in the brief-compose CHILD — the tray search, the
     lift, the compose — is the tray, and any failure there (a crash, a refusal, a timeout) is a tray-less page that
@@ -6585,8 +6600,13 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
                "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(composed), "--exclude", str(out)]
         if tray_source:
             cmd += ["--source", str(tray_source)]
+        seed, note, ends = [], "", time.monotonic() + COMPOSE_TIMEOUT
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=COMPOSE_TIMEOUT)
+            seed, note = _seed_retry(r.returncode, r.stderr + r.stdout)
+            if seed:
+                note = f"(re-run once with {' '.join(seed)}; that gave no tray either)"
+                r = subprocess.run(cmd + seed, capture_output=True, text=True, timeout=max(0, ends - time.monotonic()))
             why = "" if r.returncode == 0 else _compose_reason(r.returncode, r.stderr, r.stdout)
         except subprocess.TimeoutExpired:
             why = f"brief-compose did not finish in {COMPOSE_TIMEOUT}s"
@@ -6603,6 +6623,10 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
                     page = written.replace(seam, TIMELINE_BEGIN + cut + TIMELINE_END)
             else:
                 page = written
+        if why and note:
+            why += "\n" + note.strip()
+        elif seed and seeded is not None:
+            seeded.append(seed[-1])
     if why:
         # ⛔ backlog #847: SAID ON THE PAGE. The reason used to reach only the Refresh's log, so a tray-less page
         # looked exactly like a page that never had one — for weeks.
@@ -6622,11 +6646,12 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     return why
 
 
-def page_report(out: pathlib.Path, why: str) -> list[str]:
-    """PURE. What `--page` prints for `write_page`'s answer. ⛔ The WHOLE reason, every line of it: brief-compose
+def page_report(out: pathlib.Path, why: str, seed: str = "") -> list[str]:
+    """PURE. What `--page` prints for `write_page`'s answer; `seed` is the seed page the tray came from, if it did.
+    ⛔ The WHOLE reason, every line of it: brief-compose
     puts its headline on line 1 and the actionable part on line 2 (the backlog page learned it, r2 R2-9)."""
     if not why:
-        return [f"goal tree page -> {out}  (Ask tray lifted)"]
+        return [f"goal tree page -> {out}  (Ask tray lifted{f' from the seed page {seed}' if seed else ''})"]
     return ([f"goal tree page -> {out}", "⚠  WITHOUT the Ask tray — brief-compose.py could not lift one:"]
             + ["   " + line for line in why.splitlines()]
             + ["   The page renders and refreshes; only the ask-a-question button is missing."])
@@ -6865,8 +6890,9 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         warn = _sibling("gen-backlog-page").publish_rows(root)
         if warn:
             print(warn)
-        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, nodes=tree(),
-                                                       open_rows=read_open_rows(root, tree())))))
+        seeded: list[str] = []
+        why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()), seeded=seeded)
+        print("\n".join(page_report(a.out, why, *seeded)))
     if a.print_:
         shown = live if live is not None else (log[-1] if log else None)
         if shown is None:
@@ -10417,6 +10443,127 @@ def _cases_1115_c1(case) -> None:
               for (rc, said, wrote), name in zip(got, names)], [(2, True, True, [])] * 2)
         case("explain wave 4 cut 1: no runner in the worktree or in its main checkout, the worktree builds",
              from_side()[::2], (0, [*page("pages"), log]))
+
+
+def _cases_1115_c2(case) -> None:
+    """backlog #1115 cut 2: the first page of a project has the question box, taken from the shipped seed page. Every case
+    builds its own project, home folder and page root, and its own copy of the seed page.
+    FAILS IF: a first page has no question box while the seed page is there, a page root that holds a tray gets another
+    one, or a page with no tray does not say so."""
+    import subprocess
+    import tempfile
+    from types import SimpleNamespace
+    bc = _sibling("brief-compose")
+    shipped = (SCRIPTS.parent / bc.SEED_PAGE).read_text(encoding="utf-8")
+    marked = lambda mark: shipped.replace(bc.TRAY_BEGIN, f"{bc.TRAY_BEGIN}/* {mark} */", 1)
+    cut = shipped[:shipped.index('id="closebtn"')] + "/questions"     # the box and no way to send
+    text = lambda p: p.read_text(encoding="utf-8") if p.is_file() else ""
+
+    @contextlib.contextmanager
+    def tree(base, name, seed):
+        """The script's own tree is `base/name` for the duration; its seed page holds `seed` (None: it has none)."""
+        at, held = base / name / bc.SEED_PAGE, ROOT
+        at.parent.mkdir(parents=True)
+        if seed is not None:
+            at.write_text(seed, encoding="utf-8")
+        globals()["ROOT"] = base / name
+        try:
+            yield at
+        finally:
+            globals()["ROOT"] = held
+
+    def built(base, r, run, name, seed, serve):
+        """(rc, the seed page's path, what was printed, the page) of the plain command."""
+        with tree(base, name, seed) as at:
+            rc, said, _wrote = _c1_main([], base, r, run, serve=serve)
+        return rc, at, said, text(base / serve / "goal-tree.html")
+    boxed = lambda page: (page.count('id="qbox"'), 'id="tray-missing"' in page)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        (base / "pages-b" / "2026-01-02-brief-plain.html").write_text("<title>x</title><p>no tray</p>", encoding="utf-8")
+        got = [built(base, r, run, f"tree-{s}", marked(f"SEED {s}"), s) for s in ("pages", "pages-b")]
+        case("explain wave 4 cut 2: a first page has the question box",
+             [(rc, boxed(page), f"/* SEED {s} */" in page, f"goal-tree.html  (Ask tray lifted from the seed page {at})\n" in said,
+               "WITHOUT" in said) for (rc, at, said, page), s in zip(got, ("pages", "pages-b"))],
+             [(0, (1, False), True, True, False)] * 2)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        own = marked("SEED").replace("<title>", "<title>OF-THE-SEED ", 1).replace(
+            "</body>", '<p id="of-the-seed"><a href="/of-the-seed">x</a></p></body>', 1)
+        _rc, _at, _said, page = built(base, r, run, "tree", own, "pages")
+        case("explain wave 4 cut 2: the seed page gives its box and nothing else of its own",
+             (own.lower().count("of-the-seed"), "/* SEED */" in page, "of-the-seed" in page.lower(), bc.SEED_STAMP in page,
+              page.count("<title>Goal tree</title>")), (3, True, False, False, 1))
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        rc, at, said, page = built(base, r, run, "tree", None, "pages")
+        case("explain wave 4 cut 2: no page and no seed page still warns",
+             (rc, boxed(page), "⚠  WITHOUT the Ask tray" in said, *(f"the seed page {at} is not in this tree" in x for x in (said, page))),
+             (0, (0, True), True, True, True))
+        seeds = {"no tray": "<title>x</title><p>no tray</p>", "a cut tray": cut}
+        got = [built(base, r, run, f"tree-{i}", x, "pages") for i, x in enumerate(seeds.values())]
+        case("explain wave 4 cut 2: a damaged seed page gives no box, and the warning names it",
+             [(rc, boxed(page), "⚠  WITHOUT the Ask tray" in said, *(f"re-run once with --source {at}; that gave" in x for x in (said, page)))
+              for rc, at, said, page in got], [(0, (0, True), True, True, True)] * 2)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        there = base / "pages" / "2026-01-02-brief-there.html"
+        got = []
+        for name, holds in (("a", marked("PAGE")), ("b", cut)):
+            there.write_text(holds, encoding="utf-8")
+            (base / "pages" / "goal-tree.html").unlink(missing_ok=True)
+            rc, at, said, page = built(base, r, run, f"tree-{name}", marked("SEED"), "pages")
+            got.append((rc, boxed(page), "/* PAGE */" in page, "/* SEED */" in page, "goal-tree.html  (Ask tray lifted)\n" in said,
+                        "incomplete tray in source" in said, str(at) in said))
+        case("explain wave 4 cut 2: a page in the root is still preferred",
+             got, [(0, (1, False), True, False, True, False, False), (0, (0, True), False, False, False, True, False)])
+
+    # The runs of the composer are faked here: what is asked is the time each is given, and an answer that cannot be had
+    snap = {"at": "2026-11-04 12:00", "goals": [{"slug": "a", "requests": [], "threads": []}],
+            "undeclared": [], "inflight_loose": [], "cannot": [], "repo": "o/r"}
+    real, sib = subprocess.run, _sibling
+    refused = SimpleNamespace(returncode=1, stdout="", stderr=f"no page here\n  {bc.SEED_REMEDY}")
+    asked, named = [], []
+
+    def faked(cmd, **kw):
+        if str(SCRIPTS / "brief-compose.py") not in cmd:
+            return real(cmd, **kw)
+        asked.append(("--source" in cmd, kw["timeout"]))
+        if "--source" in cmd:
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        time.sleep(0.01)
+        return refused
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        try:
+            subprocess.run = faked
+            with tree(base, "tree", shipped):
+                why = write_page(base / "slow.html", [snap], "2026-11-04 12:02", seeded=named)
+                times = list(asked)
+
+                def unloadable(name):
+                    if name == "brief-compose":
+                        raise SystemExit("will not load")
+                    return sib(name)
+                globals()["_sibling"] = unloadable
+                broken = write_page(base / "broken.html", [snap], "2026-11-04 12:03")
+        finally:
+            subprocess.run = real
+            globals()["_sibling"] = sib
+        case("explain wave 4 cut 2: the second run has what is left of the one time limit",
+             ([s for s, _t in times], times[0][1] == COMPOSE_TIMEOUT, 0 < times[-1][1] < COMPOSE_TIMEOUT, "did not finish" in why, named,
+              boxed(text(base / "slow.html"))), ([False, True], True, True, True, [], (0, True)))
+        case("explain wave 4 cut 2: the report names the seed page only for a page that has its tray",
+             [page_report(base / "p.html", w, seed="a/seed.html") for w in ("", "no tray")],
+             [[f"goal tree page -> {base / 'p.html'}  (Ask tray lifted from the seed page a/seed.html)"],
+              page_report(base / "p.html", "no tray")])
+        case("explain wave 4 cut 2: a composer that will not load leaves the page without its box, and it is said",
+             (len(asked) - len(times), "no page here" in broken, "SystemExit: will not load" in broken,
+              boxed(text(base / "broken.html"))), (1, True, True, (0, True)))
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
@@ -14817,20 +14964,22 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _gt.write_text(_tray_text.replace(_bc.TRAY_BEGIN, _bc.TRAY_BEGIN + "/* SELF-LIFT */", 1), encoding="utf-8")
         _empty = _D / "empty-root"
         _empty.mkdir()
-        _env = os.environ.get("EXPLAINER_SERVE_ROOT")
+        _env, _tree_root = os.environ.get("EXPLAINER_SERVE_ROOT"), ROOT
         try:
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_root)
             _why_self = write_page(_gt, log2, "2026-10-28 07:00", answers_path=_ap)
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_empty)
+            globals()["ROOT"] = _empty       # a tree with no seed page (backlog #1115 cut 2)
             _why_none = write_page(_empty / "goal-tree.html", log2, "2026-10-28 07:00", answers_path=_ap)
         finally:
+            globals()["ROOT"] = _tree_root
             if _env is None:
                 os.environ.pop("EXPLAINER_SERVE_ROOT", None)
             else:
                 os.environ["EXPLAINER_SERVE_ROOT"] = _env
         _gtp, _nonep = _rt(_gt), _rt(_empty / "goal-tree.html")
         case("⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree "
-             "page being replaced; an empty served root is a tray-less page that says why, with this build's fragment",
+             "page being replaced; an empty served root in a tree with no seed page is a tray-less page that says why, with this build's fragment",
              (_why_self, _bc.has_tray(_gtp), "SELF-LIFT" in _gtp, "no page in" in _why_none,
               'id="tray-missing"' in _nonep, _rt(_empty / "goal-tree.fragment.html") == _want_side),
              ("", True, False, True, True, True))
@@ -17588,6 +17737,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
     _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
+    _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box
 
 
 if __name__ == "__main__":

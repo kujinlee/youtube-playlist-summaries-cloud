@@ -8396,7 +8396,7 @@
         "\"--out\", str(composed)]"
       ]
     ],
-    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree page being replaced; an empty served root is a tray-less page that says why, with this build's fragment"
+    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree page being replaced; an empty served root in a tree with no seed page is a tray-less page that says why, with this build's fragment"
   },
   {
     "name": "backlog #847 R2-L1: a symlinked served page is replaced as the link itself (the link lost, its target stale)",
@@ -15182,5 +15182,27 @@
       ]
     ],
     "expect": "explain wave 4 cut 1: a malformed registration is refused in words"
+  },
+  {
+    "name": "explain wave 4 cut 2: the shipped seed page is not tried on a first page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if seed:\n                note = f\"(re-run once",
+        "            if False:\n                note = f\"(re-run once"
+      ]
+    ],
+    "expect": "explain wave 4 cut 2: a first page has the question box"
+  },
+  {
+    "name": "explain wave 4 cut 2: the seed page is taken before a page in the root",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if tray_source:\n            cmd += [\"--source\", str(tray_source)]\n",
+        "        cmd += [\"--source\", str(tray_source or ROOT / _sibling(\"brief-compose\").SEED_PAGE)]\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 2: a page in the root is still preferred"
   }
 ]
