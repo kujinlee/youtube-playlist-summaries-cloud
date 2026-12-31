@@ -59,8 +59,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "m[\"command\"].replace(g.BASE_REF, g._merge_ready().BASE_REF), 60",
-    "m[\"command\"], 60"
+    "m[\"command\"].replace(g.BASE_REF, g._merge_ready().BASE_REF)",
+    "m[\"command\"]"
    ]
   ],
   "expect": "CI's base ref is replaced by origin/master"
@@ -892,7 +892,18 @@
     "0"
    ]
   ],
-  "expect": "a step's own `timeout-minutes` is its limit"
+  "expect": "a step's limit here is twice its own `timeout-minutes`"
+ },
+ {
+  "name": "backlog #1110: a step's own limit is CI's, not twice CI's",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "limit = 2 * 60",
+    "limit = 60"
+   ]
+  ],
+  "expect": "a step's limit here is twice its own `timeout-minutes`"
  },
  {
   "name": "a step's own limit is not applied",
