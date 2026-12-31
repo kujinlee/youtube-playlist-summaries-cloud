@@ -3951,8 +3951,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    if plan[\"at\"] < snap[\"at\"]:\n",
-        "    if True:\n"
+        "if plan[\"at\"] < snap[\"at\"]:\n        why",
+        "if True:\n        why"
       ]
     ],
     "expect": [
