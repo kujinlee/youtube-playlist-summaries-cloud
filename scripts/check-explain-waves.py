@@ -5876,8 +5876,9 @@ W4_PASTE = "import subprocess, sys; raise SystemExit(subprocess.run(['/bin/bash'
 
 
 def w4_paste(project, block) -> dict:
-    """`w4_run` of a block of shell commands, whole, as a reader pastes it: a shell reads it, so what the shell expands or
-    refuses is seen, and the first command that fails ends it with its exit code."""
+    """`w4_run` of a block of shell commands, whole: a shell reads it, so what the shell expands or refuses is seen, and the
+    first command that fails ends it with its exit code. ⚠ BOUND: the shell is a bash that is not interactive. What only an
+    interactive shell or zsh refuses (a comment, a bare `?`, a `!` in double quotes) passes here."""
     return w4_run(project, ["-c", W4_PASTE, block])
 
 

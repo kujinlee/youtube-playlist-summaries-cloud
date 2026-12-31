@@ -58,7 +58,7 @@ new name into that record in each clone, here for `trunk`:
 | A goal heading in the threads file whose name is not in the features file | 1 | The message gives the line number and the name. The page is not touched. |
 | A line under a goal that is not a thread and not a request | 1 | The message gives the line number and the line. The page is not touched. |
 | A file in `docs/asks/` whose name is of another kind, or whose first line does not begin with `# ` | 2 | The message names the file. You get an old page or none. |
-| A question without a `**Decide:**` line that has at least two choices under it | 0 | The page is built, and says that the question names no decision. |
+| A question without a `**Decide:**` line that has at least two choices under it | 0 | The page is built, and a warning on it says what is missing. |
 | A ledger line that is damaged | 2 | The message gives the line number. You get an old page or none. |
 | `docs/goal-tree-answers.json` is not JSON, or has another shape | 0 | The page is built without the answers, and a warning says why. |
 
@@ -108,7 +108,7 @@ To see both threads in the terminal, run `python3 scripts/goal-tree.py --snapsho
 
 Make one file in `docs/asks/` for each question. Its name is the date and a few words in small letters, joined by `-`:
 `2027-01-15-search-box.md`. A file with another kind of name stops the build. The text has this form, with at least two
-choices:
+choices, directly under the `**Decide:**` line with no empty line between:
 
 ```markdown
 # Which letters does the search box accept?
