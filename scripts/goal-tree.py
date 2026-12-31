@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1211 cases
+    python3 scripts/goal-tree.py --self-test                 # 1217 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -493,6 +493,30 @@ LINKED_PAGES = ("backlog-table", "features", "goals", WORK_LINES_ARCHIVE[1:])
 def _same_folder(a: pathlib.Path, b: pathlib.Path) -> bool:
     """One folder, under any spelling the file system takes for it. One that is not made yet is compared by its path."""
     return os.path.samefile(a, b) if a.exists() and b.exists() else a.resolve() == b.resolve()
+
+
+# The last line of the page in the home folder: the main checkout of the project it was built for, as a URL writes a path.
+PAGE_PROJECT = "<!--goal-tree: built for {}-->"
+_PAGE_PROJECT_AT_END = re.compile(re.escape(PAGE_PROJECT).replace(re.escape("{}"), "([^ ]+)").encode() + rb"\s*\Z")
+
+
+def in_home_folder(out: pathlib.Path) -> bool:
+    """Whether `out` is the goal tree page of the home folder, the one page that the projects of one machine share."""
+    return out.resolve() == default_out({}).resolve()
+
+
+def other_project(page: pathlib.Path, main_root: pathlib.Path) -> str:
+    """The main checkout that `page` was built for when that is another project than `main_root`, else "". A page that is
+    not there, or that names no project, is nobody's. One that cannot be read raises its `OSError`."""
+    import urllib.parse
+    try:
+        with page.open("rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 16384))      # the line is short, and the page may be 30 MB
+            named = _PAGE_PROJECT_AT_END.search(f.read())
+    except FileNotFoundError:
+        return ""
+    whose = named and pathlib.Path(os.fsdecode(urllib.parse.unquote_to_bytes(named[1])))
+    return str(whose) if whose and not _same_folder(whose, main_root) else ""
 
 
 def pages_here(out: pathlib.Path, built=()) -> list[str] | None:
@@ -6692,7 +6716,7 @@ def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
                composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
-               seeded: list | None = None, runner: bool = True) -> str:
+               seeded: list | None = None, runner: bool = True, project: pathlib.Path | None = None) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -6702,6 +6726,7 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     having — but it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
     `runner` False draws no line about the page runner: the project has none.
+    `project`, when given, is the main checkout that the page names in its last line, for `other_project`.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
     command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
@@ -6781,6 +6806,9 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     # THIS build's WHOLE fragment — never an older build's (a tray-less build used to leave it), never brief-compose's
     # timeline-less shell. Written, not removed: the side file is how a page is recomposed, and a tray-less page is
     # exactly the one a later recompose would repair. Written BEFORE the page, so the page's rename is the last step.
+    if project is not None:
+        import urllib.parse
+        page = f"{page.rstrip()}\n{PAGE_PROJECT.format(urllib.parse.quote(os.fsencode(project)))}\n"
     side = out.with_suffix("")
     _replace_into(side.with_name(side.name + ".fragment.html"), fragment)
     _replace_into(out, page)
@@ -6919,8 +6947,8 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     # regen-pages.py's private clone (backlog #408), which alone sets REGEN_MAIN_CHECKOUT. A direct run would overwrite
     # it from WHATEVER tree runs it, so a runner registered in that tree OR in its main checkout refuses the run. An
     # --out that is no served path (a test, a preview) is allowed. Where neither registers one, a direct run builds the
-    # page (backlog #1115). ⚠ Only this project is asked: with no page root set the page is in the home folder, which the
-    # projects of one machine share, and a run there replaces it whoever built it.
+    # page (backlog #1115). With no page root set that page is in the home folder, which the projects of one machine
+    # share: it names its project, and a direct run in another project is refused (backlog #1131).
     # The order is the rule: a page is to be written, the run is direct, the path is a served one, a runner is there.
     if a.page:
         direct = not os.environ.get(_SS.MAIN_CHECKOUT_ENV)
@@ -6948,6 +6976,22 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                   f"`python3 scripts/regen-pages.py --page goal-tree` in {refused}. Nothing was logged or written. (A preview: "
                   f"add --out <file>.)")
             return 2
+        shared = in_home_folder(a.out)
+        if direct and shared and not os.environ.get("EXPLAINER_SERVE_ROOT", "").strip():
+            try:
+                other = other_project(a.out, main_root)
+            except OSError as exc:
+                print(f"CANNOT RUN — the page {a.out} cannot be read ({type(exc).__name__}), so nothing says which project "
+                      f"it belongs to: move it away, then build the page again. Nothing was logged or written.")
+                return 2
+            if other:
+                here = shlex.quote(str(root))
+                print(f"CANNOT RUN — the page {a.out} is the one of the project {other}: build this project's page in its own "
+                      f"folder with `cd {here} && EXPLAINER_SERVE_ROOT={here}/docs/explainers python3 scripts/goal-tree.py` "
+                      f"(start its page server with the same EXPLAINER_SERVE_ROOT), or, if that project was moved or no "
+                      f"longer needs the page, remove it with `rm {shlex.quote(str(a.out))}` and build again. Nothing was "
+                      f"logged or written.")
+                return 2
     log_path = main_root / LOG_REL
     agenda_path = main_root / AGENDA_REL
     rc, live = 0, None
@@ -7053,7 +7097,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         beside = pages_here(a.out, by_runner)
         with page_markup.only_pages(None if beside is None else [*beside, "goal-tree"]):
             why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()),
-                             seeded=seeded, runner=bool(runner))
+                             seeded=seeded, runner=bool(runner), project=main_root if shared else None)
         print("\n".join(page_report(a.out, why, *seeded)))
         unlinked = [name for name in LINKED_PAGES if beside is not None and name not in beside]
         if unlinked:
@@ -10886,6 +10930,67 @@ def _cases_1115_c2(case) -> None:
                         f"{type(exc).__name__}: {exc}" in said, page, (r / LOG_REL).exists()))
         case("explain wave 4 cut 2: with a composer that will not load a direct build is refused in one line that names it",
              got, [(2, 1, True, "", False)] * 2)
+
+
+def _self_test_cases_1131(case) -> None:
+    """backlog #1131: the goal tree page in the home folder, which the projects of one machine share, names its project, and
+    a direct run in another project does not replace it. Every case builds its own projects and home folder.
+    FAILS IF: a direct run replaces another project's page there, a project is refused its own, or a printed way out does
+    not lead to a page."""
+    import shutil
+    import subprocess as sp
+    import tempfile
+    page = lambda folder, name="goal-tree": [f"{folder}/{name}.fragment.html", f"{folder}/{name}.html"]
+
+    @contextlib.contextmanager
+    def two():
+        """(base, the home folder's page, [(root, run) of two projects])."""
+        with tempfile.TemporaryDirectory() as d:
+            base, r, run = _c1_world(d, runner=False)
+            yield base, base / "home" / "explainers" / "goal-tree.html", [(r, run), _t8_fake_world(str(base / "an other's"))[:2]]
+
+    refused, obeyed = [], []
+    for first in (0, 1):
+        with two() as (base, at, projects):
+            mine, other = projects[first], projects[1 - first]
+            build = lambda who, serve=None, **kw: _c1_main([], base, *who, serve=serve, **kw)  # noqa: E731,B023
+            rcs = [build(mine)[0], build(mine)[0]]
+            rc, said, wrote = build(other)
+            refused.append((rcs, rc, said.startswith(f"CANNOT RUN — the page {at} is the one of the project {mine[0]}: "),
+                            said.count("\n"), wrote))
+            own, remove = [*re.findall(r"`([^`]+)`", said), "", ""][:2]
+            place, root = ([*shlex.split(own), "", "", "", ""][i] for i in (1, 3))
+            root = root.removeprefix(f"EXPLAINER_SERVE_ROOT={base}/")
+            got = build(other, root, cwd=place)[::2] if place and root else "no command"
+            sp.run(["/bin/sh", "-c", remove], cwd=base, capture_output=True, timeout=60)
+            obeyed.append((own.endswith(" python3 scripts/goal-tree.py"), got == (0, sorted(
+                [f"{other[0].name}/{LOG_REL}", *page(f"{other[0].name}/docs/explainers")])), build(other)[0], build(mine)[0]))
+    case("backlog #1131: a direct run does not replace the page another project has in the home folder, and names that "
+         "project; a second run of the same project builds", refused, [([0, 0], 2, True, 1, [])] * 2)
+    case("backlog #1131: each of the two printed ways out gives the refused project its page: a page root of its own, or the "
+         "home folder's page removed", obeyed, [(True, True, 0, 2)] * 2)
+
+    with two() as (base, at, (mine, other)):
+        build = lambda who, serve=None, argv=(), **kw: _c1_main(list(argv), base, *who, serve=serve, **kw)[0]  # noqa: E731
+        side = base / "side"
+        shutil.copytree(mine[0], side)            # `mine`'s git answers for it, as for a worktree
+        case("backlog #1131: a worktree and its main checkout are one project",
+             [build(who) for who in (mine, (side, mine[1]), mine, other)], [0, 0, 0, 2])
+        case("backlog #1131: with a page root set, or through the page runner, the home folder's page is replaced as before, "
+             "and a page the runner built there names its project too",
+             [build(other, "home/explainers"), build(mine), build(mine, marker=True), build(other)], [0, 2, 0, 2])
+        at.write_text(re.sub("<!--goal-tree: .*-->", "", at.read_text(encoding="utf-8")), encoding="utf-8")
+        case("backlog #1131: a page that names no project is replaced", [build(other), build(mine)], [0, 2])
+        preview = base / "p.html"
+        case("backlog #1131: only the home folder's page names its project: a preview is replaced by any",
+             [(build(who, argv=["--out", str(preview)]), str(mine[0]) in preview.read_text(encoding="utf-8")[-500:])
+              for who in (mine, other)], [(0, False)] * 2)
+        at.unlink()
+        at.mkdir()
+        rc, said, wrote = _c1_main([], base, *mine, serve=None)
+        case("backlog #1131: a page that cannot be read is refused in one line, never taken for nobody's",
+             (rc, said.startswith(f"CANNOT RUN — the page {at} cannot be read (IsADirectoryError)"), said.count("\n"), wrote),
+             (2, True, 1, []))
 
 
 def _self_test_cases_1115_c4(case) -> None:
@@ -18594,6 +18699,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
     _cases_1115_c6(case)   # backlog #1115 cut 6: the refusal for no threads file names the shipped template
     _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box
+    _self_test_cases_1131(case)      # backlog #1131: the home folder's page is one project's
     _self_test_cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
     _cases_1115_c5(case)   # backlog #1115 cut 5: the project's branch is read, never assumed
 

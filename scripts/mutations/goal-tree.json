@@ -15549,5 +15549,83 @@
     "expect": [
       "explain wave 4 cut 2: with a composer that will not load a direct build is refused in one line that names it"
     ]
+  },
+  {
+    "name": "backlog #1131: another project's page is replaced without a word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if other:\n                here = shlex",
+        "            if False:\n                here = shlex"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a direct run does not replace the page another project has in the home folder, and names that project; a second run of the same project builds"
+    ]
+  },
+  {
+    "name": "backlog #1131: a worktree is taken as another project than its main checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "other = other_project(a.out, main_root)",
+        "other = other_project(a.out, root)"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a worktree and its main checkout are one project"
+    ]
+  },
+  {
+    "name": "backlog #1131: the run is refused also where a page root is set",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not os.environ.get(\"EXPLAINER_SERVE_ROOT\", \"\").strip():\n            try:\n                other",
+        ":\n            try:\n                other"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: with a page root set, or through the page runner, the home folder's page is replaced as before, and a page the runner built there names its project too"
+    ]
+  },
+  {
+    "name": "backlog #1131: the page runner's build is refused too",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if direct and shared and not",
+        "        if shared and not"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: with a page root set, or through the page runner, the home folder's page is replaced as before, and a page the runner built there names its project too"
+    ]
+  },
+  {
+    "name": "backlog #1131: a preview names its project",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "project=main_root if shared else None",
+        "project=main_root"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: only the home folder's page names its project: a preview is replaced by any"
+    ]
+  },
+  {
+    "name": "backlog #1131: a page that cannot be read ends the run in a traceback",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            except OSError as exc:\n                print(f\"CANNOT RUN — the page {a.out}",
+        "            except UnicodeError as exc:\n                print(f\"CANNOT RUN — the page {a.out}"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a page that cannot be read is refused in one line, never taken for nobody's"
+    ]
   }
 ]
