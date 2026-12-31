@@ -1352,8 +1352,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "cp {shlex.quote(str(ROOT / template))} ",
-    "cp {template} "
+    "cp -n {shlex.quote(str(ROOT / template))} ",
+    "cp -n {template} "
    ]
   ],
   "expect": "explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as printed from a subfolder of a project whose path holds a space, and the page builds"
@@ -1577,5 +1577,38 @@
    ]
   ],
   "expect": "backlog #1089: the note on keyword matches gives the number of commits a card shows: all of 3 that match, and of 9 as many as the note says"
+ },
+ {
+  "name": "explain wave 4 cut 6: the copy command is a plain cp",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "return f\"{made}cp -n ",
+    "return f\"{made}cp "
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one command that copies its template; that command run, the page builds"
+ },
+ {
+  "name": "explain wave 4 cut 6: in a page runner's clone a missing file is still answered with a copy command",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if os.environ.get(\"REGEN_MAIN_CHECKOUT\"):\n        return (f\"{name} is not",
+    "    if False:\n        return (f\"{name} is not"
+   ]
+  ],
+  "expect": "explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused with what to merge, and no command"
+ },
+ {
+  "name": "explain wave 4 cut 6: a folder in a file's place is answered as a missing file",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if os.path.lexists(wanted):",
+    "    if False:"
+   ]
+  ],
+  "expect": "explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, and no command is given"
  }
 ]

@@ -1264,7 +1264,7 @@
         "    if False:\n        raise NotRun(f\"no wave {n}"
       ]
     ],
-    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, waves 2 and 3; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and waves 2, 3 and 4; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
   },
   {
     "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
@@ -4404,26 +4404,246 @@
     ],
     "expect": "explain wave 4 P1: the closure step is pinned"
   },
- {
-  "name": "explain wave 3 P7: the note on keyword matches is compared as before (backlog #1089)",
-  "file": "scripts/check-explain-waves.py",
-  "edits": [
-   [
-    "keyword matches).*?(</p>)', re.S), r\"\\1\\2\"))",
-    "keyword matches).*?(</p>)', re.S), r\"\\g<0>\"))"
-   ]
-  ],
-  "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone"
- },
- {
-  "name": "explain wave 3 P7: every paragraph after the note on keyword matches is set aside with it (backlog #1089)",
-  "file": "scripts/check-explain-waves.py",
-  "edits": [
-   [
-    "keyword matches).*?(</p>)",
-    "keyword matches).*(</p>)"
-   ]
-  ],
-  "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone"
- }
+  {
+    "name": "explain wave 4 P1: w4-subset-holds compares the subset with itself, so a component that leaves it, or an extra one, is not said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "subset_differs(obs.get(\"ids\", []), WAVE4_COMPONENTS)",
+        "subset_differs(obs.get(\"ids\", []), obs.get(\"ids\", []))"
+      ]
+    ],
+    "expect": "explain wave 4 P1: w4-subset-holds is MET on the 24 components in any order with an owner for each of the three files, and NOT MET, naming it, with any one of the 24 gone, one more, one twice, or one file with no owner"
+  },
+  {
+    "name": "explain wave 4 P1: W4-2 names wave 3, so the pin holds on a step that never runs wave 4's targets",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W4_2 = \"python3 scripts/check-explain-waves.py --wave 4 --run",
+        "W4_2 = \"python3 scripts/check-explain-waves.py --wave 3 --run"
+      ]
+    ],
+    "expect": "explain wave 4 P1: the run step is pinned"
+  },
+  {
+    "name": "explain wave 4 P2: w4-plain-builds does not ask whether the run wrote the page, so an older page passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_run_faults(\"the plain command\", ran, page=GOAL_TREE_PAGE)",
+        "_run_faults(\"the plain command\", ran)"
+      ]
+    ],
+    "expect": "explain wave 4 P2: w4-plain-builds is MET when the plain command writes the page it names under the page root, and NOT MET when it fails, names another page or none, leaves the page as it was, shows no node, writes in the home folder, or names a script the project does not have"
+  },
+  {
+    "name": "explain wave 4 P2: w4-here-refuses takes exit 2 for any reason, so another refusal passes for the one that names the runner",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if W4_RUNNER in out else",
+        "said += [] if ran else"
+      ]
+    ],
+    "expect": "explain wave 4 P2: w4-here-refuses is MET when the plain command exits 2 here and gives the runner's command for this tree, and NOT MET at exit 0, at exit 2 for another reason, without the backticks, without naming this tree, or when it wrote a file"
+  },
+  {
+    "name": "explain wave 4 P2: a run's record leaves out the time a file was written, so one written again as it was reads as not written",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)",
+        "(hashlib.sha256(p.read_bytes()).hexdigest(), 0)"
+      ]
+    ],
+    "expect": "explain wave 4 P2: a run's record holds its exit code and output, each file it wrote in the project and in the home folder, one written again as it was among them and Python's caches not, and its own unanswered calls to `gh`"
+  },
+  {
+    "name": "explain wave 4 P3: w4-page-nodes-threads asks only that the thread is under some goal, so one under the wrong goal passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if under != [\"goal-welcome-screen\"]:",
+        "if not under:"
+      ]
+    ],
+    "expect": "explain wave 4 P3: w4-page-nodes-threads is MET when every node has its id and the thread is under its goal, and NOT MET when a build fails, a node is absent, or the thread is under another goal, under none, under two, or absent"
+  },
+  {
+    "name": "explain wave 4 P3: w4-backlog-page-unchanged sets a row's whole age aside, its day and time too, so a row that changed on another day passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W4_AGE.sub(r\"\\1age\\2\", bare[side])",
+        "W4_AGE.sub(\"age\", bare[side])"
+      ]
+    ],
+    "expect": "explain wave 4 P3: w4-backlog-page-unchanged is MET when two pages of one day differ in the words of a row's age alone, and NOT MET when the day, the time or the second that age is made from differs, or its words are no age"
+  },
+  {
+    "name": "explain wave 4 P5: w4-served does not judge the request without its header, so a server that answers any page passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif _json_ok(bare):",
+        "elif False:"
+      ]
+    ],
+    "expect": "explain wave 4 P5: w4-served is MET when the server gives the page and answers the page's own request, and NOT MET when either is not 200, the page is another, the answer is not JSON or not ok, the same request without the page's header is answered too, or the server asked `gh` what had no answer"
+  },
+  {
+    "name": "explain wave 4 P4: a page's time is not compared with the time it had before the run, so an old page dated in the future passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "old = old or after[1] == before[1]",
+        "old = old or False"
+      ]
+    ],
+    "expect": "explain wave 4 P4: a page dated in the future that the run left as it was is not a page the run wrote, whatever words it holds, and one whose time or start is unknown is not either"
+  },
+  {
+    "name": "explain wave 4 P4: a row that leaves the page alone asks only that a page is there, so one changed under the run passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "same = after is not None and after[0] == before[0]",
+        "same = after is not None"
+      ]
+    ],
+    "expect": "explain wave 4 P4: where the row leaves the page alone, a page changed under the run, gone, or there where none was is NOT MET"
+  },
+  {
+    "name": "explain wave 4 P4: a row asks for any one of its words, not for every one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for w in row.words if w not in out]",
+        "for w in row.words if not any(x in out for x in row.words)]"
+      ]
+    ],
+    "expect": "explain wave 4 P4: each row's own MET observation is MET, and NOT MET, naming it, with any one field changed: the exit code, each word, a traceback, an absent script, the page of either run, the damage, or the first build"
+  },
+  {
+    "name": "explain wave 4 P7: w4-command-followed does not ask that the command a refusal names is the next one run, so a skipped rebuild passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if then != names[0]:",
+        "if then is None:"
+      ]
+    ],
+    "expect": "explain wave 4 P7: a refusal whose named command is not the next one run is NOT MET, though an earlier run left a page and the last command printed the thread"
+  },
+  {
+    "name": "explain wave 4 P4: w4-main-page does not judge the exit code, so a run that failed over a page passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_run_faults(\"the build on main\", ran)",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 4 P4: w4-main-page is MET when the plain command builds the page where the only branch is `main`, and NOT MET when it fails though a page is there, gives no exit code, leaves no page of its own, or the page lacks the thread or says `master`"
+  },
+  {
+    "name": "explain wave 4 P4: a row's word is looked for in the scratch folder's path too, so a product that never says it passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "w4_less_paths(ran.get(\"out\") or \"\", paths), ran.get(\"input\")",
+        "ran.get(\"out\") or \"\", ran.get(\"input\")"
+      ]
+    ],
+    "expect": "explain wave 4 P4: a scratch folder named as a row's word fails no product that says the word where it should, and passes none that does not say it"
+  },
+  {
+    "name": "explain wave 4 P7: w4-command-text reads a port only in small letters, so `Port 8123` passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "numbers?\\b)?[\\s:=`*]*\\d+\", re.I)",
+        "numbers?\\b)?[\\s:=`*]*\\d+\")"
+      ]
+    ],
+    "expect": "explain wave 4 P7: w4-command-text is MET on a text that names only the subset's scripts and keeps its four things, `PR #N`, `backlog #N` and a banner's time among them, and NOT MET, naming it, with another script, a port or a row number written in any of their forms, or one of the four things gone"
+  },
+  {
+    "name": "explain wave 4 P7: w4-command-followed does not ask that the command a refusal names exits 0, so a chain of refusals passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif ran[n + 1][1] != 0:",
+        "elif False:"
+      ]
+    ],
+    "expect": "explain wave 4 P7: a refusal whose named command does not exit 0 is NOT MET, though that one names the next, which prints the thread"
+  },
+  {
+    "name": "explain wave 4 P9: a thread is shown under any relation, so another thread's line passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "elif branch == m[1] and leaf.match(ln):",
+        "elif leaf.match(ln):"
+      ]
+    ],
+    "expect": "explain wave 4 P9: a thread is shown when the tree has its relation, its references and its whole description under the goal, however long, and is not with any one of these another's"
+  },
+  {
+    "name": "explain wave 3 P7: the note on keyword matches is compared as before (backlog #1089)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "keyword matches).*?(</p>)', re.S), r\"\\1\\2\"))",
+        "keyword matches).*?(</p>)', re.S), r\"\\g<0>\"))"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone"
+  },
+  {
+    "name": "explain wave 3 P7: every paragraph after the note on keyword matches is set aside with it (backlog #1089)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "keyword matches).*?(</p>)",
+        "keyword matches).*(</p>)"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone"
+  },
+  {
+    "name": "explain wave 4 P7: the follower passes an unquoted parenthesis on, so a line that no shell runs is run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for c in \"*~()\" if",
+        "for c in \"*~\" if"
+      ]
+    ],
+    "expect": "explain wave 4 P7: the follower does not run a line with a `(` or a `)` that is neither quoted nor escaped, which a shell refuses, and passes a quoted or an escaped one on"
+  },
+  {
+    "name": "explain wave 4 P2: the note on the question box is read as part of the page's path, so the plain command never names its page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    named = re.search(r\"^goal tree page -> (.+?)(?:  \\(Ask tray lifted.*\\))?$\", out, re.M)",
+        "    named = re.search(r\"^goal tree page -> (.+)$\", out, re.M)"
+      ]
+    ],
+    "expect": "explain wave 4 P2: w4-plain-builds is MET when the plain command writes the page it names under the page root, and NOT MET when it fails, names another page or none, leaves the page as it was, shows no node, writes in the home folder, or names a script the project does not have"
+  },
+  {
+    "name": "explain wave 4 P9: a command of the pasted block that fails before the last one is passed over",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "subprocess.run(['/bin/bash', '-ec', sys.argv[1]])",
+        "subprocess.run(['/bin/bash', '-c', sys.argv[1]])"
+      ]
+    ],
+    "expect": "explain wave 4 P9: a block is pasted whole into a shell: a comment and a line continuation are read, a `*` is expanded, and a command that fails, before the last or as the last, ends it with its exit code"
+  }
 ]

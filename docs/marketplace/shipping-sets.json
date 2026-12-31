@@ -188,6 +188,7 @@
    "channel": "plugin",
    "installed_files": [
     ".claude-plugin/plugin.json",
+    ".claude/commands/goal-tree.md",
     ".claude/hooks/regen-backlog-page.sh",
     ".claude/hooks/regen-features-page.sh",
     ".claude/hooks/regen-goals-page.sh",
@@ -217,6 +218,8 @@
     "scripts/gen-goals-page.py",
     "scripts/gen-status-ask-page.py",
     "scripts/gen-work-lines.py",
+    "scripts/goal-threads-template.md",
+    "scripts/goal-tree-conventions.md",
     "scripts/goal-tree.py",
     "scripts/page_chrome.py",
     "scripts/page_markup.py",
@@ -369,9 +372,12 @@
     },
     "goal-tree": {
      "files": [
+      ".claude/commands/goal-tree.md",
+      "scripts/goal-threads-template.md",
+      "scripts/goal-tree-conventions.md",
       "scripts/goal-tree.py"
      ],
-     "expected_count": 1
+     "expected_count": 4
     },
     "hook-dispatcher": {
      "files": [

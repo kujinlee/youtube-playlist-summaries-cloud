@@ -82,9 +82,9 @@ If `## Answer` went in with rows still not decided, do not edit it — `--apply`
 the answer here, and on that row of `docs/backlog.md` its status word changed from `needs-you` to the answer's
 state (`open`, `parked` or `done`; the four values are defined in `scripts/backlog_status.py`). Otherwise the row
 still reads as waiting on the owner. A row still pending under backlog #471 (it has no status word yet) is
-answered as before: `NEEDS-OWNER answered`, or the row closed. The goal tree marks such
-a row `⚠ answered in <ask> — if so, write NEEDS-OWNER answered`, but only for answers in this checkout's
-`docs/asks/`.
+answered as before: `NEEDS-OWNER answered`, or the row closed. The goal tree marks a
+row that is answered and still listed `⚠ answered in <ask> — if so, change its status word`, but only for answers in
+this checkout's `docs/asks/`.
 
 ## The rules a gate enforces
 
@@ -104,5 +104,5 @@ a row `⚠ answered in <ask> — if so, write NEEDS-OWNER answered`, but only fo
 
 ## Seeing it
 
-`python3 scripts/goal-tree.py` prints NEEDS YOU at the top; the served `/goal-tree` page shows it too,
+`python3 scripts/goal-tree.py --print` prints NEEDS YOU at the top, as of the last build; the served `/goal-tree` page shows it too,
 and rebuilds when a file under `docs/asks/` changes. An ask shows by its file stem, with its question.
