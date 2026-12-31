@@ -492,12 +492,12 @@ LINKED_PAGES = ("backlog-table", "features", "goals", WORK_LINES_ARCHIVE[1:])
 
 def _same_folder(a: pathlib.Path, b: pathlib.Path) -> bool:
     """One folder, under any spelling the file system takes for it. One that is not made yet is compared by its path."""
-    return os.path.samefile(a, b) if a.exists() and b.exists() else a.resolve() == b.resolve()
+    # `os.path.exists`, not `Path.exists`: before Python 3.14 the latter raises for a folder that may not be read
+    return os.path.samefile(a, b) if os.path.exists(a) and os.path.exists(b) else a.resolve() == b.resolve()
 
 
-# The last line of the page in the home folder: the main checkout of the project it was built for, as a URL writes a path.
-PAGE_PROJECT = "<!--goal-tree: built for {}-->"
-_PAGE_PROJECT_AT_END = re.compile(re.escape(PAGE_PROJECT).replace(re.escape("{}"), "([^ ]+)").encode() + rb"\s*\Z")
+class PageRefused(Exception):
+    """The home folder's page is not this run's to write. The text is the line to print."""
 
 
 def in_home_folder(out: pathlib.Path) -> bool:
@@ -505,18 +505,89 @@ def in_home_folder(out: pathlib.Path) -> bool:
     return out.resolve() == default_out({}).resolve()
 
 
+def page_owner_file() -> pathlib.Path:
+    """The file beside the home folder's page that holds the main checkout of the project the page belongs to, as one JSON
+    string. The page itself names no folder, for it may be passed on. `.project` is no suffix that the page server serves or
+    that a reader of the folder takes for a page."""
+    return default_out({}).with_suffix(".project")
+
+
 def other_project(page: pathlib.Path, main_root: pathlib.Path) -> str:
-    """The main checkout that `page` was built for when that is another project than `main_root`, else "". A page that is
-    not there, or that names no project, is nobody's. One that cannot be read raises its `OSError`."""
-    import urllib.parse
+    """The main checkout that the home folder's `page` belongs to when that is another project than `main_root`, else "". A
+    page that is not there is nobody's, whatever the owner file says, and so is a page with no owner file. A page or an
+    owner file that cannot be read raises its `OSError`, and an owner file that names no folder a `ValueError`."""
     try:
-        with page.open("rb") as f:
-            f.seek(max(0, f.seek(0, os.SEEK_END) - 16384))      # the line is short, and the page may be 30 MB
-            named = _PAGE_PROJECT_AT_END.search(f.read())
+        page.open("rb").close()
+        named = page_owner_file().read_text(encoding="ascii").strip()
     except FileNotFoundError:
         return ""
-    whose = named and pathlib.Path(os.fsdecode(urllib.parse.unquote_to_bytes(named[1])))
-    return str(whose) if whose and not _same_folder(whose, main_root) else ""
+    if not named:                                # made by a build that ended before it wrote its page
+        return ""
+    if not named.startswith('"') or not os.path.isabs(whose := json.loads(named)):
+        raise ValueError("it does not hold the path of a folder")
+    return "" if _same_folder(pathlib.Path(whose), main_root) else whose
+
+
+def refuse_other_project(page: pathlib.Path, main_root: pathlib.Path, root: pathlib.Path) -> None:
+    """Raise `PageRefused` when the home folder's `page` belongs to another project than `main_root`, or when nothing says
+    to which it belongs. `root` is the tree that this run builds from."""
+    end, owner = "Nothing was logged or written.", page_owner_file()
+    try:
+        other = other_project(page, main_root)
+    except OSError as exc:
+        raise PageRefused(f"CANNOT RUN — the page {page} cannot be read ({type(exc).__name__}: {exc}), so nothing says which "
+                          f"project it belongs to: move away the file that this names, then build the page again. {end}") from None
+    except ValueError as exc:
+        raise PageRefused(f"CANNOT RUN — the file {owner} does not say which project the page {page} belongs to ({exc}): if "
+                          f"this project may have the page, remove that file with `rm {shlex.quote(str(owner))}` and build "
+                          f"again. {end}") from None
+    if other:
+        here = shlex.quote(str(root))
+        raise PageRefused(f"CANNOT RUN — the page {page} is the one of the project {other}: build this project's page in its "
+                          f"own folder with `cd {here} && EXPLAINER_SERVE_ROOT={here}/docs/explainers python3 "
+                          f"scripts/goal-tree.py` (start its page server with the same EXPLAINER_SERVE_ROOT), or, if that "
+                          f"project was moved or no longer needs the page, remove it with `rm {shlex.quote(str(page))}` and "
+                          f"build again. {end}")
+
+
+def lock_home_page(held: contextlib.ExitStack) -> int:
+    """Take the lock that every build of the home folder's page holds from the question whose page it is to the last write,
+    and return the open owner file, which is what is locked. `held` gives it back. Raises `PageRefused` when another build
+    has it for PAGE_LOCK_WAIT seconds, or when the folder or the file cannot be written."""
+    import fcntl
+    path, ends = page_owner_file(), time.monotonic() + PAGE_LOCK_WAIT
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not os.access(path.parent, os.W_OK | os.X_OK):
+            raise PermissionError(13, "the folder cannot be written", str(path.parent))
+        while True:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+            with contextlib.suppress(BlockingIOError, FileNotFoundError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if os.path.samestat(os.fstat(fd), os.stat(path)):       # else it was removed since it was opened
+                    held.callback(os.close, fd)
+                    return fd
+            os.close(fd)
+            if time.monotonic() >= ends:
+                raise PageRefused(f"CANNOT RUN — another build held {path} for {PAGE_LOCK_WAIT} s, and only one at a time may "
+                                  f"write the page beside it: build again when that one has ended. Nothing was logged or "
+                                  f"written.")
+            time.sleep(0.2)
+    except OSError as exc:
+        raise PageRefused(f"CANNOT RUN — the home folder's page cannot be written: {type(exc).__name__}: {exc}. Nothing was "
+                          f"logged or written.") from None
+
+
+def record_page_owner(fd: int, page: pathlib.Path, main_root: pathlib.Path) -> None:
+    """Write `main_root` into the owner file `fd`, just before `page` and its fragment are written. When the owner changes,
+    the old page and fragment go first: a build that dies in between leaves no page of one project under another's name."""
+    owner = (json.dumps(str(main_root)) + "\n").encode("ascii")
+    if os.pread(fd, len(owner) + 1, 0) == owner:
+        return
+    for old in (page, page.with_suffix(".fragment.html")):
+        pathlib.Path(os.path.realpath(old)).unlink(missing_ok=True)      # a link stays, as `_replace_into` keeps it
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, owner, 0)
 
 
 def pages_here(out: pathlib.Path, built=()) -> list[str] | None:
@@ -3783,7 +3854,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             # enumerates every checkout from there). The missing directory stays a note.
             notes0, read_from = [], plan_dir
             if not plan_dir.is_dir():
-                notes0.append(f"no .claude/plans/ in the main checkout ({main}) — no plan is armed there")
+                notes0.append("no .claude/plans/ in the main checkout — no plan is armed there")
                 dirs, dnotes = wl.plan_dirs(main)
                 notes0 += list(dnotes)
                 read_from = next((pd for _, pd in dirs if pd.is_dir()), None)
@@ -6632,6 +6703,9 @@ PAGE_TITLE = "Goal tree"
 # tight one; whether to lower it is a decision to make from a measured Refresh setup time, not a guess. (30 was set
 # when the 8.2 MB page of 2026-11-11 composed in 18.2 s; that reasoning no longer applies.)
 COMPOSE_TIMEOUT = 30
+# How long a build waits for another one that is writing the home folder's page. That one may need COMPOSE_TIMEOUT and the
+# time of the page itself (above); the page server gives the whole of a rebuild 60 s.
+PAGE_LOCK_WAIT = COMPOSE_TIMEOUT + 15
 # ⛔ backlog #847 — THE COMPOSE MUST NOT SCALE WITH THE LOG. brief-compose parses its whole input ~29 times (cProfile,
 # 2026-12-06), so on the 27 MB page it took 83.2 s against the 30 above and the tray was silently dropped. The tray does
 # not depend on the timeline, and the timeline is ~98% of the page, so `write_page` composes the page with the
@@ -6716,7 +6790,7 @@ def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
                composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
-               seeded: list | None = None, runner: bool = True, project: pathlib.Path | None = None) -> str:
+               seeded: list | None = None, runner: bool = True, before_write=None) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -6726,7 +6800,7 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     having — but it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
     `runner` False draws no line about the page runner: the project has none.
-    `project`, when given, is the main checkout that the page names in its last line, for `other_project`.
+    `before_write`, when given, is called when page and fragment are ready, just before the two are written.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
     command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
@@ -6806,9 +6880,8 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     # THIS build's WHOLE fragment — never an older build's (a tray-less build used to leave it), never brief-compose's
     # timeline-less shell. Written, not removed: the side file is how a page is recomposed, and a tray-less page is
     # exactly the one a later recompose would repair. Written BEFORE the page, so the page's rename is the last step.
-    if project is not None:
-        import urllib.parse
-        page = f"{page.rstrip()}\n{PAGE_PROJECT.format(urllib.parse.quote(os.fsencode(project)))}\n"
+    if before_write is not None:
+        before_write()
     side = out.with_suffix("")
     _replace_into(side.with_name(side.name + ".fragment.html"), fragment)
     _replace_into(out, page)
@@ -6846,6 +6919,16 @@ def read_open_rows(root: pathlib.Path, nodes) -> dict:
 # ── the command ───────────────────────────────────────────────────────────────────────────────
 def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
          now: str | None = None, clock=None) -> int:
+    """`_main`, with what it holds given back at its end and its `PageRefused` printed."""
+    with contextlib.ExitStack() as held:
+        try:
+            return _main(argv, held, root=root, run=run, now=now, clock=clock)
+        except PageRefused as exc:               # a folder's name may hold bytes that are no text
+            print(str(exc).encode("utf-8", "backslashreplace").decode("utf-8"))
+            return 2
+
+
+def _main(argv: list[str] | None, held: contextlib.ExitStack, *, root: pathlib.Path, run, now: str | None, clock) -> int:
     ap = argparse.ArgumentParser(description="Log the goal tree and render its page (backlog #363).")
     ap.add_argument("--snapshot", action="store_true", help="derive the states and log them if changed")
     ap.add_argument("--page", action="store_true", help="render the page from the log")
@@ -6948,7 +7031,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     # it from WHATEVER tree runs it, so a runner registered in that tree OR in its main checkout refuses the run. An
     # --out that is no served path (a test, a preview) is allowed. Where neither registers one, a direct run builds the
     # page (backlog #1115). With no page root set that page is in the home folder, which the projects of one machine
-    # share: it names its project, and a direct run in another project is refused (backlog #1131).
+    # share: a file beside it names its project, and a direct run in another project is refused (backlog #1131).
     # The order is the rule: a page is to be written, the run is direct, the path is a served one, a runner is there.
     if a.page:
         direct = not os.environ.get(_SS.MAIN_CHECKOUT_ENV)
@@ -6977,25 +7060,22 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                   f"add --out <file>.)")
             return 2
         shared = in_home_folder(a.out)
-        if direct and shared and not os.environ.get("EXPLAINER_SERVE_ROOT", "").strip():
-            try:
-                other = other_project(a.out, main_root)
-            except OSError as exc:
-                print(f"CANNOT RUN — the page {a.out} cannot be read ({type(exc).__name__}), so nothing says which project "
-                      f"it belongs to: move it away, then build the page again. Nothing was logged or written.")
-                return 2
-            if other:
-                here = shlex.quote(str(root))
-                print(f"CANNOT RUN — the page {a.out} is the one of the project {other}: build this project's page in its own "
-                      f"folder with `cd {here} && EXPLAINER_SERVE_ROOT={here}/docs/explainers python3 scripts/goal-tree.py` "
-                      f"(start its page server with the same EXPLAINER_SERVE_ROOT), or, if that project was moved or no "
-                      f"longer needs the page, remove it with `rm {shlex.quote(str(a.out))}` and build again. Nothing was "
-                      f"logged or written.")
-                return 2
+        guarded = direct and shared and not os.environ.get("EXPLAINER_SERVE_ROOT", "").strip()
+        if guarded:
+            refuse_other_project(a.out, main_root, root)     # asked before the slow reading too; `take_page` decides
     log_path = main_root / LOG_REL
     agenda_path = main_root / AGENDA_REL
     rc, live = 0, None
     read_src = None   # backlog #1000 Task 8: the src THIS call collected, if any — a bare --print collects none
+    owner_fd: list[int] = []
+
+    def take_page() -> None:
+        """Called before the first thing this run logs or writes. A build of the home folder's page takes its lock and asks
+        again whose page it is: another project may have built one since the first question."""
+        if a.page and shared and not owner_fd:
+            owner_fd.append(lock_home_page(held))
+            if guarded:
+                refuse_other_project(a.out, main_root, root)
     _tree: list = []
 
     def tree() -> list:
@@ -7019,10 +7099,12 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
             src = collect(root, run, nodes=tree())
             read_src = src   # backlog #1000 Task 8: --print's behind line is built from it
             now, judge = read_clock()
+            take_page()
             # ⛔ the replaced agenda's states are only as good as the sources: an unread one is said
             print(record_agenda(agenda_path, ag, now,
                                 None if src["errors"] and any(src["errors"].values()) else src, declared))
         if a.tick_agenda is not None:
+            take_page()
             print(tick_agenda(agenda_path, a.tick_agenda, now))
         if a.snapshot or a.agenda:   # ONE derivation: --agenda is this reading, printed and not logged (backlog #1032)
             if not threads.is_file():
@@ -7062,6 +7144,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 print("CANNOT RUN — the snapshot was NOT logged: " + "; ".join(live["cannot"]))
                 rc = 2
             else:
+                take_page()
                 print("goal tree: " + ("snapshot logged" if append_if_changed(log_path, live, tree())
                                        else "unchanged since the newest snapshot, not logged")
                       + f" -> {LOG_REL}")
@@ -7096,8 +7179,16 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         # what the page root holds is read at each build, so a page built since is linked by the next one
         beside = pages_here(a.out, by_runner)
         with page_markup.only_pages(None if beside is None else [*beside, "goal-tree"]):
-            why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()),
-                             seeded=seeded, runner=bool(runner), project=main_root if shared else None)
+            try:
+                take_page()
+                why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()),
+                                 seeded=seeded, runner=bool(runner),
+                                 before_write=(lambda: record_page_owner(*owner_fd, a.out, main_root)) if shared else None)
+            except OSError as exc:
+                if not shared:
+                    raise
+                print(f"CANNOT RUN — the page {a.out} was not written ({type(exc).__name__}: {exc}).")
+                return 2
         print("\n".join(page_report(a.out, why, *seeded)))
         unlinked = [name for name in LINKED_PAGES if beside is not None and name not in beside]
         if unlinked:
@@ -10932,26 +11023,28 @@ def _cases_1115_c2(case) -> None:
              got, [(2, 1, True, "", False)] * 2)
 
 
-def _self_test_cases_1131(case) -> None:
-    """backlog #1131: the goal tree page in the home folder, which the projects of one machine share, names its project, and
-    a direct run in another project does not replace it. Every case builds its own projects and home folder.
-    FAILS IF: a direct run replaces another project's page there, a project is refused its own, or a printed way out does
-    not lead to a page."""
-    import shutil
-    import subprocess as sp
+@contextlib.contextmanager
+def _two_projects():
+    """SELF-TEST ONLY. (base, the home folder's page, [(root, run) of two projects])."""
     import tempfile
-    page = lambda folder, name="goal-tree": [f"{folder}/{name}.fragment.html", f"{folder}/{name}.html"]
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        yield base, base / "home" / "explainers" / "goal-tree.html", [(r, run), _t8_fake_world(str(base / "an other's"))[:2]]
 
-    @contextlib.contextmanager
-    def two():
-        """(base, the home folder's page, [(root, run) of two projects])."""
-        with tempfile.TemporaryDirectory() as d:
-            base, r, run = _c1_world(d, runner=False)
-            yield base, base / "home" / "explainers" / "goal-tree.html", [(r, run), _t8_fake_world(str(base / "an other's"))[:2]]
+
+def _self_test_cases_1131(case) -> None:
+    """backlog #1131: a file beside the goal tree page in the home folder, which the projects of one machine share, names the
+    page's project, and a direct run in another project does not replace that page. Every case builds its own projects and home folder.
+    FAILS IF: a direct run replaces another project's page there, a project is refused its own, a printed way out does not
+    lead to a page, or two builds at one time both write it."""
+    import functools
+    import subprocess as sp
+    from unittest import mock
+    page = lambda folder, name="goal-tree": [f"{folder}/{name}.fragment.html", f"{folder}/{name}.html"]
 
     refused, obeyed = [], []
     for first in (0, 1):
-        with two() as (base, at, projects):
+        with _two_projects() as (base, at, projects):
             mine, other = projects[first], projects[1 - first]
             build = lambda who, serve=None, **kw: _c1_main([], base, *who, serve=serve, **kw)  # noqa: E731,B023
             rcs = [build(mine)[0], build(mine)[0]]
@@ -10970,7 +11063,19 @@ def _self_test_cases_1131(case) -> None:
     case("backlog #1131: each of the two printed ways out gives the refused project its page: a page root of its own, or the "
          "home folder's page removed", obeyed, [(True, True, 0, 2)] * 2)
 
-    with two() as (base, at, (mine, other)):
+    # the cases below read whose page it is, not its question tray: a composer that writes none ends at once
+    with mock.patch.dict(globals(), {"write_page": functools.partial(write_page, composer=[sys.executable, "-c", "1"])}):
+        _self_test_cases_1131_owner(case)
+
+
+def _self_test_cases_1131_owner(case) -> None:
+    """backlog #1131: the file beside the page, and the lock on it."""
+    import fcntl
+    import shutil
+    import subprocess as sp
+    from unittest import mock
+
+    with _two_projects() as (base, at, (mine, other)):
         build = lambda who, serve=None, argv=(), **kw: _c1_main(list(argv), base, *who, serve=serve, **kw)[0]  # noqa: E731
         side = base / "side"
         shutil.copytree(mine[0], side)            # `mine`'s git answers for it, as for a worktree
@@ -10979,27 +11084,192 @@ def _self_test_cases_1131(case) -> None:
         case("backlog #1131: with a page root set, or through the page runner, the home folder's page is replaced as before, "
              "and a page the runner built there names its project too",
              [build(other, "home/explainers"), build(mine), build(mine, marker=True), build(other)], [0, 2, 0, 2])
-        at.write_text(re.sub("<!--goal-tree: .*-->", "", at.read_text(encoding="utf-8")), encoding="utf-8")
-        case("backlog #1131: a page that names no project is replaced", [build(other), build(mine)], [0, 2])
-        snap, none = json.loads((mine[0] / LOG_REL).read_text(encoding="utf-8").splitlines()[-1]), [sys.executable, "-c", "1"]
-        odd, plain = pathlib.Path("/gone/a --> b/é\udcff"), pathlib.Path("/gone/c")
-        with contextlib.redirect_stderr(io.StringIO()):
-            write_page(base / "odd.html", [snap], "2026-11-04 12:02", composer=none, project=pathlib.Path("/gone/a --> b/é\udcff"))
-            write_page(base / "plain.html", [snap], "2026-11-04 12:02", composer=none, project=pathlib.Path("/gone/c"))
-        case("backlog #1131: a page names its project's folder whatever characters that has, and is no other project's to it",
-             [other_project(base / "odd.html", odd), other_project(base / "odd.html", plain),
-              other_project(base / "plain.html", odd), other_project(base / "plain.html", plain)],
-             ["", str(odd), str(plain), ""])
+        owner = at.with_name("goal-tree.project")
+        got = []
+        for who, next_one, left in ((other, mine, None), (mine, other, "")):
+            owner.unlink()
+            if left is not None:                 # what a build that ended before its page was written leaves
+                owner.write_text(left, encoding="ascii")
+            got.append((build(who), owner.is_file(), build(next_one)))
+        case("backlog #1131: a page with no file beside it, or an empty one, is replaced, and then has one", got, [(0, True, 2)] * 2)
+        got = []
+        for text in (owner.read_text(encoding="ascii"), "not a path"):
+            owner.write_text(text, encoding="ascii")
+            at.unlink()
+            got.append((build(other), build(mine)))
+        case("backlog #1131: a page that is gone belongs to nobody, whatever the file beside it says", got, [(0, 2)] * 2)
+        built = [at, at.with_name("goal-tree.fragment.html")]
+        for who in (mine, other):
+            at.unlink(missing_ok=True)
+            build(who)
+            built += [base / f"{who[0].name}.html", base / f"{who[0].name}.fragment.html"]
+            for old, new in zip(built[:2], built[-2:]):
+                shutil.copy(old, new)
+        case("backlog #1131: neither the page nor its saved fragment holds the path of the checkout",
+             [(p.stat().st_size > 0, any(str(who[0]) in p.read_text(encoding="utf-8") for who in (mine, other))) for p in built[2:]], [(True, False)] * 4)
         preview = base / "p.html"
-        case("backlog #1131: only the home folder's page names its project: a preview is replaced by any",
-             [(build(who, argv=["--out", str(preview)]), str(mine[0]) in preview.read_text(encoding="utf-8")[-500:])
-              for who in (mine, other)], [(0, False)] * 2)
-        at.unlink()
-        at.mkdir()
+        with owner.open("rb") as lock, mock.patch.dict(globals(), {"PAGE_LOCK_WAIT": 0}):
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            got = [_c1_main(argv, base, *who, serve=serve) for who in (mine, other) for argv, serve in (
+                (["--out", str(preview)], None), ([], "pages"), (["--print", "--page", "--out", str(preview)], None), (["--print"], None))]
+        case("backlog #1131: a build of any other page neither waits for that lock nor writes the file, and prints as before",
+             [(rc, owner.name in said, [w for w in wrote if w.startswith("home/") or w.endswith(owner.suffix)]) for rc, said, wrote in got],
+             [(0, False, [])] * 8)
+
+    with _two_projects() as (base, at, (mine, other)):
+        owner, compose = at.with_name("goal-tree.project"), [sys.executable, str(SCRIPTS / "brief-compose.py")]
+        got = []
+        for who, next_one in ((mine, other), (other, mine)):
+            at.unlink(missing_ok=True)
+            first = _c1_main([], base, *who, serve=None)[0]
+            before = at.read_bytes()
+            made = sp.run([*compose, "--content", str(at.with_name("goal-tree.fragment.html")), "--slug", "goal-tree", "--title", "again",
+                           "--source", str(ROOT / ".agents/skills/explain-topic/seed-page.html"), "--out", str(at)],
+                          cwd=base, capture_output=True, text=True, timeout=60, env={**os.environ, "HOME": str(base / "home")})
+            got.append((first, made.returncode, at.read_bytes() != before, _c1_main([], base, *next_one, serve=None)[0]))
+        case("backlog #1131: a page composed again from its saved fragment still belongs to its project", got, [(0, 0, True, 2)] * 2)
+
+    names = ("/gone/a --> b/é\udcff", "/gone/c")
+    got = []
+    with _two_projects() as (base, at, (mine, _other)), mock.patch.dict(os.environ, {"HOME": str(base / "home")}):
+        for name in names:
+            with contextlib.ExitStack() as held:
+                record_page_owner(lock_home_page(held), at, pathlib.Path(name))
+            at.write_text("a page", encoding="utf-8")
+            rc, said, wrote = _c1_main([], base, *mine, serve=None)
+            got.append(([other_project(at, pathlib.Path(n)) for n in names], rc, "\udcff" in said, said.count("\n"), wrote))
+        case("backlog #1131: the file names a folder whatever characters that has, a longer name or a shorter one before it",
+             got, [(["", names[0]], 2, False, 1, []), ([names[1], ""], 2, False, 1, [])])
+        shut = base / "shut"
+        shut.mkdir()
+        at.with_name("goal-tree.project").write_text(json.dumps(str(shut / "project")), encoding="ascii")
+        shut.chmod(0)
         rc, said, wrote = _c1_main([], base, *mine, serve=None)
-        case("backlog #1131: a page that cannot be read is refused in one line, never taken for nobody's",
-             (rc, said.startswith(f"CANNOT RUN — the page {at} cannot be read (IsADirectoryError)"), said.count("\n"), wrote),
-             (2, True, 1, []))
+        shut.chmod(0o755)
+        case("backlog #1131: a project in a folder that this user may not read is another project",
+             (rc, f" is the one of the project {shut / 'project'}: " in said, wrote), (2, True, []))
+
+    def odd(make):
+        """What one direct run says when `make(page, owner file)` has changed the home folder of a built page."""
+        with _two_projects() as (base, at, (mine, _other)):
+            owner = at.with_name("goal-tree.project")
+            _c1_main([], base, *mine, serve=None)
+            named = make(at, owner)
+            try:
+                rc, said, wrote = _c1_main([], base, *mine, serve=None)
+            finally:
+                at.parent.chmod(0o755)
+            return rc, said.startswith("CANNOT RUN — "), str(named) in said, said.count("\n"), wrote
+
+    def a_folder(path):
+        path.unlink()
+        path.mkdir()
+        return path
+
+    def a_file(folder):
+        shutil.rmtree(folder)
+        folder.write_text("x", encoding="utf-8")
+        return folder
+
+    def closed(folder, *gone):
+        for p in gone:
+            p.unlink()
+        folder.chmod(0o555)
+        return folder
+    case("backlog #1131: a page or an owner file that cannot be read is refused in one line that names it, and nothing is written",
+         [odd(lambda at, owner: a_folder(at)), odd(lambda at, owner: a_folder(owner)),
+          *(odd(lambda at, owner, x=x: (owner.write_bytes(x), owner)[1]) for x in (b"/gone/c", b'"gone"', b'"/gone', b"[1]", b"\xff"))],
+         [(2, True, True, 1, [])] * 7)
+    case("backlog #1131: a home folder that cannot be written is refused in one line that names it, and nothing is logged",
+         [odd(lambda at, owner: closed(at.parent)), odd(lambda at, owner: closed(at.parent, at, owner)),
+          odd(lambda at, owner: a_file(at.parent))], [(2, True, True, 1, [])] * 3)
+
+    def during(name, first, second, hook_env=None, argv=()):
+        """Two builds that meet: the whole build of `second` runs when that of `first` first calls the function `name`."""
+        real, met = globals()[name], []
+
+        def hook(*args, **kw):
+            if not met:
+                met.append(None)
+                with mock.patch.dict(globals(), {name: real, **(hook_env or {})}):
+                    met[0] = second()
+            return real(*args, **kw)
+        with mock.patch.dict(globals(), {name: hook}):
+            return first(), met[0]
+
+    got = []
+    for swap in (1, -1):
+        with _two_projects() as (base, at, projects):
+            a, b = projects[::swap]
+            build = lambda who, argv=(): _c1_main(list(argv), base, *who, serve=None)  # noqa: E731,B023
+            (rc, said, _w), (rc_b, _said, _wb) = during("collect", lambda: build(a), lambda: build(b))  # noqa: B023
+            got.append((rc, said.startswith(f"CANNOT RUN — the page {at} is the one of the project {b[0]}: "), rc_b,
+                        (a[0] / LOG_REL).exists(), json.loads(at.with_name("goal-tree.project").read_text()) == str(b[0]), build(b)[0]))
+    case("backlog #1131: of two projects that both build their first page, the one that comes second to the lock is refused, "
+         "logs nothing and leaves the other's page", got, [(2, True, 0, False, True, 0)] * 2)
+
+    with _two_projects() as (base, at, (mine, other)):
+        (base / "agenda.txt").write_text("window: w1\nuntil: 2026-11-05 02:00\n## g\n- write the notes\n", encoding="utf-8")
+        record = ["--record-agenda", str(base / "agenda.txt")]
+        ready = _c1_main(record, base, *other)[0]
+        got = []
+        for argv in ([], ["--page", *record], ["--page", "--tick-agenda", "1"]):
+            at.unlink(missing_ok=True)
+            (rc_a, *_), (rc, said, wrote) = during("write_page", lambda: _c1_main([], base, *mine, serve=None), lambda: _c1_main(  # noqa: B023
+                argv, base, *other, serve=None), {"PAGE_LOCK_WAIT": 0})  # noqa: B023
+            got.append((rc_a, rc, said.startswith(f"CANNOT RUN — another build held {at.with_name('goal-tree.project')} for 0 s, "),
+                        said.count("\n"), wrote))
+        case("backlog #1131: a build that waits in vain for the one that is writing the page says so, and logs and writes nothing",
+             (ready, got), (0, [(0, 2, True, 1, [])] * 3))
+
+    got = []
+    for same in (True, False):
+        with _two_projects() as (base, at, (mine, other)):
+            side, owner, met = base / "side", at.with_name("goal-tree.project"), []
+            shutil.copytree(mine[0], side)
+            second = (side, mine[1]) if same else other
+            at.parent.mkdir()
+            lock = owner.open("ab")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+
+            def free(_seconds):
+                lock.close()  # noqa: B023
+                met.append(_c1_main([], base, *second, serve=None)[0])  # noqa: B023
+            with mock.patch.object(time, "sleep", free):
+                rc = _c1_main([], base, *mine, serve=None)[0]
+            got.append((rc, met))
+    case("backlog #1131: a build waits for the one before it: two of one project, one of them in a worktree, both end well, and "
+         "of two projects the later is refused", got, [(0, [0]), (2, [0])])
+
+    with _two_projects() as (base, at, (mine, _other)), mock.patch.dict(os.environ, {"HOME": str(base / "home")}):
+        owner, real, met = at.with_name("goal-tree.project"), fcntl.flock, []
+
+        def flock(fd, how):
+            if len(met) < 2:                     # removed between the opening and the lock, twice
+                owner.unlink()
+                met.append(fd)
+            return real(fd, how)
+        with mock.patch.object(fcntl, "flock", flock), mock.patch.object(time, "sleep", lambda _s: None), contextlib.ExitStack() as held:
+            fd = lock_home_page(held)
+            case("backlog #1131: the lock is on the file that is there, not on one removed while the build opened it",
+                 (len(met), owner.is_file() and os.path.samestat(os.fstat(fd), owner.stat())), (2, True))
+
+    got = []
+    for stop in (".fragment.html", "goal-tree.html"):
+        with _two_projects() as (base, at, (mine, other)):
+            real, owner = _replace_into, at.with_name("goal-tree.project")
+
+            def full(path, text):
+                if path.name.endswith(stop):  # noqa: B023
+                    raise OSError(28, "No space left on device", str(path))
+                return real(path, text)  # noqa: B023
+            _c1_main([], base, *mine, serve=None)
+            with mock.patch.dict(globals(), {"_replace_into": full}):
+                rc, said, _wrote = _c1_main([], base, *other, serve=None, marker=True)
+            got.append((rc, said.splitlines()[-1].startswith(f"CANNOT RUN — the page {at} was not written (OSError: "),
+                        at.exists(), json.loads(owner.read_text(encoding="ascii")) == str(other[0]), _c1_main([], base, *mine, serve=None)[0]))
+    case("backlog #1131: a build that ends between the file and the page leaves no page under another project's name",
+         got, [(2, True, False, True, 0)] * 2)
 
 
 def _self_test_cases_1115_c4(case) -> None:
