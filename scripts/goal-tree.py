@@ -11109,7 +11109,7 @@ def _self_test_cases_1131_owner(case) -> None:
                 for p in spelled:
                     p.parent.mkdir(exist_ok=True)
                     p.touch() if there else p.unlink(missing_ok=True)
-                got.append([in_home_folder(p) for p in spelled])
+                got.append([in_home_folder(at), *(in_home_folder(p) for p in spelled[1:])])
         case("backlog #1131: the home folder's page is that page under every spelling the disk takes for it, there or not yet, and no other page is", got, [[True, True, True, False, False], [True, False, True, False, False]])
         build(mine)
         build(other, "home/explainers")
