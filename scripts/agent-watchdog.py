@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 170 cases
+    python3 scripts/agent-watchdog.py --self-test  # 171 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -234,8 +234,8 @@ def observe(w: Watch, deadline: "float | None" = None, clock=time.monotonic) -> 
     """One Entry for everything that counts as this builder's activity. With a `deadline` (on `clock`), a walk still
     running when it passes is CANNOT RUN (backlog #848 r1 H4: the Stop hook's pass is bounded INSIDE one walk).
     Bound: the deadline is checked per entry, never inside ONE directory's listing — measured 354-363 ms for
-    200,000 entries (warm cache, about 1.8 us each), so one directory needs about a million entries to use the
-    hook's 2 s of slack (backlog #864)."""
+    200,000 entries (warm cache, about 1.8 us each), so one such listing begun at the pass's end stays inside the
+    BEAT_RESERVE_S that follows it; a larger directory can use up the heartbeats' time (backlog #864, #1128)."""
     if not os.path.isdir(w.worktree):
         raise CannotRun(f"the worktree {w.worktree} is missing")
     gd = gitdir_of(w.worktree)
@@ -290,10 +290,15 @@ def fingerprint(entries: "list[Entry]") -> str:
 
 # ── backlog #848: the in-flight ledger's builders — ONE rule, read by `--from-ledger` AND by the Stop hook ──────────
 GIT_STATUS_TIMEOUT_S = 2.0
-# The whole ledger pass, from the Stop hook's FIRST line: main-checkout discovery, every `git status`, every walk.
-# The hook's own timeout is 10 s (.claude/settings.json); a check-idle-stop case sums this pass's worst case
+# From the Stop hook's FIRST line: the ledger pass (main-checkout discovery, every `git status`, every walk) ends at
+# 3.5 s, this less BEAT_RESERVE_S; the heartbeat read ends at 4 s, this. `--from-ledger` has no such deadline.
+# The hook's own timeout is 10 s (.claude/settings.json); a check-idle-stop case sums the worst case
 # (this + session-state's DRAIN for the one call in flight at the deadline) and the `gh` call's against it.
 LEDGER_BUDGET_S = 4.0
+# backlog #1128: the END of LEDGER_BUDGET_S that the Stop hook keeps for `fresh_watches`; its ledger pass must end this
+# much earlier, so a slow pass cannot take the heartbeats' time. Measured 2026-12-30 at load 13: 4 heartbeats in at
+# most 2 ms, a ledger pass over 7 worktrees in 1.7-2.0 s (a `git status` and a walk each, no single slow one).
+BEAT_RESERVE_S = 0.5
 # backlog #848 r1 M2: a DIRTY worktree whose newest change is this old is an abandoned builder, not one in flight —
 # a builder that has written nothing for a day is not one a 30-minute watchdog is protecting. 24 h, not less: a
 # builder held by a long CI wait or the five-hour usage block (backlog #657 measured 5 h) is still in flight.
@@ -728,11 +733,13 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
     held lock alone would credit a watchdog that died with a fresh heartbeat. Both numbers go through `_finite`
     (r2 L1): one that does not convert covers nothing and raises nothing. Anything else covers nothing. The lock is probed FIRST, by the pid in the file name, and the file read after
     (r5 R5-BLOCKER1; the ordering argument is at the probe). `between` (tests only) runs between the two reads.
-    r2 H2 — the read cannot block and stays inside the ONE deadline (on `clock`; the hook passes its ledger pass's):
+    r2 H2 — the read cannot block and stays inside its deadline (on `clock`; the hook passes LEDGER_BUDGET_S, later than its ledger pass's):
     the directory is scanned with os.scandir and the scan stops after BEAT_MAX_FILES entries, BEFORE sorting;
     only regular files are opened (`_read_beat`); the deadline is checked before each heartbeat, whose lock probe
-    never waits. A directory that is missing or unlistable, or a deadline passed before any heartbeat is done, is no
-    cover at all, never an error: it can only block."""
+    never waits. A MISSING directory is no cover, never an error. One that is there and cannot be listed is CannotRun
+    with the reason (backlog #1128). Bound: one FILE that cannot be opened or parsed covers nothing, silently. A
+    deadline that passes before every heartbeat is read is CannotRun (backlog #1128): the empty set would say that
+    nobody watches, which was not seen."""
     held = beat_held if held is None else held
     pid_alive = _pid_alive if pid_alive is None else pid_alive
     between = (lambda _d, _p: None) if between is None else between
@@ -750,12 +757,14 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
                     names.append(e.name)
                 if k >= BEAT_MAX_FILES:
                     break
-    except OSError:
+    except FileNotFoundError:
         return set()
+    except OSError as exc:   # the reason first: the hook cuts this text at 120 characters
+        raise CannotRun(f"the heartbeat folder cannot be listed ({exc.strerror or exc}): {directory}") from None
     out: "set[str]" = set()
     for n in sorted(names):
         if spent():
-            return set()
+            raise CannotRun(f"the hook's deadline passed before all {len(names)} heartbeat(s) were read")
         stem = int(n.partition(".")[0])
         # R5-BLOCKER1: the lock is probed BEFORE the heartbeat is read, by the pid in the file NAME. The ordering
         # argument: every write of `<pid>.json` is made by a process holding `<pid>.lock`, and `hold_beat` removes
@@ -771,7 +780,7 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
         # watchdog that DIES after P can still be credited by this pass (the pid check below refuses it only if it
         # died, and was reaped, before that check); one that STARTS after P (its `hold_beat` between P and R) is
         # not credited by this pass. The NEXT hook pass probes afresh and so CAN see the change, but is not certain
-        # to: it returns no cover at all once its deadline is spent (`if spent(): return set()`), and it lists at
+        # to: it is CannotRun once its deadline is spent (`if spent()`), and it lists at
         # most BEAT_MAX_FILES entries, so a heartbeat past that cap is never probed.
         # #865 r2 H1 adds a THIRD read, the pid's liveness, AFTER the probe: a lock the probe found held at P whose
         # owner is dead was held at P by a SWEEPER (the kernel dropped the owner's lock at its death, so the sweeper
@@ -2026,8 +2035,9 @@ def _self_test_body() -> int:
         k7_got = refused(lambda: fresh_watches(k7, 5000.0, 5.0, lambda: next(k7_ticks, 10.0), yes))
     finally:
         g_["_read_beat"] = real_rb
-    case("⭐ #848 p6 fresh_watches: a deadline that passes after the FIRST of two fresh held heartbeats covers nothing, "
-         "and the second is never opened", (k7_got, k7_opened), (set(), ["4371.json"]))
+    case("⭐ #848 p6 fresh_watches: a deadline that passes after the FIRST of two fresh held heartbeats is CANNOT RUN "
+         "(backlog #1128: never the empty set, which says nobody watches), and the second is never opened",
+         (is_refusal(k7_got), k7_opened), (True, ["4371.json"]))
     k11 = tempfile.mkdtemp(prefix="wd848-k11-")
     fd = hold_beat(k11, 4311)
     inheritable = os.get_inheritable(fd)
@@ -2145,10 +2155,10 @@ def _self_test_body() -> int:
          "entries — it never lists a huge directory whole to sort it",
          0 < pulled["n"] <= BEAT_MAX_FILES, True)
     asked_after: list = []
-    case("⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and probes no lock",
-         (refused(lambda: fresh_watches(hb, 5000.0, 5.0, lambda: 10.0,
-                                        held=lambda _d, p: asked_after.append(p) or True)),
-          asked_after), (set(), []))
+    case("⭐ #848 r2 H2: a heartbeat read begun past its deadline is CANNOT RUN and probes no lock",
+         (is_refusal(refused(lambda: fresh_watches(hb, 5000.0, 5.0, lambda: 10.0,
+                                                   held=lambda _d, p: asked_after.append(p) or True))),
+          asked_after), (True, []))
     flat = os.path.join(tempfile.mkdtemp(prefix="wd848-flat-"), "w")
     os.makedirs(os.path.join(flat, "one"))
     for k in range(40):
@@ -2188,6 +2198,20 @@ def _self_test_body() -> int:
     case("#848 fresh_watches: a non-JSON heartbeat and a file not named <pid>.json cover nothing; a missing "
          "directory is no cover, never an error",
          (fresh_watches(junk, 5000.0), fresh_watches(os.path.join(junk, "none"), 5000.0)), (set(), set()))
+
+    def unlistable(exc):
+        def scandir(_d):
+            raise exc
+        os.scandir = scandir
+        try:
+            return refused(fresh_watches, junk, 5000.0)
+        finally:
+            os.scandir = real_scandir
+    case("⭐ backlog #1128 fresh_watches: a heartbeat directory that is there and cannot be listed is CANNOT RUN with "
+         "its reason, whatever the error; one that is gone is no cover",
+         [(is_refusal(v), w in str(v)) for v, w in ((unlistable(PermissionError(13, "Permission denied")), "denied"),
+                                                  (unlistable(OSError(5, "Input/output error")), "Input/output"))]
+         + [unlistable(FileNotFoundError(2, "gone"))], [(True, True), (True, True), set()])
 
     # K8-K10: main holds <pid>.lock — seen through a spy on write_beat, which main calls by its global name
     real_wb = globals()["write_beat"]

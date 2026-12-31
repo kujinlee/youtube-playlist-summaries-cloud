@@ -26,16 +26,16 @@
     ]
   },
   {
-    "name": "a transcript whose prompts lost `origin` reads as 'the owner said nothing'",
+    "name": "#1129 r1: a prompt read from one form hides that the other form's are lost",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    if text_turns and not prompts:",
-        "    if False:"
+        "if turns and not known]",
+        "if turns and not prompts]"
       ]
     ],
     "expect": [
-      "⭐ r2 CM6: prompts that LOST `origin` while answers survive still say NOT EXTRACTED, not 'none'"
+      "⭐ #1130: a form whose turns carry text and give no prompt is NAMED, beside the prompts read from the other form"
     ]
   },
   {
@@ -82,8 +82,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        eligible = _off(d, \"isSidechain\", \"isMeta\", \"isCompactSummary\") and origin.get(\"kind\") != \"task-notification\"",
-        "        eligible = origin.get(\"kind\") != \"task-notification\""
+        "        eligible = form == \"user\" and _off(d, \"isSidechain\", \"isMeta\", \"isCompactSummary\") and origin",
+        "        eligible = form == \"user\" and origin"
       ]
     ],
     "expect": [
@@ -594,7 +594,7 @@
       ]
     ],
     "expect": [
-      "⭐ r3 CR1 (#407, event-ordered): a gh IN FLIGHT at the capture's kill — its backgrounded sleep dies with the group"
+      "⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group"
     ]
   },
   {
@@ -641,8 +641,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        f_state = ex.submit(ss.fetch, root, gh_run, (main, main_err)) if ss else None",
-        "        f_state = ex.submit(ss.fetch, root, gh_run) if ss else None"
+        "ss.fetch(root, gh_run, (main, main_err)) if ss else",
+        "ss.fetch(root, gh_run) if ss else"
       ]
     ],
     "expect": [
@@ -2506,6 +2506,137 @@
     ],
     "expect": [
       "⭐ #1120: a replaced commit does not cut the history that is read"
+    ]
+  },
+  {
+    "name": "#1130: a queued command that is no prompt is read as the owner's",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "(a.get(\"type\"), a.get(\"commandMode\")) != (\"queued_command\", \"prompt\")",
+        "a.get(\"type\") != \"queued_command\""
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: a queued notification, a peer's message, a subagent's and another session's are NOT the owner's"
+    ]
+  },
+  {
+    "name": "#1130: the flags inside a queued message's attachment are not looked at",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    return turn if _off(a, \"isMeta\", \"isSidechain\", \"isCompactSummary\") else dict(turn, isMeta=True)",
+        "    return turn"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: a queued notification, a peer's message, a subagent's and another session's are NOT the owner's",
+      "⭐ #1130: a queued message its attachment calls a subagent's or a summary, or that holds a tool result, is NOT the owner's, and it answers no question"
+    ]
+  },
+  {
+    "name": "#1130: a message there in both forms is counted twice",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        " and uid not in seen:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: one message there in both forms (one id) counts ONCE, whichever comes first; the same words sent twice are two"
+    ]
+  },
+  {
+    "name": "#1129 r1: the owner's words are picked out before the wait begins, on the main thread",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"transcript\": words}, left)",
+        "\"transcript\": lambda got=words(): got}, left)"
+      ]
+    ],
+    "expect": [
+      "⭐ #1129: the owner's words are picked out and cut to size INSIDE the wait: a slow pass, or one that fails, costs only them"
+    ]
+  },
+  {
+    "name": "#1130: the prompts are sorted by the text of their stamp, not by its time",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    prompts.sort(key=lambda p: p[0])\n",
+        "    prompts.sort(key=lambda p: p[1])\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: prompts are sorted by the TIME a stamp names, whatever its format; one that is no time stays beside the one before it"
+    ]
+  },
+  {
+    "name": "#1130: the reader of the file leaves queued messages out",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        ", b'\"queued_command\"')",
+        "  )"
+      ]
+    ],
+    "expect": [
+      "⭐ #1130: the reader of the file hands on a queued message, and still leaves out what is no message"
+    ]
+  },
+  {
+    "name": "#1129: the capture waits for a late source with no limit",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "done.get(timeout=max(0.0, left()))",
+        "done.get()"
+      ]
+    ],
+    "expect": [
+      "⭐ #1129: whichever ONE source is late, it is named NOT CAPTURED and the other three are in the snapshot"
+    ]
+  },
+  {
+    "name": "#1129: gh keeps its 8 s when less time is left",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "min(GH_TIMEOUT, max(0.1, left() - 1.5))",
+        "GH_TIMEOUT"
+      ]
+    ],
+    "expect": [
+      "#1129: gh ends before the capture stops waiting, so a hung gh does not cost the ledger read after it"
+    ]
+  },
+  {
+    "name": "#1129: the capture child waits at its end for the calls of a late source",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if \"--capture\" in argv:\n        os._exit(code)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group"
+    ]
+  },
+  {
+    "name": "#1129: the child is not told when the parent kills it",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        ", \"--until\", repr(time.monotonic() + timeout)]",
+        "]"
+      ]
+    ],
+    "expect": [
+      "⭐ r3 CR1 (#407, event-ordered), #1129: `git status` calls hang — the snapshot lacks ONLY the worktrees, and a call IN FLIGHT dies with the group"
     ]
   }
 ]

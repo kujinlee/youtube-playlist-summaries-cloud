@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 8578 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-30T23:26:52Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "28be7870f5a9fc185304062cbc057f02f98ab947",
+  "intrusions": [],
+  "loosening_answers": {
+    "3f8bc8969376": "finding",
+    "9e0e8b2207ac": "not a loosening",
+    "efd402e621ef": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-compaction-capture-1129-r1-codex.txt",
+  "reason": "8578 chars",
+  "refused": false,
+  "review": "compaction-capture-1129-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-30T23:23:23Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/compaction-capture-1129"
+}

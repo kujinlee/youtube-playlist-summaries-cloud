@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/compaction-capture-1129-r1-claude.md": "100644 c0eade990ba868cecc7d8efdef0db0ce09609cdc",
+    "docs/reviews/codex/compaction-capture-1129-r1-codex.md": "100644 92b51df6667d35285a0b489d0885164967b2212e",
+    "docs/reviews/verdicts/compaction-capture-1129-r1-codex.verdict.json": "100644 7706becbbacb8d5345fe28773311e2b27e9c8dc4"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "28be7870f5a9fc185304062cbc057f02f98ab947",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-compaction-capture-1129-r1.txt",
+  "reason": "claude half filed: 8780 chars, names 28be7870f5a9",
+  "refused": false,
+  "review": "compaction-capture-1129-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/compaction-capture-1129",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
