@@ -1920,10 +1920,12 @@ def _self_test_body() -> int:
           ended({x.name: 60 for x in odd[:2]}, {}, odd[:2]), ended({}, {}, [])),
          ([((600.0, [Watch("good", wa)]), [x.name]) for x in odd[:2]], ((600.0, [Watch("good", wa)]), ["junk"]),
           ("none is left", ["a=b", "build-c"]), ("nothing said", [])))
+    tight = 4.5000001 * 60
     case("⭐ backlog #1133: a window just above the smallest one allowed is printed whole, never rounded down to one that "
-         "is refused",
-         [read_back(by_name(4.5000001 * 60, "watch", ws)) for ws in ([Watch("good", wa)], [Watch("build-b", spaced)])],
-         [((4.5000001 * 60, ws), []) for ws in ([Watch("good", wa)], [Watch("build-b", spaced)])])
+         "is refused: on a ledger fault, and in the report of a watchdog that ends",
+         [told(["4.5000001", "--from-ledger"], lambda: ([("good", wa, "x")], "/m", "line 5 is not JSON")),
+          read_back(report(0, tight, {"q": tight}, {"good": 60}, {}, [Watch("q", "/w/q"), Watch("good", wa)]))],
+         [((tight, [Watch("good", wa)]), [])] * 2)
     case("#848 without --from-ledger the ledger is never read: a pair alone still needs no ledger",
          refused(parse_args, ["30", "a=/w/a"]), (1800.0, [Watch("a", "/w/a", None)]))
     err848 = io.StringIO()
