@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 242 cases
+    python3 scripts/compaction-state.py --self-test  # 244 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -1624,11 +1624,59 @@ def ci_runs_real_time(ci_text: str) -> str | None:
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
-    with fixture_git.isolated():
-        return _self_test_body()
+    real, real_run = globals()["__file__"], run_capture
+    with fixture_git.isolated():   # its own folder for temporary files, so a failed `_light_scripts` leaves nothing behind
+        light = _light_scripts(Path(real).resolve())
+        globals()["__file__"] = str(light / Path(real).name)   # what `run_child` starts and `_load` loads, from here on
+        try:
+            return _self_test_body(Path(real).resolve(), light)
+        finally:
+            globals()["__file__"], globals()["run_capture"] = real, real_run
+            shutil.rmtree(light.parent, ignore_errors=True)
 
 
-def _self_test_body() -> int:
+LIGHT_CODE = "-code.py"
+
+
+def _light_scripts(script: Path) -> Path:
+    """A scripts folder the suite's children start from (backlog #1134): `script` without `_self_test_body`, which is more
+    than half of the file and which every child would compile, beside links to its siblings. The rest of the file is the
+    text under test, unchanged, so a mutant's child runs the mutant. Python compiles the script it starts anew each time,
+    so that text is in a file of its own and `script`'s name holds a starter that runs it as itself. That file and the
+    siblings a child loads have bytecode that Python checks against a hash of the source, so a stale one is never run.
+    After this only Python writes in this folder: the bytecode of what the suite itself loads."""
+    import ast
+    import py_compile
+    text = script.read_text(encoding="utf-8")
+    body = next(n for n in ast.parse(text).body if getattr(n, "name", "") == "_self_test_body")
+    start = min(n.lineno for n in (body, *body.decorator_list))   # a decorator left behind would take the next function
+    lines = text.split("\n")   # not `splitlines`, which also cuts at a U+2028 that `ast` counts as text
+    folder = Path(tempfile.mkdtemp(prefix="compaction-light-")).resolve() / "scripts"   # resolved, as `run_child` spells it
+    folder.mkdir()
+    for f in script.parent.glob("*.py"):
+        if f.name != script.name:
+            (folder / f.name).symlink_to(f)
+    code = script.stem + LIGHT_CODE
+    (folder / code).write_text("\n".join(lines[:start - 1] + lines[body.end_lineno:]), encoding="utf-8")
+    (folder / script.name).write_text("from importlib.machinery import SourceFileLoader\n"
+                                      f"exec(SourceFileLoader('code', __file__[:-3] + {LIGHT_CODE!r}).get_code('code'))\n")
+    for n in (code, "session-state.py", "check-ask-store.py", "check-compaction-boundary.py", "check-plan-progress.py"):
+        if (folder / n).exists():
+            py_compile.compile(str(folder / n), invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+    return folder
+
+
+def _place_scripts(light: Path, names, folder: Path) -> None:
+    """Real copies of these scripts in a test project's `folder`, each with its bytecode when it has one."""
+    for n in [*names, *(f.name for f in light.glob("*" + LIGHT_CODE))]:
+        shutil.copy(light / n, folder / n)
+        for pyc in (light / "__pycache__").glob(f"{Path(n).stem}.*.pyc"):
+            (folder / "__pycache__").mkdir(exist_ok=True)
+            shutil.copy(pyc, folder / "__pycache__" / pyc.name)
+
+
+def _self_test_body(script: Path, light: Path) -> int:
+    """The cases. `script` is this file; `light` is the folder whose copies the children and the test projects run."""
     import io
     import shutil
     import subprocess
@@ -1660,6 +1708,53 @@ def _self_test_body() -> int:
     def at(folder):
         """A plain folder that stands for its own main checkout, for `main`: what these cases test is not the place."""
         return {"root": folder, "place": folder}
+    real_run_capture = run_capture
+    own = _load(script.name, "_compaction_state_child")   # the light copy, as a child has it: its own globals, so it sees none
+    #                                                       of the names a case replaces in this module
+
+    def in_process(cmd, timeout):
+        """`run_capture` for a case that is not about a process (backlog #1134): this script's own child mode runs through
+        the same `main` and the same arguments, without starting Python. Any other command is a real process, as ever. What
+        only a process shows (its group, the kill at the deadline, a blocked read) is in the cases that do not use this.
+        A child that took longer than `timeout` gives what a killed one gives; one that never ends is not ended here."""
+        if cmd[:2] != [sys.executable, str(light / script.name)]:
+            return real_run_capture(cmd, timeout)
+        began = time.monotonic()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            try:
+                rc = own.main(cmd[2:])
+            except SystemExit as exc:
+                rc = 0 if exc.code is None else exc.code
+            except Exception:  # noqa: BLE001 — what a child's traceback is to its parent
+                rc = 1
+        if rc is None and "--capture" not in cmd:   # `sys.exit` leaves with 0 for no status; a capture's `os._exit` raises on it
+            rc = 0
+        rc = rc & 0xFF if isinstance(rc, int) else 1   # what the system keeps of a status, and what is left by one that is no number
+        return (rc, "") if time.monotonic() - began <= timeout else (None, f"timed out after {timeout:g} s and was killed")
+
+    def stopped(*args):
+        raise SystemExit(*args)
+    real_main, me = own.main, [sys.executable, str(light / script.name)]
+    ends = []
+    for main_, mode, limit in ((lambda _: 3, "--print-child", 9), (lambda _: 256, "--print-child", 9), (lambda _: None, "--capture", 9),
+                               (lambda _: None, "--print-child", 9), (lambda _: stopped(), "--print-child", 9),
+                               (lambda _: stopped(4), "--print-child", 9), (lambda _: stopped("why"), "--print-child", 9),
+                               (lambda _: 1 // 0, "--print-child", 9), (lambda _: 0, "--print-child", -1)):
+        own.main = main_
+        ends.append(in_process([*me, mode], limit)[0])
+    own.main = real_main
+    case("#1134: a child that runs in the suite's own process ends as a real one does: its status, 0 for a status that is a whole "
+         "number of 256s or an exit that names none, 1 for one that is no number or a raise, None when it took longer than its limit; "
+         "a `main` that gives no status is 1 for a capture and 0 for a print",
+         ends, [3, 0, 1, 0, 0, 4, 1, 1, None])
+    with tempfile.TemporaryDirectory() as td:
+        crafted = Path(td).resolve() / "crafted.py"
+        crafted.write_text("a = 1\n\n\n@print\ndef _self_test_body():\n    pass\n\n\ndef end():\n    return 2\n")
+        made = _light_scripts(crafted)
+        cut_text = (made / ("crafted" + LIGHT_CODE)).read_text()
+        shutil.rmtree(made.parent)
+    case("#1134: what the children run is this file without the suite's body and its decorators, and nothing else is cut",
+         cut_text, "a = 1\n\n\n\n\ndef end():\n    return 2\n")
     ask_id = "toolu_ASK1"
     records = [
         {"type": "user", "origin": {"kind": "human"}, "timestamp": "2026-10-28T10:00:00Z",
@@ -2301,9 +2396,8 @@ def _self_test_body() -> int:
         (hooks_root / ".claude" / "hooks").mkdir(parents=True)
         (hooks_root / "scripts").mkdir()
         subprocess.run(["git", "init", "-q"], cwd=hooks_root, check=True, capture_output=True)   # the hooks ask git for the place
-        here = Path(__file__).resolve().parent
-        for f in ("compaction-state.py", "session-state.py"):
-            shutil.copy(here / f, hooks_root / "scripts" / f)
+        here = script.parent
+        _place_scripts(light, ("compaction-state.py", "session-state.py"), hooks_root / "scripts")
         for h in ("precompact-snapshot.sh", "compaction-print.sh"):
             shutil.copy(here.parent / ".claude" / "hooks" / h, hooks_root / ".claude" / "hooks" / h)
         buf = io.StringIO()
@@ -2484,6 +2578,7 @@ def _self_test_body() -> int:
               "the snapshot is not shown: the receipt is" in later.getvalue(),
               "OPEN PRS: CANNOT RUN" in (_read(late / "snapshot.md")[0] or "")), (True, True, True, True))
         ab = root / "ab"
+        globals()["run_capture"] = in_process
         with redirect_stdout(io.StringIO()):
             main(["--snapshot"], **at(ab), stdin_text=json.dumps({"session_id": "A", "trigger": "manual"}), now=6000.0)
             main(["--snapshot"], **at(ab), stdin_text=json.dumps({"session_id": "B", "trigger": "auto"}), now=6001.0)
@@ -2492,6 +2587,7 @@ def _self_test_body() -> int:
                 main(["--print"], **at(ab), stdin_text=json.dumps({"session_id": "B"}), now=6003.0)
             with redirect_stdout(pa):
                 main(["--print"], root=ab, place=ab, stdin_text=json.dumps({"session_id": "A"}), now=6003.0)
+        globals()["run_capture"] = real_run_capture
         case("⭐ Codex's r2 A/B interleaving: each session's print shows ITS OWN capture, never the other's",
              ("trigger auto · session B" in pb.getvalue(), "session A" in pb.getvalue(),
               "trigger manual · session A" in pa.getvalue(), "session B" in pa.getvalue()), (True, False, True, False))
@@ -2647,6 +2743,8 @@ def _self_test_body() -> int:
         (ev_bin / "gh").write_text("#!/bin/sh\necho '[]'\n")
         for f in ("git", "gh"):
             os.chmod(ev_bin / f, 0o755)
+            # macOS checks a new executable at its first start, which can outlast the first deadline below
+            subprocess.run([str(ev_bin / f), "worktree"], stdout=subprocess.DEVNULL, check=True)
         ev_at, ev_root = None, None
         os.environ["PATH"] = f"{ev_bin}:{saved_path}"
         try:
@@ -2847,7 +2945,6 @@ def _self_test_body() -> int:
              (count, [a["id"] for a in recent]),
              (7, ["2026-11-25-later", "2026-11-25-one", "2026-11-25-two", "2026-11-26-later", "2026-11-27-later"]))
 
-        real_run_capture = globals()["run_capture"]
         # ─── backlog #1105: ONE place, the main checkout's, one folder for each agent; an older whole capture survives ────
         # ─── backlog #1106: the mark a starting compaction leaves, told once ─────────────────────────────────────────────
         # Every case below drives `main` or the hook over a REAL repository with linked worktrees, so the place is found
@@ -2861,7 +2958,7 @@ def _self_test_body() -> int:
         for n in ("one-a", "one-b"):
             g("worktree", "add", "-q", "-b", n, str(root / n), cwd=one)
         wa, wb = root / "one-a", root / "one-b"
-        dies = [sys.executable, "-c", "raise SystemExit(3)"]
+        dies = ["/bin/sh", "-c", "exit 3"]
 
         def hook(mode, where, sid_, now_, child=None, **fields):
             """What the hook `mode` prints when run in `where` at `now_`; a raise is a value, so a case fails by name."""
@@ -2884,6 +2981,12 @@ def _self_test_body() -> int:
              (kept("S-one"), (wa / ".remember").exists(), str(one.resolve() / SESSIONS_REL / "S-one" / "snapshot.md") in said,
               "NEWEST CAPTURE for this session" in shown_b and "trigger manual · session S-one" in shown_b),
              (["receipt.json", "snapshot.md", "whole.md"], False, True, True))
+        nogh = root / "nogh"   # a `gh` that fails, in place of this machine's own: what it says is not looked at from here on
+        nogh.mkdir()
+        (nogh / "gh").write_text("#!/bin/sh\nexit 1\n")
+        os.chmod(nogh / "gh", 0o755)
+        os.environ["PATH"] = f"{nogh}:{saved_path}"
+        globals()["run_capture"] = in_process   # one capture and one print went through real processes; from here to the shell half, only a subagent's do
         lost = root / "lost"   # no `.git`: git cannot name a main checkout from here
         lost.mkdir()
         lost_said = [hook(m, lost, "S-lost", 20000.0, trigger="auto") for m in ("--snapshot", "--print")]
@@ -2892,8 +2995,11 @@ def _self_test_body() -> int:
              ([NC in o and "the main checkout could not be found (git rev-parse" in o for o in lost_said],
               sorted(p.name for p in lost.iterdir())), ([True, True], []))
         hook("--snapshot", wa, "S-two", 20000.0, trigger="manual")
+        globals()["run_capture"] = real_run_capture   # a subagent's own children: their limit and their memory are a process's
         hook("--snapshot", wb, "S-two", 20005.0, trigger="auto", agent_id="aq1", agent_type="general-purpose")
-        by_main, by_agent = (hook("--print", wa, "S-two", 20010.0), hook("--print", wa, "S-two", 20010.0, agent_id="aq1"))
+        by_agent = hook("--print", wa, "S-two", 20010.0, agent_id="aq1")
+        globals()["run_capture"] = in_process
+        by_main = hook("--print", wa, "S-two", 20010.0)
         by_other = hook("--print", wa, "S-two", 20010.0, agent_id="aq2")
         case("⭐ #1105: a subagent's capture goes to a folder of its own, and the main agent, that subagent and another one are "
              "each shown only their own",
@@ -2940,7 +3046,7 @@ def _self_test_body() -> int:
         try:
             hook("--snapshot", wa, "S-cmd", 20000.0, trigger="manual")
         finally:
-            globals()["run_capture"] = real_run_capture
+            globals()["run_capture"] = in_process
         direct = root / "direct"
         direct.mkdir()
         for who in (None, "a1"):
@@ -3323,17 +3429,18 @@ def _self_test_body() -> int:
               "is not shown whole, for the reason above" in unfailed), (True, True, False, True))
         shutil.rmtree(marks, ignore_errors=True)
 
+        globals()["run_capture"], os.environ["PATH"] = real_run_capture, saved_path
         # The shell half: with no mark, no Python. `python3` on PATH is a recorder that then runs the real one.
         rec, rec_bin = root / "python-started", root / "recbin"
         rec_bin.mkdir()
         (rec_bin / "python3").write_text(f"#!/bin/sh\necho x >> {rec}\ncat > {rec}.stdin\nexec {sys.executable} \"$@\" < {rec}.stdin\n")
         os.chmod(rec_bin / "python3", 0o755)
         for w in (one, wa):
-            for sub, names in (("scripts", ("compaction-state.py", "session-state.py")), (".claude/hooks", ("compaction-warn.sh",))):
+            for sub in ("scripts", ".claude/hooks"):
                 (w / sub).mkdir(parents=True, exist_ok=True)
-                for n in names:
-                    if (here.parent / sub / n).exists():
-                        shutil.copy(here.parent / sub / n, w / sub / n)
+            _place_scripts(light, ("compaction-state.py", "session-state.py"), w / "scripts")
+            if (here.parent / ".claude" / "hooks" / "compaction-warn.sh").exists():
+                shutil.copy(here.parent / ".claude" / "hooks" / "compaction-warn.sh", w / ".claude" / "hooks" / "compaction-warn.sh")
 
         hook_err = [""]
 
@@ -3674,19 +3781,17 @@ def _self_test_body() -> int:
         # The hook itself, in a scratch project: `gh` is a stand-in that fails, the two scripts after the line print nothing.
         def scratch_project(name, scripts, hooks):
             p_ = root / name
-            for sub, names in (("scripts", scripts), (".claude/hooks", hooks)):
+            for sub in ("scripts", ".claude/hooks"):
                 (p_ / sub).mkdir(parents=True)
-                for n in names:
-                    shutil.copy(here.parent / sub / n, p_ / sub / n)
+            _place_scripts(light, scripts, p_ / "scripts")
+            for n in hooks:
+                shutil.copy(here.parent / ".claude" / "hooks" / n, p_ / ".claude" / "hooks" / n)
             hg("init", "-q", "-b", "main", cwd=p_)
             return p_
         hp = scratch_project("handoff-hook", ("compaction-state.py", "session-state.py"), ("session-state.sh",))
         for n in ("goal-tree.py", "prune-merged-worktrees.py"):
             (hp / "scripts" / n).write_text("")
-        (root / "nogh").mkdir()
-        (root / "nogh" / "gh").write_text("#!/bin/sh\nexit 1\n")
-        os.chmod(root / "nogh" / "gh", 0o755)
-        scratch_env = {**os.environ, "HOME": str(root / "home1120"), "PATH": f"{root / 'nogh'}:{os.environ['PATH']}"}
+        scratch_env = {**os.environ, "HOME": str(root / "home1120"), "PATH": f"{nogh}:{os.environ['PATH']}"}
         (root / "home1120").mkdir()
         merged("Omega lands (#15)", int(time.time()), cwd=hp)
         handoff(time.time() - 7500, cwd=hp)
@@ -3776,7 +3881,7 @@ def _self_test_body() -> int:
         case("⭐ #407: the mutation-run marker leaves out the real-time cases ONLY when it is \"1\"",
              safe(lambda: (real_time_cases({}), real_time_cases({M: "1"}), real_time_cases({M: "0"}),
                            real_time_cases({M: ""}))), (True, False, True, True))
-        ci_path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+        ci_path = script.parent.parent / ".github" / "workflows" / "ci.yml"
         ci = safe(ci_path.read_text)
 
         def wf(step_extra="", job_extra="", where=REQUIRED_JOB):
@@ -3945,7 +4050,7 @@ def _self_test_body() -> int:
         def names_agree():
             import importlib.util
             import fixture_git
-            spec = importlib.util.spec_from_file_location("check_plan_code", Path(__file__).resolve().parent / "check-plan-code.py")
+            spec = importlib.util.spec_from_file_location("check_plan_code", script.parent / "check-plan-code.py")
             cpc = importlib.util.module_from_spec(spec)
             sys.modules["check_plan_code"] = cpc   # its @dataclasses resolve through sys.modules (backlog #91)
             spec.loader.exec_module(cpc)
@@ -3959,7 +4064,7 @@ def _self_test_body() -> int:
         # ⚠ BOUND: a name assembled at run time (`"PLAN_CODE_" + …`) or read through another module is not seen.
         def marker_readers():
             import ast
-            tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+            tree = ast.parse(script.read_text(encoding="utf-8"))
             readers = set()
             for top in tree.body:
                 where = top.name if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
