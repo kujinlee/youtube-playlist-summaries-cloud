@@ -4534,7 +4534,7 @@ W3_SUITE_LISTS: dict = {
         ),
     },
     FEATURES_GEN: {
-        "written": 133,
+        "written": 136,
         "not_run": (
             "every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
             "over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node",
@@ -4680,6 +4680,11 @@ W3_SUITE_LISTS: dict = {
             "explain wave 3 cut K: the nine-settings build comparison accepts a true twin, and refuses a page in "
             "another folder",
             "explain wave 3 cut K: the nine-settings build comparison refuses one folder more",
+            "explain wave 4 cut 4: the pages looked for in a folder are the ones the caller names",
+            "explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused "
+            "with what to merge, and no command",
+            "explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, "
+            "and no command is given",
             "explain wave 3 cut K: a relative root, used from a subfolder that holds an older page, has that page "
             "rebuilt with its tray",
             "explain wave 3 cut K: with docs/explainers a symlink and --out elsewhere, both generators write the page "
@@ -5508,10 +5513,12 @@ def _w4_added(rel, text):
 
 
 def _w4_only_main(p):
-    """The project's one branch, `master`, is named `main`, and its origin's too."""
+    """The project's one branch, `master`, is named `main`, and its origin's too. So is the local record of origin's
+    default branch: git 2.49 moves it on this fetch, and git 2.56 leaves it on the name that is gone."""
     for d in (p.tree.parent / "origin.git", p.tree):
         _w4_git(d, "branch", "-M", "main")
     _w4_git(p.tree, "fetch", "-q", "--prune", "origin")
+    _w4_git(p.tree, "remote", "set-head", "origin", "main")
 
 
 @dataclass(frozen=True)
