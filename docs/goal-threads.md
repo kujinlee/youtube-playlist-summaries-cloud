@@ -272,3 +272,4 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1089, PR #830 · the features page's note on keyword matches says what a match can get wrong
 - side · backlog #1128, PR #831 · the Stop hook keeps time to read the watchdogs, and says when it could not
 - side · backlog #1129, PR #831 · the capture before a compaction survives one late source, and has the owner's words sent while a turn ran (backlog #1130)
+- side · backlog #948, backlog #1138 · the CI hook lets commands through that only read, and still refuses every start
