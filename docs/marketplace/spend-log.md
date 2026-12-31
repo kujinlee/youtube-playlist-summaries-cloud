@@ -633,3 +633,5 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 12 r3 review, Claude | 12 | review | `arev-w4-t12-r3-2b82b59c18b6f11b` | 2026-12-31 01:14 | 2026-12-31 01:38 | task 12 |
 | Task 12 architecture review | 12 | review | `aarch-w4-conventions-0a9be47a4588d8b0` | 2026-12-31 01:45 | 2026-12-31 01:51 | task 12 |
 | Task 13 build | 13 | build | `abuild-w4-t13-9f1efc6027487ee5` | 2026-12-31 01:59 | 2026-12-31 03:37 | task 13 |
+| Task 13 r1 review, Claude | 13 | review | `arev-w4-t13-r1-f6a869b303bdb07c` | 2026-12-31 03:49 | 2026-12-31 04:13 | task 13 |
+| Task 13 r1 review, Codex | 13 | review | `explain-w4-task13-r1-codex` | 2026-12-31 03:50 | 2026-12-31 04:00 | task 13 |
