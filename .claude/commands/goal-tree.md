@@ -17,8 +17,8 @@ go on. A project whose page has its own runner answers this way, and the runner 
 One refusal is different: `docs/goal-threads.md` does not exist. Do not run its copy command yet: if the project keeps its
 threads under another name, move that file to `docs/goal-threads.md`; only if there is none, run the copy command. Say
 which you did, and run the first command again. A refusal that says the file is not on origin's branch is not repaired by
-a copy: add the file, and it takes effect when it is merged. If it says that what stands there is not a file, stop and say
-what it is (`ls -l`).
+a copy: add the file, and it takes effect when it is merged. If it says that what stands there is not a file, or that
+`docs` is not a folder, stop and say what it is (`ls -l`).
 
 ⛔ The tree is fresh only if the LAST build you ran printed `goal tree: snapshot logged` or `goal tree: unchanged since the
 newest snapshot, not logged`. Then the second command's first line, `⚠ distance from origin/<branch> NOT READ (… add

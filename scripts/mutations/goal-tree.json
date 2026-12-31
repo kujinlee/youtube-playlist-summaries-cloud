@@ -14157,8 +14157,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "or a.snapshot or a.agenda) and threads",
-        "or a.snapshot) and threads"
+        "or a.snapshot or a.agenda) and os.path.isfile(threads)",
+        "or a.snapshot) and os.path.isfile(threads)"
       ]
     ],
     "expect": [
@@ -14274,8 +14274,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not threads.is_file():\n                copy = ",
-        "            if not (a.agenda or threads.is_file()):\n                copy = "
+        "            if not os.path.isfile(threads):   # ",
+        "            if not (a.agenda or os.path.isfile(threads)):   # "
       ]
     ],
     "expect": [

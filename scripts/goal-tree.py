@@ -6961,7 +6961,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         threads = root / THREADS_REL
         # the declared threads lend a step their `waits`; read only by the modes that derive (not --page)
         declared = ([t for g in parse_threads(read_source(root, THREADS_REL), tree()) for t in g["threads"]]
-                    if (a.record_agenda or a.snapshot or a.agenda) and threads.is_file() else [])
+                    if (a.record_agenda or a.snapshot or a.agenda) and os.path.isfile(threads) else [])
         if a.record_agenda:
             try:
                 text = a.record_agenda.read_text(encoding="utf-8")
@@ -6979,7 +6979,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         if a.tick_agenda is not None:
             print(tick_agenda(agenda_path, a.tick_agenda, now))
         if a.snapshot or a.agenda:   # ONE derivation: --agenda is this reading, printed and not logged (backlog #1032)
-            if not threads.is_file():
+            if not os.path.isfile(threads):   # `Path.is_file` raises in a folder that cannot be read before 3.14
                 copy = _sibling("gen-features-page")._copy_command(THREADS_TEMPLATE, threads)
                 if why := _sibling("gen-features-page")._no_copy(THREADS_TEMPLATE, threads):
                     print(f"CANNOT RUN — {why}.")
@@ -10427,7 +10427,7 @@ def _c1_main(argv, base, root, run, serve="pages", marker=False, stdin="", cwd=N
     at `root`, with the home folder `base/home`, EXPLAINER_SERVE_ROOT `base/<serve>` (None: unset), REGEN_MAIN_CHECKOUT
     set only for `marker` (True: to `root`; else to the path it is), and the clock fixed."""
     seen = lambda: {p.relative_to(base).as_posix(): p.read_bytes() for p in base.rglob("*")
-                    if p.is_file() and ".git" not in p.relative_to(base).parts}
+                    if os.path.isfile(p) and ".git" not in p.relative_to(base).parts}   # `is_file` raises in a shut folder before 3.14
     held, env = globals()["_git_batch"], {k: os.environ.get(k) for k in _C1_ENV}
     was, buf, stdin_was, cwd_was = seen(), io.StringIO(), sys.stdin, os.getcwd()
     try:
@@ -10683,6 +10683,8 @@ def _cases_1115_c6(case) -> None:
                 f.mkdir()
             elif kind == "link":
                 f.symlink_to("elsewhere.md")
+            elif kind == "shut":
+                f.parent.chmod(0o600)
 
             def read(self, *a, **k):
                 if kind == "denied" and self == f:
@@ -10690,6 +10692,7 @@ def _cases_1115_c6(case) -> None:
                 return real(self, *a, **k)
             with mock.patch.object(pathlib.Path, "read_text", read):
                 rc, said, wrote = _c1_main(argv, base, r, run, marker=marker)
+            f.parent.chmod(0o755)
             return rc, said if len(said) <= 200 else f"{len(said)} characters: {said}", wrote
     origin = (2, "CANNOT RUN — docs/goal-threads.md is not on origin's branch, which this page is built from: add it there, "
                  "from scripts/goal-threads-template.md, and merge that first.\n", [])
@@ -10699,6 +10702,9 @@ def _cases_1115_c6(case) -> None:
     case("explain wave 4 cut 6: a folder or a broken link in the threads file's place is refused as no file, and gives no "
          "command, in a page runner's clone too",
          [stands("folder", []), stands("link", ["--agenda"]), stands("folder", [], marker=True)], [no_file] * 3)
+    case("backlog #1136: a docs folder that cannot be read is what the refusal names, with no command and no traceback",
+         [stands("shut", argv) for argv in ([], ["--agenda"])],
+         [(2, "CANNOT RUN — docs cannot be read, so whether docs/goal-threads.md is there is not known.\n", [])] * 2)
     case("explain wave 4 cut 6: a threads file that cannot be read is refused in one line with the reason, and nothing is "
          "written", [stands("bytes", []), stands("denied", []), stands("bytes", ["--agenda"])],
          [(2, f"CANNOT RUN — docs/goal-threads.md cannot be read ({why}), so the goal tree cannot be read; nothing was logged "

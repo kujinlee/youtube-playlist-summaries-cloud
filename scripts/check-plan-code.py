@@ -562,6 +562,10 @@ HARNESS_TREE = (
     # raises FileNotFoundError — measured on the first run of the redesign's manifest. ONE FILE, the first entry
     # that is not a directory: `stage_tree` copies a file entry as a file, and `_staged_root` places the path itself.
     ".claude/settings.json",
+    # ⟳ 2026-12-31, explain wave 4 (PR #832): the map docs/marketplace/components.json lists this command file, and
+    # `check-shipping-sets.py` refuses a map naming a file that does not exist. Without it that suite's control and
+    # `check-explain-waves.py`'s are red, and none of their mutations is measured. ONE FILE.
+    ".claude/commands/goal-tree.md",
 )
 
 # ── WHICH MANIFESTS A PULL REQUEST RUNS (backlog #330, approved by the owner 2026-11-02) ───────

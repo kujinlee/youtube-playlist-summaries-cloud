@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 175 cases
+    python3 scripts/regen-pages.py --self-test             # 176 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -608,15 +608,19 @@ def built_from(sha: str) -> str:
 
 def report(results: list[dict], wall: float, sha: str = "") -> list[str]:
     """PURE. One summary line (naming the commit when known), then one line per page that did NOT rebuild, then what a
-    page that did rebuild said of links it left out."""
+    page that did rebuild said of links it left out, and what the goal tree said of its snapshot, built or not:
+    `.claude/commands/goal-tree.md` calls the tree fresh only where a build said that. A failed page's snapshot line is
+    left out where the end of its words, printed above, already holds it."""
     ok = [r for r in results if r["rc"] == 0]
     bad = [r for r in results if r["rc"] != 0]
     out = [f"↻ pages rebuilt: {len(ok)} of {len(results)} in {wall:.1f}s ("
            + ", ".join(f"{r['page']} {r['secs']}s" for r in results) + ")"
            + (f" — {built_from(sha)}" if sha else "")]
-    out += [f"⚠  {r['page']} NOT rebuilt (exit {r['rc']}) — its page is STALE: "
-            + " ".join(r["tail"].split())[-200:] for r in bad]
-    out += [f"{r['page']}: {ln}" for r in ok for ln in r["tail"].splitlines() if ln.startswith("not linked, ")]
+    ends = {r["page"]: " ".join(r["tail"].split())[-200:] for r in bad}
+    out += [f"⚠  {r['page']} NOT rebuilt (exit {r['rc']}) — its page is STALE: {ends[r['page']]}" for r in bad]
+    out += [f"{r['page']}: {ln}" for r in ok for ln in r["tail"].splitlines() if ln.startswith(("not linked, ", "goal tree: "))]
+    out += [f"{r['page']}: {ln}" for r in bad for ln in r["tail"].splitlines()
+            if ln.startswith("goal tree: ") and ln not in ends[r["page"]]]
     return out
 
 
@@ -992,6 +996,17 @@ def _self_test_cases() -> int:
           for rc, said in ((0, left_out), (0, left_out.replace("goals", "features")), (1, left_out))],
          [["x: not linked, no such page in /p: goals"], ["x: not linked, no such page in /p: features"],
           ["⚠  x NOT rebuilt (exit 1) — its page is STALE: goal tree page -> /p not linked, no such page in /p: goals"]])
+    log = "goal tree: {} -> .claude/goal-tree-log.jsonl"
+    kept, same = log.format("snapshot logged"), log.format("unchanged since the newest snapshot, not logged")
+    long_ = "the page was refused: " + "x" * 200
+    case("backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, a failed "
+         "build's too, and a failed build's words are not repeated twice",
+         [report(regen(["goal-tree"], table, lambda s, t, w: (rc, f"{said}\ngoal tree page -> /p")), 0.1)[1:]
+          for rc, said in ((0, kept), (0, same), (1, kept), (1, f"{kept}\n{long_}"), (1, f"{same}\n{long_}"))],
+         [[f"goal-tree: {kept}"], [f"goal-tree: {same}"],
+          [f"⚠  goal-tree NOT rebuilt (exit 1) — its page is STALE: {kept} goal tree page -> /p"],
+          *[["⚠  goal-tree NOT rebuilt (exit 1) — its page is STALE: " + f"{long_} goal tree page -> /p"[-200:],
+             f"goal-tree: {line}"] for line in (kept, same)]])
     case("nothing to rebuild launches nothing", regen([], table, fake), [])
 
     @contextlib.contextmanager
@@ -1968,22 +1983,26 @@ def _self_test_cases() -> int:
 
     _ready = tmp / "fakegit-ready"
 
-    def _stopped_git(script):
+    # ⛔ Each case gives its own `grace`: a git that cleans up gets a LONG one, spent only when the case fails, since a
+    # short one races the trap on a busy machine; a git that ignores SIGTERM always spends it all, so it gets a short
+    # one. No case reads a clock: each asserts what is alive when `_git` returns, and the bound each wait on git was
+    # given (backlog #906).
+    def _stopped_git(script, grace):
         _ready.unlink(missing_ok=True)
         _fgit.write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {_ready}"))
         _fgit.chmod(0o755)
-        _sent: list[float] = []
 
         def _send_when_ready():
             deadline = time.monotonic() + 30
-            while not _ready.exists() and time.monotonic() < deadline:
+            while not (_ready.exists() and waits) and time.monotonic() < deadline:
                 time.sleep(0.02)
-            _sent.append(time.monotonic())
             os.kill(os.getpid(), signal.SIGALRM)
         _saved_path, _saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
-        _saved_k = (_server().GIT_GRACE, _server().GIT_DRAIN)   # `_stop_git` reads the SERVER's globals
+        srv, waits = _server(), []                              # `_stop_git` reads the SERVER's globals
+        _saved_k = {k: getattr(srv, k) for k in ("GIT_GRACE", "GIT_DRAIN", "subprocess")}
         os.environ["PATH"] = f"{_fbin}{os.pathsep}{_saved_path}"
-        _server().GIT_GRACE, _server().GIT_DRAIN = 0.5, 0.5
+        srv.GIT_GRACE, srv.GIT_DRAIN = grace, 0.4
+        srv.subprocess = srv._module_with(srv.subprocess, Popen=srv._told_popen(None, waits))
 
         def _raise(_s, _f):
             raise _Stop()
@@ -2000,23 +2019,26 @@ def _self_test_cases() -> int:
         finally:
             signal.signal(signal.SIGALRM, _saved_alrm)
             os.environ["PATH"] = _saved_path
-            _server().GIT_GRACE, _server().GIT_DRAIN = _saved_k
-        return got, time.monotonic() - (_sent[0] if _sent else 0)
+            vars(srv).update(_saved_k)
+        return got, waits
     _lockmark = tmp / "fakegit-cleaned"
     _stop_term = _stopped_git(f"trap 'echo cleaned > {_lockmark}; exit 143' TERM\nREADY\n"
-                              "while :; do sleep 0.05; done\n")
+                              "while :; do sleep 0.05; done\n", 30)
     case("⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) "
          "runs — and the signal is still re-raised",
-         (_stop_term[0], _read(_lockmark).strip()), ("re-raised", "cleaned"))
-    _holder = tmp / "fakegit-holder"
-    _stop_kill = _stopped_git(f"trap '' TERM\nsleep 6 &\necho $! > {_holder}\nREADY\n"
-                              "while :; do sleep 0.05; done\n")
-    with contextlib.suppress(OSError, ValueError):
-        os.kill(int(_read(_holder).strip()), signal.SIGKILL)
+         (_stop_term, _read(_lockmark).strip()), (("re-raised", [("communicate", 60), ("communicate", 30)]), "cleaned"))
+    _pids = tmp / "fakegit-pids"        # git's own pid, then its child's, which holds git's pipes for 15 s
+    _stop_kill = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {_pids}\nREADY\n"
+                              "while :; do sleep 0.05; done\n", 0.5)
+    _git_pid, _holder = (int(n) for n in _read(_pids).split())
+    _alive = _server().pid_alive(_git_pid), _server().pid_alive(_holder)
+    for _pid in (p for p, up in zip((_git_pid, _holder), _alive) if up):
+        with contextlib.suppress(OSError):
+            os.kill(_pid, signal.SIGKILL)
     case("⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a "
          "child of git — are drained for a BOUNDED time, not until that child exits",
-         (_stop_kill[0], _stop_kill[1] < 2), ("re-raised", True))   # plan Task 2 behaviour 6: 0.5 s grace + 0.5 s
-    # drain land in the module `_stop_git` reads; the defaults (5 s + 2 s) would take about 7 s
+         (_stop_kill, _alive), (("re-raised", [("communicate", 60), ("communicate", 0.5), ("communicate", 0.4),
+                                                ("wait", 0.4)]), (False, True)))
 
     # ⛔⛔ review r2 F1's residual: the private dir is removed only while its PATH still names the directory this
     # run created. Each swap happens inside the block, after the clone, as the repro did. These PIN behaviour;

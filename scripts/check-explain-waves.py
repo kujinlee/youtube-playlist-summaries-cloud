@@ -4533,7 +4533,7 @@ W3_SUITE_LISTS: dict = {
         ),
     },
     FEATURES_GEN: {
-        "written": 133,
+        "written": 137,
         "not_run": (
             "every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
             "over the REAL tree, the page's backlog band lists exactly the rows match_rows places, for every node",
@@ -4679,6 +4679,14 @@ W3_SUITE_LISTS: dict = {
             "explain wave 3 cut K: the nine-settings build comparison accepts a true twin, and refuses a page in "
             "another folder",
             "explain wave 3 cut K: the nine-settings build comparison refuses one folder more",
+            "explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused "
+            "with what to merge, and no command",
+            "explain wave 4 cut 6: a folder in the place of docs/features.md or docs/backlog.md is refused as no file, "
+            "and no command is given",
+            "backlog #1136: a file or a broken link in the place of the docs folder is what the refusal names, in a page "
+            "runner's clone too, and no command is given",
+            "backlog #1136: a docs folder that cannot be written, or cannot be read, is what the refusal names: no command, "
+            "and no word that a file is missing where that is not known",
             "explain wave 3 cut K: a relative root, used from a subfolder that holds an older page, has that page "
             "rebuilt with its tray",
             "explain wave 3 cut K: with docs/explainers a symlink and --out elsewhere, both generators write the page "
