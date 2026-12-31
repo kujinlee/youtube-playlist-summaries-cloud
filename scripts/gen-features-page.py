@@ -1574,7 +1574,7 @@ def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "
             # `./x` stays relative, read from `cwd`; any other name is a folder of the box.
             env["EXPLAINER_SERVE_ROOT"] = str(box / serve) if serve.strip() and serve[:2] != "./" else serve
         before = set(box.rglob("*"))
-        held = {p: p.read_bytes() for p in before if p.is_file()}
+        held = {p: p.read_bytes() for p in before if os.path.isfile(p)}   # `is_file` raises in a shut folder before 3.14
         r = subprocess.run([sys.executable, str(box / "tree/scripts" / gen), *(a.replace("<w>", str(box)) for a in argv)],
                            cwd=box / cwd, env=env, capture_output=True, text=True, timeout=120)
         page = re.search(r"^wrote (/.+?)(?:  \(|$)", r.stdout, re.M)
