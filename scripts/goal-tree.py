@@ -11853,14 +11853,15 @@ def _cases_862_r1(case) -> None:
 
         def slow_fetch(cmd, cwd, timeout):
             given.append(timeout)
-            time.sleep(min(timeout, 1.2))
-            return (124, "timed out") if timeout < 1.2 else (0, "")
-        saved = globals().get("ASKS_BUDGET_S")
+            passed.append(min(timeout, ASKS_BUDGET_S + 10))      # the clock moves, nothing waits (backlog #1122)
+            return (124, "timed out") if timeout < ASKS_BUDGET_S + 10 else (0, "")
+        passed: list = []
+        ticks = time.monotonic
         try:
-            globals()["ASKS_BUDGET_S"] = 1.0
+            time.monotonic = lambda: ticks() + sum(passed)
             s = collect(m, fake_net(fetch=slow_fetch), read_plans=lambda d: ([], []))
         finally:
-            globals()["ASKS_BUDGET_S"] = saved
+            time.monotonic = ticks
         err = s["errors"].get("asks", "")
         many = sum(1 for it in s["needs"] for x in [it] + list(it.get("also") or [])
                    if x.get("source") == "asks" and x["ref"].startswith("2026-12-03-many-"))
