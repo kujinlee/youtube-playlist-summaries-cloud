@@ -1359,7 +1359,7 @@
   "expect": "explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as printed from a subfolder of a project whose path holds a space, and the page builds"
  },
  {
-  "name": "explain wave 4 cut 6: the copy command replaces a file made after it was printed",
+  "name": "explain wave 4 cut 6: the copy command is a plain cp",
   "file": "scripts/gen-features-page.py",
   "edits": [
    [

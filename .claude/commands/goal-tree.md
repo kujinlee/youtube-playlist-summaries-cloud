@@ -14,12 +14,14 @@ python3 scripts/goal-tree.py --print
 If the first command is refused (exit 2) and the refusal names a command, run that command, in the tree it names, then
 go on. A project whose page has its own runner answers this way, and the runner builds the page.
 
-One refusal is different: `docs/goal-threads.md` does not exist. Do not run its copy command yet. First look whether the
-project keeps its threads under another name. If it does, move that file to `docs/goal-threads.md` and do not copy. Only
-if there is none, run the copy command. Say which you did, and run the first command again.
+One refusal is different: `docs/goal-threads.md` does not exist. Do not run its copy command yet. If a broken link stands
+at that path (`ls -l`), stop and say where it points: the threads may be there. Otherwise look whether the project keeps
+its threads under another name. If it does, move that file to `docs/goal-threads.md` and do not copy. Only if there is
+none, run the copy command. Say which you did, and run the first command again.
 
 The build logs a snapshot and the second command prints it. ⛔ If the build said `CANNOT RUN` and named no command, or the
-command it named said so, nothing was logged and the printed tree is the LAST snapshot replayed: say so above it.
+command it named said so, nothing was logged and the printed tree is the LAST snapshot replayed: say so above it. If
+there is no snapshot yet, the second command is refused too: say that there is no tree, and give the build's refusal.
 The second command's first line, `⚠ distance from origin/master NOT READ (… add --snapshot)`, is expected here and its
 advice does not apply: the snapshot was taken a moment ago.
 
