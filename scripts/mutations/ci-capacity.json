@@ -3153,7 +3153,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n",
+        "    override = _override(command) if ok else _text_override(command)   # unread JSON: the pattern only\n",
         "    override = True\n"
       ]
     ],
@@ -3309,8 +3309,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n        try:\n",
-        "        seen_override, override = (_override(command) if ok else bool(_OVERRIDE_AT.search(command))), False\n        try:\n"
+        "        override = _override(command) if ok else _text_override(command)   # unread JSON: the pattern only\n        try:\n",
+        "        seen_override, override = (_override(command) if ok else _text_override(command)), False\n        try:\n"
       ]
     ],
     "expect": [
@@ -6853,6 +6853,97 @@
     ],
     "expect": [
       "T5 row 17b: a refusal at the limit says to run the command again or split it and names no way round the gate; an admit gives no advice"
+    ]
+  },
+  {
+    "name": "b1139 -- one segment's override passes every trigger beside it",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(_seg_override(s) for s in spelled)",
+        "any(_seg_override(s) for s in spelled)"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (every trigger, the starts cannot be listed): an override on a read does not pass the bare start beside it, in either order; two starts with one each, and one start with its own, are admitted"
+    ]
+  },
+  {
+    "name": "b1139 -- triggers that no segment spells pass without an override",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "bool(spelled) and ",
+        ""
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (every trigger, no segment spells one): `git` and `push` in two segments, and no override, are the NOT RUN deny"
+    ]
+  },
+  {
+    "name": "b1139 -- in text that cannot be parsed one override passes every trigger",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return not has_trigger(_OVERRIDE_AT.sub(\"\\n\", text))",
+        "return bool(_OVERRIDE_AT.search(text))"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (every trigger, the text cannot be parsed): an override on a read does not pass the bare start beside it, in either order; two starts with one each, and one start with its own, are admitted"
+    ]
+  },
+  {
+    "name": "b1139 -- an override reaches past the end of its command into a substitution or the next line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[^\\n;&|()`])*",
+        "[^;])*"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (every trigger, the text cannot be parsed): an override ends at a newline, `|`, `&`, `(`, `)` and a backquote, so a start behind one needs its own"
+    ]
+  },
+  {
+    "name": "b1139 -- an override in unread JSON reaches past an escaped newline",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?!\\\\[nu])",
+        ""
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (every trigger, unread JSON): an override on a read does not pass the bare start after `&&`, an escaped newline or an escaped `;`; one start with its own is admitted"
+    ]
+  },
+  {
+    "name": "b1141 -- the hook's last net lets the command through",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "answer = _answer_of(\"unknown\", \"CANNOT\", override, [], _crash(exc))",
+        "answer = None"
+      ]
+    ],
+    "expect": [
+      "T5 row 15f: a crash while the home clone is read, which only the hook's last net catches, is the NOT RUN deny naming RuntimeError; the override admits it, and nothing is written"
+    ]
+  },
+  {
+    "name": "b1139 -- in unread JSON the word after an escaped newline is not read as a word",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "re.sub(r\"\\\\[nt]\", r\"\\g<0> \", text), None",
+        "text, None"
+      ]
+    ],
+    "expect": [
+      "T5 row 12b: in unread JSON a start after an escaped newline or an escaped tab is seen: the NOT RUN deny; the same text without a start prints nothing"
     ]
   }
 ]

@@ -916,7 +916,7 @@
       ]
     ],
     "expect": [
-      "R2-2: 64 branches, git log 1 s a call, gh hung — the hook returns at its 3 s deadline, a framed CANNOT RUN"
+      "R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, a framed CANNOT RUN"
     ]
   },
   {

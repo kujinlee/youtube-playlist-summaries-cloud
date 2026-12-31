@@ -66,7 +66,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1170 cases
+    python3 scripts/ci-capacity.py --self-test  # 1177 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -3476,14 +3476,15 @@ NOT_READ = "the command could not be read"
 
 def _hook_input(text: str) -> tuple:
     """(ok, command, cwd, tool_use_id, tool_name) from the PreToolUse (or PostToolUseFailure) JSON. Text that is not
-    the hook's JSON is read as a command equal to its raw text, with ok False (plan Task 5, `answer` step 1)."""
+    the hook's JSON is read as a command equal to its raw text, with ok False (plan Task 5, `answer` step 1), and a space after each
+    `\\n` and `\\t`, so the word after one is read as a word."""
     try:
         d = json.loads(text)
         command = d["tool_input"]["command"]
         if not isinstance(command, str):
             raise TypeError("tool_input.command is not a string")
     except Exception:                                            # noqa: BLE001 - any shape that is not the hook's
-        return False, text, None, None, None
+        return False, re.sub(r"\\[nt]", r"\g<0> ", text), None, None, None
 
     def text_of(key):
         v = d.get(key)
@@ -3519,7 +3520,7 @@ def _answer_of(starts: str, outcome: str, override: bool, lines: list, reason: s
         return _admit([f"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Admitted because {OVERRIDE}=1 "
                        "was used; no reservation was written."])
     return _deny(f"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix {OVERRIDE}=1 to "
-                 "proceed.")
+                 "every start to proceed.")
 
 
 def _parsed_starts(command: str, ci_yml: Optional[Path], cwd: Optional[str] = None,
@@ -3536,8 +3537,9 @@ def _parsed_starts(command: str, ci_yml: Optional[Path], cwd: Optional[str] = No
 # FIRST, before anything that can fail: from the parsed segments, and, when the text cannot be parsed, from the
 # fallback pattern below (the same prefix at a command position, or first in a `"command": "` value of hook JSON that
 # could not be read; a quoted `; ALLOW…=1 x` inside a message that also defeats the parser is the bound this accepts).
+# The match runs to the end of the command it prefixes, or to a JSON escape that may stand for such an end.
 _OVERRIDE_AT = re.compile(r"(?:^|[\n;&|(]|\"command\"\s*:\s*\")[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s;&|()]*[ \t]+)*" + OVERRIDE
-                          + r"=1[ \t]")
+                          + r"=1[ \t](?:(?!\\[nu])[^\n;&|()`])*")
 
 
 def _seg_override(s: _Seg) -> bool:
@@ -3545,17 +3547,23 @@ def _seg_override(s: _Seg) -> bool:
     return any(w.lit == OVERRIDE + "=1" for w in s.words[:_skip(s.words)])
 
 
+def _text_override(text: str) -> bool:
+    """For text that spells a trigger and cannot be parsed: True when none is left once every command prefixed with the
+    override is taken out (`_OVERRIDE_AT`)."""
+    return not has_trigger(_OVERRIDE_AT.sub("\n", text))
+
+
 def _override(command: str) -> bool:
-    """True when `ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of a segment that spells a start (the hook's answer
-    when the starts could not be listed; otherwise each start carries its own, r2 fold R2-CX-B4)."""
+    """True when `ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of EVERY segment that spells a trigger, and there is
+    one (the hook's answer when the starts could not be listed; otherwise each start carries its own, r2 fold R2-CX-B4)."""
     try:
         segs, bad, _ = _parse(command)
         if not bad:
             spelled = [s for s in _walk(segs) if has_trigger(s.text)]
-            return any(_seg_override(s) for s in spelled)
+            return bool(spelled) and all(_seg_override(s) for s in spelled)
     except Exception:                                            # noqa: BLE001 - a parser crash keeps the fallback
         pass
-    return bool(_OVERRIDE_AT.search(command))
+    return _text_override(command)
 
 
 # Task 5 Step 6 (security review), r1 fold (CL-B1, CL-B2, CX-B2, CL-L2): the hook runs BEFORE any permission prompt
@@ -3738,8 +3746,8 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
 
     BOUND. When the limit rings, the override counts only if every counting start had been read with its own by then;
     a ring before that refuses even a command whose every start has one. Where the starts cannot be listed, the
-    loose scan decides for the whole command: an override beside ANY trigger, or before ANY command where the text itself
-    cannot be parsed."""
+    loose scan decides for the whole command: the override counts only if EVERY trigger it sees has its own, a read
+    (`gh pr view`) and a word in a quoted text behind a `;` or a newline among them."""
     override, own, end = False, False, time.monotonic() + seconds
 
     def limited_run(at):
@@ -3750,7 +3758,7 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
     def answered() -> str:
         nonlocal override, own
         ok, command, cwd, tool_use_id, tool_name = _hook_input(text)
-        override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only
+        override = _override(command) if ok else _text_override(command)   # unread JSON: the pattern only
         try:
             if isinstance(tool_name, str) and tool_name != "Bash":
                 return ""
@@ -7863,6 +7871,19 @@ def _task5_cases(case, part: str = "all") -> None:
              (got[0][0], all(x in str(got[0]) for x in ("NOT RUN", "checkouts could not be read")), got[1],
               got[2][0], got[3], got[4][0] != "deny", got[5]), ("deny", True, 0, "admit", 0, True, 1))
 
+        class NoHome:
+            of = staticmethod(boom)
+        real_home, g_["Home"] = g_["Home"], NoHome
+        try:
+            fresh(w)
+            out15f = [hk("gh pr create"), hk("gh pr ready 7"), hk("ALLOW_CI_OVER_CAPACITY=1 gh pr create")]
+        finally:
+            g_["Home"] = real_home
+        case("T5 row 15f: a crash while the home clone is read, which only the hook's last net catches, is the NOT RUN deny "
+             "naming RuntimeError; the override admits it, and nothing is written",
+             ([denies_naming(x, "NOT RUN", "RuntimeError") for x in out15f[:2]], kind(out15f[2])[0], w_body()),
+             ([True, True], "admit", "[]"))
+
         def counted_calls(cmd, resolve):
             calls = []
 
@@ -8067,6 +8088,40 @@ def _task5_cases(case, part: str = "all") -> None:
         case("T5 row 27 (override reader): when the starts cannot be listed, the override counts only on a segment that "
              "spells a start: on `echo` it is the NOT RUN deny; on the gh segment it is admitted",
              seg, ["deny", "admit"])
+        # backlog #1139: an override passes a command that cannot be read only when EVERY trigger in it has its own
+        O = "ALLOW_CI_OVER_CAPACITY=1 "
+
+        def crashed(step, *cmds):
+            real = g_[step]
+            g_[step] = boom
+            try:
+                return [kind(hk(c))[0] for c in cmds]
+            finally:
+                g_[step] = real
+        two = [O + "gh pr view 7 && gh pr create", "gh pr create; " + O + "gh pr view 7",
+               O + "gh pr view 7 && " + O + "gh pr create", O + 'gh pr create --title "a; b"']
+        case("T5 row 27 (every trigger, the starts cannot be listed): an override on a read does not pass the bare start "
+             "beside it, in either order; two starts with one each, and one start with its own, are admitted",
+             crashed("_starts", *two), ["deny", "deny", "admit", "admit"])
+        case("T5 row 27 (every trigger, no segment spells one): `git` and `push` in two segments, and no override, are "
+             "the NOT RUN deny", crashed("_starts", "echo git; echo push"), ["deny"])
+        case("T5 row 27 (every trigger, the text cannot be parsed): an override on a read does not pass the bare start "
+             "beside it, in either order; two starts with one each, and one start with its own, are admitted",
+             crashed("_parse", *two), ["deny", "deny", "admit", "admit"])
+        case("T5 row 27 (every trigger, the text cannot be parsed): an override ends at a newline, `|`, `&`, `(`, `)` and "
+             "a backquote, so a start behind one needs its own",
+             crashed("_parse", *(O + "gh pr view 7" + x for x in ("\ngh pr create", " | gh pr create", " & gh pr create",
+                                                                 ' "$(gh pr create)"', " `gh pr create`")),
+                     "x=$(" + O + "gh pr view 7) gh pr create"), ["deny"] * 6)
+        raw = '{"tool_input": {"command": "' + O + "gh pr view 7"
+        case("T5 row 27 (every trigger, unread JSON): an override on a read does not pass the bare start after `&&`, an "
+             "escaped newline or an escaped `;`; one start with its own is admitted",
+             [kind(hk("", text=raw + x))[0] for x in (" && gh pr create", "\\ngh pr create", "\\u003bgh pr create", "")],
+             ["deny", "deny", "deny", "admit"])
+        case("T5 row 12b: in unread JSON a start after an escaped newline or an escaped tab is seen: the NOT RUN deny; "
+             "the same text without a start prints nothing",
+             [kind(hk("", text='{"tool_input": {"command": "cd x' + x))[0] for x in ("\\ngh pr create", ";\\tgh pr create",
+                                                                                "\\nls")], ["deny", "deny", "none"])
 
         # row 28: one mapping, every cell
         A, D = "admit", "deny"

@@ -3942,7 +3942,9 @@ def _self_test_body() -> int:
 
         # R2-2, END TO END: the reviewer's input, scaled — 64 local branches, gh hung, and every `git log` UNDER
         # its own share (1 s against a 3 s deadline, as 4 s was under the old 5 s per-call timeout), while
-        # 64 of them over 8 workers take 8 s. Only ONE deadline shared by every call stops that.
+        # 64 of them over 8 workers take 8 s. Only ONE deadline shared by every call stops that. Judged by the `git log`
+        # calls STARTED, never by the clock: 8 workers at 1 s or more a call start about 24 in 3 s on any machine, and
+        # a slower one starts fewer; a hook that gives each call a fresh deadline starts all 64 (backlog #1104).
         import fixture_git
         slow = tmp / "slow"
         g(tmp, "clone", "-q", str(remote), str(slow))
@@ -3953,7 +3955,8 @@ def _self_test_body() -> int:
                        input="".join(f"create refs/heads/s{i:02d} {old_tip}\n" for i in range(64)))
         sb = tmp / "slowbin"
         sb.mkdir()
-        (sb / "git").write_text(f'#!/bin/sh\ncase " $* " in *" log "*) sleep 1;; esac\n'
+        started = tmp / "slow-started"
+        (sb / "git").write_text(f'#!/bin/sh\ncase " $* " in *" log "*) echo x >> {shlex.quote(str(started))}; sleep 1;; esac\n'
                                 f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
         (sb / "gh").write_text("#!/bin/sh\nsleep 60\n")
         for f in ("git", "gh"):
@@ -3961,15 +3964,18 @@ def _self_test_body() -> int:
         subprocess.run([str(sb / "git"), "--version"], capture_output=True, timeout=60)  # macOS's first-exec scan
 
         def hook_slow():
-            t0 = time.monotonic()
+            started.write_text("")
+            subprocess.run([str(sb / "git"), "-C", str(slow), "log", "-1"], capture_output=True, env=fixture_git.env())
+            recorded = len(started.read_text().split())          # the stub records a call: a count of 0 is a real one
+            started.write_text("")
             hk = subprocess.run(["bash", str(ROOT / ".claude/hooks/stalled-work.sh"), "--repo", str(slow),
                                  "--deadline", "3"], input="{}", capture_output=True, text=True, timeout=HOOK_TIMEOUT_S,
                                 env=dict(os.environ, PATH=f"{sb}{os.pathsep}{os.environ['PATH']}"))
             ctx = json.loads(hk.stdout)["hookSpecificOutput"]["additionalContext"]
-            return (time.monotonic() - t0 < 5, ctx.startswith("STALLED WORK CHECK — CANNOT RUN."),
+            return (recorded, len(started.read_text().split()) < 64, ctx.startswith("STALLED WORK CHECK — CANNOT RUN."),
                     "passed its 3s deadline" in ctx)
-        check("R2-2: 64 branches, git log 1 s a call, gh hung — the hook returns at its 3 s deadline, a framed CANNOT RUN",
-              hook_slow, (True, True, True))
+        check("R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, a framed CANNOT RUN",
+              hook_slow, (1, True, True, True))
     finally:
         os.environ.clear()
         os.environ.update(saved)
