@@ -1310,8 +1310,11 @@ def self_test() -> int:
 
 
 def _self_test_run() -> int:
+    import functools
+    from unittest import mock
     asked: list = []
-    with _self_test_watched(asked):
+    # backlog #1140: goal-tree.py is loaded once in this suite; no case writes to it, and compiling it takes most of a second
+    with _self_test_watched(asked), mock.patch.dict(globals(), {"_goal_tree": functools.cache(_goal_tree)}):
         return _self_test_body(asked)
 
 

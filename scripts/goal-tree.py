@@ -14,7 +14,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1232 cases
+    python3 scripts/goal-tree.py --self-test                 # 1233 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -7264,6 +7264,67 @@ def _self_test_real_git(run):
     return run
 
 
+def _composed_here(own, run):
+    """SELF-TEST ONLY (backlog #1140). `run` (`subprocess.run`), except that the composer `write_page` starts runs in this
+    process: through `main` of `own`, a module of brief-compose that no case replaces a part of, with the same arguments
+    and environment. A stand-in composer that does nothing (`-c 1`, `-c pass`) is answered at once. Any other command is
+    a real process, as ever. What only a process shows is in the cases that take `.real`. A composer that took longer than
+    its limit ends as a killed one does; one that never ends is not ended here."""
+    import subprocess
+    import traceback
+    real_one = [sys.executable, str(SCRIPTS / "brief-compose.py"), "--content"]
+    idle = [[sys.executable, "-c", nothing, "--content"] for nothing in ("1", "pass")]
+
+    def here(cmd, **kw):
+        if not isinstance(cmd, list) or sorted(kw) != ["capture_output", "text", "timeout"]:
+            return run(cmd, **kw)
+        if cmd[:4] in idle:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[:3] != real_one:
+            return run(cmd, **kw)
+        out, err, began = io.StringIO(), io.StringIO(), time.monotonic()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = own.main(cmd[2:])
+            except SystemExit as exc:
+                rc = exc.code
+            except Exception:  # noqa: BLE001 - what a child's traceback is to its parent
+                rc = traceback.format_exc()
+        if time.monotonic() - began > kw["timeout"]:
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        if rc is not None and not isinstance(rc, int):      # `sys.exit` prints it and leaves with 1
+            err.write(f"{rc}\n")
+            rc = 1
+        return subprocess.CompletedProcess(cmd, (rc or 0) & 0xFF, out.getvalue(), err.getvalue())
+    here.real = run
+    return here
+
+
+def _self_test_composed_here(case) -> None:
+    """backlog #1140: the composer that runs in the suite's own process answers as a process does."""
+    import subprocess
+    from types import SimpleNamespace
+
+    def ends(main_, start=(sys.executable, str(SCRIPTS / "brief-compose.py")), timeout=9, **kw):
+        ran = _composed_here(SimpleNamespace(main=main_), lambda cmd, **_kw: "a process")
+        try:
+            r = ran([*start, "--content", "x"], capture_output=True, timeout=timeout, **({"text": True} | kw))
+        except subprocess.TimeoutExpired:
+            return "timed out"
+        return r if isinstance(r, str) else (r.returncode, r.stdout, r.stderr.splitlines()[-1:])
+
+    def leaves(*args):
+        raise SystemExit(*args)
+    case("backlog #1140: a composer that runs in the suite's own process ends as a real one does: its status, what it printed, "
+         "a refusal's words or the last line of a traceback, and a time-out; any other command is a process",
+         [ends(lambda _: 3), ends(lambda _: 256), ends(lambda argv: print(*argv)), ends(lambda _: leaves()), ends(lambda _: leaves(4)),
+          ends(lambda _: leaves("why")), ends(lambda _: 1 // 0), ends(lambda _: 0, timeout=-1),
+          ends(None, (sys.executable, "-c", "1")), ends(None, (sys.executable, "-c", "pass")),
+          ends(None, (sys.executable, "-c", "2")), ends(None, (sys.executable, "x.py")), ends(None, text=False), ends(None, cwd="/")],
+         [(3, "", []), (0, "", []), (0, "--content x\n", []), (0, "", []), (4, "", []), (1, "", ["why"]),
+          (1, "", ["ZeroDivisionError: integer division or modulo by zero"]), "timed out", (0, "", []), (0, "", []), *["a process"] * 4])
+
+
 def _self_test_cases_t5(case) -> None:
     """backlog #471 Task 5: the NEEDS YOU source and the fate reader read the status WORD. A row with a word waits
     exactly when it is `needs-you`; a marker in its prose is text (and gives a needs-you row its kind and its text).
@@ -10886,6 +10947,7 @@ def _cases_1115_c2(case) -> None:
     import subprocess
     import tempfile
     from types import SimpleNamespace
+    from unittest import mock
     bc = _sibling("brief-compose")
     shipped = (SCRIPTS.parent / bc.SEED_PAGE).read_text(encoding="utf-8")
     marked = lambda mark: shipped.replace(bc.TRAY_BEGIN, f"{bc.TRAY_BEGIN}/* {mark} */", 1)
@@ -10915,7 +10977,8 @@ def _cases_1115_c2(case) -> None:
     with tempfile.TemporaryDirectory() as d:
         base, r, run = _c1_world(d, runner=False)
         (base / "pages-b" / "2026-01-02-brief-plain.html").write_text("<title>x</title><p>no tray</p>", encoding="utf-8")
-        got = [built(base, r, run, f"tree-{s}", marked(f"SEED {s}"), s) for s in ("pages", "pages-b")]
+        with mock.patch.object(subprocess, "run", getattr(subprocess.run, "real", subprocess.run)):   # a real composer
+            got = [built(base, r, run, f"tree-{s}", marked(f"SEED {s}"), s) for s in ("pages", "pages-b")]
         case("explain wave 4 cut 2: a first page has the question box",
              [(rc, boxed(page), f"/* SEED {s} */" in page, f"goal-tree.html  (Ask tray lifted from the seed page {at})\n" in said,
                "WITHOUT" in said) for (rc, at, said, page), s in zip(got, ("pages", "pages-b"))],
@@ -13769,10 +13832,14 @@ def _self_test_body(st) -> None:
     backlog #1000 Task 7 Phase 6, row 3b: every call the suite makes to the module's `collect` is tapped
     (`_collect_tap`), and row 3b judges what they all returned AFTER the last case — structurally last, so no case
     can run after it and set a mark it did not see."""
+    import subprocess
+    from unittest import mock
     outside = _sibling_outside_probe()
+    composer = _sibling("brief-compose")     # before the sweep, so it is a module of its own
     seen: list = []
     asked: list = []
-    with _sibling_sweep(), _SS._self_test_watched(asked):
+    with _sibling_sweep(), _SS._self_test_watched(asked), \
+            mock.patch.object(subprocess, "run", _composed_here(composer, subprocess.run)):
         with _collect_tap(seen):
             _self_test_cases(st, outside=outside)
     st.record("explain wave 4 cut 5: every lookup of the default branch in this suite is one its case expects", not asked,
@@ -16092,7 +16159,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
     # equal what an element expects, the same case holds an element only an EXISTING file satisfies (R1-CX-M1/M2),
     # so a missing page is red on its own.
     _rt = lambda p: p.read_text() if p.is_file() else ""
-    with tempfile.TemporaryDirectory() as d:
+    # the composers of this block are real processes: its cases are about what crosses to one and back
+    import subprocess
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as d, \
+            mock.patch.object(subprocess, "run", getattr(subprocess.run, "real", subprocess.run)):
         out = pathlib.Path(d) / "p.html"
         why = write_page(out, log2, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
         built = _rt(out)
@@ -19077,6 +19148,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t7_main(case)   # backlog #1000 Task 7 r1 CX-2/CL-6: an unreadable agenda log, through main
     _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
     _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
+    _self_test_composed_here(case)   # backlog #1140: the composer in the suite's own process
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
     _cases_1115_c6(case)   # backlog #1115 cut 6: the refusal for no threads file names the shipped template
     _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box
