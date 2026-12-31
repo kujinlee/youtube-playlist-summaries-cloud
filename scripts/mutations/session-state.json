@@ -2594,7 +2594,7 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "    raise NoDefaultBranch(f\"origin's default branch could not be read ({why}); add the remote `origin` if there is none, \"\n                          f\"push a branch if it is empty, then run `git fetch origin` and `{SET_HEAD}`\")",
+        "    raise NoDefaultBranch(f\"origin's default branch could not be read ({why}); name it yourself: `{SET_HEAD}`\")",
         "    return \"master\""
       ]
     ],
@@ -2646,12 +2646,12 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "SET_HEAD = \"git remote set-head origin <default-branch>\"",
+        "SET_HEAD = \"git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>\"",
         "SET_HEAD = \"git remote set-head origin -a\""
       ]
     ],
     "expect": [
-      "explain wave 4 cut 5: the repair works where the remote's HEAD names no branch"
+      "explain wave 4 cut 5: the printed repair, obeyed, ends the refusal in each state"
     ]
   }
 ]

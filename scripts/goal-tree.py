@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1209 cases
+    python3 scripts/goal-tree.py --self-test                 # 1210 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -126,6 +126,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import sys
 import threading
 import time
@@ -3543,7 +3544,9 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         # exit 2 alone says the remote answered and has no such branch; an unreachable remote exits 128
         if branch and run(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], root,
                           BRANCH_TIMEOUT_S)[0] == 2:
-            errors["merged"] += f" — origin has no branch {branch}: run `git fetch origin`, then `{_SS.SET_HEAD}`"
+            errors["merged"] += (f" — origin has no branch {branch}: if {branch} is this project's branch, send it up: "
+                                 f"`git push origin {shlex.quote(branch)}`; if the default branch has another name, "
+                                 f"name it: `{_SS.SET_HEAD}`")
     elif not branch:
         errors["merged"] = src["branch_why"]
     else:
@@ -11058,7 +11061,7 @@ def _cases_1115_c5(case) -> None:
     import subprocess as sp
     import tempfile
     on = _SS._self_test_on
-    repair, unread = f"run `git fetch origin` and `{_SS.SET_HEAD}`", "origin's default branch could not be read ("
+    repair, unread = f"name it yourself: `{_SS.SET_HEAD}`", "origin's default branch could not be read ("
     german = "fatal: Konnte Remote-Referenz nicht finden"
 
     def git(where, *args):
@@ -11151,9 +11154,10 @@ def _cases_1115_c5(case) -> None:
         world_in(root)
         said = collect(root, real)["errors"]["merged"]
         case("explain wave 4 cut 5: no remote, today's words",
-             (said.startswith("git fetch origin exited 128: "), "set-head" in said), (True, False))
+             (said.startswith("git fetch origin exited 128: "), "symbolic-ref" in said), (True, False))
     gone = "the fetch failed, so origin/{b} was not brought up to date — {why}"
-    fix = " — origin has no branch {}: run `git fetch origin`, then `git remote set-head origin <default-branch>`"
+    fix = (" — origin has no branch {0}: if {0} is this project's branch, send it up: `git push origin {0}`; if the default "
+           "branch has another name, name it: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`")
     look = lambda b: [["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{b}"]]
     got = []
     for branch, answer in (("main", 2), ("trunk", 128)):
@@ -11175,11 +11179,38 @@ def _cases_1115_c5(case) -> None:
         for branch, clone in (("main", clone_a), ("release/é", clone_b)):
             src = collect(clone, real)
             why, sep, more = src["errors"]["merged"].partition(" — origin has no branch ")
-            got.append((why.startswith("git fetch origin exited 128: ") and "set-head" not in why, sep + more,
+            got.append((why.startswith("git fetch origin exited 128: ") and "symbolic-ref" not in why, sep + more,
                         src["behind_error"] == gone.format(b=branch, why=why)))
     case("explain wave 4 cut 5: a gone branch gets the repair, an unreachable remote does not",
          got, [(fix.format("main"), True, look("main")), ("", True, look("trunk")),
                (True, fix.format("main"), True), (True, "", True)])
+    got = []
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        for name, there, record, verb, right in (("empty", None, "main", "push", "main"),
+                                                 ("other", "trunk", "main", "symbolic-ref", "trunk"),
+                                                 ("typo", "main", "it's", "symbolic-ref", "main")):
+            if there:
+                _origin, clone = cloned(base, name, there)
+            else:
+                origin, clone = base / f"{name}-origin", base / f"{name}-clone"
+                git(base, "init", "-q", "--bare", str(origin))
+                git(base, "init", "-q", "-b", record, str(clone))
+                git(clone, "commit", "-q", "--allow-empty", "-m", "base (#1)")
+                git(clone, "remote", "add", "origin", str(origin))
+                world_in(clone)
+            git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{record}")
+            said = collect(clone, real)["errors"].get("merged") or ""
+            told = [shlex.split(c.replace("<default-branch>", right)) for c in re.findall(r"`(git [^`]*)`", said)]
+            for cmd in told:
+                if cmd[1] == verb:
+                    git(clone, *cmd[1:])
+            after = collect(clone, real)
+            got.append((f"origin has no branch {record}:" in said, [c[1] for c in told], told[0][-1] if told else None,
+                        after["branch"], after["errors"].get("merged")))
+    case("explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message",
+         got, [(True, ["push", "symbolic-ref"], record, right, None)
+               for record, right in (("main", "main"), ("main", "trunk"), ("it's", "main"))])
 
     # ── what is asked of git, and what is said
     each, nowhere = ("main", "release/é"), pathlib.Path("/nowhere")
@@ -11245,7 +11276,8 @@ def _cases_1115_c5(case) -> None:
          ["⚠ main checkout: distance from origin/main NOT READ (x)",
           "⚠ distance from origin/main NOT READ (this run read no source — add --snapshot)",
           "⚠ distance from origin's default branch NOT READ (this run read no source — add --snapshot; origin's default "
-          "branch could not be read (x); run `git fetch origin` and `git remote set-head origin <default-branch>`)",
+          "branch could not be read (x); name it yourself: `"
+          "git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`)",
           "⚠ distance from origin/master NOT READ (this run read no source — add --snapshot)"])
     case("explain wave 4 cut 5: the story of a thread declared on another branch",
          [story(handed(b)) for b in each], ["Declared on main: PR #30.", "Declared on release/é: PR #30."])

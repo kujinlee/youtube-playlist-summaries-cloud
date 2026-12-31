@@ -683,9 +683,9 @@ def ledger_done(path: Path, id_: str) -> bool:
 
 
 ORIGIN_REFS = "refs/remotes/origin/"
-# The owner's repair for a record that is absent or names an old branch. It names the branch: `-a` asks the remote, and
-# fails where the remote's HEAD names a branch that the remote does not have.
-SET_HEAD = "git remote set-head origin <default-branch>"
+# The owner's repair for a record that is absent or names an old branch. It writes the one record that `default_branch`
+# reads and needs nothing first: `git remote set-head` needs a remote that answers, or the branch already fetched.
+SET_HEAD = "git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>"
 
 
 class NoDefaultBranch(Exception):
@@ -715,8 +715,7 @@ def default_branch(run, cwd: Path, timeout: float, clock=time.monotonic) -> str:
             return named.group(1)
         why = ("no local record, and `git ls-remote --symref origin HEAD` "
                + (f"exited {rc}: {clean(out, 160)}" if rc else "named no branch"))
-    raise NoDefaultBranch(f"origin's default branch could not be read ({why}); add the remote `origin` if there is none, "
-                          f"push a branch if it is empty, then run `git fetch origin` and `{SET_HEAD}`")
+    raise NoDefaultBranch(f"origin's default branch could not be read ({why}); name it yourself: `{SET_HEAD}`")
 
 
 def branch_literals(path: Path) -> list[tuple[str, str]]:
@@ -2606,8 +2605,7 @@ def _self_test_body(asked: list) -> int:
               _lookup5(_norec5, (0, f"ref: refs/heads/release/é\tHEAD\n{_sha5}\tHEAD\n"))[0]], ["main", "release/é"])
         _neither5 = _lookup5(_norec5, (128, "fatal: 'origin' does not appear to be a git repository"))[0]
         case("explain wave 4 cut 5: neither answers, a refusal names the repair",
-             (type(_neither5), "add the remote `origin` if there is none, push a branch if it is empty, then run `git fetch origin` and "
-              "`git remote set-head origin <default-branch>`"
+             (type(_neither5), "); name it yourself: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`"
               in str(_neither5), "does not appear" in str(_neither5)),
              (NoDefaultBranch, True, True))
         _odd5 = [_lookup5(_norec5, (0, f"{_sha5}\tHEAD\n")), _lookup5(_norec5, (0, "")),
@@ -2661,23 +2659,35 @@ def _self_test_body(asked: list) -> int:
         case("explain wave 4 cut 5: a checkout made by a fetch alone asks the remote",
              _only5, [(1, "refs/remotes/pull/7/merge", b) for b in ("main", "trunk")])
         _obeyed5 = []
-        for _n5, _b5 in (("lost-a", "main"), ("lost-b", "trunk")):
-            _o5, _c5 = _origin5(_n5, _b5)
-            _git5(_o5, "symbolic-ref", "HEAD", "refs/heads/gone")
-            _git5(_c5, "remote", "set-head", "origin", "-d")
-            try:
-                _why5 = default_branch(_run, _c5, 10)
-            except NoDefaultBranch as e:
-                _why5 = str(e)
-            _do5 = [c.replace("<default-branch>", _b5) for c in re.findall(r"`(git (?:fetch|remote) [^`]*)`", _why5)]
-            for _cmd5 in _do5:
-                _git5(_c5, *_cmd5.split()[1:])
-            try:
-                _obeyed5.append((_do5, default_branch(_run, _c5, 10)))
-            except NoDefaultBranch as e:
-                _obeyed5.append((_do5, str(e)))
-        case("explain wave 4 cut 5: the repair works where the remote's HEAD names no branch",
-             _obeyed5, [(["git fetch origin", f"git remote set-head origin {b}"], b) for b in ("main", "trunk")])
+        for _n5, (_b5, _remote5, _narrow5, _fetched5) in enumerate((
+                ("main", "none", False, False), ("trunk", "empty", False, False), ("main", "lost", False, False),
+                ("trunk", "lost", True, False), ("main", "gone", False, True), ("trunk", "gone", False, False))):
+            _at5, _c5 = root / f"obey{_n5}-origin", root / f"obey{_n5}"
+            for _dir5 in (_at5, _c5):
+                _dir5.mkdir()
+                _git5(_dir5, "init", "-q", "-b", _b5)
+            if _remote5 != "none":
+                _git5(_c5, "remote", "add", "origin", str(_at5))
+            if _remote5 in ("lost", "gone"):
+                _git5(_at5, "commit", "-q", "--allow-empty", "-m", "c")
+                _git5(_at5, "symbolic-ref", "HEAD", "refs/heads/nowhere")
+            if _narrow5:
+                _git5(_c5, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other")
+            if _fetched5:
+                _git5(_c5, "fetch", "-q", "origin")
+            if _remote5 == "gone":
+                _at5.rename(root / f"obey{_n5}-elsewhere")
+            _said5s = []
+            for _again5 in (True, False):
+                try:
+                    _said5s.append(default_branch(_run, _c5, 10))
+                except NoDefaultBranch as e:
+                    _said5s.append("refused")
+                    for _cmd5 in re.findall(r"`(git [^`]*)`", str(e)) if _again5 else []:
+                        _git5(_c5, *_cmd5.replace("<default-branch>", _b5).split()[1:])
+            _obeyed5.append(_said5s)
+        case("explain wave 4 cut 5: the printed repair, obeyed, ends the refusal in each state",
+             _obeyed5, [["refused", b] for b in ("main", "trunk") * 3])
         _hand5 = root / "hand5"
         _hand5.mkdir()
         (_hand5 / "reader.py").write_text(
@@ -2732,7 +2742,8 @@ def _self_test_body(asked: list) -> int:
         case("explain wave 4 cut 5: --done with a record asks no remote", _done5, [(None, _rec5, [])] * 2)
         case("explain wave 4 cut 5: --done with no record and no network says NOT CHECKED",
              [(w.startswith("⚠ thread NOT CHECKED — origin's default branch could not be read ("),
-               "run `git fetch origin` and `git remote set-head origin <default-branch>`; if no tracked line names it, " + _adds5[0] in w,
+               "name it yourself: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`; "
+               "if no tracked line names it, " + _adds5[0] in w,
                b[0], [0 < t <= 10 for t in b[1:]]) for w, b in _cut5], [(True, True, 10, [True])] * 2)
         _told5 = []
         with _self_test_watched(_told5):

@@ -15484,5 +15484,31 @@
     "expect": [
       "explain wave 4 cut 5: a change of branch is not a merge"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 5: a branch origin lacks is never sent up",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if {branch} is this project's branch, send it up: \"\n                                 f\"`git push origin {shlex.quote(branch)}`; if the default branch has another name, \"",
+        "\"\n                                 f\"if the default branch has another name, \""
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: a branch name goes into a printed command unquoted",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "`git push origin {shlex.quote(branch)}`",
+        "`git push origin {branch}`"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message"
+    ]
   }
 ]
