@@ -15490,8 +15490,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if {branch} is this project's branch, send it up: \"\n                                 f\"`git push origin {shlex.quote(branch)}`; if the default branch has another name, \"",
-        "\"\n                                 f\"if the default branch has another name, \""
+        "send it up: \"\n                                 f\"`git push origin {shlex.quote('refs/heads/' + branch)}`; if the default branch has \"\n                                 f\"another name, name it:",
+        "\"\n                                 f\"if the default branch has \"\n                                 f\"another name, name it:"
       ]
     ],
     "expect": [
@@ -15503,12 +15503,25 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "`git push origin {shlex.quote(branch)}`",
-        "`git push origin {branch}`"
+        "`git push origin {shlex.quote('refs/heads/' + branch)}`",
+        "`git push origin refs/heads/{branch}`"
       ]
     ],
     "expect": [
       "explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message"
+    ]
+  },
+  {
+    "name": "backlog #1137: the printed push gives the short name of the branch, which can be an option",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "shlex.quote('refs/heads/' + branch)",
+        "shlex.quote(branch)"
+      ]
+    ],
+    "expect": [
+      "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, changes that branch of the remote and no other"
     ]
   }
 ]

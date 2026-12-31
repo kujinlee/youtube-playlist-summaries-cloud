@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1210 cases
+    python3 scripts/goal-tree.py --self-test                 # 1211 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -3545,8 +3545,8 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         if branch and run(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], root,
                           BRANCH_TIMEOUT_S)[0] == 2:
             errors["merged"] += (f" — origin has no branch {branch}: if {branch} is this project's branch, send it up: "
-                                 f"`git push origin {shlex.quote(branch)}`; if the default branch has another name, "
-                                 f"name it: `{_SS.SET_HEAD}`")
+                                 f"`git push origin {shlex.quote('refs/heads/' + branch)}`; if the default branch has "
+                                 f"another name, name it: `{_SS.SET_HEAD}`")
     elif not branch:
         errors["merged"] = src["branch_why"]
     else:
@@ -11156,8 +11156,8 @@ def _cases_1115_c5(case) -> None:
         case("explain wave 4 cut 5: no remote, today's words",
              (said.startswith("git fetch origin exited 128: "), "symbolic-ref" in said), (True, False))
     gone = "the fetch failed, so origin/{b} was not brought up to date — {why}"
-    fix = (" — origin has no branch {0}: if {0} is this project's branch, send it up: `git push origin {0}`; if the default "
-           "branch has another name, name it: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`")
+    fix = (" — origin has no branch {0}: if {0} is this project's branch, send it up: "
+           "`git push origin refs/heads/{0}`; if the default branch has another name, name it: `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<default-branch>`")
     look = lambda b: [["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{b}"]]
     got = []
     for branch, answer in (("main", 2), ("trunk", 128)):
@@ -11189,6 +11189,7 @@ def _cases_1115_c5(case) -> None:
         base = pathlib.Path(d).resolve()
         for name, there, record, verb, right in (("empty", None, "main", "push", "main"),
                                                  ("other", "trunk", "main", "symbolic-ref", "trunk"),
+                                                 # two quotes: left unquoted, the name still parses, as another one
                                                  ("typo", "main", "it''s", "symbolic-ref", "main")):
             if there:
                 _origin, clone = cloned(base, name, there)
@@ -11209,8 +11210,32 @@ def _cases_1115_c5(case) -> None:
             got.append((f"origin has no branch {record}:" in said, [c[1] for c in told], told[0][-1] if told else None,
                         after["branch"], after["errors"].get("merged")))
     case("explain wave 4 cut 5: the advice for a branch origin lacks, obeyed, ends the message",
-         got, [(True, ["push", "symbolic-ref"], record, right, None)
+         got, [(True, ["push", "symbolic-ref"], f"refs/heads/{record}", right, None)
                for record, right in (("main", "main"), ("main", "trunk"), ("it''s", "main"))])
+    # The names are two options of `git push`: read as an option, `--mirror` deletes `keep` there and `--all` sends `mine`.
+    got = []
+    with tempfile.TemporaryDirectory() as d:
+        for name in ("--mirror", "--all"):
+            origin, clone = cloned(pathlib.Path(d).resolve(), name.strip("-"), "keep")
+            for refuses in ("receive.denyCurrentBranch", "receive.denyDeleteCurrent"):   # as a bare remote takes them
+                git(origin, "config", refuses, "ignore")
+            git(clone, "branch", "mine")
+            git(clone, "commit", "-q", "--allow-empty", "-m", "not sent (#2)")
+            git(clone, "update-ref", f"refs/heads/{name}", "HEAD")
+            git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{name}")
+            git(clone, "checkout", "-q", "mine")
+            git(clone, "branch", "-q", "-D", "keep")
+            sent = lambda: {ref: sha for sha, ref in (x.split() for x in _SS._run(
+                ["git", "for-each-ref", "--format=%(objectname) %(refname)"], origin, 60)[1].splitlines())}
+            before, said = sent(), collect(clone, real)["errors"].get("merged") or ""
+            for cmd in [shlex.split(c) for c in re.findall(r"`(git push [^`]*)`", said)]:
+                real(cmd, clone, 60)
+            after = sent()
+            got.append((sorted(before), sorted(after), {k: after.get(k) for k in before} == before))
+    case("backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, changes that branch "
+         "of the remote and no other",
+         got, [(["refs/heads/keep"], ["refs/heads/--mirror", "refs/heads/keep"], True),
+               (["refs/heads/keep"], ["refs/heads/--all", "refs/heads/keep"], True)])
 
     # ── what is asked of git, and what is said
     each, nowhere = ("main", "release/é"), pathlib.Path("/nowhere")
