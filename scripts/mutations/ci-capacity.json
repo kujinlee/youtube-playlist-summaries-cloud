@@ -6752,16 +6752,16 @@
     ]
   },
   {
-    "name": "b948 limit -- a rung limit forgets the override",
+    "name": "b948 limit -- a rung limit reads the override of the loose scan",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "\"CANNOT\", override, [], f\"no answer",
-        "\"CANNOT\", False, [], f\"no answer"
+        "\"CANNOT\", own, [], f\"no answer",
+        "\"CANNOT\", override, [], f\"no answer"
       ]
     ],
     "expect": [
-      "T5 row 17b: the override read before the limit rang still holds, with the NOT RUN line"
+      "T5 row 17b: a limit that rings before each start was read with its own override refuses the command"
     ]
   },
   {
