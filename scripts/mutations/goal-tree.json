@@ -15232,7 +15232,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        beside = pages_here(a.out)",
+        "        beside = pages_here(a.out, by_runner)",
         "        beside = None"
       ]
     ],
@@ -15243,8 +15243,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if out.resolve() == home.resolve() else None)",
-        "            if True else None)"
+        "if p.name == h.name and _same_folder(p.parent, h.parent)), None)",
+        "if True), None)"
       ]
     ],
     "expect": "explain wave 4 cut 4: a page written elsewhere keeps every link"
@@ -15259,5 +15259,38 @@
       ]
     ],
     "expect": "explain wave 4 cut 4: a needs-you row with no backlog page is named without a link"
+  },
+  {
+    "name": "explain wave 4 cut 4: a page the runner builds is judged by its file alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if name in there or name in built]",
+        "if name in there]"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a page the runner builds is linked before its file is there"
+  },
+  {
+    "name": "explain wave 4 cut 4: the page build asks only the tree that runs for a runner",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            runner, by_runner = runner_of(root, main_root)",
+        "            runner, by_runner = runner_of(root, root)"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a runner in the main checkout alone counts for a page built in a worktree"
+  },
+  {
+    "name": "explain wave 4 cut 4: the page's links to its own nodes are dropped with the pages that are not there",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[*beside, \"goal-tree\"]",
+        "[*beside]"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: our page is the same"
   }
 ]
