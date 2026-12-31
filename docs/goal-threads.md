@@ -279,4 +279,6 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1123, backlog #1124, backlog #1076, backlog #1136 · four small harness defects
 - side · backlog #1131, backlog #1132, backlog #1135 · three small harness defects
 - side · backlog #1140 · the goal-tree and session-state self-tests are fast again
+- side · backlog #1110, backlog #1111, backlog #1061 · the local gate run, the split self-tests and the listing record
+- side · backlog #1139, backlog #1141, backlog #1104 · the override of a command that cannot be read, and a timing case
 - side · backlog #1115, PR #832 · explain plugin wave 4, Tasks 3 to 12: a new project builds the goal tree page from the shipped scripts alone
