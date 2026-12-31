@@ -823,7 +823,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        except CannotRun as exc:\n            out(f\"ci-capacity --status: CANNOT RUN \u2014 {exc}. Treat the heavy-run count as NOT RUN.\")\n            return 2\n        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
+        "        except CannotRun as exc:\n            out(f\"ci-capacity --status: CANNOT RUN — {exc}. Treat the heavy-run count as NOT RUN.\")\n            return 2\n        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
         "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)"
       ]
     ],
@@ -836,8 +836,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN \u2014 crashed with",
-        "        except BaseException as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN \u2014 crashed with"
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with",
+        "        except BaseException as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with"
       ]
     ],
     "expect": [
@@ -3119,7 +3119,7 @@
       ]
     ],
     "expect": [
-      "T5 row 1: at the limit each refused start of \u00a75.1 is a deny, and nothing is written"
+      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
     ]
   },
   {
@@ -3140,8 +3140,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return _deny(f\"CI capacity: NOT RUN \u2014 {reason}. Treat the count as unknown. Refused; prefix",
-        "    return None if True else _deny(f\"CI capacity: NOT RUN \u2014 {reason}. Treat the count as unknown. Refused; prefix"
+        "    return _deny(f\"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix",
+        "    return None if True else _deny(f\"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix"
       ]
     ],
     "expect": [
@@ -3171,7 +3171,7 @@
       ]
     ],
     "expect": [
-      "T5 row 1: at the limit each refused start of \u00a75.1 is a deny, and nothing is written"
+      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
     ]
   },
   {
@@ -3184,7 +3184,7 @@
       ]
     ],
     "expect": [
-      "T5 row 1: at the limit each refused start of \u00a75.1 is a deny, and nothing is written"
+      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
     ]
   },
   {
@@ -3531,8 +3531,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "any(w.lit == OVERRIDE + \"=1\" for w in s.words[:_skip(s.words)])",
-        "any(w.lit == OVERRIDE + \"=1\" for w in s.words)"
+        "for w in s.words[:_skip(s.words) + 1]",
+        "for w in s.words"
       ]
     ],
     "expect": [
@@ -6865,7 +6865,7 @@
       ]
     ],
     "expect": [
-      "T5 row 27 (every trigger, the starts cannot be listed): an override on a read does not pass the bare start beside it, in either order; two starts with one each, and one start with its own, are admitted"
+      "T5 row 27 (every trigger, the starts cannot be listed): an override on a read or on a start does not pass the bare start beside it, in either order; a read and a start, two starts, and one start, each with its own, are admitted"
     ]
   },
   {
@@ -6891,7 +6891,7 @@
       ]
     ],
     "expect": [
-      "T5 row 27 (every trigger, the text cannot be parsed): an override on a read does not pass the bare start beside it, in either order; two starts with one each, and one start with its own, are admitted"
+      "T5 row 27 (every trigger, the text cannot be parsed): an override on a read or on a start does not pass the bare start beside it, in either order; a read and a start, two starts, and one start, each with its own, are admitted"
     ]
   },
   {
@@ -6912,8 +6912,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "(?!\\\\[nu])",
-        ""
+        "(?!\\\\[nu]|\" + OVERRIDE",
+        "(?!\" + OVERRIDE"
       ]
     ],
     "expect": [
@@ -6944,6 +6944,110 @@
     ],
     "expect": [
       "T5 row 12b: in unread JSON a start after an escaped newline or an escaped tab is seen: the NOT RUN deny; the same text without a start prints nothing"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- an assignment before the override may have any value: the override inside a quoted one counts",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[^\\s;&|()'\\\"\\\\`{\\[]*",
+        "[^\\s;&|()]*"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (plain value, unread JSON): an assignment before the override is passed over only when its value is plain: the override inside a quoted value, or behind an escape, is none, and `A=x` before it is"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- the value before the override may hold a quote",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "()'\\\"\\\\`",
+        "()\\\\`"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (plain value, the text cannot be parsed): the override inside a value in quotes, in `${ }` or behind a backslash is none; behind `A=x` it is one"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- the value before the override may hold a backslash",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\\\"\\\\`{",
+        "\\\"`{"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (plain value, the text cannot be parsed): the override inside a value in quotes, in `${ }` or behind a backslash is none; behind `A=x` it is one"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- the value before the override may hold a brace or a bracket",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "`{\\[]*",
+        "`]*"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (plain value, the text cannot be parsed): the override inside a value in quotes, in `${ }` or behind a backslash is none; behind `A=x` it is one"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- in text that cannot be parsed a later value of the override is not looked at",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "|\" + OVERRIDE + r\"(?!=1[ \\t]))",
+        ")"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (last assignment, the text cannot be parsed): the last value given to the override decides, one after `env` too: `=0 =1` and `=1 =1` are admitted; `=1 =0`, `=1 =`, `=1 +=0` and `=1 env =0` are the deny; its name in a title behind the start changes nothing"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- any value given to the override decides, not the last",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return given[-1:] == [OVERRIDE + \"=1\"]",
+        "return OVERRIDE + \"=1\" in given"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (last assignment, a parsed start at the limit): the last value given to the override decides, one after `env` too: `=0 =1` and `=1 =1` are admitted; `=1 =0`, `=1 =`, `=1 +=0` and `=1 env =0` are the deny"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- a value appended to the override with += is not looked at",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_skip(s.words) + 1] if w.head",
+        "_skip(s.words)] if w.head"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (last assignment, a parsed start at the limit): the last value given to the override decides, one after `env` too: `=0 =1` and `=1 =1` are admitted; `=1 =0`, `=1 =`, `=1 +=0` and `=1 env =0` are the deny"
+    ]
+  },
+  {
+    "name": "b1139 r1 -- the refusal of a command that could not be read does not say that reads need the prefix",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "reads too,\" if starts == \"unknown\" else",
+        "reads too,\" if False else"
+      ]
+    ],
+    "expect": [
+      "T5 row 27 (the refusal's words): a command that could not be read is told that reads need the prefix too; one that was read and whose count is unknown is told every start"
     ]
   }
 ]

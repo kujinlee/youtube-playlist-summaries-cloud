@@ -66,7 +66,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1177 cases
+    python3 scripts/ci-capacity.py --self-test  # 1182 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -3519,8 +3519,9 @@ def _answer_of(starts: str, outcome: str, override: bool, lines: list, reason: s
     if override:
         return _admit([f"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Admitted because {OVERRIDE}=1 "
                        "was used; no reservation was written."])
-    return _deny(f"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix {OVERRIDE}=1 to "
-                 "every start to proceed.")
+    each = "every `gh` and `git push` command, reads too," if starts == "unknown" else "every start"
+    return _deny(f"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix {OVERRIDE}=1 to {each} "
+                 "to proceed.")
 
 
 def _parsed_starts(command: str, ci_yml: Optional[Path], cwd: Optional[str] = None,
@@ -3537,14 +3538,18 @@ def _parsed_starts(command: str, ci_yml: Optional[Path], cwd: Optional[str] = No
 # FIRST, before anything that can fail: from the parsed segments, and, when the text cannot be parsed, from the
 # fallback pattern below (the same prefix at a command position, or first in a `"command": "` value of hook JSON that
 # could not be read; a quoted `; ALLOW…=1 x` inside a message that also defeats the parser is the bound this accepts).
-# The match runs to the end of the command it prefixes, or to a JSON escape that may stand for such an end.
-_OVERRIDE_AT = re.compile(r"(?:^|[\n;&|(]|\"command\"\s*:\s*\")[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s;&|()]*[ \t]+)*" + OVERRIDE
-                          + r"=1[ \t](?:(?!\\[nu])[^\n;&|()`])*")
+# An assignment before it is passed over only when its value is plain: in quotes, braces or brackets, or behind a
+# backslash, the text of the override may be part of that value. The match runs to the end of the command it prefixes,
+# to a JSON escape that may stand for such an end, or to another value given to the variable: the last one counts.
+_OVERRIDE_AT = re.compile(r"(?:^|[\n;&|(]|\"command\"\s*:\s*\")[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s;&|()'\"\\`{\[]*[ \t]+)*"
+                          + OVERRIDE + r"=1[ \t](?:(?!\\[nu]|" + OVERRIDE + r"(?!=1[ \t]))[^\n;&|()`])*")
 
 
 def _seg_override(s: _Seg) -> bool:
-    """`ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of this segment."""
-    return any(w.lit == OVERRIDE + "=1" for w in s.words[:_skip(s.words)])
+    """`ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of this segment, and the last one of that variable, as in the
+    shell. `NAME+=…` is no assignment to `_skip`, so the word it stops at is looked at too."""
+    given = [w.lit for w in s.words[:_skip(s.words) + 1] if w.head.startswith((OVERRIDE + "=", OVERRIDE + "+="))]
+    return given[-1:] == [OVERRIDE + "=1"]
 
 
 def _text_override(text: str) -> bool:
@@ -3747,7 +3752,7 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
     BOUND. When the limit rings, the override counts only if every counting start had been read with its own by then;
     a ring before that refuses even a command whose every start has one. Where the starts cannot be listed, the
     loose scan decides for the whole command: the override counts only if EVERY trigger it sees has its own, a read
-    (`gh pr view`) and a word in a quoted text behind a `;` or a newline among them."""
+    (`gh pr view`) among them, and a word in a quoted text behind a `;`, `|`, `&`, `(`, `)`, a backquote or a newline."""
     override, own, end = False, False, time.monotonic() + seconds
 
     def limited_run(at):
@@ -8099,15 +8104,28 @@ def _task5_cases(case, part: str = "all") -> None:
             finally:
                 g_[step] = real
         two = [O + "gh pr view 7 && gh pr create", "gh pr create; " + O + "gh pr view 7",
-               O + "gh pr view 7 && " + O + "gh pr create", O + 'gh pr create --title "a; b"']
-        case("T5 row 27 (every trigger, the starts cannot be listed): an override on a read does not pass the bare start "
-             "beside it, in either order; two starts with one each, and one start with its own, are admitted",
-             crashed("_starts", *two), ["deny", "deny", "admit", "admit"])
+               O + "gh pr create; gh pr create", O + "gh pr view 7 && " + O + "gh pr create",
+               O + "gh pr create; " + O + "gh pr create", O + 'gh pr create --title "a; b"']
+        case("T5 row 27 (every trigger, the starts cannot be listed): an override on a read or on a start does not pass the "
+             "bare start beside it, in either order; a read and a start, two starts, and one start, each with its own, are "
+             "admitted", crashed("_starts", *two), ["deny"] * 3 + ["admit"] * 3)
         case("T5 row 27 (every trigger, no segment spells one): `git` and `push` in two segments, and no override, are "
              "the NOT RUN deny", crashed("_starts", "echo git; echo push"), ["deny"])
-        case("T5 row 27 (every trigger, the text cannot be parsed): an override on a read does not pass the bare start "
-             "beside it, in either order; two starts with one each, and one start with its own, are admitted",
-             crashed("_parse", *two), ["deny", "deny", "admit", "admit"])
+        case("T5 row 27 (every trigger, the text cannot be parsed): an override on a read or on a start does not pass the "
+             "bare start beside it, in either order; a read and a start, two starts, and one start, each with its own, are "
+             "admitted", crashed("_parse", *two), ["deny"] * 3 + ["admit"] * 3)
+        # the shell keeps the LAST value given to a variable, `env`'s after the prefix's
+        N = O[:-3]
+        last = [N + "=0 " + O + "gh pr create", O + O + "gh pr create", O + N + "=0 gh pr create",
+                O + N + "= gh pr create", O + N + "+=0 gh pr create", O + "env " + N + "=0 gh pr create"]
+        lastwant = ["admit"] * 2 + ["deny"] * 4
+        case("T5 row 27 (last assignment, a parsed start at the limit): the last value given to the override decides, one "
+             "after `env` too: `=0 =1` and `=1 =1` are admitted; `=1 =0`, `=1 =`, `=1 +=0` and `=1 env =0` are the deny",
+             [kind(hk(c))[0] for c in last], lastwant)
+        case("T5 row 27 (last assignment, the text cannot be parsed): the last value given to the override decides, one "
+             "after `env` too: `=0 =1` and `=1 =1` are admitted; `=1 =0`, `=1 =`, `=1 +=0` and `=1 env =0` are the deny; its "
+             "name in a title behind the start changes nothing",
+             crashed("_parse", *last, O + 'gh pr create --title "' + N + '=0 x"'), lastwant + ["admit"])
         case("T5 row 27 (every trigger, the text cannot be parsed): an override ends at a newline, `|`, `&`, `(`, `)` and "
              "a backquote, so a start behind one needs its own",
              crashed("_parse", *(O + "gh pr view 7" + x for x in ("\ngh pr create", " | gh pr create", " & gh pr create",
@@ -8118,6 +8136,24 @@ def _task5_cases(case, part: str = "all") -> None:
              "escaped newline or an escaped `;`; one start with its own is admitted",
              [kind(hk("", text=raw + x))[0] for x in (" && gh pr create", "\\ngh pr create", "\\u003bgh pr create", "")],
              ["deny", "deny", "deny", "admit"])
+        case("T5 row 27 (plain value, unread JSON): an assignment before the override is passed over only when its value is "
+             "plain: the override inside a quoted value, or behind an escape, is none, and `A=x` before it is",
+             [kind(hk("", text='{"tool_input": {"command": "' + x + O + y))[0] for x, y in (
+                 ("A='x\\n", "' gh pr create"), ("A='x\\t", "' gh pr create"), ('A=\\"x\\n', '\\" gh pr create'),
+                 ("A=x\\u000a", "gh pr create"), ("A=x ", "gh pr create"), ("A= B=y ", "gh pr create"))],
+             ["deny"] * 4 + ["admit"] * 2)
+        case("T5 row 27 (plain value, the text cannot be parsed): the override inside a value in quotes, in `${ }` or behind "
+             "a backslash is none; behind `A=x` it is one",
+             crashed("_parse", *(x + O + y for x, y in (("A='x ", "' gh pr create"), ("A=${x:- ", "} gh pr create"),
+                                                        ("A=$[ ", "] gh pr create"), ("A='B= ", "' gh pr create"),
+                                                        ("A=x\\ ", "gh pr create"), ("A=x ", "gh pr create")))),
+             ["deny"] * 5 + ["admit"])
+        case("T5 row 27 (the refusal's words): a command that could not be read is told that reads need the prefix too; one "
+             "that was read and whose count is unknown is told every start",
+             ["every `gh` and `git push` command, reads too, to proceed" in str(_answer_of(s, "CANNOT", False, [], "x"))
+              for s in ("unknown", "some")]
+             + ["every start to proceed" in str(_answer_of(s, "CANNOT", False, [], "x")) for s in ("unknown", "some")],
+             [True, False, False, True])
         case("T5 row 12b: in unread JSON a start after an escaped newline or an escaped tab is seen: the NOT RUN deny; "
              "the same text without a start prints nothing",
              [kind(hk("", text='{"tool_input": {"command": "cd x' + x))[0] for x in ("\\ngh pr create", ";\\tgh pr create",
