@@ -9396,8 +9396,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # signed request, and every `os.kill` the stop path makes is recorded here: there must be none.
         def _stop_sends(outcome, later):
             names = ("read_identity", "pid_alive", "request_stop", "forget", "listening_pids", "pid_command",
-                     "port_busy", "ROOT", "STOP_WAIT")
-            saved, sent, real_kill = {n: globals()[n] for n in names}, [], os.kill
+                     "port_busy", "ROOT", "STOP_WAIT", "os")
+            saved, sent = {n: globals()[n] for n in names}, []
             scratch = tempfile.TemporaryDirectory()     # never the real ~/explainers records
             ident = {"pid": 111, "port": PORT, "token": "t"}
             reads = [ident, later]
@@ -9411,14 +9411,14 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 globals()["port_busy"] = lambda *_a, **_k: False
                 globals()["ROOT"] = pathlib.Path(scratch.name)
                 globals()["STOP_WAIT"] = 0.2
-                os.kill = lambda p, s_: sent.append((p, s_))
+                # This file's own `os` gets a copy with the recorder: the module every thread shares keeps its `kill`.
+                globals()["os"] = _module_with(os, kill=lambda p, s_: sent.append((p, s_)))
                 import io as _io, contextlib as _ctx
                 buf = _io.StringIO()
                 with _ctx.redirect_stdout(buf):
                     rc = stop()
             finally:
                 globals().update(saved)
-                os.kill = real_kill
                 scratch.cleanup()
             return rc, sent, buf.getvalue()
         case("#748 B3: --stop on a server that ACCEPTS the signed stop exits 0 and calls os.kill NOT ONCE",
@@ -9943,25 +9943,53 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: (_status_on_foreign(_Listener()), _status_on_foreign(_Listener(b'{"server": "nginx"}')))
              == ((3, True),) * 2)
 
+        # backlog #906: "it was not signalled" is proved by an ANSWER, never by waiting a while and finding it alive. A
+        # signal sent during `--stop` is pending before the question is written, and a process takes a pending signal
+        # before it runs another line of its own, so one that was told to end cannot answer.
+        _ECHO = "import sys\nfor line in sys.stdin:\n    print(line, end='', flush=True)\n"
+
+        def _echoer(argv):
+            return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+        def _still_echoes(p):
+            import select
+            try:
+                p.stdin.write(b"still there?\n")
+                p.stdin.flush()
+            except OSError:
+                return False
+            return bool(select.select([p.stdout], [], [], 30)[0]) and os.read(p.stdout.fileno(), 99) == b"still there?\n"
+
+        def _still_serves(p, port):
+            """The same question to a stand-in server: any HTTP answer from it, `p` being the one that holds `port`."""
+            import http.client
+            c = http.client.HTTPConnection(HOST, port, timeout=30)
+            try:
+                c.request("GET", "/")
+                return c.getresponse().status > 0 and p.poll() is None
+            except (OSError, http.client.HTTPException):
+                return False
+            finally:
+                c.close()
+
         def _stop_spares(argv):
-            p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p = _echoer(argv)
             try:
                 with tempfile.TemporaryDirectory() as t:
                     port = suite_port()
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
                     rc, out = _cli(port, t, "--stop")
-                    time.sleep(0.2)
-                    return rc, p.poll() is None, "NOT proven ours" in out and "kill " not in out, pidfile_for(pathlib.Path(t), port).exists()
+                    return rc, _still_echoes(p), "NOT proven ours" in out and "kill " not in out, pidfile_for(pathlib.Path(t), port).exists()
             finally:
                 _kill(p)
         case("#631 --stop with a pidfile naming an UNRELATED live process leaves it alive and exits 3, at two processes",
-             lambda: [r[:3] for r in (_stop_spares(["sleep", "60"]),
-                                      _stop_spares([sys.executable, "-c", "import time; time.sleep(60)"]))]
+             lambda: [r[:3] for r in (_stop_spares(["cat"]),
+                                      _stop_spares([sys.executable, "-c", _ECHO]))]
              == [(3, True, True)] * 2)
         # r1 X7: a pid that is ALIVE is never forgotten — the pidfile goes only with a dead pid.
         case("#631 r1 X7 --stop on a live pid that is not ours KEEPS its pidfile, at two processes",
-             lambda: [r[3] for r in (_stop_spares(["sleep", "60"]),
-                                     _stop_spares([sys.executable, "-c", "import time; time.sleep(60)"]))]
+             lambda: [r[3] for r in (_stop_spares(["cat"]),
+                                     _stop_spares([sys.executable, "-c", _ECHO]))]
              == [True, True])
 
         # ── r1 X2: a pid whose argv runs THIS script, recorded in the pidfile with no token, is spared ─────────────
@@ -9972,26 +10000,24 @@ def _self_test_body(shard: "str | None" = None) -> int:
             with tempfile.TemporaryDirectory() as t:
                 script = pathlib.Path(t) / "scripts" / SCRIPT_FILE.name
                 script.parent.mkdir(parents=True)
-                script.write_text("import time\ntime.sleep(60)\n")
-                p = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL)
+                script.write_text(_ECHO)
+                p = _echoer([sys.executable, str(script)])
                 try:
-                    time.sleep(0.2)
+                    running = _still_echoes(p)          # it runs the script by now
                     port = ln.port if ln else suite_port()
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
                     [(rc, _out)] = _as_script(script, t, port, "stop")
-                    time.sleep(0.2)
-                    return rc, p.poll() is None
+                    return rc, running, _still_echoes(p)
                 finally:
                     _kill(p)
                     if ln:
                         ln.close()
         case("#631 r1 X2 --stop spares a pid running THIS script that is not the LISTENER on our port, port free or held",
-             lambda: (_stop_spares_unbound(False), _stop_spares_unbound(True)) == ((3, True),) * 2)
+             lambda: (_stop_spares_unbound(False), _stop_spares_unbound(True)) == ((3, True, True),) * 2)
 
         # ── r1 X1/X4/X9: a forged answer — the marker, our root and port, the pidfile's pid — is not ours ───
         def _forged_answer(answer_of, token_on_disk):
-            victim = subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            victim = _echoer(["cat"])
             try:
                 with tempfile.TemporaryDirectory() as t:
                     tr = pathlib.Path(t)
@@ -10004,8 +10030,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         with suite_servers() as start:
                             rc_start, _o = _start(start, ln.port, t)
                             rc_stop, _o = _cli(ln.port, t, "--stop")
-                            time.sleep(0.2)
-                            return rc_start, rc_stop, victim.poll() is None
+                            return rc_start, rc_stop, _still_echoes(victim)
                     finally:
                         ln.close()
             finally:
@@ -10041,10 +10066,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     with suite_servers() as start:     # backlog #863: an in-process `start` forks THIS file
                         (rc1, o1), (rc2, o2), (rc3, o3) = start(
                             lambda: _as_script(script, t, port, "start", "status", "stop"), t, port)
-                    time.sleep(0.2)
+                    alive = _still_serves(p, port)
                     named = all(f"pid {p.pid}" in o and f"kill {p.pid}" in o for o in (o1, o2))
                     third = (f"pid {p.pid}" in o3 and f"kill {p.pid}" in o3) if rc3 else "not running" in o3
-                    return (rc1, rc2, rc3, p.poll() is None, named, third, "NOT explainer-serve" not in o1 + o2 + o3)
+                    return (rc1, rc2, rc3, alive, named, third, "NOT explainer-serve" not in o1 + o2 + o3)
                 finally:
                     _kill(p)
         case("#631 Phase 6 an OLDER server (no /__whoami) in the per-port pidfile is NOT proven: start 3, status 3, "
@@ -10124,8 +10149,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         rc1, _o = _start(start, port, t)
                         rc2, _o = _cli(port, t, "--status")
                         rc3, _o = _cli(port, t, "--stop")
-                        time.sleep(0.2)
-                        return rc1, rc2, rc3, p.poll() is None
+                        return rc1, rc2, rc3, _still_serves(p, port)
                 finally:
                     _kill(p)
         case("#631 r1 X2 a listener whose argv only MENTIONS the file, or runs another copy, is not ours: start 3, stop 3, alive",
@@ -10370,8 +10394,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         write_identity(tr, port, p.pid, "a-token-no-start-of-this-case-wrote")
                     with suite_servers(registry=reg) as start:
                         rc = start(lambda: _cli(port, t)[0] if with_record else None, t, port)
-                    time.sleep(0.2)
-                    return rc, [s.pid for s in reg], p.poll() is None
+                    return rc, [s.pid for s in reg], _still_serves(p, port)
                 finally:
                     _kill(p)
         case("#863 r1 F1 a start tracks only what it created: a foreign session leader on the port, in the record, "
@@ -11355,10 +11378,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 rc_b, _o = _start(start, port, t)
                 ib = read_identity(tr, port)
                 code_b, _b = _post_stop(port, captured)
-                time.sleep(0.2)
-                b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
                 foreign, _b = _post_stop(port, _signed(ib["token"], _N2, ib["pid"], port, t),
                                          {"Origin": "https://evil.example"})
+                # Read after another answer, not after a sleep: `serve_forever` takes no request once told to end.
+                b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
                 rc_stop, o_stop = _cli(port, t, "--stop")
                 return (rc_a, code_a, a_gone, a_record, rc_b, ib["token"] != ia["token"], code_b, b_up, foreign,
                         rc_stop, f"stopped pid {ib['pid']}" in o_stop, port_busy(HOST, port))
@@ -11685,8 +11708,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 # now can only be ANOTHER process; a surviving child is the case's red `gone`. Backlog #863: what
                 # `suite_servers()` ends is only the server a start CLAIMED (r2 G1); this one's claim is dropped on reaping.
                 with suite_servers() as start:
-                    rc, out = _start(start, port, t)
-                    time.sleep(0.3)
+                    rc, out = _start(start, port, t)     # it has reaped the child by its return
                     m = re.search(r"forked pid (\d+)", out)
                     gone = m is not None and not pid_alive(int(m.group(1)))
                     return rc, out.startswith("FAIL"), gone, port_busy(HOST, port), \
@@ -11712,7 +11734,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         th.start()
                     for th in ths:
                         th.join(60)
-                    time.sleep(0.3)
                     holders = listening_pids(port) or set()
                     answer = listener_identity(HOST, port, 2.0, _N)
                     ident = read_identity(tr, port)
