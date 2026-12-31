@@ -530,8 +530,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "{quiet_s / 60:g} {' '",
-        "{quiet_s:g} {' '"
+        "minutes, kept, out = f\"{quiet_s / 60:g}\"",
+        "minutes, kept, out = f\"{quiet_s:g}\""
       ]
     ],
     "expect": [
@@ -927,8 +927,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "shlex.quote(w.spec()) for w in rest",
-        "w.spec() for w in rest"
+        "shlex.quote(w.spec()) for w in kept",
+        "w.spec() for w in kept"
       ]
     ],
     "expect": [
@@ -2117,7 +2117,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1133: that command keeps the window and each given pair as given, leaves out a builder that cannot be observed, and is not printed when that leaves none"
+      "⭐ backlog #1133: that command keeps the window and each given pair as given, and names what it leaves out: a builder that cannot be observed, one with no worktree, a ledger entry with a given pair's name and another worktree"
     ]
   },
   {
@@ -2130,7 +2130,90 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1133: that command keeps the window and each given pair as given, leaves out a builder that cannot be observed, and is not printed when that leaves none"
+      "⭐ backlog #1133: that command keeps the window and each given pair as given, and names what it leaves out: a builder that cannot be observed, one with no worktree, a ledger entry with a given pair's name and another worktree"
+    ]
+  },
+  {
+    "name": "backlog #1133: a builder the parser reads back as another one is in the by-name command",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "[1] != kept + [w]:",
+        "[1] == []:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: a worktree path with a colon, an id with `=` and a builder that cannot be observed are each NOT WATCHED beside a command that holds the good builder; with no good one the text says that none is left",
+      "⭐ backlog #1133: the report of a watchdog that ends keeps the same rule for the builders still active"
+    ]
+  },
+  {
+    "name": "backlog #1133: a builder the by-name command cannot give is left out unnamed",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            out.append((w, str(exc)))\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: that command keeps the window and each given pair as given, and names what it leaves out: a builder that cannot be observed, one with no worktree, a ledger entry with a given pair's name and another worktree",
+      "⭐ backlog #1133: a worktree path with a colon, an id with `=` and a builder that cannot be observed are each NOT WATCHED beside a command that holds the good builder; with no good one the text says that none is left",
+      "⭐ backlog #1133: the report of a watchdog that ends keeps the same rule for the builders still active"
+    ]
+  },
+  {
+    "name": "backlog #1133: a builder that cannot be observed is left out unnamed",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "[], list(left)\n",
+        "[], []\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: that command keeps the window and each given pair as given, and names what it leaves out: a builder that cannot be observed, one with no worktree, a ledger entry with a given pair's name and another worktree",
+      "⭐ backlog #1133: a worktree path with a colon, an id with `=` and a builder that cannot be observed are each NOT WATCHED beside a command that holds the good builder; with no good one the text says that none is left"
+    ]
+  },
+  {
+    "name": "backlog #1133: with no builder left a command with none is printed",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if kept else \"No builder is left",
+        "if True else \"No builder is left"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: a worktree path with a colon, an id with `=` and a builder that cannot be observed are each NOT WATCHED beside a command that holds the good builder; with no good one the text says that none is left",
+      "⭐ backlog #1133: the report of a watchdog that ends keeps the same rule for the builders still active"
+    ]
+  },
+  {
+    "name": "backlog #1133: a ledger entry with a given pair's name and another worktree is dropped unnamed",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "(w.name, os.path.realpath(w.worktree)): w for",
+        "w.name: w for"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: that command keeps the window and each given pair as given, and names what it leaves out: a builder that cannot be observed, one with no worktree, a ledger entry with a given pair's name and another worktree"
+    ]
+  },
+  {
+    "name": "backlog #1133: a ledger with a fault and no builder is said to leave none",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "rest, left) if known else \"\"",
+        "rest, left)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1133: a worktree path with a colon, an id with `=` and a builder that cannot be observed are each NOT WATCHED beside a command that holds the good builder; with no good one the text says that none is left"
     ]
   }
 ]
