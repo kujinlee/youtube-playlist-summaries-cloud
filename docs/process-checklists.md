@@ -210,9 +210,9 @@ A reused agent's context only grows, and every wake-up after an idle wait re-wri
 
 **Why, measured.** On 2026-10-30 three pieces of work stalled for hours unseen: PR #442's fold was committed and not pushed for about 10 h, PR #443 had 8 commits unpushed for about 5 h, and PR #440's round-3 review was written at 07:15 and never folded. Each agent's last message promised a report "when my background job finishes"; none came.
 
-1. **An agent never ends its turn waiting on a background job.** It runs long jobs in the FOREGROUND with a bounded timeout, and sends ONE final report when everything is done.
+1. **An agent never ends its turn waiting on a background job.** It waits within the turn: a job under about 270 s runs in the FOREGROUND; a longer one writes to a log file, and foreground calls under 270 s each poll it (one longer call lets the agent's 5-minute prompt cache expire). It never waits on CI: it reports, and the coordinator waits. It gives ONE final report when everything is done.
 2. **The coordinator's "Waiting" line comes from `scripts/check-stalled-work.py`, with ages** — never from an agent's promise. The UserPromptSubmit hook `.claude/hooks/stalled-work.sh` adds its STALLED lines to the coordinator's context when there are any.
-3. **A dispatched agent's final report is sent with `SendMessage`, because plain output is not delivered to the coordinator** (seen by two stalled folds on 2026-10-30, backlog #410). The agent runs in the foreground with no Monitor, then sends ONE report. Put this line in every brief.
+3. **A dispatched agent's final message IS its report; it does not use `SendMessage` for it** (owner, 2026-11-01; until then this rule said the opposite). Measured: 325 of 326 idle notifications carried the report, and the second channel cost 278 extra coordinator turns. If a notification comes without one, read the agent's transcript. Put this line in every brief.
 
 **What makes it FAIL — the observation:** a "Waiting on …" line for an item the check reports STALLED, with no age quoted. Rule 1 is enforced by nothing; rule 2's check is a script, the quoting is a convention.
 
