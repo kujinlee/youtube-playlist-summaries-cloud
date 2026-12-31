@@ -11774,7 +11774,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
             watchdog thread, and a value put back under the name it was saved from. ⚠ BOUND: a net for common mistakes,
             not a proof; it does not see a sleep in a `for` of one turn, `import time as t`, a clock read on another
             line than its subtraction or compared with `t0 + 2`, `not (... >= 2)`, a `globals().update` of a dict,
-            `vars()`, `setattr`, a `time` copy whose clock is a stand-in, or a child's code held in a string."""
+            `vars()`, `setattr`, a `time` copy whose clock is a stand-in, a child's code held in a string, or a value put
+            back under a name that ANOTHER function saved."""
             shared, watchdog, hits = ("os", "time", "signal"), ("sleep", "getppid", "pthread_kill", "_exit"), []
             saved = {}                          # the text that names a saved value, to the module it was read from
 
@@ -11800,7 +11801,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 loop = loop or isinstance(n, (ast.While, ast.For))
                 if isinstance(n, ast.Compare) and isinstance(n.ops[0], (ast.GtE, ast.Gt)):
                     least = n.left
-                if called(n, "time.sleep") and not loop or called(n, "threading.Event().wait") and n.args and not loop or (
+                if called(n, "time.sleep") and not loop or called(n, "threading.Event().wait") and (n.args or n.keywords) and not loop or (
                         isinstance(n, ast.ImportFrom) and n.module == "time"):
                     hit("sleep", n)
                 if (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and n is not least
@@ -11846,13 +11847,14 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("backlog #906: the detector finds each shape planted, at two spellings, and leaves its fair neighbour alone",
              lambda: _equal_or_say([[(k[0], n) for k, n in _clock_races("def f():\n    " + body).items()] for body in (
                  "time.sleep(0.2)", "while busy(): start(lambda: time.sleep(1))", "threading.Event().wait(2)",
+                 "threading.Event().wait(timeout=2)",
                  "from time import sleep", "return time.monotonic() - t0 < 2", "took = time.time() - t0",
                  "assert time.perf_counter() - t0 < 2", "os.kill = fake", "os.kill, saved = fake, os.kill",
                  "globals()['time'] = fake", "globals().update(signal=fake)", "globals()['os'] = fakes[0]",
                  "globals()['os'] = _module_with(os, getppid=fake)", "real = globals()['time']; globals()['os'] = real",
                  "real = 1, globals()['os']; globals().update(os=real[0])", "mock.patch('os.kill', fake)",
                  "patch.object(time, 'sleep')")],
-                 [[("sleep", 1)]] * 4 + [[("elapsed", 1)]] * 3 + [[("swap", 1)]] * 10)
+                 [[("sleep", 1)]] * 5 + [[("elapsed", 1)]] * 3 + [[("swap", 1)]] * 10)
              and _equal_or_say([_clock_races("def f():\n    " + body) for body in (
                  "while busy(): time.sleep(0.2)", "return time.monotonic() - t0 >= 2", "threading.Event().wait()",
                  "globals()['os'] = _module_with(os, kill=fake)", "real = globals()['time']; globals()['time'] = real",
