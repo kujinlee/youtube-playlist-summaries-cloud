@@ -1642,7 +1642,7 @@ def _self_test_body() -> int:
     def safe(f):
         try:
             return f()
-        except Exception as exc:  # noqa: BLE001 — a raise becomes a value, so the case fails by NAME
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 — a raise becomes a value, so the case fails by NAME
             return f"raised {exc.__class__.__name__}"
 
     def at(folder):
