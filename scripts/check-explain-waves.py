@@ -5498,10 +5498,12 @@ def _w4_added(rel, text):
 
 
 def _w4_only_main(p):
-    """The project's one branch, `master`, is named `main`, and its origin's too."""
+    """The project's one branch, `master`, is named `main`, and its origin's too. So is the local record of origin's
+    default branch: git 2.49 moves it on this fetch, and git 2.56 leaves it on the name that is gone."""
     for d in (p.tree.parent / "origin.git", p.tree):
         _w4_git(d, "branch", "-M", "main")
     _w4_git(p.tree, "fetch", "-q", "--prune", "origin")
+    _w4_git(p.tree, "remote", "set-head", "origin", "main")
 
 
 @dataclass(frozen=True)
