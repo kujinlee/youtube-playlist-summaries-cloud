@@ -11767,63 +11767,95 @@ def _self_test_body(shard: "str | None" = None) -> int:
         def _clock_races(src):
             """Every place in `src` that sleeps a fixed time outside a loop ("sleep"), reads a time gone by except to
             say it was at least so long ("elapsed"), or replaces a name of the `os`, `time` or `signal` that every
-            thread shares ("swap"), as {(shape, its innermost named function): how many}. Not a swap: a
-            `_module_with` copy put in this file's globals, unless it stands in for a call of the shard's watchdog
-            thread, and a saved value put back. ⚠ BOUND: it reads names, so `t0 = time.monotonic()` compared on a
-            later line as `end - t0`, `setattr` on a variable, and a child's code held in a string are not seen."""
+            thread shares ("swap"), as {(shape, the two innermost named functions, the text of it): how many}. Not a
+            swap: a `_module_with` copy put in this file's globals, unless it stands in for a call of the shard's
+            watchdog thread, and a value put back under the name it was saved from. ⚠ BOUND: a net for common mistakes,
+            not a proof; it does not see a sleep in a `for` of one turn, `import time as t`, a clock read on another
+            line than its subtraction or compared with `t0 + 2`, `not (... >= 2)`, a `globals().update` of a dict,
+            `vars()`, `setattr`, a `time` copy whose clock is a stand-in, or a child's code held in a string."""
             shared, watchdog, hits = ("os", "time", "signal"), ("sleep", "getppid", "pthread_kill", "_exit"), []
+            saved = {}                          # the text that names a saved value, to the module it was read from
 
-            def called(n, name):
-                return isinstance(n, ast.Call) and ast.unparse(n.func) == name
+            def called(n, *names):
+                return isinstance(n, ast.Call) and ast.unparse(n.func) in names
 
-            def fair(v):
-                return isinstance(v, ast.Subscript) or (
+            def fair(v, module):
+                return saved.get(ast.unparse(v)) == module or (
                     called(v, "_module_with") and not any(k.arg in watchdog for k in v.keywords))
 
+            def pairs(t, v):
+                """Each single target of an assignment with the value it gets: `a, b = x` is a = x[0], b = x[1]."""
+                if not isinstance(t, (ast.Tuple, ast.List)):
+                    return [(t, v)]
+                return [p for i, e in enumerate(t.elts) for p in pairs(e, v.elts[i] if isinstance(v, ast.Tuple)
+                        and len(v.elts) == len(t.elts) else ast.parse(f"({ast.unparse(v)})[{i}]", mode="eval").body)]
+
             def walk(n, fn, loop, least):
+                def hit(shape, what):
+                    hits.append((shape, ".".join(fn[-2:]), ast.unparse(what)))
                 if isinstance(n, (ast.FunctionDef, ast.Lambda)):
-                    fn, loop = getattr(n, "name", fn), False
+                    fn, loop = fn + ([n.name] if isinstance(n, ast.FunctionDef) else []), False
                 loop = loop or isinstance(n, (ast.While, ast.For))
                 if isinstance(n, ast.Compare) and isinstance(n.ops[0], (ast.GtE, ast.Gt)):
                     least = n.left
-                if called(n, "time.sleep") and not loop:
-                    hits.append(("sleep", fn))
+                if called(n, "time.sleep") and not loop or called(n, "threading.Event().wait") and n.args and not loop or (
+                        isinstance(n, ast.ImportFrom) and n.module == "time"):
+                    hit("sleep", n)
                 if (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and n is not least
-                        and called(n.left, "time.monotonic")):
-                    hits.append(("elapsed", fn))
-                for t in n.targets if isinstance(n, ast.Assign) else ():
-                    said = ast.unparse(t)
-                    if (isinstance(t, ast.Attribute) and said.split(".")[0] in shared) or (
-                            said in [f"globals()['{m}']" for m in shared] and not fair(n.value)):
-                        hits.append(("swap", fn))
+                        and called(n.left, "time.monotonic", "time.time", "time.perf_counter")):
+                    hit("elapsed", n)
+                for t, v in (p for t in n.targets for p in pairs(t, n.value)) if isinstance(n, ast.Assign) else ():
+                    said, of = ast.unparse(t), [m for m in shared if ast.unparse(t) == f"globals()['{m}']"]
+                    if isinstance(t, ast.Attribute) and said.split(".")[0] in shared or of and not fair(v, of[0]):
+                        hit("swap", t)
+                    for i, e in enumerate(v.elts) if isinstance(v, ast.Tuple) else [(None, v)]:
+                        saved[said if i is None else f"{said}[{i}]"] = next(
+                            (m for m in shared if ast.unparse(e) == f"globals()['{m}']"), None)
                 if called(n, "globals().update"):
-                    hits.extend(("swap", fn) for k in n.keywords if k.arg in shared and not fair(k.value))
+                    for k in n.keywords:
+                        if k.arg in shared and not fair(k.value, k.arg):
+                            hit("swap", k.value)
+                if called(n, "mock.patch", "patch", "mock.patch.object", "patch.object") and n.args and (
+                        ast.unparse(n.args[0]).strip("'").split(".")[0] in shared):
+                    hit("swap", n)
                 for c in ast.iter_child_nodes(n):
                     walk(c, fn, loop, least)
-            walk(ast.parse(src), "", False, None)
+            walk(ast.parse(src), [], False, None)
             return {h: hits.count(h) for h in hits}
         _RACES_ALLOWED = {
-            ("sleep", "watch"): 1,          # the shard's watchdog itself: the grace it gives a stopped shard
-            ("sleep", "runner"): 1,         # 50 ms between two file times, so the kernel's coarse clock tells them apart
-            ("sleep", "nap"): 1,            # the wait `after_fork` asked for, counted
-            ("sleep", "late_write"): 1,     # the defect the case plants: a write that comes late
-            ("sleep", "_stall"): 1,         # the defect the case plants: a server stopped for longer than one try
+            # The shard's watchdog itself: the grace it gives a stopped shard.
+            ("sleep", "_shard_watchdog.watch", "time.sleep(SHARD_WATCHDOG_GRACE)"): 1,
+            # 50 ms between two file times, so the kernel's coarse clock tells them apart.
+            ("sleep", "_timeout_marks.runner", "time.sleep(0.05)"): 1,
+            # The wait `after_fork` asked for, counted.
+            ("sleep", "_after_fork_dead_child.nap", "time.sleep(seconds)"): 1,
+            # The defect the case plants: a write that comes late; a server stopped for longer than one try.
+            ("sleep", "_launch_raises_after_fork.late_write", "time.sleep(1.0)"): 1,
+            ("sleep", "_self_test_body._stall", "time.sleep(seconds)"): 1,
+            # A page load that waits on something nobody named beforehand: 1 s, far from a poke's milliseconds.
+            ("elapsed", "_serve_copy_cases._poked", "time.monotonic() - t0"): 1,
             # The renderer must read no environment whichever module it asks, so the shared `os` is the one to forbid.
-            ("swap", "_renders_without_the_world"): 2,
-            ("swap", "_drive_src"): 2,
+            ("swap", "_self_test_body._renders_without_the_world", "os.environ"): 2,
+            ("swap", "_self_test_body._drive_src", "os.environ"): 2,
         }
         case("backlog #906: no case of this file sleeps a fixed time, measures one, or swaps a shared `time`/`os`/`signal`, "
              "but the ones listed with their reason",
              lambda: _equal_or_say(_clock_races(SCRIPT_FILE.read_text()), _RACES_ALLOWED))
         case("backlog #906: the detector finds each shape planted, at two spellings, and leaves its fair neighbour alone",
-             lambda: _equal_or_say([_clock_races("def f():\n    " + body) for body in (
-                 "time.sleep(0.2)", "while busy(): start(lambda: time.sleep(1))",
-                 "return time.monotonic() - t0 < 2", "took = time.monotonic() - t0",
-                 "os.kill = fake", "globals()['time'] = fake", "globals().update(signal=fake)",
-                 "globals()['os'] = _module_with(os, getppid=fake)",
-                 "while busy(): time.sleep(0.2)", "return time.monotonic() - t0 >= 2",
-                 "globals()['os'] = _module_with(os, kill=fake)", "globals().update(time=saved[2])")],
-                 [{("sleep", "f"): 1}] * 2 + [{("elapsed", "f"): 1}] * 2 + [{("swap", "f"): 1}] * 4 + [{}] * 4))
+             lambda: _equal_or_say([[(k[0], n) for k, n in _clock_races("def f():\n    " + body).items()] for body in (
+                 "time.sleep(0.2)", "while busy(): start(lambda: time.sleep(1))", "threading.Event().wait(2)",
+                 "from time import sleep", "return time.monotonic() - t0 < 2", "took = time.time() - t0",
+                 "assert time.perf_counter() - t0 < 2", "os.kill = fake", "os.kill, saved = fake, os.kill",
+                 "globals()['time'] = fake", "globals().update(signal=fake)", "globals()['os'] = fakes[0]",
+                 "globals()['os'] = _module_with(os, getppid=fake)", "real = globals()['time']; globals()['os'] = real",
+                 "real = 1, globals()['os']; globals().update(os=real[0])", "mock.patch('os.kill', fake)",
+                 "patch.object(time, 'sleep')")],
+                 [[("sleep", 1)]] * 4 + [[("elapsed", 1)]] * 3 + [[("swap", 1)]] * 10)
+             and _equal_or_say([_clock_races("def f():\n    " + body) for body in (
+                 "while busy(): time.sleep(0.2)", "return time.monotonic() - t0 >= 2", "threading.Event().wait()",
+                 "globals()['os'] = _module_with(os, kill=fake)", "real = globals()['time']; globals()['time'] = real",
+                 "real = 1, globals()['os']; globals().update(os=real[1])",
+                 "real = 1, globals()['os']; globals()['PORT'], globals()['os'] = real")], [{}] * 7))
 
         # ── r2 Y3: a record write that FAILS leaves no running, unmanageable child ──────────────────────────────
         # Reproduced on 1745c1b9: the parent raised on the write (a traceback, no FAIL line) while its forked child
