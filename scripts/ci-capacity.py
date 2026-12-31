@@ -3724,11 +3724,11 @@ class Home:
 
 def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = None, limit: Optional[int] = None,
          ci_yml: Optional[Path] = None, home: Optional[str] = None, seconds: float = HOOK_LIMIT_S) -> str:
-    """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every path ends in
-    `_answer_of`: the override is read FIRST, so no failure after it can lose it but the limit's end (BOUND). `home`: this
+    """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every answer is
+    `_answer_of`'s: the override is read FIRST, so no failure after it can lose it but the limit's end (BOUND). `home`: this
     gate's clone (default CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds.
 
-    The whole of it has `seconds`: the harness lets a command through when its hook outlives the timeout, so what runs
+    The whole of it has `seconds` (on the main thread, `_alarm_bounded`): the harness lets a command through when its hook outlives the timeout, so what runs
     out of time is refused here first, whichever step was slow. What a ring
     leaves behind: the lock is let go (`_locked`), a child is ended (`deadline_run`), and the reservation file is the old
     one or the new one, since `_save` renames; a `.tmp-<pid>` file may stay beside it, which nothing reads. A ring after
@@ -3737,8 +3737,9 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
     moment that child starts: one short local git call, which ends by itself.
 
     BOUND. When the limit rings, the override counts only if every counting start had been read with its own by then;
-    a ring before that refuses even a command whose every start has one. Where the starts cannot be listed at all (a
-    parser crash, unread JSON), the loose scan decides: an override before ANY command in it admits the whole."""
+    a ring before that refuses even a command whose every start has one. Where the starts cannot be listed, the
+    loose scan decides for the whole command: an override beside ANY trigger, or before ANY command where the text itself
+    cannot be parsed."""
     override, own, end = False, False, time.monotonic() + seconds
 
     def limited_run(at):
@@ -3797,7 +3798,7 @@ def hook(text: str, run_of: Optional[Callable] = None, now: Optional[float] = No
     reason = f"no answer within the hook's time limit of {seconds:g} seconds"
     if not own:
         reason += ("; run the command again or split it: an override counts here only once every start was read with its own, "
-                   "and a reservation that this command left is named by the next refusal")
+                   "and a refusal that meets a reservation left by this one names it")
     return json.dumps(_answer_of("some", "CANNOT", own, [], reason), ensure_ascii=False)
 
 
