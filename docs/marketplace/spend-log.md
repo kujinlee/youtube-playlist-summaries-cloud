@@ -638,3 +638,4 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 13 r1 fold | 13 | fold | `afold-w4-t13-r1-724d5a0623e108e8` | 2026-12-31 04:14 | 2026-12-31 05:59 | task 13 |
 | Task 13 r2 review, Codex | 13 | review | `explain-w4-task13-r2-codex` | 2026-12-31 06:15 | 2026-12-31 06:18 | task 13 |
 | Task 13 r3 review, Claude | 13 | review | `arev-t13-r3-553c9c5fd45cb98b` | 2026-12-31 06:53 | 2026-12-31 07:32 | task 13 |
+| Task 13 r4 review, Codex | 13 | review | `explain-w4-task13-r4-codex` | 2026-12-31 07:37 | 2026-12-31 07:45 | task 13 |
