@@ -28,3 +28,7 @@ Codex on 5c2c46f1f: NOT CONVERGED, one Major, which comes from the repair of rou
 **Thrashing or prose floor? Neither.** Three of the four rounds had a finding on how long the hook takes. CX1-1 and CL3-1 are two slow steps that the change of backlog #948 made reachable; the redesign of round 3 ended that class with one limit. CX4-1 is the first finding on the limit itself, and its repair is one condition.
 
 **This round was short** (four minutes), and by its own list it left much unread: rings during the reservation, the processes left behind, and the eight new cases one by one. The builder ran all fourteen mutations through the cases they name. CI's sweep runs them again. The coordinator reads every remaining flagged line before the merge.
+
+**The architecture review** (`docs/reviews/architecture-review-2026-12-31-hook-time-limit.md`) answers REDESIGN, its design (b): the time-out reads a variable of its own. It closes backlog #1138 in this branch.
+
+REDESIGNED → ci-capacity-948-redesign
