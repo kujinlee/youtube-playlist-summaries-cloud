@@ -14,7 +14,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1233 cases
+    python3 scripts/goal-tree.py --self-test                 # 1235 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -7274,6 +7274,7 @@ def _composed_here(own, run):
     no case changes, and the list of worktrees asked in a folder that is in no repository, the same words in every one."""
     import subprocess
     import traceback
+    from unittest import mock
     real_one = [sys.executable, str(SCRIPTS / "brief-compose.py"), "--content"]
     idle = [[sys.executable, "-c", nothing, "--content"] for nothing in ("1", "pass")]
 
@@ -7304,7 +7305,7 @@ def _composed_here(own, run):
         if cmd[:3] != real_one:
             return run(cmd, **kw)
         out, err, began = io.StringIO(), io.StringIO(), time.monotonic()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(sys, "argv", cmd[1:]):
             try:
                 rc = own.main(cmd[2:])
             except SystemExit as exc:
@@ -7322,28 +7323,67 @@ def _composed_here(own, run):
 
 
 def _self_test_composed_here(case) -> None:
-    """backlog #1140: the composer that runs in the suite's own process answers as a process does."""
+    """backlog #1140: the composer that runs in the suite's own process answers as a process does. One small script stands
+    for the composer; each of its ways to end is driven here and as a real child, and the two answers are compared."""
     import subprocess
+    import tempfile
     from types import SimpleNamespace
+    script = """import argparse, sys
+def main(argv):
+    way = argv[1]
+    if way == "status": return 3
+    if way == "status 256": return 256
+    if way == "prints": print(*argv); print("aside", file=sys.stderr); return None
+    if way == "leaves": raise SystemExit
+    if way == "leaves 4": raise SystemExit(4)
+    if way == "leaves why": raise SystemExit("why")
+    if way == "raises": int("x")
+    if way == "refuses": argparse.ArgumentParser().parse_args(["--unknown"])
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+"""
+    ways = {"status": 3, "status 256": 0, "prints": 0, "leaves": 0, "leaves 4": 4, "leaves why": 1, "raises": 1, "refuses": 2}
+    opts = {"capture_output": True, "text": True, "timeout": 60}
+    real_name = str(SCRIPTS / "brief-compose.py")
+    body: dict = {"__name__": "composer"}
+    exec(compile(script, "brief-compose.py", "exec"), body)  # noqa: S102 - the text above
+    ran = _composed_here(SimpleNamespace(main=body["main"]), lambda cmd, **_kw: "a process")
+    with tempfile.TemporaryDirectory() as td:
+        child = pathlib.Path(td) / "brief-compose.py"
+        child.write_text(script)
 
-    def ends(main_, start=(sys.executable, str(SCRIPTS / "brief-compose.py")), timeout=9, **kw):
-        ran = _composed_here(SimpleNamespace(main=main_), lambda cmd, **_kw: "a process")
+        def ends(run, path, way):
+            r = run([sys.executable, str(path), "--content", way], **opts)
+            return r.returncode, r.stdout, r.stderr.splitlines()[-1:]
+        here = {way: ends(ran, real_name, way) for way in ways}
+        there = {way: ends(subprocess.run, child, way) for way in ways}
+    case("backlog #1140: a composer that runs in the suite's own process ends as a real one does: its status, what it printed "
+         "and the last line on stderr are those of a real child, for each of eight ways to end",
+         (here, {way: got[0] for way, got in there.items()}), (there, ways))
+
+    def other(start=(sys.executable, real_name), **kw):
         try:
-            r = ran([*start, "--content", "x"], capture_output=True, timeout=timeout, **({"text": True} | kw))
+            return ran([*start, "--content", "status"], **(opts | kw))
         except subprocess.TimeoutExpired:
             return "timed out"
-        return r if isinstance(r, str) else (r.returncode, r.stdout, r.stderr.splitlines()[-1:])
+    idle = [other((sys.executable, "-c", nothing)) for nothing in ("1", "pass")]
+    case("backlog #1140: a composer over its limit is timed out, a stand-in that does nothing is answered, any other command is a "
+         "process",
+         ([other(timeout=-1)] + [other((sys.executable, "-c", "2")), other((sys.executable, "x.py")), other(text=False), other(cwd="/")],
+          [(r.returncode, r.stdout, r.stderr) for r in idle]), (["timed out"] + ["a process"] * 4, [(0, "", "")] * 2))
 
-    def leaves(*args):
-        raise SystemExit(*args)
-    case("backlog #1140: a composer that runs in the suite's own process ends as a real one does: its status, what it printed, "
-         "a refusal's words or the last line of a traceback, and a time-out; any other command is a process",
-         [ends(lambda _: 3), ends(lambda _: 256), ends(lambda argv: print(*argv)), ends(lambda _: leaves()), ends(lambda _: leaves(4)),
-          ends(lambda _: leaves("why")), ends(lambda _: int("x")), ends(lambda _: 0, timeout=-1),
-          ends(None, (sys.executable, "-c", "1")), ends(None, (sys.executable, "-c", "pass")),
-          ends(None, (sys.executable, "-c", "2")), ends(None, (sys.executable, "x.py")), ends(None, text=False), ends(None, cwd="/")],
-         [(3, "", []), (0, "", []), (0, "--content x\n", []), (0, "", []), (4, "", []), (1, "", ["why"]),
-          (1, "", ["ValueError: invalid literal for int() with base 10: 'x'"]), "timed out", (0, "", []), (0, "", []), *["a process"] * 4])
+    asked: list = []
+    git = _composed_here(None, lambda cmd, **_kw: asked.append(cmd) or len(asked))
+    with tempfile.TemporaryDirectory() as td:
+        (pathlib.Path(td) / ".git").mkdir()
+        (pathlib.Path(td) / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
+        worktrees, me = ["worktree", "list", "--porcelain"], str(SCRIPTS.parent)
+        got = [[git(["git", "-C", at, *words]) for _ in range(2)] for at, words in (
+            ("/", worktrees), (td, worktrees), (me, ["status", "--porcelain"]), (td, ["status", "--porcelain"]), (me, worktrees),
+            (me, ["rev-parse", "--short", "HEAD"]), (me, ["rev-parse", "HEAD"]))]
+    case("backlog #1140: git answers once about this checkout's commit and state and about worktrees where no repository is; "
+         "in a repository, and for any other question, it is asked each time",
+         got, [[1, 1], [2, 3], [4, 4], [5, 6], [7, 8], [9, 9], [10, 11]])
 
 
 def _self_test_cases_t5(case) -> None:
