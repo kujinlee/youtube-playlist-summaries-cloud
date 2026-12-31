@@ -1542,5 +1542,16 @@
     "expect": [
       "backlog #1095: a suite is given the time limit that was asked for, no more and no less"
     ]
+  },
+  {
+    "name": "#1040: git's argument list is not ended, so a base that holds a glob is read as a path pattern and the scope is empty",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "f\"{base}...HEAD\", \"--\"))",
+        "f\"{base}...HEAD\"))"
+      ]
+    ],
+    "expect": "#1040: a base that holds a glob is CANNOT RUN, never an empty scope"
   }
 ]

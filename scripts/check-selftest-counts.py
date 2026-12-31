@@ -129,7 +129,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 130 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 132 cases
 """
 from __future__ import annotations
 
@@ -1029,7 +1029,8 @@ def changed_paths(root: Path, base: str) -> set[str]:
     """What the branch moved: committed since the merge base, plus uncommitted and untracked edits."""
     # `--no-renames`: by default `--name-only` prints a rename's NEW name only, and a suite that names the
     # OLD one (a launcher it runs) would then be unreached — a false green (PR #450 r1, both halves).
-    return (set(git_lines(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD"))
+    # `--` ends the revisions: without it git takes a base that holds a glob for a path pattern (backlog #1040).
+    return (set(git_lines(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--"))
             | set(git_lines(root, "diff", "--name-only", "--no-renames", "HEAD"))
             | set(git_lines(root, "ls-files", "--others", "--exclude-standard")))
 
@@ -1306,6 +1307,17 @@ def _self_test_body() -> int:
         check("an UNTRACKED script is in scope", "d.py" in changed_scope(root, pinned, "base"), True)
         check("an unknown base is CANNOT RUN, never an empty scope",
               str(result(lambda: changed_scope(root, pinned, "no-such-ref"))).startswith("CannotScope: `git diff"), True)
+        # backlog #1040: git takes a value with a glob for a path pattern, unless `--` ends the revisions.
+        check("#1040: a base that holds a glob is CANNOT RUN, never an empty scope",
+              [str(result(lambda: changed_scope(root, pinned, g))).startswith("CannotScope: `git diff")
+               for g in ("bas*", "bas[e]", "refs/heads/b?se")], [True] * 3)
+        fork = subprocess.run(["git", "rev-parse", "base2~1"], cwd=str(root), check=True, capture_output=True,
+                              text=True).stdout.strip()
+        check("#1040: ...while a branch, a full sha and `HEAD~1` are still read as the base",
+              [(git_lines(root, "rev-parse", b) == [fork], sorted(changed_paths(root, b)))
+               for b in ("base2", fork, "HEAD~1")],
+              [(False, ["scripts/a.py", "scripts/d.py"]),
+               *[(True, ["launcher.sh", "scripts/a.py", "scripts/d.py", "scripts/r.py"])] * 2])
 
     # ── scoped mode: `only` scopes which suites RUN, never the population ratchet ──
     with tempfile.TemporaryDirectory() as td:
