@@ -64,7 +64,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1153 cases
+    python3 scripts/ci-capacity.py --self-test  # 1157 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2606,6 +2606,8 @@ def _local_only(ws: list) -> bool:
 
 
 _PLAIN_VALUE = re.compile(r"[A-Za-z0-9._/@%+:,-]+")
+_KNOWN_NAMES = 64             # `_known` looks at no more leading assignments: each costs it two passes over the text
+_KNOWN_GROWTH = 1_000_000     # and takes no value that, put in place of every `$`, would add more characters than this
 
 
 def _known(segs: list, command: str) -> dict:
@@ -2613,8 +2615,10 @@ def _known(segs: list, command: str) -> dict:
     names a file. Only a plain literal, in an assignment that surely ran before the rest: the assignments that lead the
     command, each ended by `;`, a newline or `&&`; a `cd` may stand between them, but one ended by `&&` may fail, so
     nothing after it is known. And only a name every other place in the command merely READS, as `$NAME` or `${NAME}`:
-    a second assignment, a `for NAME`, a `${NAME:=x}` or the bare letters anywhere else leave it unknown."""
-    known = {}
+    a second assignment, a `for NAME`, a `${NAME:=x}` or the bare letters anywhere else leave it unknown. A name past
+    the first `_KNOWN_NAMES`, each counted whether it became known or not, is unknown, and so is a value that breaks
+    `_KNOWN_GROWTH`: the hook has 60 seconds, and unknown is the strict answer."""
+    known, looked, uses = {}, 0, command.count("$")
     text = re.sub(r"[\\'\"]", "", command.replace(_CONT, ""))
     for s in segs:
         if s.sep not in (";", "&&") or s.paren or s.subs or s.redirs or not s.words:
@@ -2624,7 +2628,12 @@ def _known(segs: list, command: str) -> dict:
         if not _local_only(s.words):
             break
         for w in s.words:
+            if looked == _KNOWN_NAMES:
+                return known
+            looked += 1
             name, value = w.head.split("=", 1)
+            if len(value) * uses > _KNOWN_GROWTH:
+                continue
             others = re.sub(r"\$(?:%s(?![A-Za-z0-9_])|\{%s\})" % (name, name), "", text)
             once = len(re.findall(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % name, others)) == 1
             if w.safe and once and _PLAIN_VALUE.fullmatch(value):
@@ -2648,14 +2657,21 @@ def _assigns_ahead(segs: list, strict: bool = False) -> bool:
     return False
 
 
+_BETWEEN_CHARS = " \t\n;&|"
+_BETWEEN = re.compile("[" + _BETWEEN_CHARS + "]*")
+
+
 def _all_in_segments(text: str, segs: list) -> bool:
     """backlog #948: whether the segments hold all of the text but blanks and separators. Then a trigger no segment
-    holds is made of words of two of them (`git fetch; grep push f`), and the whole-command rule has read each."""
+    holds is made of words of two of them (`git fetch; grep push f`), and the whole-command rule has read each. The
+    segments stand in the text's own order, so one pass reads it."""
+    at = _BETWEEN.match(text).end()
     for s in segs:
-        if s.text not in text:
+        own = s.text.strip(_BETWEEN_CHARS)
+        if not text.startswith(own, at):
             return False
-        text = text.replace(s.text, " ", 1)
-    return not text.strip(" \t\n;&|")
+        at = _BETWEEN.match(text, at + len(own)).end()
+    return at == len(text)
 
 
 def _new_948(s: _Seg) -> bool:
@@ -6099,6 +6115,13 @@ def _task3_cases(case, part: str = "all") -> None:
             ["echo 1" + inside, "cat f | wc -l" + inside],
             [c + inside for c in ("sed -n 1p f", "sort f", "uniq f", "seq 3", "mkdir x", 'gh pr view "$x"',
                                   "gh api -X GET a", "pr=7", "S=/tmp/a; echo $S")])
+        # the bound of `_known`: the name at it is read, the name past it is not. The names before it are no known ones.
+        before = ["%s%d='a b'; " % (c, d) for c in "abcdefg" for d in range(10)]
+        at_bound = "S=" + d948 + "; cat > $S/n.txt" + body
+        b948["the last leading assignment looked at"] = (["".join(before[:63]) + at_bound], ["".join(before[:64]) + at_bound])
+        # a value of 205 characters, read twice and read 6,001 times
+        long_value = "S=/tmp/" + "a" * 200 + "; cat > $S/n.txt" + body + "\necho "
+        b948["a long value read many times"] = ([long_value + "$S"], [long_value + "$S " * 6000])
         for label, (let, keep) in b948.items():
             case(f"backlog #948 {label}: starts nothing", [c for c in let if cl(c, cwd="/tmp/x") != []], [])
             case(f"backlog #948 {label}: its neighbours still count", [c for c in keep if not all_counts(cl(c, cwd="/tmp/x"))], [])

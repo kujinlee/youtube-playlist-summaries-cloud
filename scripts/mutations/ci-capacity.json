@@ -6672,5 +6672,18 @@
     "expect": [
       "backlog #948 a word that runs nothing: its neighbours still count"
     ]
+  },
+  {
+    "name": "b948 -- every leading assignment is looked at",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if looked == _KNOWN_NAMES:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #948 the last leading assignment looked at: its neighbours still count"
+    ]
   }
 ]
