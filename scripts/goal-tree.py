@@ -6845,8 +6845,8 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                          '{"t": text, "last": time or null}; the answer JSON on stdout (backlog #392; '
                          "explainer-serve's GET /goal-tree/since runs it)")
     ap.add_argument("--landed", nargs="+", metavar="PLAN",
-                    help="for each plan file: which of its tasks master's merged subjects name, by the phrase it declares "
-                         "(`lands-as:` / `tasks-from:`), beside its hand-ticked count; exit 2 when a plan or the merged "
+                    help="for each plan file: which of its tasks the default branch's merged subjects name, by the phrase it "
+                         "declares (`lands-as:` / `tasks-from:`), beside its hand-ticked count; exit 2 when a plan or the merged "
                          "log is NOT READ (no fetch, no write; backlog #999)")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--suite-stop", metavar="JSON",
@@ -11036,10 +11036,6 @@ _KEPT_BRANCH_WORDS = {
     ("branch_of", "master"): "a snapshot with no key was logged at `master`",
     ("main", " is built only from a fresh origin/master: run `python3 scripts/regen-pages.py --page goal-tree` in "):
         "the refusal where a page runner is registered: that runner builds from `master` alone",
-    ("main", "for each plan file: which of its tasks master's merged subjects name, by the phrase it declares "
-             "(`lands-as:` / `tasks-from:`), beside its hand-ticked count; exit 2 when a plan or the merged log "
-             "is NOT READ (no fetch, no write; backlog #999)"):
-        "a help text, printed before any lookup can be made",
     ("_t8_fake_world", "\x00HEAD 0123abcd\x00branch refs/heads/master\x00\x00"): "a fixture: a world on `master`",
     ("_t8_fake_world", "master"): "a fixture: a world on `master`",
 }

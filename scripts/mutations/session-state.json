@@ -2594,7 +2594,7 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "    raise NoDefaultBranch(f\"origin's default branch could not be read ({why}); run `{SET_HEAD}`\")",
+        "    raise NoDefaultBranch(f\"origin's default branch could not be read ({why}); add the remote `origin` if there is none, \"\n                          f\"then run `{SET_HEAD}`\")",
         "    return \"master\""
       ]
     ],

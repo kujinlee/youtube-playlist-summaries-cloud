@@ -21,7 +21,7 @@ a copy: add the file, and it takes effect when it is merged. If it says that wha
 what it is (`ls -l`).
 
 ⛔ The tree is fresh only if the LAST build you ran printed `goal tree: snapshot logged` or `goal tree: unchanged since the
-newest snapshot, not logged`. Then the second command's first line, `⚠ distance from origin/master NOT READ (… add
+newest snapshot, not logged`. Then the second command's first line, `⚠ distance from origin/<branch> NOT READ (… add
 --snapshot)`, is expected and its advice does not apply. Without that line nothing is known to have been logged, whatever
 the exit code or the words were: show the build's message as it is, and if the second command still prints a tree, say
 above it that it is an OLD one. If the second command is refused, show its refusal: there is no tree.
