@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1165 cases
+    python3 scripts/goal-tree.py --self-test                 # 1166 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -6788,6 +6788,10 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         except SystemExit as exc:                # `served_root`'s own refusal, in its own words
             print(exc)
             return 2
+        except Exception as exc:                 # noqa: BLE001 - without the composer the page root is unknown
+            print(f"CANNOT RUN — scripts/brief-compose.py did not say where pages go ({type(exc).__name__}: {exc}): put "
+                  f"that file back, then build the page again. Nothing was logged or written.")
+            return 2
         a.out = a.out or served
         try:
             # a server started without EXPLAINER_SERVE_ROOT opens the home folder's page, so that one is served too
@@ -10527,6 +10531,22 @@ def _cases_1115_c2(case) -> None:
             "undeclared": [], "inflight_loose": [], "cannot": [], "repo": "o/r"}
     real, sib = subprocess.run, _sibling
     refused = SimpleNamespace(returncode=1, stdout="", stderr=f"no page here\n  {bc.SEED_REMEDY}")
+
+    def composer_is(act):
+        """Until `_sibling` is put back, asking for brief-compose runs `act` first; any other script is given as ever."""
+        def given(name):
+            if name == "brief-compose":
+                act()
+            return sib(name)
+        globals()["_sibling"] = given
+
+    def failing(exc):
+        def act():
+            raise exc
+        return act
+
+    def second_passes():
+        clock[0] += 1.0
     asked, named, clock, used = [], [], [100.0], [7.0]
     ticks = time.monotonic
 
@@ -10543,33 +10563,43 @@ def _cases_1115_c2(case) -> None:
         try:
             subprocess.run, time.monotonic = faked, lambda: clock[0]
             with tree(base, "tree", shipped):
+                composer_is(second_passes)           # loading it takes a second of the one limit
                 why = write_page(base / "slow.html", [snap], "2026-11-04 12:02", seeded=named)
                 used[0] = COMPOSE_TIMEOUT + 1.0      # the first run took it all
                 write_page(base / "none-left.html", [snap], "2026-11-04 12:02", seeded=named)
                 times = list(asked)
-
-                def unloadable(name):
-                    if name == "brief-compose":
-                        raise SystemExit("will not load")
-                    return sib(name)
-                globals()["_sibling"] = unloadable
-                try:
-                    broken = write_page(base / "broken.html", [snap], "2026-11-04 12:03")
-                except SystemExit as exc:           # a FAIL of the case below, not the end of the suite
-                    broken = f"raised {exc!r}"
+                broken = []
+                for exc in (SystemExit("will not load"), ImportError("will not load")):
+                    composer_is(failing(exc))
+                    at = base / f"broken-{type(exc).__name__}.html"
+                    try:
+                        said = write_page(at, [snap], "2026-11-04 12:03")
+                    except (Exception, SystemExit) as got:      # a FAIL of the case below, not the end of the suite
+                        said = f"raised {got!r}"
+                    broken.append(("no page here" in said, f"{type(exc).__name__}: will not load" in said, boxed(text(at))))
         finally:
             subprocess.run, time.monotonic = real, ticks
             globals()["_sibling"] = sib
         case("explain wave 4 cut 2: the second run has what is left of the one time limit",
              (times, "did not finish" in why, named, boxed(text(base / "slow.html"))),
-             ([(False, COMPOSE_TIMEOUT), (True, COMPOSE_TIMEOUT - 7), (False, COMPOSE_TIMEOUT), (True, 0)], True, [], (0, True)))
+             ([(False, COMPOSE_TIMEOUT), (True, COMPOSE_TIMEOUT - 8), (False, COMPOSE_TIMEOUT), (True, 0)], True, [], (0, True)))
         case("explain wave 4 cut 2: the report names the seed page only for a page that has its tray",
              [page_report(base / "p.html", w, seed="a/seed.html") for w in ("", "no tray")],
              [[f"goal tree page -> {base / 'p.html'}  (Ask tray lifted from the seed page a/seed.html)"],
               page_report(base / "p.html", "no tray")])
         case("explain wave 4 cut 2: a composer that will not load leaves the page without its box, and it is said",
-             (len(asked) - len(times), "no page here" in broken, "SystemExit: will not load" in broken,
-              boxed(text(base / "broken.html"))), (1, True, True, (0, True)))
+             (len(asked) - len(times), broken), (2, [(True, True, (0, True))] * 2))
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        try:
+            composer_is(failing(SyntaxError("will not load")))
+            rc, _at, said, page = built(base, r, run, "tree", shipped, "pages")
+        finally:
+            globals()["_sibling"] = sib
+        case("explain wave 4 cut 2: with a composer that will not load a direct build is refused in one line that names it",
+             (rc, said.count("CANNOT RUN — scripts/brief-compose.py did not say"), "SyntaxError: will not load" in said, page),
+             (2, 1, True, ""))
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
