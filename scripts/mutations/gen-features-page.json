@@ -1616,7 +1616,7 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "    if os.path.lexists(wanted.parent) and not wanted.parent.is_dir():",
+    "    if os.path.lexists(wanted.parent) and not os.path.isdir(wanted.parent):",
     "    if False:"
    ]
   ],

@@ -1914,18 +1914,21 @@ def _cut_k_cases(check) -> None:
                 (b / f"tree/docs/{name}.md").mkdir()
         return prep
 
-    def no_folder(link: bool):
-        """A `prep`: a file, or a link that leads nowhere, has the place of the docs folder."""
+    def no_folder(link: str = ""):
+        """A `prep`: a file, or a link to `link`, has the place of the docs folder. The folder itself is moved into one
+        that nobody can enter."""
         def prep(b: pathlib.Path) -> None:
-            docs = b / "tree/docs"
-            docs.rename(b / "tree/docs-before")
-            docs.symlink_to("nowhere") if link else docs.write_text("a file\n", encoding="utf-8")
+            docs, shut_ = b / "tree/docs", b / "tree/shut"
+            shut_.mkdir()
+            docs.rename(shut_ / "docs")
+            docs.symlink_to(link) if link else docs.write_text("a file\n", encoding="utf-8")
+            shut_.chmod(0)
         return prep
 
     with ThreadPoolExecutor(8) as pool:
         run = lambda argv=(), serve="pages", cwd="tree", prep=None, gen=me, runner=False: pool.submit(  # noqa: E731
             _root_run, gen, argv, serve, cwd, prep, runner)
-        in_the_way = [run(prep=_all(folder, no_folder(k)), runner=c) for k, c in ((False, False), (True, False), (False, True))]
+        in_the_way = [run(prep=_all(folder, no_folder(k)), runner=c) for k, c in (("", False), ("nowhere", False), ("shut/docs", False), ("", True))]
         in_clone = [run(prep=_all(folder, without(n)), runner=True) for n in ("features", "backlog")]
         no_file = [run(prep=_all(folder, without(n, True)), runner=c) for n, c in (("features", False), ("backlog", True))]
         shut = [run(prep=_all(folder, *preps, lambda b, at=at, mode=mode: (b / at).chmod(mode))) for at, mode, *preps in (
@@ -1993,8 +1996,8 @@ def _cut_k_cases(check) -> None:
                   "as NOT RUN.", []) for n in ("features", "backlog")])
     check("backlog #1136: a file or a broken link in the place of the docs folder is what the refusal names, in a page "
           "runner's clone too, and no command is given", told(in_the_way), [
-              (2, "CANNOT RUN — docs is there and is not a folder (a file, or a link that leads nowhere), so "
-                  "docs/features.md cannot be put there. Treat this as NOT RUN.", [])] * 3)
+              (2, "CANNOT RUN — docs is there and is not a folder (a file, or a link that cannot be followed), so "
+                  "docs/features.md cannot be put there. Treat this as NOT RUN.", [])] * 4)
     check("backlog #1136: a docs folder that cannot be written, or cannot be read, is what the refusal names: no command, and "
           "no word that a file is missing where that is not known", told(shut), [
               (2, f"CANNOT RUN — {why}. Treat this as NOT RUN.", []) for why in (
@@ -3398,8 +3401,8 @@ def _no_copy(template: str, wanted: pathlib.Path) -> str | None:
     `session-state.MAIN_CHECKOUT_ENV`, set by `regen-pages.py` alone, for a build in its own clone of origin's branch. It
     is written out here because this page is also installed without `session-state.py`."""
     name = f"docs/{wanted.name}"
-    if os.path.lexists(wanted.parent) and not wanted.parent.is_dir():
-        return f"docs is there and is not a folder (a file, or a link that leads nowhere), so {name} cannot be put there"
+    if os.path.lexists(wanted.parent) and not os.path.isdir(wanted.parent):
+        return f"docs is there and is not a folder (a file, or a link that cannot be followed), so {name} cannot be put there"
     if wanted.parent.is_dir() and not os.access(wanted.parent, os.X_OK):
         return f"docs cannot be read, so whether {name} is there is not known"
     if os.path.lexists(wanted):

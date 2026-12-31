@@ -9893,11 +9893,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 except OSError:
                     pass
             threading.Thread(target=serve, daemon=True).start()
-            got, allowed, real = [], [], globals()["socket"]
+            got, allowed, asked, real = [], [], [], globals()["socket"]
             th = threading.Thread(target=lambda: got.append(listener_identity(HOST, srv.getsockname()[1], timeout)),
                                   daemon=True)
             try:
-                globals()["socket"] = _told_socket(allowed, [])
+                globals()["socket"] = _told_socket(allowed, asked)
                 th.start()
                 th.join(15)
             finally:
@@ -9905,11 +9905,13 @@ def _self_test_body(shard: "str | None" = None) -> int:
             came_back = not th.is_alive()   # the drip runs until `stop_`, so only a deadline can have ended the read
             stop_.set()
             srv.close()
-            return came_back, got, _within(allowed, timeout)
+            # One deadline over all the waits: it asks once, and after the connection each limit is less than the last.
+            falls = all(b < a for a, b in zip(allowed[1:], allowed[2:]))
+            return came_back, got, _within(allowed, timeout), falls, len(asked)
         case("#631 r1 X8 listener_identity: a drip-feeding listener is NO answer within the deadline, in headers and in body",
              lambda: _equal_or_say([_drip(b"HTTP/1.0 200 OK\r\nX-Drip: ", 1.0),
                                     _drip(b"HTTP/1.0 200 OK\r\nContent-Length: 5000\r\n\r\n{", 0.6)],
-                                   [(True, [None], True)] * 2))
+                                   [(True, [None], True, True, 1)] * 2))
 
         _SELF = str(SCRIPT_FILE)
 
@@ -11772,10 +11774,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
             thread shares ("swap"), as {(shape, the two innermost named functions, the text of it): how many}. Not a
             swap: a `_module_with` copy put in this file's globals, unless it stands in for a call of the shard's
             watchdog thread, and a value put back under the name it was saved from. ⚠ BOUND: a net for common mistakes,
-            not a proof; it does not see a sleep in a `for` of one turn, `import time as t`, a clock read on another
-            line than its subtraction or compared with `t0 + 2`, `not (... >= 2)`, a `globals().update` of a dict,
-            `vars()`, `setattr`, a `time` copy whose clock is a stand-in, a child's code held in a string, or a value put
-            back under a name that ANOTHER function saved."""
+            not a proof; it does not see, among others, any sleep in a loop (a long delay in short turns too, in
+            production code as well), `import time as t`, `sleep = time.sleep`, `ev = threading.Event(); ev.wait(2)`, a
+            clock read on another line than its subtraction or compared with `t0 + 2`, `not (... >= 2)`, a
+            `globals().update` of a dict, `vars()`, `setattr`, a `time` copy whose clock is a stand-in, a child's code
+            held in a string, or a value put back under a name that ANOTHER function saved."""
             shared, watchdog, hits = ("os", "time", "signal"), ("sleep", "getppid", "pthread_kill", "_exit"), []
             saved = {}                          # the text that names a saved value, to the module it was read from
 
