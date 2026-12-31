@@ -11342,8 +11342,8 @@ def _w4_words_cases(case):
                   tree("⚠ PR #6 · " + long[9:]), tree("⚠ " + long[9:], goal="reader-site")],
          [(True, False)] * 2 + [(False, True)] * 6)
     case("explain wave 4 P9: a table row is a line of the page with or without a space after its first bar, and a list item needs one",
-         lambda: [w4_without_line("\n".join(x.replace("| ", mark, 1) for x in listed)) for mark in ("|", "| ", "- ", "-")],
-         [[], [], [], [r.row for r in W4_ROWS]])
+         lambda: [w4_without_line("\n".join(x.replace("| ", mark, 1) for x in listed)) for mark in ("|", "| ", "- ", "-")]
+         + [w4_without_line("a page with no table")], [[], [], [], *[[r.row for r in W4_ROWS]] * 2])
     case("explain wave 4 P9: the examples are read from the page's fenced blocks, a command over two lines as one, and a page without "
          "them has none",
          lambda: [w4_examples(doc()), w4_examples(doc(ex=("python3 scripts/session-state.py --add b x y", "- side · backlog #9 · q"))),
