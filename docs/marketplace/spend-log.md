@@ -625,3 +625,4 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 3-11 joined r3 review, Claude | 8 | review | `arev-w4-joined-r3-3ce95ca1d903e87a` | 2026-12-30 23:37 | 2026-12-31 00:12 | task 8 |
 | Task 3-11 joined r4 review, Codex | 8 | review | `explain-w4-joined-r4-codex` | 2026-12-31 00:22 | 2026-12-31 00:24 | task 8 |
 | Task 3-11 joined architecture review of the branch lookup | 8 | review | `aarch-w4-lookup-f30a49215886f26f` | 2026-12-31 00:25 | 2026-12-31 00:33 | task 8 |
+| Task 3-11 joined r5 review, Claude | 8 | review | `arev-w4-joined-r5-c0b1aa43d9e4c62b` | 2026-12-31 00:41 | 2026-12-31 01:44 | task 8 |
