@@ -1641,15 +1641,20 @@ def ci_runs_real_time(ci_text: str) -> str | None:
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
-    real, real_run = globals()["__file__"], run_capture
     with fixture_git.isolated():   # its own folder for temporary files, so a failed `_light_scripts` leaves nothing behind
-        light = _light_scripts(Path(real).resolve())
-        globals()["__file__"] = str(light / Path(real).name)   # what `run_child` starts and `_load` loads, from here on
-        try:
-            return _self_test_body(Path(real).resolve(), light)
-        finally:
-            globals()["__file__"], globals()["run_capture"] = real, real_run
-            shutil.rmtree(light.parent, ignore_errors=True)
+        return _self_test_on_light()
+
+
+def _self_test_on_light() -> int:
+    """The suite, its children started from the light copy of this script (backlog #1134)."""
+    real, real_run = globals()["__file__"], run_capture
+    light = _light_scripts(Path(real).resolve())
+    globals()["__file__"] = str(light / Path(real).name)   # what `run_child` starts and `_load` loads, from here on
+    try:
+        return _self_test_body(Path(real).resolve(), light)
+    finally:
+        globals()["__file__"], globals()["run_capture"] = real, real_run
+        shutil.rmtree(light.parent, ignore_errors=True)
 
 
 LIGHT_CODE = "-code.py"
