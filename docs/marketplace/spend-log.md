@@ -627,3 +627,4 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 12 r1 review, Codex | 12 | review | `explain-w4-task12-r1-codex` | 2026-12-31 00:29 | 2026-12-31 00:34 | task 12 |
 | Task 12 r2 review, Codex | 12 | review | `explain-w4-task12-r2-codex` | 2026-12-31 00:50 | 2026-12-31 00:59 | task 12 |
 | Task 12 r3 review, Claude | 12 | review | `arev-w4-t12-r3-2b82b59c18b6f11b` | 2026-12-31 01:14 | 2026-12-31 01:38 | task 12 |
+| Task 12 architecture review | 12 | review | `aarch-w4-conventions-0a9be47a4588d8b0` | 2026-12-31 01:45 | 2026-12-31 01:51 | task 12 |
