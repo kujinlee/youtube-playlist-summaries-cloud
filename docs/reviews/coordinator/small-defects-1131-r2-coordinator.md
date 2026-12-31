@@ -40,3 +40,5 @@ Codex on 4083ce57f: NOT CONVERGED. CX2-1 and CX2-2 were caused by round 1's repa
 **CX2-3, fixed** (0ab42fd11). The transcript's own `promptSource` field decides. By the builder's count, 198 of 198 typed texts have it and 0 of 4 commands do. Four is a small sample. If a later version of the harness adds the field to commands, they are shown with their tags, and nothing is lost.
 
 **Brought in from the joined branch:** the entry of the compaction suite is one isolated block again. CI's isolation check refused it in both trees.
+
+**The decision log's row of round 1 is corrected** from `redesign` to `accrete`: that repair added a lock and an owner file to the design it found. Round 2's repair is the redesign.
