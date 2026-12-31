@@ -45,7 +45,9 @@ as harmless, so these are refused at the limit though they start nothing:
   - a read after an assignment to a name longer than a few letters (`run_id=7;`), which is not told from a setting, or
     beside `$((…))` or `${x:0:7}`;
   - a file named by a variable whose value is built from another one (`F=$S/n.txt`);
-  - `gh pr close|edit|comment`, `gh api "$path"`, `gh api --cache 1h`, `gh api -iX GET`.
+  - `gh pr close|edit|comment`, `gh api "$path"`, `gh api --cache 1h`, `gh api -iX GET`, `gh workflow list`,
+    `gh auth status`, `gh release view`, `-Ro/r` written as one word, and `sort --reverse` (`sort -r` passes);
+  - a scratch file named by a variable that is not among the first 64 set, or whose long value is read very often.
 
 READING GITHUB. `gh` only, through an injected `Run`; the default kills its process group at the
 INVOCATION_DEADLINE_S deadline. The heavy count's completeness rests on five self-certifying `--status`
@@ -64,7 +66,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1157 cases
+    python3 scripts/ci-capacity.py --self-test  # 1159 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1906,19 +1908,25 @@ _GH_VALUE_OPTS = ("-R", "--repo", "-H", "--head", "-B", "--base", "-t", "--title
 _API_VALUE_OPTS = ("-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "-p", "--preview", "--cache")
 
 
+def _gh_repo_flag(ws: list, i: int) -> Optional[int]:
+    """Past one `-R X`, `--repo X` or `--repo=X` at i; i itself when none stands there; None when its value is missing or
+    is no literal (backlog #1022: `-R {o/r,create}` may spell the command)."""
+    if ws[i].lit in ("-R", "--repo"):
+        return i + 2 if i + 1 < len(ws) and ws[i + 1].safe else None
+    if ws[i].lit is not None and ws[i].lit.startswith("--repo="):
+        return i + 1 if ws[i].safe else None
+    return i
+
+
 def _gh_skip(ws: list, i: int) -> int:
-    """Past `-R X`, `--repo X` and `--repo=X` at i."""
-    while i < len(ws) and ws[i].lit is not None:
-        if ws[i].lit in ("-R", "--repo"):
-            if i + 1 >= len(ws) or not ws[i + 1].safe:
-                return len(ws)                                    # backlog #1022: `-R {o/r,create}` may spell the
-            i += 2                                                # command; past the end is doubt or no proof
-        elif ws[i].lit.startswith("--repo="):
-            if not ws[i].safe:
-                return len(ws)
-            i += 1
-        else:
+    """Past every `-R X`, `--repo X` and `--repo=X` at i; past the end, which is doubt or no proof, when one is unread."""
+    while i < len(ws):
+        after = _gh_repo_flag(ws, i)
+        if after is None:
+            return len(ws)
+        if after == i:
             break
+        i = after
     return i
 
 
@@ -2122,6 +2130,7 @@ _READ_GH = {
     ("run", "cancel"): (),
 }
 _GH_PAIRED = ("pr", "run", "issue", "repo")
+_NO_REPO_AFTER = (("repo", "view"), ("pr", "merge"), ("run", "cancel"))   # it has no such flag, or is no read
 _API_FIELDS = ("-f", "-F", "--field", "--raw-field")
 
 
@@ -2157,7 +2166,8 @@ def _api_reads(ws: list) -> bool:
 
 
 def _proof_a(ws: list) -> bool:
-    """A read-only `gh` (or one of the two listed writers): every option in its pair's closed set."""
+    """A read-only `gh` (or one of the two listed writers): every option in its pair's closed set. A read may name its
+    repository after the subcommand too, with a literal that is not empty and starts with no `-`."""
     if not ws or ws[0].lit != "gh":
         return False
     i = _gh_skip(ws, 1)
@@ -2176,7 +2186,14 @@ def _proof_a(ws: list) -> bool:
     allowed = _READ_GH.get(key)
     if allowed is None:
         return False
-    for w in ws[i:]:
+    while i < len(ws):
+        w, after = ws[i], i if key in _NO_REPO_AFTER else _gh_repo_flag(ws, i)
+        if after is None or after > i and ws[after - 1].lit.replace("--repo=", "", 1)[:1] in ("", "-"):
+            return False
+        if after > i:
+            i = after
+            continue
+        i += 1
         if w.lit is None and key != ("pr", "merge") and not w.head.startswith("-"):
             continue                                              # backlog #948: `gh pr view "$x"`: no option of a read
         if w.lit is None or not w.safe:                           # starts a run, whatever the value spells
@@ -6105,6 +6122,15 @@ def _task3_cases(case, part: str = "all") -> None:
                 ["gh pr $x 7", "gh $x view 7", "gh -R $x pr view 7", "gh pr merge $x", "gh api $x", "gh pr view --we$x",
                  "gh run view $(gh pr create --fill)", "gh run rerun $r", "gh run view \"$x\" | sh", "gh pr view {a,b}"]),
         }
+        flags = ("-R o/r", "--repo o/r", "--repo=o/r")
+        b948["a repository named after the subcommand of a read"] = (
+            ["gh " + c + " " + f for c in ("pr view 7", "pr list", "pr checks 7", "pr diff 7", "pr status", "run list",
+                                           "run view 1", "run watch 1", "issue view 2", "issue list") for f in flags]
+            + ["gh pr view -R o/r 7 --json state", "gh run list -R a/b --repo=o/r -L 5 && ls", 'gh pr view "$x" -R o/r'],
+            ["gh pr view 7 " + f for f in ("-R", "--repo", "--repo=", "-R ''", '-R "$x"', "-R $x", "--repo=$x", "--repo -w",
+                                           "--repo=-w", "-R {a,b}", "-Ro/r", "-R o/r --web", "-R o/r | sh")]
+            + ["gh " + c + " " + f for c in ("repo view", "api a", "pr merge 7", "run cancel 1", "pr create", "pr ready 7",
+                                             "run rerun 1") for f in flags])
         b948["two harmless commands that spell a start between them"] = (
             ["git fetch origin master && grep -n '" + P + "' f", "git log --oneline -3; echo '" + P + " | x' | wc -l",
              "cd /tmp/x; git status --short\ngrep -c " + P + " f"],

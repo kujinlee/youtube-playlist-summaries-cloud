@@ -1111,8 +1111,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        elif ws[i].lit.startswith(\"--repo=\"):",
-        "        elif ws[i].lit.startswith(\"--\"):"
+        "ws[i].lit is not None and ws[i].lit.startswith(\"--repo=\")",
+        "ws[i].lit is not None and ws[i].lit.startswith(\"--\")"
       ]
     ],
     "expect": [
@@ -5468,8 +5468,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if i + 1 >= len(ws) or not ws[i + 1].safe:",
-        "            if i + 1 >= len(ws):"
+        "return i + 2 if i + 1 < len(ws) and ws[i + 1].safe else None",
+        "return i + 2 if i + 1 < len(ws) else None"
       ]
     ],
     "expect": [
@@ -6684,6 +6684,32 @@
     ],
     "expect": [
       "backlog #948 the last leading assignment looked at: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a long value is put in place wherever it is read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if len(value) * uses > _KNOWN_GROWTH:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a long value read many times: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a merge that names its repository last is a read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "i if key in _NO_REPO_AFTER else _gh_repo_flag(ws, i)",
+        "_gh_repo_flag(ws, i)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a repository named after the subcommand of a read: its neighbours still count"
     ]
   }
 ]
