@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 205 cases
+    python3 scripts/session-state.py --self-test  # 214 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -78,6 +78,7 @@ command that cannot write.
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import fcntl
 import json
@@ -681,6 +682,89 @@ def ledger_done(path: Path, id_: str) -> bool:
     return ledger_take(path, id_) is not None
 
 
+ORIGIN_REFS = "refs/remotes/origin/"
+SET_HEAD = "git remote set-head origin -a"   # the owner's repair for a record that is absent or names an old branch
+
+
+class NoDefaultBranch(Exception):
+    """origin's default branch could not be read; the message says why and names the repair (`SET_HEAD`)."""
+
+
+def default_branch(run, cwd: Path, timeout: float, clock=time.monotonic) -> str:
+    """The name of origin's default branch, whole. THE one copy of this rule; `goal-tree.py` calls it too.
+    The local record answers (`refs/remotes/origin/HEAD`, a symbolic ref under `refs/remotes/origin/`), and then the
+    remote is not asked. With no such record the remote's own answer is read, the line `ref: refs/heads/<name>`, a tab,
+    `HEAD`; a remote whose HEAD is a commit and an empty one print no such line. Neither: `NoDefaultBranch`, never a guess.
+    `timeout` bounds the whole lookup: the second call gets what is left of it, and with nothing left it is not made.
+    ⚠ BOUND: a record that names an older branch which the remote still has is believed, until the owner runs
+    `git remote set-head origin -a`."""
+    end = clock() + timeout
+    rc, out = run(["git", "symbolic-ref", "-q", ORIGIN_REFS + "HEAD"], cwd, timeout)
+    ref = out.removesuffix("\n")
+    if rc == 0 and ref.startswith(ORIGIN_REFS) and ref != ORIGIN_REFS:
+        return ref.removeprefix(ORIGIN_REFS)
+    left = end - clock()
+    if left <= 0:
+        why = f"no local record was read in {timeout:g}s, so the remote was not asked"
+    else:
+        rc, out = run(["git", "ls-remote", "--symref", "origin", "HEAD"], cwd, left)
+        named = re.search(r"^ref: refs/heads/(.+)\tHEAD$", out, re.MULTILINE) if rc == 0 else None
+        if named:
+            return named.group(1)
+        why = ("no local record, and `git ls-remote --symref origin HEAD` "
+               + (f"exited {rc}: {clean(out, 160)}" if rc else "named no branch"))
+    raise NoDefaultBranch(f"origin's default branch could not be read ({why}); run `{SET_HEAD}`")
+
+
+def branch_literals(path: Path) -> list[tuple[str, str]]:
+    """(top-level name, text) of each text literal of the script `path` that holds the word `master`, outside docstrings
+    and outside its suite: what keeps one project's branch name in a reader. An f-string gives each text part apart.
+    A top-level name is the SUITE's when it begins `self_test` or `_self_test`, or when in its own file only names of the
+    suite use it and no other `*.py` file of the folder holds it after a dot (those files are read as text, not parsed).
+    A name that nothing uses, and two that use only each other, are not the suite's, so their literals are given."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    top: list[tuple[set[str], ast.stmt]] = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            top.append(({node.name}, node))
+        else:
+            top.append(({n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}, node))
+    users: dict[str, set[str]] = {n: set() for names, _ in top for n in names}
+    for names, node in top:
+        for used in {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} & users.keys() - names:
+            users[used] |= names or {""}
+    outside: set[str] = set()
+    for other in sorted(path.parent.glob("*.py")):
+        if other.name != path.name:
+            outside.update(re.findall(r"\.(\w+)", other.read_text(encoding="utf-8", errors="replace")))
+    suite = {n for n in users if n.startswith(("self_test", "_self_test"))}
+    grown = True
+    while grown:
+        more = {n for n, by in users.items() if n not in suite and n not in outside and by and by <= suite}
+        suite |= more
+        grown = bool(more)
+    found = []
+    for names, node in top:
+        if names and names <= suite:
+            continue
+        docs = {id(n.body[0].value) for n in ast.walk(node)
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and isinstance(n.body[0], ast.Expr)}
+        if isinstance(node, ast.Expr):   # the module's own docstring
+            docs.add(id(node.value))
+        found += [(", ".join(sorted(names)), n.value) for n in ast.walk(node)
+                  if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs
+                  and re.search(r"\bmaster\b", n.value)]
+    return sorted(found)
+
+
+def unkept_literals(path: Path, kept: dict[tuple[str, str], str]) -> list[str]:
+    """What `branch_literals` finds in `path` beyond `kept` ({(name, whole text): why it stays}), and each kept line that
+    matches nothing. Empty when the two are the same set."""
+    found = dict.fromkeys(branch_literals(path))
+    return ([f"{path.name}: `{name}` names one project's branch: {text!r}" for name, text in found if (name, text) not in kept]
+            + [f"{path.name}: a kept line matches nothing: `{name}`: {text!r}" for name, text in kept if (name, text) not in found])
+
+
 THREADS_REL = "docs/goal-threads.md"
 
 
@@ -1156,6 +1240,23 @@ def _tree_world(root: Path, *slugs: str) -> None:
     (root / "docs").mkdir(parents=True, exist_ok=True)
     (root / FEATURES_REL).write_text("# Feature map\n## PRODUCT\n" +
                                      "".join(f"### {s}\nfor: {s}.\n" for s in (slugs or ("g", "h"))))
+
+
+# The texts of this script that say `master` and stay (`unkept_literals`), each with its reason. The nightly sweep is this
+# repository's alone (`has_nightly_sweep`), and its branch is `master`.
+_KEPT_BRANCH_WORDS = {
+    ("green_sweep_status", "master"): "the nightly sweep",
+    ("green_sweep_status", "` marker from master (markers are kept "): "the nightly sweep",
+    ("render", ". Treat the master mutation sweep as NOT CHECKED, never as green."): "the nightly sweep",
+    ("render", ") — the FULL mutation sweep went red on master; read the run:"): "the nightly sweep",
+    ("main", "REQUIRED with --add, with --goal: `<relation> · <refs> · <what>`, the threads file's own grammar. The goal "
+             "tree shows it under the goal until master's docs/goal-threads.md declares the same refs"):
+        "a help text, printed before any lookup can be made",
+    ("thread_handoff", "origin/master:"): "not routed yet",
+    ("thread_handoff", "⚠ thread NOT CHECKED — origin/master:"): "not routed yet",
+    ("thread_handoff", "⚠ this entry's thread is on NO tracked goal on origin/master — the goal tree drops it now; "):
+        "not routed yet",
+}
 
 
 def self_test() -> int:
@@ -2443,6 +2544,100 @@ def _self_test_body() -> int:
             globals()["_locked"] = _real_locked
         case("backlog #507 r3: --done checks the entry it REMOVED, so a re-add racing it still warns",
              ("- fix · PR #31 · re-added" in _err8.getvalue(), read_ledger(r2 / LEDGER_REL)[0]), (True, []))
+        # ─── explain wave 4 cut 5: one rule reads a project's default branch from its remote ───
+        _rec5, _ask5 = ["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], ["git", "ls-remote", "--symref", "origin", "HEAD"]
+
+        def _lookup5(record, remote, takes=0.0, bound=10):
+            """(the branch, or the refusal's exception), and the calls made as (command, bound given)."""
+            asked, now5 = [], [100.0]
+
+            def answer(c, w, timeout=TIMEOUT):
+                asked.append((c, timeout))
+                now5[0] += takes
+                return record if c == _rec5 else remote if c == _ask5 else (99, "another question")
+            try:
+                return default_branch(answer, root, bound, clock=lambda: now5[0]), asked
+            except NoDefaultBranch as e:
+                return e, asked
+        _norec5, _sha5 = (1, ""), "0123456789012345678901234567890123456789"
+        case("explain wave 4 cut 5: the local record answers",
+             [_lookup5((0, "refs/remotes/origin/main\n"), (0, "ref: refs/heads/other\tHEAD\n")),
+              _lookup5((0, "refs/remotes/origin/release/é\n"), (0, "ref: refs/heads/other\tHEAD\n"))],
+             [("main", [(_rec5, 10)]), ("release/é", [(_rec5, 10)])])
+        case("explain wave 4 cut 5: no local record, the remote answers",
+             [_lookup5(_norec5, (0, f"ref: refs/heads/main\tHEAD\n{_sha5}\tHEAD\n"))[0],
+              _lookup5(_norec5, (0, f"ref: refs/heads/release/é\tHEAD\n{_sha5}\tHEAD\n"))[0]], ["main", "release/é"])
+        _neither5 = _lookup5(_norec5, (128, "fatal: 'origin' does not appear to be a git repository"))[0]
+        case("explain wave 4 cut 5: neither answers, a refusal names the repair",
+             (type(_neither5), "`git remote set-head origin -a`" in str(_neither5), "does not appear" in str(_neither5)),
+             (NoDefaultBranch, True, True))
+        _odd5 = [_lookup5(_norec5, (0, f"{_sha5}\tHEAD\n")), _lookup5(_norec5, (0, "")),
+                 _lookup5((0, "refs/heads/elsewhere\n"), (128, "no")),
+                 _lookup5((0, "refs/heads/elsewhere\n"), (0, "ref: refs/heads/main\tHEAD\n"))]
+        case("explain wave 4 cut 5: an answer that names no branch is refused",
+             ([type(o[0]) for o in _odd5[:3]], _odd5[3][0], [c for c, _ in _odd5[3][1]]),
+             ([NoDefaultBranch] * 3, "main", [_rec5, _ask5]))
+        _slow5, _spent5 = _lookup5(_norec5, (0, "ref: refs/heads/main\tHEAD\n"), takes=4.0), _lookup5(
+            _norec5, (0, "ref: refs/heads/main\tHEAD\n"), takes=10.0)
+        case("explain wave 4 cut 5: the lookup has one deadline",
+             (_slow5, type(_spent5[0]), _spent5[1]),
+             (("main", [(_rec5, 10), (_ask5, 6.0)]), NoDefaultBranch, [(_rec5, 10)]))
+        def _git5(where, *a):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=where, capture_output=True,
+                                  text=True, timeout=30, stdin=subprocess.DEVNULL).stdout.strip()
+
+        def _origin5(name, branch, threads="none"):
+            """(a source repository whose only branch is `branch`, a plain clone of it), both under `root`."""
+            src5 = root / f"{name}-origin"
+            (src5 / "docs").mkdir(parents=True)
+            (src5 / THREADS_REL).write_text(threads)
+            _git5(src5, "init", "-q", "-b", branch)
+            _git5(src5, "add", ".")
+            _git5(src5, "commit", "-qm", "c")
+            _git5(root, "clone", "-q", str(src5), str(root / f"{name}-clone"))
+            return src5, root / f"{name}-clone"
+        _heard5 = []
+
+        def _counted5(c, w, timeout=TIMEOUT):
+            _heard5.append(c)
+            return _run(c, w, timeout)
+        _src5, _clone5 = _origin5("wt5", "release/é")
+        _git5(_clone5, "worktree", "add", "-q", str(root / "wt5-tree"), "-b", "side")
+        case("explain wave 4 cut 5: a worktree reads the record of its main checkout",
+             ([default_branch(_counted5, _clone5, 10), default_branch(_run, root / "wt5-tree", 9),
+               default_branch(_counted5, root / "wt5-tree", 8)], (root / "wt5-tree" / ".git").is_file(), _heard5),
+             (["release/é"] * 3, True, [_rec5, _rec5]))
+        _only5 = []
+        for _n5, _b5 in (("only-a", "main"), ("only-b", "trunk")):
+            _o5, _ = _origin5(_n5, _b5)
+            _bare5 = root / f"{_n5}-fetched"
+            _bare5.mkdir()
+            _git5(_bare5, "init", "-q", "-b", "elsewhere")
+            _git5(_bare5, "remote", "add", "origin", _o5.as_uri())
+            _git5(_bare5, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                  f"+{_git5(_o5, 'rev-parse', 'HEAD')}:refs/remotes/pull/7/merge")
+            _only5.append((_run(_rec5, _bare5, 10)[0], _git5(_bare5, "for-each-ref", "--format=%(refname)"),
+                           default_branch(_run, _bare5, 10)))
+        case("explain wave 4 cut 5: a checkout made by a fetch alone asks the remote",
+             _only5, [(1, "refs/remotes/pull/7/merge", b) for b in ("main", "trunk")])
+        _hand5 = root / "hand5"
+        _hand5.mkdir()
+        (_hand5 / "reader.py").write_text(
+            'def reader(n):\n    """Reads master."""\n    # master, in a comment\n    return f"{n} behind master"\n\n\n'
+            'print(reader(1))\n')
+        case("explain wave 4 cut 5: no reader holds the literal",
+             (unkept_literals(Path(__file__).resolve(), _KEPT_BRANCH_WORDS), branch_literals(_hand5 / "reader.py"),
+              unkept_literals(_hand5 / "reader.py", {("reader", " behind master"): "kept", ("gone", "on master"): "stale"})),
+             ([], [("reader", " behind master")], ["reader.py: a kept line matches nothing: `gone`: 'on master'"]))
+        _two5 = root / "two5"
+        _two5.mkdir()
+        (_two5 / "one.py").write_text('def helper():\n    return "on master"\n\n\ndef self_test():\n    return helper()\n\n\n'
+                                      'if __name__ == "__main__":\n    self_test()\n')
+        (_two5 / "other.py").write_text("import one\nprint(one.helper())\n")
+        _with5 = branch_literals(_two5 / "one.py")
+        (_two5 / "other.py").unlink()
+        case("explain wave 4 cut 5: a name another script uses is not the suite's",
+             (_with5, branch_literals(_two5 / "one.py")), ([("helper", "on master")], []))
         case("⭐ an entry that only MENTIONS the owner is not a wait; one marked WAITS-ON-OWNER: is",
              [waits_on_owner({"what": "PAUSED 04:03 by owner: resume later"}),
               waits_on_owner({"what": f"{OWNER_MARKER} roles page answers", "on_done": "fold"}),

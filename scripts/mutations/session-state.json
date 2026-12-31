@@ -2562,5 +2562,70 @@
     "expect": [
       "explain wave 4 cut 8: a main checkout that git cannot name keeps both lines"
     ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the record is taken without its prefix being held",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "if rc == 0 and ref.startswith(ORIGIN_REFS) and ref != ORIGIN_REFS:",
+        "if rc == 0 and ref != ORIGIN_REFS:"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: an answer that names no branch is refused"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the remote's answer is taken from any line that ends in HEAD",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "r\"^ref: refs/heads/(.+)\\tHEAD$\"",
+        "r\"^(?:ref: refs/heads/)?(.+)\\tHEAD$\""
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: an answer that names no branch is refused"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the branch is guessed where the rule raises",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    raise NoDefaultBranch(f\"origin's default branch could not be read ({why}); run `{SET_HEAD}`\")",
+        "    return \"master\""
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: neither answers, a refusal names the repair"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the second call of the lookup is given the whole bound",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "\"--symref\", \"origin\", \"HEAD\"], cwd, left)",
+        "\"--symref\", \"origin\", \"HEAD\"], cwd, timeout)"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: the lookup has one deadline"
+    ]
+  },
+  {
+    "name": "explain wave 4 cut 5: the reader's search reads its own file alone",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "n not in outside and by and by <= suite}",
+        "by and by <= suite}"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 5: a name another script uses is not the suite's"
+    ]
   }
 ]
