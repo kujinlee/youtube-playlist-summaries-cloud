@@ -3839,7 +3839,7 @@
       ]
     ],
     "expect": [
-      "⭐ #1123: a plan recorded after the newest snapshot is the one judged: clear at once, then stale by ITS age; with the snapshot's own plan the newest recorded, or an empty agenda log, the snapshot's is judged"
+      "#1123: when the snapshot holds the newest plan, its own steps are read: a plan that is all done has no age"
     ]
   },
   {

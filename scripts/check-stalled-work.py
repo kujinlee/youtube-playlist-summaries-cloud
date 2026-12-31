@@ -170,7 +170,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 391 cases
+    python3 scripts/check-stalled-work.py --self-test  # 392 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -2565,6 +2565,9 @@ def _self_test_body() -> int:
               "listed are a NOTE; a plan recorded after that snapshot has none to list",
               lambda: [_held(ag, *recs) for ag in (None, {"malformed": "x"}) for recs in ((AG_REC,), (AG_REC, *AG_NEXT))],
               [([{"kind": "agenda", "subject": AG_LATE, "age": "24 h 01 m"}], AG_UNLISTED), ([], [])] * 2)
+        check("#1123: when the snapshot holds the newest plan, its own steps are read: a plan that is all done has no age",
+              lambda: _held(dict(AG_SNAP["agenda"], steps=[dict(AG_STEPS[0], state="merged")]), AG_REC),
+              ([{"kind": "agenda", "subject": AG_LATE}], []))
         def _clock_back(old_at, merges):
             """The plan that replaces the snapshot's own is stamped 11-04 11:00, before the snapshot: the clock moved back."""
             own = dict(AG_SNAP["agenda"], at=old_at, merges=merges)
@@ -2593,12 +2596,13 @@ def _self_test_body() -> int:
             def _late(*_):
                 raise TimeoutError("still waiting for the pipe")
             old = signal.signal(signal.SIGALRM, _late)
-            signal.setitimer(signal.ITIMER_REAL, 2, 1)
+            timer = signal.setitimer(signal.ITIMER_REAL, 2, 1)
             try:
                 got = agenda_facts(AGD, AG_CLOCK)
             finally:
                 signal.setitimer(signal.ITIMER_REAL, 0)
                 signal.signal(signal.SIGALRM, old)
+                signal.setitimer(signal.ITIMER_REAL, *timer)
             return got
         check("⛔ #1123: a pipe at the agenda log's path is a NOTE at once: nothing waits for it", _pipe,
               ([], ["agenda-unread:ValueError: agenda-log.jsonl is neither a file nor a folder"]))
