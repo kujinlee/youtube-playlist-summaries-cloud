@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/w4-t13-and-defects-r1-claude.md": "100644 405966d0e188c6c841826363ce4569d194c14673",
+    "docs/reviews/codex/w4-t13-and-defects-r1-codex.md": "100644 1a4c7e43e5f5b542aa375dc9fc977bef5b6a5f7a",
+    "docs/reviews/verdicts/w4-t13-and-defects-r1-codex.verdict.json": "100644 0ed5e95080aa3a8ecf5bbaa8fcf14548c396379b"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ee81b899e0140b1e7b83c993b8f4024a99454350",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-w4-t13-and-defects-r1.txt",
+  "reason": "claude half filed: 7139 chars, names ee81b899e014",
+  "refused": false,
+  "review": "w4-t13-and-defects-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/w4-t13-and-defects",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
