@@ -142,6 +142,11 @@ HOW THE OWNER'S TEXT IS TOLD APART (measured 2026-10-28 on this session's 83 MB 
   unless there is exactly one of each with matching ids, everything from the first opener to the end is withheld.
   ⚠ The two kinds are counted apart. One whose turns carry text while NONE is `origin.kind == "human"` is named NOT EXTRACTED
   (r2 CM6), beside the prompts read from the other. The line says "may": a window with only other agents' turns looks the same.
+  ⛔ A HUMAN TURN WITH TEXT ALWAYS GIVES A PROMPT (r3 CX3-1, architecture review 2026-12-30): only a text that is ONE slash
+  command's wrapper and nothing else is rewritten, as `/name args`; any other is shown as it is, its paste withheld. So the
+  count of human turns is the count of prompts read, less a second record of one id (the first in the file is shown).
+  BOUND, not to be found again: a human turn is neither shown nor named when it holds no text (an image alone), carries a
+  flag or a tool result, or when only SOME turns of a form lost `origin`. A fourth wrapper element shows commands raw.
 
 ⛔ EVERY HOOK EXITS 0, AND NOTHING HERE EVER BLOCKS COMPACTION. PreCompact can block with exit 2 or
   `{"decision":"block"}`, and a blocked AUTO compaction near the context limit can fail the request. So the hooks
@@ -162,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 238 cases
+    python3 scripts/compaction-state.py --self-test  # 240 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -403,10 +408,15 @@ def _between(text: str, tag: str) -> str | None:
 
 
 def _prompt_text(text: str) -> str:
-    """A slash command reads as `/name args`, not as its XML wrapper; a pasted block is not shown."""
+    """A text that is ONE slash command's wrapper and nothing else reads as `/name args`; any other is handed back as it
+    is, so a text with words never comes out empty (r3 CX3-1). A pasted block is not shown in either."""
     text = withhold_pasted(text)
-    name = _between(text, "command-name")
-    return text if name is None else f"{name} {_between(text, 'command-args') or ''}".strip()
+    name, rest = _between(text, "command-name"), text
+    for tag in ("command-message", "command-name", "command-args"):
+        start = rest.find(f"<{tag}>")
+        end = rest.find(f"</{tag}>", start) if start >= 0 else -1
+        rest = rest[:start] + rest[end + len(tag) + 3:] if end >= 0 else rest
+    return text if not name or rest.strip() else f"{name} {_between(text, 'command-args') or ''}".strip()
 
 
 def _off(d: dict, *flags: str) -> bool:
@@ -551,7 +561,7 @@ def owner_section(prompts, answers, text_turns: dict, err: str | None, budget: i
         shown = min(len(prompts), N_PROMPTS)
         L.append(f"### Prompts (last {len(pro)} of {len(prompts)} in {window or 'the window read'}, newest last"
                  f"{f'; {shown - len(pro)} more {NC} here (cut for size)' if len(pro) < shown else ''})")
-        L += pro or ["- none in the window read"]
+        L += pro or ([] if prompts else ["- none in the window read"])
     return "\n".join(L)
 
 
@@ -1820,7 +1830,9 @@ def _self_test_body() -> int:
     many_names = "<command-name>" * 14000
     case("⭐ #1129: a command reads as `/name args`, and 14,000 openers with no closer (200 kB) cost under 1 s of work, not 20 s",
          ([_prompt_text(t) for t in (many_names, "<command-name> /a </command-name>", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
-                                     "<command-name>/c</command-name> <command-args>open")] == [many_names, "/a", "/b x\ny", "/c"],
+                                     "<command-name>/c</command-name> <command-args>open")]
+          == [many_names, "/a", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
+              "<command-name>/c</command-name> <command-args>open"],
           time.thread_time() - t0 < 1), (True, True))
     t0, spaces = time.thread_time(), " " * 40000
     case("⭐ #1129: the harness's words after an answer go, with the space before them, and 40,000 spaces cost under 1 s of work, not 12 s",
@@ -1859,9 +1871,21 @@ def _self_test_body() -> int:
              [dict(typed("a", "01"), origin=None), queued("b", "02", kind="new")])],
          [([f"### Prompts: {NC} — NOT EXTRACTED, 2 user"], True, True), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 queued"], True, True),
           ([], True, False), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 user and 1 queued"], False, True)])
-    case("#1130: a human turn with no words in it is no lost form: nothing says that no turn is human",
-         [safe(lambda k=k: lost_form(dict(typed("<command-name></command-name>", "01"), origin={"kind": k}))) for k in ("human", "new")],
-         [([], False, False), ([f"### Prompts: {NC} — NOT EXTRACTED, 1 user"], False, True)])
+    odd = ("<command-name></command-name> save the draft", "<command-name> </command-name><command-args></command-args>",
+           "<command-message>x</command-message>\n<command-name>/x</command-name>\n<command-args>PR 9</command-args>",
+           "<command-name>/x</command-name> merge it now", "do <command-name>/x</command-name><command-args>a</command-args>",
+           '<command-name>/x</command-name><command-args>do <pasted_content id="a">SECRET', "<command-name>/x</command-name>")
+    case("⭐ r3 CX3-1: only a text that is ONE command's wrapper and nothing else reads as `/name args`; any other is shown as it is",
+         [_prompt_text(t) for t in odd],
+         [odd[0], odd[1], "/x PR 9", odd[3], odd[4], "<command-name>/x</command-name><command-args>do [pasted content and EVERYTHING "
+          "after it, 29 chars — not shown: the paste's boundary is ambiguous]", "/x"])
+    case("⭐ r3 CX3-1: a human turn with text always gives a prompt, so nothing says 'none'; one of another origin is still NAMED",
+         [safe(lambda k=k, t=t: lost_form(dict(typed(t, "01"), origin={"kind": k}))) for k in ("human", "new") for t in odd[:2]],
+         [([], True, False), ([], True, False)] + [([f"### Prompts: {NC} — NOT EXTRACTED, 1 user"], False, True)] * 2)
+    case("prompts that are all cut for size are said to be cut, and no line beside that says 'none'",
+         owner_section([("10-28 10:00", "p" * 380)] * 5, [], {"user": [5, 5]}, None, 400).splitlines()[-2:],
+         ["- none paired in the window read",
+          f"### Prompts (last 0 of 5 in the window read, newest last; 5 more {NC} here (cut for size))"])
     case("⭐ a missing transcript says CANNOT RUN",
          f"OWNER'S WORDS: {NC} — CANNOT RUN, the payload names no transcript_path" in owner_section([], [], {}, read_transcript(None)[1], 3000),
          True)
