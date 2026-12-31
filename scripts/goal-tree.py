@@ -7269,14 +7269,35 @@ def _composed_here(own, run):
     process: through `main` of `own`, a module of brief-compose that no case replaces a part of, with the same arguments
     and environment. A stand-in composer that does nothing (`-c 1`, `-c pass`) is answered at once. Any other command is
     a real process, as ever. What only a process shows is in the cases that take `.real`. A composer that took longer than
-    its limit ends as a killed one does; one that never ends is not ended here."""
+    its limit ends as a killed one does; one that never ends is not ended here.
+    Git answers two kinds of question once, and that answer is given again: the composer's two about THIS checkout, which
+    no case changes, and the list of worktrees asked in a folder that is in no repository, the same words in every one."""
     import subprocess
     import traceback
     real_one = [sys.executable, str(SCRIPTS / "brief-compose.py"), "--content"]
     idle = [[sys.executable, "-c", nothing, "--content"] for nothing in ("1", "pass")]
 
+    said: dict = {}
+
+    def question(cmd):
+        """What the answer of git is kept under, or None: ask again."""
+        if not isinstance(cmd, list) or cmd[:2] != ["git", "-C"]:
+            return None
+        if cmd[2] == str(SCRIPTS.parent) and cmd[3:] in (["rev-parse", "--short", "HEAD"], ["status", "--porcelain"]):
+            return tuple(cmd)
+        at = pathlib.Path(cmd[2]).resolve()
+        if cmd[3:] == ["worktree", "list", "--porcelain"] and at.is_dir() and not any(
+                p.is_file() or (p / "HEAD").exists() for p in (up / ".git" for up in (at, *at.parents))):
+            return "no repository"
+        return None
+
     def here(cmd, **kw):
-        if not isinstance(cmd, list) or sorted(kw) != ["capture_output", "text", "timeout"]:
+        key = question(cmd)
+        if key is not None:
+            if key not in said:
+                said[key] = run(cmd, **kw)
+            return said[key]
+        if not isinstance(cmd, list) or kw != {"capture_output": True, "text": True, "timeout": kw.get("timeout")}:
             return run(cmd, **kw)
         if cmd[:4] in idle:
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -7289,7 +7310,7 @@ def _composed_here(own, run):
             except SystemExit as exc:
                 rc = exc.code
             except Exception:  # noqa: BLE001 - what a child's traceback is to its parent
-                rc = traceback.format_exc()
+                rc = traceback.format_exc().rstrip("\n")
         if time.monotonic() - began > kw["timeout"]:
             raise subprocess.TimeoutExpired(cmd, kw["timeout"])
         if rc is not None and not isinstance(rc, int):      # `sys.exit` prints it and leaves with 1
@@ -7318,11 +7339,11 @@ def _self_test_composed_here(case) -> None:
     case("backlog #1140: a composer that runs in the suite's own process ends as a real one does: its status, what it printed, "
          "a refusal's words or the last line of a traceback, and a time-out; any other command is a process",
          [ends(lambda _: 3), ends(lambda _: 256), ends(lambda argv: print(*argv)), ends(lambda _: leaves()), ends(lambda _: leaves(4)),
-          ends(lambda _: leaves("why")), ends(lambda _: 1 // 0), ends(lambda _: 0, timeout=-1),
+          ends(lambda _: leaves("why")), ends(lambda _: int("x")), ends(lambda _: 0, timeout=-1),
           ends(None, (sys.executable, "-c", "1")), ends(None, (sys.executable, "-c", "pass")),
           ends(None, (sys.executable, "-c", "2")), ends(None, (sys.executable, "x.py")), ends(None, text=False), ends(None, cwd="/")],
          [(3, "", []), (0, "", []), (0, "--content x\n", []), (0, "", []), (4, "", []), (1, "", ["why"]),
-          (1, "", ["ZeroDivisionError: integer division or modulo by zero"]), "timed out", (0, "", []), (0, "", []), *["a process"] * 4])
+          (1, "", ["ValueError: invalid literal for int() with base 10: 'x'"]), "timed out", (0, "", []), (0, "", []), *["a process"] * 4])
 
 
 def _self_test_cases_t5(case) -> None:
@@ -13838,7 +13859,9 @@ def _self_test_body(st) -> None:
     composer = _sibling("brief-compose")     # before the sweep, so it is a module of its own
     seen: list = []
     asked: list = []
-    with _sibling_sweep(), _SS._self_test_watched(asked), \
+    # git in the repositories the cases build: no sample hooks copied in, no upkeep started after a commit or a fetch
+    quiet = {"GIT_TEMPLATE_DIR": "", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
+    with _sibling_sweep(), _SS._self_test_watched(asked), mock.patch.dict(os.environ, quiet), \
             mock.patch.object(subprocess, "run", _composed_here(composer, subprocess.run)):
         with _collect_tap(seen):
             _self_test_cases(st, outside=outside)
