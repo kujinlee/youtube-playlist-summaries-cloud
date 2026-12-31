@@ -14,7 +14,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1231 cases
+    python3 scripts/goal-tree.py --self-test                 # 1232 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -498,13 +498,19 @@ def _same_folder(a: pathlib.Path, b: pathlib.Path) -> bool:
     return os.path.samefile(a, b) if os.path.exists(a) and os.path.exists(b) else a.resolve() == b.resolve()
 
 
+def _same_page(a: pathlib.Path, b: pathlib.Path) -> bool:
+    """One page, under any spelling the file system takes for it: a disk that ignores capitals keeps the ones it was
+    given, so the resolved paths differ. A page that is not there yet is known by its name in its folder."""
+    return _same_folder(a, b) or (a.name == b.name and _same_folder(a.parent, b.parent))
+
+
 class PageRefused(Exception):
     """The home folder's page is not this run's to write. The text is the line to print."""
 
 
 def in_home_folder(out: pathlib.Path) -> bool:
     """Whether `out` is the goal tree page of the home folder, the one page that the projects of one machine share."""
-    return out.resolve() == default_out({}).resolve()
+    return _same_page(out, default_out({}))
 
 
 def page_owner_file() -> pathlib.Path:
@@ -7056,7 +7062,7 @@ def _main(argv: list[str] | None, held: contextlib.ExitStack, *, root: pathlib.P
         a.out = a.out or served
         try:
             # a server started without EXPLAINER_SERVE_ROOT opens the home folder's page, so that one is served too
-            refused = (direct and a.out.resolve() in [p.resolve() for p in (served, default_out({}))]
+            refused = (direct and any(_same_page(a.out, p) for p in (served, default_out({})))
                        and runner_tree(root, main_root))
         except ValueError as exc:                # a malformed registration, as `register_pages` words it
             print(f"CANNOT RUN — {exc}. Nothing was logged or written.")
@@ -11093,6 +11099,20 @@ def _self_test_cases_1131_owner(case) -> None:
         case("backlog #1131: with a page root set, or through the page runner, the home folder's page is replaced as before, "
              "and a page the runner built there names its project too",
              [build(other, "home/explainers"), build(mine), build(mine, marker=True), build(other)], [0, 2, 0, 2])
+        # a disk that ignores capitals, played on every disk: there two spellings are one file
+        spelled = [at, at.with_name("Goal-Tree.html"), at.parent.with_name("Explainers") / at.name, base / "other" / at.name,
+                   at.with_name("p.html")]
+        got = []
+        with mock.patch.dict(globals(), {"default_out": lambda env=None: at}), \
+                mock.patch.object(os.path, "samefile", lambda a, b: str(a).lower() == str(b).lower()):
+            for there in (True, False):
+                for p in spelled:
+                    p.parent.mkdir(exist_ok=True)
+                    p.touch() if there else p.unlink(missing_ok=True)
+                got.append([in_home_folder(p) for p in spelled])
+        case("backlog #1131: the home folder's page is that page under every spelling the disk takes for it, there or not yet, and no other page is", got, [[True, True, True, False, False], [True, False, True, False, False]])
+        build(mine)
+        build(other, "home/explainers")
         owner = at.with_name("goal-tree.project")
         got = []
         for who, next_one in ((other, mine), (mine, other)):

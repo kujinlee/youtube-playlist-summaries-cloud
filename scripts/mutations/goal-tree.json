@@ -4741,8 +4741,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "refused = (direct and a.out.resolve() in [",
-        "refused = (direct and ["
+        "refused = (direct and any(_same_page(a.out, p) for p in (",
+        "refused = (direct and any(True for p in ("
       ]
     ],
     "expect": [
@@ -4754,8 +4754,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "a.out.resolve() in [p.resolve() for p in (",
-        "a.out in [p for p in ("
+        "any(_same_page(a.out, p) for p in (",
+        "any(a.out == p for p in ("
       ]
     ],
     "expect": [
@@ -15899,6 +15899,32 @@
     ],
     "expect": [
       "backlog #1131: a disk that is full leaves the old page as it was, on a page that nobody owns and when the owner changes; the one line says what was not written, and the next build may have the page"
+    ]
+  },
+  {
+    "name": "backlog #1131 r3: the home folder's page is known by its resolved path alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return _same_page(out, default_out({}))",
+        "    return out.resolve() == default_out({}).resolve()"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: the home folder's page is that page under every spelling the disk takes for it, there or not yet, and no other page is"
+    ]
+  },
+  {
+    "name": "backlog #1131 r3: a page that is not there yet is not known by its name in its folder",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return _same_folder(a, b) or (a.name == b.name and _same_folder(a.parent, b.parent))",
+        "    return _same_folder(a, b)"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: the home folder's page is that page under every spelling the disk takes for it, there or not yet, and no other page is"
     ]
   }
 ]
