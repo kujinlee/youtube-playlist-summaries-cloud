@@ -162,7 +162,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 236 cases
+    python3 scripts/compaction-state.py --self-test  # 237 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -234,7 +234,8 @@ MAX_TRANSCRIPT = 256 * 1024 * 1024   # read at most the TAIL this long
 KEYS_OPEN = "<!-- compaction-keys: "
 KEYS_CLOSE = " -->"
 ANSWER_PREFIX = re.compile(r"^(?:Your questions have been answered|The user answered):\s*")
-ANSWER_TAIL = re.compile(r"\s*(?:You can now continue with these answers in mind|Read the answers carefully)\b.*$",
+# No leading `\s*`: tried from every space of a long run, it was quadratic (12 s for 40,000). The caller strips instead.
+ANSWER_TAIL = re.compile(r"(?:You can now continue with these answers in mind|Read the answers carefully)\b.*$",
                          re.S)
 
 
@@ -453,7 +454,7 @@ def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[
             if isinstance(x.get("tool_use_id"), str) and x["tool_use_id"] in asks:
                 asks.discard(x["tool_use_id"])   # one question, AT MOST one answer, ever
                 consumed.add(x["tool_use_id"])
-                answers.append((_stamp(d.get("timestamp")), ANSWER_TAIL.sub("", ANSWER_PREFIX.sub("", text))))
+                answers.append((_stamp(d.get("timestamp")), ANSWER_TAIL.sub("", ANSWER_PREFIX.sub("", text)).rstrip()))
         if results or not _off(d, "isMeta", "isCompactSummary") or not _text_of(content).strip():
             continue
         text_turns[form][0] += 1
@@ -1813,6 +1814,12 @@ def _self_test_body() -> int:
     case("⭐ #1129: a command reads as `/name args`, and 14,000 openers with no closer (200 kB) cost under 1 s of work, not 20 s",
          ([_prompt_text(t) for t in (many_names, "<command-name> /a </command-name>", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
                                      "<command-name>/c</command-name> <command-args>open")] == [many_names, "/a", "/b x\ny", "/c"],
+          time.thread_time() - t0 < 1), (True, True))
+    t0, spaces = time.thread_time(), " " * 40000
+    case("⭐ #1129: the harness's words after an answer go, with the space before them, and 40,000 spaces cost under 1 s of work, not 12 s",
+         ([[t for _, t in owner_items([q("q1"), fr({}, "q1", text)], SID)[1]] for text in (
+             "yes \n You can now continue with these answers in mind.", "yes\n\nRead the answers carefully, then go on.", f"yes{spaces}no")]
+          == [["yes"], ["yes"], [f"yes{spaces}no"]],
           time.thread_time() - t0 < 1), (True, True))
     case("exactly ONE well-formed block, in the bare form, withholds only the block",
          withhold_pasted("x <pasted_content>bare form</pasted_content> y"), "x [pasted content, 9 chars — not shown] y")
