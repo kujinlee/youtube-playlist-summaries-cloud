@@ -829,5 +829,57 @@
     "expect": [
       "54 a leader that something else reaped is not signalled either, and the other parts still are"
     ]
+  },
+  {
+    "name": "suite_parts: the cases not run of a green part are not named",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                elif part.summary[3]:\n",
+        "                elif False:\n"
+      ]
+    ],
+    "expect": [
+      "55 a green part's cases not run are shown by name, behind the part's name, and nothing else it printed is"
+    ]
+  },
+  {
+    "name": "suite_parts: a green part's lines are shown when it counts no case not run",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "elif part.summary[3]:\n                    part.show(only=\"NOT RUN: \")",
+        "else:\n                    part.show(only=\"NOT RUN: \")"
+      ]
+    ],
+    "expect": [
+      "56 a `NOT RUN:` line of a green part that counts no case not run is not shown"
+    ]
+  },
+  {
+    "name": "suite_parts: all that a green part with a case not run printed is shown",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "part.show(only=\"NOT RUN: \")",
+        "part.show()"
+      ]
+    ],
+    "expect": [
+      "55 a green part's cases not run are shown by name, behind the part's name, and nothing else it printed is"
+    ]
+  },
+  {
+    "name": "suite_parts: a line that only holds the wanted text is shown",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if line.startswith(only))",
+        "if only in line)"
+      ]
+    ],
+    "expect": [
+      "55 a green part's cases not run are shown by name, behind the part's name, and nothing else it printed is"
+    ]
   }
 ]

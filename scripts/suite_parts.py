@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One owner for a `--self-test` split into PARTS that run at once, each in a child process of its own.
 
-    python3 scripts/suite_parts.py --self-test  # 54 cases
+    python3 scripts/suite_parts.py --self-test  # 56 cases
 
 WHY THIS EXISTS (backlog #823; design: `docs/reviews/coordinator/architecture-review-2026-12-05-parallel-parts.md`).
 Two suites were split by hand and each got half of it right. A split suite decides a verdict, so its runner needs
@@ -33,8 +33,9 @@ once. Its exit status must be `fixture_git.suite_rc(passed, ran, not_run)`. `arg
 through a shell: the child ends itself when its parent process is not the one that called `run_parts`.
 
 WHAT A PART PRINTS is not the protocol: records go through a pipe of their own. Its stdout and stderr are kept, and shown
-only when a case of it was red or it is a problem: the last 20,000 characters, each line behind `<part> | `, so none can be
-read as a `[FAIL]` line or a summary of the parent's. The output of a part that was all green is NOT shown.
+when a case of it was red or it is a problem. Of any other part, only the lines that begin with `NOT RUN: ` are shown, and
+only when its summary counts a case not run: they name those cases. What is shown is cut to its last 20,000 characters, each
+line behind `<part> | `, so none can be read as a `[FAIL]` line, a `NOT RUN: ` line or a summary of the parent's.
 
 HOW IT ENDS. However `run_parts` ends (the last part, the deadline, a raise out of `record`), the process group of every
 part it started gets SIGKILL while its leader is unreaped, so its number cannot be another group's: the kernel is asked,
@@ -142,9 +143,12 @@ class _Part:
             return f"exit {rc}, which is not the exit status of {passed}/{ran} passed, {not_run} not run"
         return None
 
-    def show(self) -> None:
+    def show(self, only: str = "") -> None:
+        """Print the end of what this part printed, or of its lines that begin with `only`."""
         self.out.seek(0)
         text = self.out.read().decode("utf-8", "replace")
+        if only:
+            text = "\n".join(line for line in text.splitlines() if line.startswith(only))
         if len(text) > SHOWN:
             print(f"{self.name} | ({len(text) - SHOWN} earlier characters not shown)")
         for line in text[-SHOWN:].splitlines():
@@ -214,6 +218,8 @@ def run_parts(parts, argv_for: Callable, record: Callable, *, deadline_s: float,
                     problem(part.name, why)
                 if why is not None or part.passed < part.ran:
                     part.show()
+                elif part.summary[3]:
+                    part.show(only="NOT RUN: ")         # as `fixture_git.not_run` prints them
             if live:
                 select.select([p.fd for p in live if not p.eof], [], [], POLL_S)
         summaries = [p.summary for p in started if p.summary is not None]
@@ -518,6 +524,15 @@ def _self_test_body() -> int:
         # ── cases not run, and the total ──
         out, _, _ = drive({"p": "c.record('x', True)\nc.finish(1, 1, not_run=2)\nsys.exit(4)\n", "ok": green})
         case("23 cases a part did not run are counted, and are no problem", out, ((), 2))
+        skips = ("import fixture_git\nprint('context NOT RUN: x')\nfor n in {0!r}:\n    fixture_git.not_run(n, 'no page')\n"
+                 "fixture_git.report_not_run()\nprint('1/1 self-test cases passed')\n"
+                 "c.record('x', True)\nc.finish(1, 1, {1})\nsys.exit(4)\n")
+        two = ["the 2nd", "9 cases NOT RUN"]
+        case("55 a green part's cases not run are shown by name, behind the part's name, and nothing else it printed is",
+             [drive({name: skips.format(names, len(names))})[2] for name, names in (("a", ["the 1st"]), ("b", two))],
+             ["a | NOT RUN: the 1st — no page\n", "b | NOT RUN: the 2nd — no page\nb | NOT RUN: 9 cases NOT RUN — no page\n"])
+        case("56 a `NOT RUN:` line of a green part that counts no case not run is not shown",
+             drive({"p": "print('NOT RUN: a quoted line')\n" + green})[2], "")
         out, _, _ = drive({"p": "c.record('x', True)\nc.finish(2, 2, 3)\nsys.exit(4)\n",
                            "ok": "c.record('y', True)\nc.finish(1, 1, 2)\nsys.exit(4)\n"})
         case("53 a part that is a problem adds nothing to the cases not run",

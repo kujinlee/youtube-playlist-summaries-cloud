@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 111 cases
+    python3 scripts/mkt_isolate.py --self-test  # 112 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -92,10 +92,11 @@ def _argv(a):
 
 
 # The directory a listing reached, resolved as it happens. Only a value whose type is exactly str, bytes, int
-# or None is resolved: the hook calls no method of a listed value. Anything else is recorded as not readable.
+# or None is resolved: the hook calls no method of a listed value or of its class (`==` between types would, so `is`).
+# Anything else is recorded as not readable.
 def _reached(x):
     try:
-        if x is None or type(x) in (str, bytes):
+        if x is None or type(x) is str or type(x) is bytes:
             return _os.fsdecode(_os.path.realpath("." if x is None else x))
         if type(x) is int and hasattr(_fcntl, "F_GETPATH"):
             path = _os.fsdecode(_fcntl.fcntl(x, _fcntl.F_GETPATH, bytes(1024)).split(b"\0")[0])
@@ -529,10 +530,16 @@ def read_audit(text: str, top: str, run: str | None = None, alive=None) -> tuple
     case of its own path has its listings by descriptor counted as foreign. Bound: the hook imports `fcntl` before the
     program starts, so the program can see it loaded.
 
+    Bound: another thread that changes the cwd. The hook resolves a relative path before the call that uses it, so a
+    relative open or listing can reach an outside directory and be recorded inside, and the leak check passes it. Measured
+    for both on macOS, Python 3.12.9 and 3.14.4, with a thread calling `os.chdir` in a loop: about one call in four.
+
     More bounds on a listing (architecture review 2026-12-24). The record is about ordinary programs: one that means to
     deceive it can write the log itself. Only a value whose type is exactly `str`, `bytes`, `int` or None is resolved, so
     a listing through a subclass, even an honest one, or one whose path could not be read counts as foreign: a loud false
-    alarm is the safe direction, and the program can pass `str(x)`. The hook catches the three errors the resolve can
+    alarm is the safe direction, and the program can pass the plain value: `str(x)` for a subclass of `str`, `bytes(x)` of
+    `bytes`, `int(x)` of `int`, `operator.index(x)` for an object with only `__index__`; for a class that replaces that
+    conversion (an `Enum` mixed with `str` does), the value it holds. The hook catches the three errors the resolve can
     raise (`OSError`, `ValueError`, `OverflowError`), so a signal handler's exception of one of those kinds
     (`TimeoutError` is an `OSError`) is lost if it lands there; any other reaches the program. A program that replaces a
     function the resolve calls gets what that raises from its listing: an `os.lstat` that itself lists a directory ends
@@ -1167,6 +1174,14 @@ def _self_test_body() -> int:
                 [(*row[:3], n, m) for row, (_, n), m in zip(rows, said, alone) if n != m])
     case("backlog #893 review r3: a listed value that is not exactly a str, bytes, an int or None is foreign, inside the "
          "world and outside, and the hook asks it nothing", kinds, (0, 0, 44, [], 8, []))
+
+    case("backlog #1061: a listed value whose class raises when it is compared with `==` is foreign, and its listing succeeds",
+         lambda: in_world("class Meta(type):\n    __hash__ = type.__hash__\n"
+                          "    def __eq__(self, other): raise RuntimeError('the class was compared')\n"
+                          "class S(str, metaclass=Meta): pass\nclass B(bytes, metaclass=Meta): pass\nclass N(int, metaclass=Meta): pass\n"
+                          "open('f', 'w').close()\nfor x in (S('.'), B(b'.'), N(os.open('.', os.O_RDONLY))):\n"
+                          "    try: print(*map(os.fsdecode, os.listdir(x)), *(os.fsdecode(e.name) for e in os.scandir(x)))\n"
+                          "    except RuntimeError as e: print(e)\n"), (0, ["f f"] * 3, UNKNOWN))
 
     # The program's own `lstat`, which the resolve calls, is where the alarm goes off: always inside the hook.
     case("backlog #893 review r3: an exception raised by the program's own signal handler while the hook resolves a listing "
