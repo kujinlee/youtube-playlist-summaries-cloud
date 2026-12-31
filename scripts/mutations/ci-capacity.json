@@ -6483,8 +6483,8 @@
         ""
       ],
       [
-        "            raise CannotRun(f\"{argv[0]} failed to start: {exc}\") from None\n",
-        "            raise CannotRun(f\"{argv[0]} failed to start: {exc}\") from None\n        if left <= 0:\n            raise CannotRun(f\"the {seconds:g}s deadline passed before {argv[:3]}\")\n"
+        "from None\n            _RING.held = False\n",
+        "from None\n            _RING.held = False\n            if left <= 0:\n                raise CannotRun(f\"the {seconds:g}s deadline passed before {argv[:3]}\")\n"
       ]
     ],
     "expect": [
