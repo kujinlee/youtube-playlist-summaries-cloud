@@ -11449,7 +11449,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 ia = read_identity(tr, port)
                 captured = _signed(ia["token"], _N, ia["pid"], port, t)
                 code_a, _b = _post_stop(port, captured)
-                _wait_until(lambda: not port_busy(HOST, port))     # backlog #861 r1 (R1-2): was a 3 s count
+                # A is over once its record is gone and its process has ended. The port cannot say so: it accepts nothing
+                # after `serve_forever`, so a few polls fill its queue and the next reads as free while A still holds it.
+                _wait_until(lambda: read_identity(tr, port) is None and not pid_alive(ia["pid"]))
                 a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
                 rc_b, _o = _start(start, port, t)
                 ib = read_identity(tr, port)
@@ -11903,7 +11905,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                and classify_listener(answer, ident, tr, port, _N) == "ours")
                     rc_st, _o = _cli(port, t, "--status")
                     rc_sp, _o = _cli(port, t, "--stop")
-                    _wait_until(lambda: not port_busy(HOST, port))
+                    _wait_until(lambda: ident is None or not pid_alive(ident["pid"]))
                     return (sorted(r[0] for r in res)[0], matches, rc_st, rc_sp, port_busy(HOST, port))
         case("#631 r2 Y4 two concurrent starts on one port: one server, its records match its /__whoami, status and stop manage it, twice",
              lambda: (_concurrent_starts(), _concurrent_starts()) == ((0, True, 0, 0, False),) * 2)
