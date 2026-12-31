@@ -4768,12 +4768,12 @@
     "expect": "explain wave 4 P8: the goals a clone's page must have are its own features tree's nodes, those under a deeper heading too, and a heading over prose is none"
   },
   {
-    "name": "explain wave 4 P8: the clone's page is not asked for the part on what waits on the owner",
+    "name": "explain wave 4 P8: in the clone's page a part on what waits on the owner that says nothing is enough",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "return said + ([] if _needs_part(text) else",
-        "return said + ([] if True else"
+        "([] if re.sub(r\"<[^>]*>\", \"\", _needs_part(text)).strip() else",
+        "([] if _needs_part(text) else"
       ]
     ],
     "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, that one did not write the page or the refusing one did, the page lacks a line, a goal, every goal or the part on what waits on the owner, or the commit is absent or another"

@@ -6147,7 +6147,9 @@ def w4_goal_ids(p) -> list:
 
 def _w4_clone_page(obs) -> tuple:
     """`(faults, text)` of the page in a clone's observation: the command that the refusal named wrote it, the command that
-    refused did not, and it has a place for each node of the clone's features tree and the part on what waits on the owner."""
+    refused did not, and it has a place for each node of the clone's features tree and the part on what waits on the owner,
+    with words in it. BOUND: a place is an id. A right page shows some nodes as an id alone, so what a goal's block says is
+    left to the suite of `goal-tree.py`, which `w4-suites-here` runs."""
     page, goals = obs.get("page"), obs.get("goals")
     if not page:
         return ["the page: no command that a refusal named was run"], ""
@@ -6158,7 +6160,7 @@ def _w4_clone_page(obs) -> tuple:
     lost = [g for g in goals or [] if g not in shown]
     said += [f"the page lacks {len(lost)} of {len(goals)} goals: {_few(lost)}"] if lost else []
     said += [] if goals else ["no goal was read in the clone's features tree"]
-    return said + ([] if _needs_part(text) else ["the page lacks the part on what waits on the owner"]), text
+    return said + ([] if re.sub(r"<[^>]*>", "", _needs_part(text)).strip() else ["the page lacks the part on what waits on the owner"]), text
 
 
 def _w4_clone_verdict(said, obs, good) -> tuple:
@@ -11774,7 +11776,8 @@ def _self_test_w4_clone_cases(case) -> dict:
         ("the page lacks 1 of 2 goals: goal-knots", without(' id="goal-knots"')),
         ("the page lacks 2 of 2 goals: ", without(' id="goal-ropes"', ' id="goal-knots"')),
         ("no goal was read in the clone's features tree", {"goals": []}),
-        ("the page lacks the part on what waits on the owner", without('<section class="needs none"><p>Needs you: nothing</p></section>'))]
+        ("the page lacks the part on what waits on the owner", without('<section class="needs none"><p>Needs you: nothing</p></section>')),
+        ("the page lacks the part on what waits on the owner", without("Needs you: nothing"))]
     other = [("no commit in the observation", {"commit": None}), ("no commit in the observation", {"commit": ""}),
              ("the clone's origin holds another commit than the one under test, a1b2c3d4", {"commit": "ffff"})]
     case("explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with "
