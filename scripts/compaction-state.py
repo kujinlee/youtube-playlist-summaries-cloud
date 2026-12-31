@@ -3774,7 +3774,7 @@ def _self_test_body(script: Path, light: Path) -> int:
                     ss_._run = lambda cmd, cwd, t: (rc_, log_text) if "--first-parent" in cmd else run_was(cmd, cwd, 30.0)
                     seen_.clear()
                     text_ = aged(T0 + 300, T0 + 9000)
-                    long_got.append((max(seen_) <= 2000, clean_was(long_, 120)[:50] in text_, f'"{clean_was(long_, 120)}"' in text_))
+                    long_got.append((max(seen_, default=0) <= 2000, clean_was(long_, 120)[:50] in text_, f'"{clean_was(long_, 120)}"' in text_))
                 count_, newer_, subject_, last_ = merges_since(f"\0" f"9 i1 {long_}\n\0" "3 i2 x\n", 5.0)
                 long_got.append((len(subject_) <= 2000, long_.startswith(subject_), (count_, newer_, last_) == (2, 1, "i2")))
         finally:
