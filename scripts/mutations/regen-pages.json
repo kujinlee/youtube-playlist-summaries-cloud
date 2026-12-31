@@ -752,6 +752,17 @@
         "ln.startswith(\"not linked, \")"
       ]
     ],
-    "expect": "backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, and a failed build's words are not repeated twice"
+    "expect": "backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, a failed build's too, and a failed build's words are not repeated twice"
+  },
+  {
+    "name": "backlog #1136: a failed page's snapshot line is lost where its words are cut to their end",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "if ln.startswith(\"goal tree: \") and ln not in ends[r[\"page\"]]]",
+        "if False]"
+      ]
+    ],
+    "expect": "backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, a failed build's too, and a failed build's words are not repeated twice"
   }
 ]

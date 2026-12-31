@@ -1305,8 +1305,19 @@
     "file": "scripts/explainer-serve.py",
     "edits": [
       [
-        "                if called(n, \"time.sleep\") and not loop:\n",
-        "                if called(n, \"time.sleep\") and loop:\n"
+        "if called(n, \"time.sleep\") and not loop or",
+        "if called(n, \"time.sleep\") and loop or"
+      ]
+    ],
+    "expect": "backlog #906: the detector finds each shape planted, at two spellings, and leaves its fair neighbour alone"
+  },
+  {
+    "name": "backlog #906: the clock guard takes any saved module for the one put back, so a swap written as a restoration passes",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "return saved.get(ast.unparse(v)) == module or (",
+        "return saved.get(ast.unparse(v)) is not None or ("
       ]
     ],
     "expect": "backlog #906: the detector finds each shape planted, at two spellings, and leaves its fair neighbour alone"
