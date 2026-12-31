@@ -530,12 +530,25 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "minutes, kept, out = f\"{quiet_s / 60:g}\"",
-        "minutes, kept, out = f\"{quiet_s:g}\""
+        "minutes, kept, out = f\"{quiet_s / 60:.15g}\"",
+        "minutes, kept, out = f\"{quiet_s:.15g}\""
       ]
     ],
     "expect": [
       "the re-arm command keeps the quiet window and the transcript, and the active builder's age is in minutes"
+    ]
+  },
+  {
+    "name": "backlog #1133: the by-name command rounds the window to six digits",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "/ 60:.15g}",
+        "/ 60:g}"
+      ]
+    ],
+    "expect": [
+      "a window just above the smallest one allowed is printed whole, never rounded down to one that is refused"
     ]
   },
   {

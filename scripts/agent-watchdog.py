@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 175 cases
+    python3 scripts/agent-watchdog.py --self-test  # 176 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -829,7 +829,7 @@ def by_name(quiet_s: float, lead: str, rest: "list[Watch]", left: "tuple | list"
     """`lead` and the command that watches the builders in `rest` without the ledger, quoted for the shell. The command
     holds only the builders that `parse_args` reads back unchanged. Each other one, and each in `left` (with its
     reason), is named NOT WATCHED below it."""
-    minutes, kept, out = f"{quiet_s / 60:g}", [], list(left)
+    minutes, kept, out = f"{quiet_s / 60:.15g}", [], list(left)
     for w in rest:
         try:
             if parse_args([minutes, *(k.spec() for k in kept + [w])])[1] != kept + [w]:
@@ -1920,6 +1920,10 @@ def _self_test_body() -> int:
           ended({x.name: 60 for x in odd[:2]}, {}, odd[:2]), ended({}, {}, [])),
          ([((600.0, [Watch("good", wa)]), [x.name]) for x in odd[:2]], ((600.0, [Watch("good", wa)]), ["junk"]),
           ("none is left", ["a=b", "build-c"]), ("nothing said", [])))
+    case("⭐ backlog #1133: a window just above the smallest one allowed is printed whole, never rounded down to one that "
+         "is refused",
+         [read_back(by_name(4.5000001 * 60, "watch", ws)) for ws in ([Watch("good", wa)], [Watch("build-b", spaced)])],
+         [((4.5000001 * 60, ws), []) for ws in ([Watch("good", wa)], [Watch("build-b", spaced)])])
     case("#848 without --from-ledger the ledger is never read: a pair alone still needs no ledger",
          refused(parse_args, ["30", "a=/w/a"]), (1800.0, [Watch("a", "/w/a", None)]))
     err848 = io.StringIO()
