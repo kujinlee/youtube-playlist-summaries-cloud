@@ -4402,15 +4402,15 @@ def _part_argv(part: str) -> list:
 
 def _self_test_parts(st) -> None:
     """Every part at once, each case recorded here as it arrives; `st.part_problems` is what `_count_tail` reads. The parts
-    say how many cases they did not run, not which, and a part whose result cannot be used adds none; each is entered
-    as NOT RUN here, where `suite_stop` counts them."""
+    say how many cases they did not run, and the names are printed behind the part that skipped them; a part whose result
+    cannot be used adds none. Each is entered as NOT RUN here, where `suite_stop` counts them."""
     import fixture_git
     import suite_parts
     st.part_problems, not_run = suite_parts.run_parts(
         SELF_TEST_PARTS, _part_argv, st.record, deadline_s=SELF_TEST_PART_TIMEOUT_S,
         env={**os.environ, BASH_CACHE_ENV: str(_BASH_CACHE)})
     for n in range(not_run):
-        fixture_git.not_run(f"case {n + 1} of {not_run} of the parts", "run each part alone (`--part`) to see its name")
+        fixture_git.not_run(f"case {n + 1} of {not_run} of the parts", "its name is on the `NOT RUN:` line of its part, above")
 
 
 def _self_test_body(state, part=None) -> None:
