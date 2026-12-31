@@ -1971,11 +1971,15 @@ def _cut_k_cases(check) -> None:
            [(0, True)]))
     told = lambda runs: [(r["rc"], r["err"], r["made"]) for r in (x.result() for x in runs)]  # noqa: E731
     with tempfile.TemporaryDirectory(prefix="beside-") as td:
-        for name in ("features", "goals", "other"):
-            (pathlib.Path(td) / f"{name}.html").write_text("x")
-        beside = [pages_beside(pathlib.Path(td), names) for names in (("features", "goal-tree"), ("other", "goals"))]
+        full, few = pathlib.Path(td) / "full", pathlib.Path(td) / "few"
+        for folder, held in ((full, ("features", "goals", "other")), (few, ("goals",))):
+            folder.mkdir()
+            for name in held:
+                (folder / f"{name}.html").write_text("x")
+        beside = [pages_beside(full, names=("features", "goal-tree")), pages_beside(full, names=("other", "goals")),
+                  pages_beside(few, names=("other", "goals"))]
     check("explain wave 4 cut 4: the pages looked for in a folder are the ones the caller names", beside,
-          [["features"], ["other", "goals"]])
+          [["features"], ["other", "goals"], ["goals"]])
     check("explain wave 4 cut 6: in a page runner's clone a missing docs/features.md or docs/backlog.md is refused with what to merge, and no command",
           told(in_clone), [
               (2, f"CANNOT RUN — docs/{n}.md is not on origin's branch, which this page is built from: add it there, from "
