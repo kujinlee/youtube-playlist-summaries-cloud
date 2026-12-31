@@ -883,8 +883,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "f'<a href=\"{WORK_LINES_ARCHIVE}\">the work-lines archive</a> (backlog #389).</p>']",
-        "f'the work-lines archive (backlog #389).</p>']"
+        "f'<a href=\"{WORK_LINES_ARCHIVE}\">the work-lines archive</a> (backlog #389).' if archive",
+        "f'the work-lines archive (backlog #389).' if archive"
       ]
     ],
     "expect": [
@@ -8396,7 +8396,7 @@
         "\"--out\", str(composed)]"
       ]
     ],
-    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree page being replaced; an empty served root is a tray-less page that says why, with this build's fragment"
+    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree page being replaced; an empty served root in a tree with no seed page is a tray-less page that says why, with this build's fragment"
   },
   {
     "name": "backlog #847 R2-L1: a symlinked served page is replaced as the link itself (the link lost, its target stale)",
@@ -14000,8 +14000,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "             + ', and the AGENDA with it. To refresh",
-        "             + '. To refresh"
+        "             + ', and the AGENDA with it.'",
+        "             + '.'"
       ]
     ],
     "expect": [
@@ -15204,5 +15204,115 @@
       ]
     ],
     "expect": "explain wave 4 cut 6: the refusal's one command puts the template where this project's threads file is read"
+  },
+  {
+    "name": "explain wave 4 cut 2: the shipped seed page is not tried on a first page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if seed:\n                note = f\"(re-run once",
+        "            if False:\n                note = f\"(re-run once"
+      ]
+    ],
+    "expect": "explain wave 4 cut 2: a first page has the question box"
+  },
+  {
+    "name": "explain wave 4 cut 2: the seed page is taken before a page in the root",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if tray_source:\n            cmd += [\"--source\", str(tray_source)]\n",
+        "        cmd += [\"--source\", str(tray_source or ROOT / _sibling(\"brief-compose\").SEED_PAGE)]\n"
+      ]
+    ],
+    "expect": "explain wave 4 cut 2: a page in the root is still preferred"
+  },
+  {
+    "name": "explain wave 4 cut 4: the refresh line is drawn with no runner registered",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if runner else '') + '</p>',",
+        "                if True else '') + '</p>',"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: no runner, no refresh line"
+  },
+  {
+    "name": "explain wave 4 cut 4: the work-lines archive is linked whatever the page root holds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    archive = not page_markup.page_absent(WORK_LINES_ARCHIVE[1:])",
+        "    archive = True"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: the archive link needs its page"
+  },
+  {
+    "name": "explain wave 4 cut 4: the page root is not asked which pages it holds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        beside = pages_here(a.out, by_runner)",
+        "        beside = None"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a goals link needs the goals page"
+  },
+  {
+    "name": "explain wave 4 cut 4: a page written elsewhere drops links by what the page root holds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if p.name == h.name and _same_folder(p.parent, h.parent)), None)",
+        "if True), None)"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a page written elsewhere keeps every link"
+  },
+  {
+    "name": "explain wave 4 cut 4: a needs-you row keeps the backlog link its snapshot stored",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if source == \"backlog\" and page_markup.page_absent(\"backlog-table\"):",
+        "    if False:"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a needs-you row with no backlog page is named without a link"
+  },
+  {
+    "name": "explain wave 4 cut 4: a page the runner builds is judged by its file alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if name in there or name in built]",
+        "if name in there]"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a page the runner builds is linked before its file is there"
+  },
+  {
+    "name": "explain wave 4 cut 4: the page build asks only the tree that runs for a runner",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            runner, by_runner = runner_of(root, main_root)",
+        "            runner, by_runner = runner_of(root, root)"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: a runner in the main checkout alone counts for a page built in a worktree"
+  },
+  {
+    "name": "explain wave 4 cut 4: the page's links to its own nodes are dropped with the pages that are not there",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[*beside, \"goal-tree\"]",
+        "[*beside]"
+      ]
+    ],
+    "expect": "explain wave 4 cut 4: our page is the same"
   }
 ]

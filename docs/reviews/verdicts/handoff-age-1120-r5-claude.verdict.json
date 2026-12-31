@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/handoff-age-1120-r5-claude.md": "100644 35d014bd80e009bd82104ae508325d47023e64d5"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "610c0d7ac6f4494c50db964691f0d792d771f2a7",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-1120-r5.txt",
+  "reason": "claude half filed: 3321 chars, names 610c0d7ac6f4",
+  "refused": false,
+  "review": "handoff-age-1120-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/handoff-age-1120",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

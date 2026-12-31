@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1161 cases
+    python3 scripts/goal-tree.py --self-test                 # 1188 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -76,8 +76,8 @@ is shortened (Z2).
 ⭐ IT ABSORBED THE WORK-LINES PAGE (backlog #389, the owner's decision D2): a "PLANS NOT TICKED CLOSED" section
 lists every plan in a line that still owes something — its progress, its last touch, what it branched from and
 the line's objective — read through gen-work-lines' plan reader (`read_plans_noted`, `build_forest`,
-`line_state`), never a copy. A frozen record of the retired page (plan contents withheld pending backlog #194) is at `/work-lines-archive`, linked from
-the timeline. One page now answers "which threads are live".
+`line_state`), never a copy. A frozen record of the retired page (plan contents withheld pending backlog #194) is at
+`/work-lines-archive`; the timeline links it when the page root holds it. One page now answers "which threads are live".
 
 ⭐ WHEN, AND WHAT IS CURRENT (backlog #497). Asked 2026-11-04 01:00: *"current … goal-tree.html doesn't show merged
 time for listed PRs and do not show parked and queued (planned) tasks for each goals / it would be nice to have
@@ -472,25 +472,58 @@ def default_out(env=os.environ) -> pathlib.Path:
     return _sibling("brief-compose").served_root(env) / "goal-tree.html"
 
 
-def runner_registered(scripts: pathlib.Path = SCRIPTS) -> bool:
-    """True when `scripts/explainer-pages.json` registers a page runner, as `register_pages` of `explainer-serve.py` reads
-    it. A registration it refuses raises its `ValueError`: that is never "no runner"."""
-    return _sibling("explainer-serve").register_pages(scripts) is not None
+def runner_pages(scripts: pathlib.Path = SCRIPTS) -> list[str] | None:
+    """The pages that the page runner registered by `scripts/explainer-pages.json` builds, as `register_pages` of
+    `explainer-serve.py` reads them; None when no runner is registered. A registration it refuses raises its `ValueError`:
+    that is never "no runner"."""
+    serve = _sibling("explainer-serve")
+    return None if serve.register_pages(scripts) is None else sorted(serve.REGENERABLE)
 
 
-def runner_tree(root: pathlib.Path, main_root: pathlib.Path) -> str:
-    """Which tree registers a page runner, in words: the one that runs (`root`), else its main checkout; "" when neither
-    does. A worktree's branch may lack the registration its main checkout has. One folder is read once. A registration
-    that is refused raises `register_pages`' own words and the name of its tree."""
+# The pages a link on this page may lead to, by the name in their address: other generators' and the frozen archive.
+LINKED_PAGES = ("backlog-table", "features", "goals", WORK_LINES_ARCHIVE[1:])
+
+
+def _same_folder(a: pathlib.Path, b: pathlib.Path) -> bool:
+    """One folder, under any spelling the file system takes for it. One that is not made yet is compared by its path."""
+    return os.path.samefile(a, b) if a.exists() and b.exists() else a.resolve() == b.resolve()
+
+
+def pages_here(out: pathlib.Path, built=()) -> list[str] | None:
+    """Those of LINKED_PAGES that a link on the page at `out` reaches: the ones its folder holds, by the features page's
+    rule for what the server would serve, and the ones the page runner builds (`built`) - it builds the pages at the same
+    time, so a file that is not there yet will be. None is every page: `out` is not the page's home, which is
+    `goal-tree.html` in the page root or in the home folder, and nothing says where it will be read."""
+    homes = []
+    for env in (os.environ, {}):                 # a server started without EXPLAINER_SERVE_ROOT opens the home folder's
+        with contextlib.suppress(SystemExit):    # no page root
+            homes.append(default_out(env))
+    at = next((p for p in (out, out.resolve()) for h in homes if p.name == h.name and _same_folder(p.parent, h.parent)), None)
+    if at is None:
+        return None
+    there = _sibling("gen-features-page").pages_beside(at.parent, LINKED_PAGES)
+    return [name for name in LINKED_PAGES if name in there or name in built]
+
+
+def runner_of(root: pathlib.Path, main_root: pathlib.Path) -> tuple[str, list[str]]:
+    """Which tree registers a page runner, in words, and the pages that runner builds: the tree that runs (`root`), else
+    its main checkout; ("", []) when neither does. A worktree's branch may lack the registration its main checkout has.
+    One folder is read once. A registration that is refused raises `register_pages`' own words and the name of its tree."""
     trees = {root.resolve(): "this tree"}
     trees.setdefault(main_root.resolve(), f"the main checkout {main_root}")
     for folder, name in trees.items():
         try:
-            if runner_registered(folder / "scripts"):
-                return name
+            pages = runner_pages(folder / "scripts")
         except ValueError as exc:
             raise ValueError(f"{exc} (in {name})") from None
-    return ""
+        if pages is not None:
+            return name, pages
+    return "", []
+
+
+def runner_tree(root: pathlib.Path, main_root: pathlib.Path) -> str:
+    """The first answer of `runner_of` alone."""
+    return runner_of(root, main_root)[0]
 
 
 _SS = _sibling("session-state")   # clean(), check_summary(), read_ledger(), _run()
@@ -3929,10 +3962,11 @@ def _since_unread(asked, why: str, **kw) -> dict:
             "say": f"⚠ The goal-tree log was NOT read: {why} — {NOT_NOTHING}.", **kw}
 
 
-def since_answer(log: list[dict], text, now: _dt.datetime, last_query=None) -> dict:
+def since_answer(log: list[dict], text, now: _dt.datetime, last_query=None, runner: bool = True) -> dict:
     """PURE. What changed between T and the newest snapshot — the JSON the page shows. `kind` is "answer",
     "refused" (T not read; nothing compared) or "unread" (the log could not be used). ⛔ "Nothing changed" is said
-    ONLY on an answer, i.e. when the log was read and no snapshot was logged after the one at or before T."""
+    ONLY on an answer, i.e. when the log was read and no snapshot was logged after the one at or before T. `runner`
+    False: the project has no page runner, so the page's Refresh takes no snapshot, and the answer does not say it does."""
     asked = str(text if text is not None else "")
     stamp = {"asked_at": now.strftime(SECOND_FMT)}
     if not log:
@@ -3979,7 +4013,8 @@ def since_answer(log: list[dict], text, now: _dt.datetime, last_query=None) -> d
                f"compared with the newest, {log[-1]['at']}.)")
     else:
         say = (f"Nothing changed since {since}: no snapshot was logged after {log[lo]['at']}, which is the newest. "
-               "(A change since the newest snapshot shows once the next one is taken — Refresh takes one.)")
+               "(A change since the newest snapshot shows once the next one is taken"
+               + (" — Refresh takes one.)" if runner else ".)"))
     say = head + say
     # r1 CX-M1, DECLINED with a visible bound: T and the stamps are this machine's local time (the server binds
     # 127.0.0.1, so the browser shares the machine and its zone); the zone used is NAMED in what T was read as
@@ -4015,7 +4050,11 @@ def since_request(body: str, root: pathlib.Path, run=None, clock=None) -> tuple:
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "nothing changed"
         return 2, _since_unread(t, f"{LOG_REL} could not be read ({type(exc).__name__}: {_SS.clean(exc, 160)})")
     try:                                          # r1 CL-L1: a failure COMPUTING the answer is NOT read too, named
-        ans = since_answer(log, t, now, last)
+        try:
+            runner = bool(runner_tree(root, main_root))
+        except ValueError:                        # a registration that is refused: Refresh works by none
+            runner = False
+        ans = since_answer(log, t, now, last, runner)
     except Exception as exc:                      # noqa: BLE001 - the answer, not the log: NOT READ, never a traceback
         return 2, _since_unread(t, f"the answer could not be computed ({type(exc).__name__}: {_SS.clean(exc, 160)})")
     return SINCE_EXIT[ans["kind"]], ans
@@ -5713,6 +5752,8 @@ def needs_lines(snap: dict, now=None) -> list[str]:
 
 
 def _ref_html(source: str, ref: str, href: str | None, where: str | None = None) -> str:
+    if source == "backlog" and page_markup.page_absent("backlog-table"):   # its link was stored with the snapshot
+        return f"<code>{html.escape(ref)}</code>"
     if href:
         return f'<a href="{html.escape(href, quote=True)}">{html.escape(ref)}</a>'
     if source == "asks":   # backlog #862: an ask on a branch or in a worktree says where it lives
@@ -6190,11 +6231,12 @@ def _goal_html(b: tuple, repo, seen, qa=None, hoist=None) -> str:
 def _open_rows_html(slug: str, line) -> str:
     """backlog #768: a goal's open-row line, a link to that node's card on `/features` (`key_link`, the one place a
     node href is built), or "" when it has none. Outside any fold, so a folded goal still shows it. `NOT_A_NODE` is
-    drawn UNLINKED (r1 CL1): `/features` emits no card, so a link would land on an anchor that does not exist."""
+    drawn UNLINKED (r1 CL1): `/features` emits no card, so a link would land on an anchor that does not exist. With no
+    features page the line keeps its numbers and does not name that page."""
     if not line:
         return ""
     href = None if line == NOT_A_NODE else page_markup.key_link("node", slug, view="features")
-    text = html.escape(line)
+    text = html.escape(line.replace(" on /features", "") if page_markup.page_absent("features") else line)
     return (f'<p class="open-rows">' + (f'<a href="{html.escape(href, quote=True)}">{text}</a>' if href else text)
             + '</p>')
 
@@ -6236,12 +6278,11 @@ def _shared_html(line: str, primary: str, repo) -> str:
 def _xview_html(slug: str) -> str:
     """A node's two links to the SAME node on the other two views (spec §3.5, G8), on the LIVE tree only — each
     built by `page_markup.key_link("node", …)`, the one place a node href is built; a slug it will not link is no
-    link. A leading space, so the name and the links never run together."""
+    link, and with neither there is nothing. A leading space, so the name and the links never run together."""
     links = [("goals", page_markup.key_link("node", slug, view="goals")),
              ("features", page_markup.key_link("node", slug, view="features"))]
-    return (' <span class="xviews">'
-            + " ".join(f'<a class="xview" href="{html.escape(h, quote=True)}">{html.escape(v)}</a>'
-                       for v, h in links if h) + "</span>")
+    drawn = " ".join(f'<a class="xview" href="{html.escape(h, quote=True)}">{html.escape(v)}</a>' for v, h in links if h)
+    return f' <span class="xviews">{drawn}</span>' if drawn else ""
 
 
 def _quiet_html(b: tuple, ids: bool) -> str:
@@ -6273,7 +6314,7 @@ TIMELINE_SHOWN = 6   # newest timeline entries shown open; the rest fold (owner 
 
 
 def render_page(log: list[dict], built: str, live: dict | None = None, answers: list[dict] = (),
-                answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None) -> str:
+                answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None, runner: bool = True) -> str:
     """PURE. The page body: the newest snapshot as the current tree, then the timeline newest first.
 
     `live` is this run's derivation, None when it derived nothing (a bare --page). When it could not be logged (its
@@ -6299,8 +6340,9 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              f'<time class="replayed">{html.escape(newest["at"])}</time>.</b> NEEDS YOU is '
              + (f'read live at <time>{html.escape(live["at"])}</time>' if live is not None
                 else 'from that snapshot too')
-             + ', and the AGENDA with it. To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the '
-             'Refresh button.</p>',
+             + ', and the AGENDA with it.'
+             + (' To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the Refresh button.'
+                if runner else '') + '</p>',
              '<p class="lede">Each thread hangs under the owner request it serves. The relation '
              '(fix, blocker, bookkeeping, side) is declared by hand; the state is read from git and gh '
              'when the snapshot is taken. ✅ merged · ⏳ open or in flight · ⬜ next · ❌ waits '
@@ -6325,10 +6367,11 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                                                      open_rows=open_rows)]
     if answers_error:
         parts.append(f'<p class="warn">⚠ Answers to questions asked here are NOT shown: {html.escape(answers_error)}</p>')
+    archive = not page_markup.page_absent(WORK_LINES_ARCHIVE[1:])
     parts += ['<h2>Timeline</h2>',
-              '<p class="lede">Newest first. A snapshot is logged only when the tree changed. Before this '
-              f'page, the plan history was drawn by the work-lines page, now retired and FROZEN: '
-              f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a> (backlog #389).</p>']
+              '<p class="lede">Newest first. A snapshot is logged only when the tree changed.'
+              + (' Before this page, the plan history was drawn by the work-lines page, now retired and FROZEN: '
+                 f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a> (backlog #389).' if archive else '') + '</p>']
     # owner 2026-11-05 17:28: each entry reads as ONE sentence; its change lines are muted inside; past the newest
     # TIMELINE_SHOWN the entries fold into one "older" block, so the list does not run on
     parts.append(TIMELINE_BEGIN)   # backlog #847: `write_page` composes WITHOUT what lies between, then splices it in
@@ -6459,7 +6502,8 @@ section.needs .src{font-family:var(--mono);font-size:.72rem;color:var(--ink-fain
 PAGE_TITLE = "Goal tree"
 # The lift is bounded: a Refresh runs `goal-tree.py` with no arguments (= `--snapshot --page`) and explainer-serve
 # waits REGEN_TIMEOUTS["goal-tree"] (60 s) for the WHOLE run. ONE child — tray search, lift and compose — runs under
-# this one timeout (backlog #847, Phase 6), and a child that hangs must leave time to write the tray-less page.
+# this one timeout (backlog #847, Phase 6), and a child that hangs must leave time to write the tray-less page. A first
+# page runs a second child, which has what the first left of this time (backlog #1115 cut 2).
 # ⚠ MEASURED 2026-12-06 on this branch (backlog #847 Phase 6 build, two runs; 527 snapshots, a 26.6 MB page, outside
 # the repo): `write_page` 9.6-9.7 s with the tray lifted, 9.3 s with the child replaced by one that exits at once, and
 # the whole driving process 11.8-11.9 s. A HUNG child therefore costs ~11.5 + COMPOSE_TIMEOUT; at 30 that is ~41.5 s,
@@ -6489,11 +6533,11 @@ def split_timeline(body: str) -> tuple[str, str] | None:
 
 
 def page_fragment(log: list[dict], built: str, live: dict | None = None, answers=(), answers_error: str = "",
-                  judge: str | None = None, nodes=None, open_rows=None) -> str:
+                  judge: str | None = None, nodes=None, open_rows=None, runner: bool = True) -> str:
     """The whole page as a brief-compose fragment (title, style, body, chrome script). NOT chrome-checked here:
     `write_page` checks the shell it composes (backlog #847 R1-H1)."""
     # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
-    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
+    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows, runner),
                                  log[-1].get("repo"))
     # ⛔ backlog #851: the mark tells the Ask answerer this page is REBUILT on every Refresh, from the log and the
     # answers file — never from this fragment — so it must not recompose it (~27 MB) or write an answer into it.
@@ -6539,20 +6583,35 @@ def _compose_reason(rc: int, stderr: str, stdout: str) -> str:
     return text
 
 
+def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
+    """`brief-compose.seed_retry` for a compose that ended `rc` and printed `output`: (one retry's arguments, a note).
+    A composer that will not load, or that lacks the function, gives no retry and the note names the exception: the page
+    is still written, without its tray."""
+    try:
+        return _sibling("brief-compose").seed_retry(rc, output, ROOT)
+    except (Exception, SystemExit) as exc:      # noqa: BLE001 - said on the page, with the reason it has no tray
+        return [], f"(no first-page retry: scripts/brief-compose.py gave no answer ({type(exc).__name__}: {exc}))"
+
+
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
-               composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None) -> str:
+               composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
+               seeded: list | None = None, runner: bool = True) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
 
-    Returns "" when the tray was lifted, else the reason it was not. A missing tray is NOT fatal — a fresh
-    clone has no explainer to lift one from, and a tree without the Ask button is still worth having — but
-    it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
+    Returns "" when the tray was lifted, else the reason it was not. A missing tray is NOT fatal — a project
+    may hold neither a page nor the seed page to lift one from, and a tree without the Ask button is still worth
+    having — but it is never silent: the caller prints the reason. `tray_source` names the page to lift from (the
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
+    `runner` False draws no line about the page runner: the project has none.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
     command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
+
+    A project's first page has no other page to lift a tray from. Then the compose is run once more with the shipped seed
+    page as its source (`brief-compose.seed_retry` decides both), and `seeded`, when given, receives that page's path.
 
     ⛔ backlog #847 (Phase 6): where "NOT fatal" ends. Everything in the brief-compose CHILD — the tray search, the
     lift, the compose — is the tray, and any failure there (a crash, a refusal, a timeout) is a tray-less page that
@@ -6561,7 +6620,7 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     answers, answers_error = load_answers(answers_path or ROOT / ANSWERS_REL)
     if answers_error:
         print(f"⚠  goal tree: answers NOT shown — {answers_error}", file=sys.stderr)
-    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows)
+    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows, runner)
     split = split_timeline(fragment)
     shell, cut = split if split else (fragment, "")
     # ⛔ backlog #847 R1-H1: the chrome check runs on the SHELL. On the whole 26.5 MB fragment it took 24-26 s of a
@@ -6586,8 +6645,13 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
                "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(composed), "--exclude", str(out)]
         if tray_source:
             cmd += ["--source", str(tray_source)]
+        seed, note, ends = [], "", time.monotonic() + COMPOSE_TIMEOUT
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=COMPOSE_TIMEOUT)
+            seed, note = _seed_retry(r.returncode, r.stderr + r.stdout)
+            if seed:
+                note = f"(re-run once with {' '.join(seed)}; that gave no tray either)"
+                r = subprocess.run(cmd + seed, capture_output=True, text=True, timeout=max(0, ends - time.monotonic()))
             why = "" if r.returncode == 0 else _compose_reason(r.returncode, r.stderr, r.stdout)
         except subprocess.TimeoutExpired:
             why = f"brief-compose did not finish in {COMPOSE_TIMEOUT}s"
@@ -6604,6 +6668,10 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
                     page = written.replace(seam, TIMELINE_BEGIN + cut + TIMELINE_END)
             else:
                 page = written
+        if why and note:
+            why += "\n" + note.strip()
+        elif seed and seeded is not None:
+            seeded.append(seed[-1])
     if why:
         # ⛔ backlog #847: SAID ON THE PAGE. The reason used to reach only the Refresh's log, so a tray-less page
         # looked exactly like a page that never had one — for weeks.
@@ -6623,11 +6691,12 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     return why
 
 
-def page_report(out: pathlib.Path, why: str) -> list[str]:
-    """PURE. What `--page` prints for `write_page`'s answer. ⛔ The WHOLE reason, every line of it: brief-compose
+def page_report(out: pathlib.Path, why: str, seed: str = "") -> list[str]:
+    """PURE. What `--page` prints for `write_page`'s answer; `seed` is the seed page the tray came from, if it did.
+    ⛔ The WHOLE reason, every line of it: brief-compose
     puts its headline on line 1 and the actionable part on line 2 (the backlog page learned it, r2 R2-9)."""
     if not why:
-        return [f"goal tree page -> {out}  (Ask tray lifted)"]
+        return [f"goal tree page -> {out}  (Ask tray lifted{f' from the seed page {seed}' if seed else ''})"]
     return ([f"goal tree page -> {out}", "⚠  WITHOUT the Ask tray — brief-compose.py could not lift one:"]
             + ["   " + line for line in why.splitlines()]
             + ["   The page renders and refreshes; only the ask-a-question button is missing."])
@@ -6764,6 +6833,10 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         except SystemExit as exc:                # `served_root`'s own refusal, in its own words
             print(exc)
             return 2
+        except Exception as exc:                 # noqa: BLE001 - without the composer the page root is unknown
+            print(f"CANNOT RUN — scripts/brief-compose.py did not say where pages go ({type(exc).__name__}: {exc}): put "
+                  f"that file back, then build the page again. Nothing was logged or written.")
+            return 2
         a.out = a.out or served
         try:
             # a server started without EXPLAINER_SERVE_ROOT opens the home folder's page, so that one is served too
@@ -6869,8 +6942,21 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         warn = _sibling("gen-backlog-page").publish_rows(root)
         if warn:
             print(warn)
-        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, nodes=tree(),
-                                                       open_rows=read_open_rows(root, tree())))))
+        seeded: list[str] = []
+        try:
+            runner, by_runner = runner_of(root, main_root)
+        except ValueError as exc:                # a guarded run has refused it already; this one builds
+            print(f"⚠  the page names no runner — {exc}")
+            runner, by_runner = "", []
+        # what the page root holds is read at each build, so a page built since is linked by the next one
+        beside = pages_here(a.out, by_runner)
+        with page_markup.only_pages(None if beside is None else [*beside, "goal-tree"]):
+            why = write_page(a.out, log, now, live, judge=judge, nodes=tree(), open_rows=read_open_rows(root, tree()),
+                             seeded=seeded, runner=bool(runner))
+        print("\n".join(page_report(a.out, why, *seeded)))
+        unlinked = [name for name in LINKED_PAGES if beside is not None and name not in beside]
+        if unlinked:
+            print(f"not linked, no such page in {a.out.parent}: {', '.join(unlinked)}")
     if a.print_:
         shown = live if live is not None else (log[-1] if log else None)
         if shown is None:
@@ -10194,10 +10280,12 @@ _C1_ENV = ("HOME", "EXPLAINER_SERVE_ROOT", _SS.MAIN_CHECKOUT_ENV)
 _C1_ASK = "`python3 scripts/regen-pages.py --page goal-tree`"
 
 
-def _c1_register(r: pathlib.Path) -> None:
-    """SELF-TEST ONLY (backlog #1115). Register a page runner in the project at `r`, as an install does."""
+def _c1_register(r: pathlib.Path, pages=("goal-tree",)) -> None:
+    """SELF-TEST ONLY (backlog #1115). Register a page runner that builds `pages` in the project at `r`, as an install
+    does."""
     (r / "scripts").mkdir(exist_ok=True)
-    (r / "scripts" / "zz-runner.py").write_text('EXPLAINER_PAGE_RUNNER = True\nREGENERABLE = {"goal-tree": "goal-tree.py"}\n'
+    (r / "scripts" / "zz-runner.py").write_text('EXPLAINER_PAGE_RUNNER = True\n'
+                                                f"REGENERABLE = { {p: p + '.py' for p in pages} }\n"
                                                 "PAGE_SOURCES = {}\nREGEN_TIMEOUTS = {}\n", encoding="utf-8")
     (r / "scripts" / "explainer-pages.json").write_text('{"runner": "zz-runner.py"}\n', encoding="utf-8")
 
@@ -10216,13 +10304,14 @@ def _c1_world(d: str, runner: bool):
 def _c1_main(argv, base, root, run, serve="pages", marker=False, stdin="", cwd=None) -> tuple:
     """SELF-TEST ONLY. (rc, or what was raised; what was printed; the files that changed under `base`) of `main(argv)`
     at `root`, with the home folder `base/home`, EXPLAINER_SERVE_ROOT `base/<serve>` (None: unset), REGEN_MAIN_CHECKOUT
-    set only for `marker`, and the clock fixed."""
+    set only for `marker` (True: to `root`; else to the path it is), and the clock fixed."""
     seen = lambda: {p.relative_to(base).as_posix(): p.read_bytes() for p in base.rglob("*")
                     if p.is_file() and ".git" not in p.relative_to(base).parts}
     held, env = globals()["_git_batch"], {k: os.environ.get(k) for k in _C1_ENV}
     was, buf, stdin_was, cwd_was = seen(), io.StringIO(), sys.stdin, os.getcwd()
     try:
-        for k, v in zip(_C1_ENV, (str(base / "home"), serve and str(base / serve), str(root) if marker else None)):
+        main_co = root if marker is True else marker
+        for k, v in zip(_C1_ENV, (str(base / "home"), serve and str(base / serve), str(main_co) if marker else None)):
             os.environ.pop(k, None)
             if v:
                 os.environ[k] = v
@@ -10474,6 +10563,309 @@ def _cases_1115_c6(case) -> None:
     named = [int(n) for n in re.findall(r"backlog #(\d+)", text)]
     case("explain wave 4 cut 6: the template's row is in the backlog template",
          (named != [], [n for n in named if n not in rows]), (True, []))
+def _cases_1115_c2(case) -> None:
+    """backlog #1115 cut 2: the first page of a project has the question box, taken from the shipped seed page. Every case
+    builds its own project, home folder and page root, and its own copy of the seed page.
+    FAILS IF: a first page has no question box while the seed page is there, a page root that holds a tray gets another
+    one, or a page with no tray does not say so."""
+    import subprocess
+    import tempfile
+    from types import SimpleNamespace
+    bc = _sibling("brief-compose")
+    shipped = (SCRIPTS.parent / bc.SEED_PAGE).read_text(encoding="utf-8")
+    marked = lambda mark: shipped.replace(bc.TRAY_BEGIN, f"{bc.TRAY_BEGIN}/* {mark} */", 1)
+    cut = shipped[:shipped.index('id="closebtn"')] + "/questions"     # the box and no way to send
+    text = lambda p: p.read_text(encoding="utf-8") if p.is_file() else ""
+
+    @contextlib.contextmanager
+    def tree(base, name, seed):
+        """The script's own tree is `base/name` for the duration; its seed page holds `seed` (None: it has none)."""
+        at, held = base / name / bc.SEED_PAGE, ROOT
+        at.parent.mkdir(parents=True)
+        if seed is not None:
+            at.write_text(seed, encoding="utf-8")
+        globals()["ROOT"] = base / name
+        try:
+            yield at
+        finally:
+            globals()["ROOT"] = held
+
+    def built(base, r, run, name, seed, serve):
+        """(rc, the seed page's path, what was printed, the page) of the plain command."""
+        with tree(base, name, seed) as at:
+            rc, said, _wrote = _c1_main([], base, r, run, serve=serve)
+        return rc, at, said, text(base / serve / "goal-tree.html")
+    boxed = lambda page: (page.count('id="qbox"'), 'id="tray-missing"' in page)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        (base / "pages-b" / "2026-01-02-brief-plain.html").write_text("<title>x</title><p>no tray</p>", encoding="utf-8")
+        got = [built(base, r, run, f"tree-{s}", marked(f"SEED {s}"), s) for s in ("pages", "pages-b")]
+        case("explain wave 4 cut 2: a first page has the question box",
+             [(rc, boxed(page), f"/* SEED {s} */" in page, f"goal-tree.html  (Ask tray lifted from the seed page {at})\n" in said,
+               "WITHOUT" in said) for (rc, at, said, page), s in zip(got, ("pages", "pages-b"))],
+             [(0, (1, False), True, True, False)] * 2)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        own = marked("SEED").replace("<title>", "<title>OF-THE-SEED ", 1).replace(
+            "</body>", '<p id="of-the-seed"><a href="/of-the-seed">x</a></p></body>', 1)
+        _rc, _at, _said, page = built(base, r, run, "tree", own, "pages")
+        case("explain wave 4 cut 2: the seed page gives its box and nothing else of its own",
+             (own.lower().count("of-the-seed"), "/* SEED */" in page, "of-the-seed" in page.lower(), bc.SEED_STAMP in page,
+              page.count("<title>Goal tree</title>")), (3, True, False, False, 1))
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        rc, at, said, page = built(base, r, run, "tree", None, "pages")
+        case("explain wave 4 cut 2: no page and no seed page still warns",
+             (rc, boxed(page), "⚠  WITHOUT the Ask tray" in said, *(f"the seed page {at} is not in this tree" in x for x in (said, page))),
+             (0, (0, True), True, True, True))
+        seeds = {"no tray": "<title>x</title><p>no tray</p>", "a cut tray": cut}
+        got = [built(base, r, run, f"tree-{i}", x, "pages") for i, x in enumerate(seeds.values())]
+        case("explain wave 4 cut 2: a damaged seed page gives no box, and the warning names it",
+             [(rc, boxed(page), "⚠  WITHOUT the Ask tray" in said, *(f"re-run once with --source {at}; that gave" in x for x in (said, page)))
+              for rc, at, said, page in got], [(0, (0, True), True, True, True)] * 2)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        there = base / "pages" / "2026-01-02-brief-there.html"
+        got = []
+        for name, holds in (("a", marked("PAGE")), ("b", cut)):
+            there.write_text(holds, encoding="utf-8")
+            (base / "pages" / "goal-tree.html").unlink(missing_ok=True)
+            rc, at, said, page = built(base, r, run, f"tree-{name}", marked("SEED"), "pages")
+            got.append((rc, boxed(page), "/* PAGE */" in page, "/* SEED */" in page, "goal-tree.html  (Ask tray lifted)\n" in said,
+                        "incomplete tray in source" in said, str(at) in said))
+        case("explain wave 4 cut 2: a page in the root is still preferred",
+             got, [(0, (1, False), True, False, True, False, False), (0, (0, True), False, False, False, True, False)])
+
+    # The runs of the composer are faked here: what is asked is the time each is given, and an answer that cannot be had
+    snap = {"at": "2026-11-04 12:00", "goals": [{"slug": "a", "requests": [], "threads": []}],
+            "undeclared": [], "inflight_loose": [], "cannot": [], "repo": "o/r"}
+    real, sib = subprocess.run, _sibling
+    refused = SimpleNamespace(returncode=1, stdout="", stderr=f"no page here\n  {bc.SEED_REMEDY}")
+
+    def composer_is(act):
+        """Until `_sibling` is put back, asking for brief-compose runs `act` first; any other script is given as ever."""
+        def given(name):
+            if name == "brief-compose":
+                act()
+            return sib(name)
+        globals()["_sibling"] = given
+
+    def failing(exc):
+        def act():
+            raise exc
+        return act
+
+    def second_passes():
+        clock[0] += 1.0
+    asked, named, clock, used = [], [], [100.0], [7.0]
+    ticks = time.monotonic
+
+    def faked(cmd, **kw):
+        if str(SCRIPTS / "brief-compose.py") not in cmd:
+            return real(cmd, **kw)
+        asked.append(("--source" in cmd, kw["timeout"]))
+        if "--source" in cmd:
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        clock[0] += used[0]
+        return refused
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        try:
+            subprocess.run, time.monotonic = faked, lambda: clock[0]
+            with tree(base, "tree", shipped):
+                composer_is(second_passes)           # loading it takes a second of the one limit
+                why = write_page(base / "slow.html", [snap], "2026-11-04 12:02", seeded=named)
+                used[0] = COMPOSE_TIMEOUT + 1.0      # the first run took it all
+                write_page(base / "none-left.html", [snap], "2026-11-04 12:02", seeded=named)
+                times = list(asked)
+                broken = []
+                for exc in (SystemExit("will not load"), ImportError("will not load")):
+                    composer_is(failing(exc))
+                    at = base / f"broken-{type(exc).__name__}.html"
+                    try:
+                        said = write_page(at, [snap], "2026-11-04 12:03")
+                    except (Exception, SystemExit) as got:      # a FAIL of the case below, not the end of the suite
+                        said = f"raised {got!r}"
+                    broken.append(("no page here" in said, f"{type(exc).__name__}: will not load" in said, boxed(text(at))))
+        finally:
+            subprocess.run, time.monotonic = real, ticks
+            globals()["_sibling"] = sib
+        case("explain wave 4 cut 2: the second run has what is left of the one time limit",
+             (times, "did not finish" in why, named, boxed(text(base / "slow.html"))),
+             ([(False, COMPOSE_TIMEOUT), (True, COMPOSE_TIMEOUT - 8), (False, COMPOSE_TIMEOUT), (True, 0)], True, [], (0, True)))
+        case("explain wave 4 cut 2: the report names the seed page only for a page that has its tray",
+             [page_report(base / "p.html", w, seed="a/seed.html") for w in ("", "no tray")],
+             [[f"goal tree page -> {base / 'p.html'}  (Ask tray lifted from the seed page a/seed.html)"],
+              page_report(base / "p.html", "no tray")])
+        case("explain wave 4 cut 2: a composer that will not load leaves the page without its box, and it is said",
+             (len(asked) - len(times), broken), (2, [(True, True, (0, True))] * 2))
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = _c1_world(d, runner=False)
+        try:
+            composer_is(failing(SyntaxError("will not load")))
+            rc, _at, said, page = built(base, r, run, "tree", shipped, "pages")
+        finally:
+            globals()["_sibling"] = sib
+        case("explain wave 4 cut 2: with a composer that will not load a direct build is refused in one line that names it",
+             (rc, said.count("CANNOT RUN — scripts/brief-compose.py did not say"), "SyntaxError: will not load" in said, page),
+             (2, 1, True, ""))
+
+
+def _cases_1115_c4(case) -> None:
+    """backlog #1115 cut 4: the page names the page runner, and links another page, only where the project has them. Every
+    case builds its own project, home folder and page root.
+    FAILS IF: a page names a runner nobody registered, a link on it leads to a page that is not there and that no runner
+    builds, a dropped link is not reported, or a project that has them all loses one."""
+    import subprocess as sp
+    import tempfile
+    refresh = ("NEEDS YOU is read live at <time>2026-11-04 12:02</time>, and the AGENDA with it. To refresh: <code>python3 "
+               "scripts/regen-pages.py --page goal-tree</code>, or the Refresh button.</p>")
+    archive = ("Newest first. A snapshot is logged only when the tree changed. Before this page, the plan history was drawn "
+               'by the work-lines page, now retired and FROZEN: <a href="/work-lines-archive">the work-lines archive</a> '
+               f'(<span class="{page_markup.MISSING_CLASS}" title="no such backlog row">backlog #389</span>).</p>')
+    others = ["backlog-table", "features", "goals", "work-lines-archive"]
+    linked = lambda page: sorted(set(re.findall(r'href="/([^"#]*)', page)))
+    not_linked = lambda folder, names: f"not linked, no such page in {folder}: {', '.join(names)}\n"
+
+    def nodes(world):
+        """`world` with a tree of four nodes: two with threads, one thread shared and an order given, and two quiet."""
+        r = world[1]
+        _write_world(r, 'PRIORITY 2026-01-02 "h waits" · g > h\n## GOAL g\n> 2026-01-01 00:00 "q"\n'
+                        '- fix · backlog #8 · split it · also h\n## GOAL h\n> 2026-01-01 00:00 "r"\n- side · backlog #6 · sweep it\n')
+        tree = (r / FEATURES_REL).read_text(encoding="utf-8")
+        for slug, area in (("g", "t"), ("h", "u")):
+            tree = tree.replace(f"for: {slug}.\n", f"for: {slug}.\nareas: ({area})\n")
+        (r / FEATURES_REL).write_text(tree + "### quiet-one\nfor: one.\n### quiet-two\nfor: two.\n", encoding="utf-8")
+        return world
+
+    def built(world, holds=(), serve="pages", argv=(), marker=False):
+        """(rc, what was printed, the page) of a run of `main`; `holds` is put in the page root first."""
+        base, r, run = world
+        for name in holds:
+            (base / serve / f"{name}.html").write_text("<title>x</title><p>no tray</p>", encoding="utf-8")
+        rc, said, _wrote = _c1_main(list(argv), base, r, run, serve=serve, marker=marker)
+        out = pathlib.Path(argv[-1]) if argv else base / serve / "goal-tree.html"
+        return rc, said, out.read_text(encoding="utf-8") if out.is_file() else ""
+
+    with tempfile.TemporaryDirectory() as d:
+        bare = nodes(_c1_world(d + "/bare", runner=False))
+        base = bare[0]
+        first = built(bare)
+        second = built(bare, ["backlog-table", "goals"])       # built since: the next build of this page links to them
+        third = built(bare, ["work-lines-archive", "features"])
+        with_runner = built(_c1_world(d + "/run", runner=True), marker=True)
+        case("explain wave 4 cut 4: no runner, no refresh line",
+             [(rc, refresh in page, "regen-pages" in page, "Refresh button" in page, ", and the AGENDA with it.</p>" in page)
+              for rc, _said, page in (first, with_runner)], [(0, False, False, False, True), (0, True, True, True, False)])
+        log, at = read_log(bare[1] / LOG_REL), "2026-11-04 12:02"
+        write_page(base / "no.html", log, at, runner=False)
+        write_page(base / "yes.html", log, at, runner=True)
+        case("explain wave 4 cut 4: each step of the page is told whether there is a runner",
+             ["regen-pages" in x for x in (render_page(log, at, runner=False), render_page(log, at, runner=True),
+              page_fragment(log, at, runner=False), page_fragment(log, at, runner=True),
+              (base / "no.html").read_text(encoding="utf-8"), (base / "yes.html").read_text(encoding="utf-8"))], [False, True] * 3)
+        case("explain wave 4 cut 4: the archive link needs its page",
+             [(rc, archive in page, "work-lines" in page, "backlog #389" in page, "only when the tree changed.</p>" in page)
+              for rc, _said, page in (second, third)],
+             [(0, False, False, False, True), (0, True, True, True, False)])
+        goals = [f'<a class="xview" href="/goals#goal-{n}">goals</a>' for n in ("g", "h", "quiet-one", "quiet-two")]
+        case("explain wave 4 cut 4: a goals link needs the goals page",
+             [(rc, page.count('href="/goals'), [x in page for x in goals]) for rc, _said, page in (first, second)],
+             [(0, 0, [False] * 4), (0, 4, [True] * 4)])
+        case("explain wave 4 cut 4: a features link needs the features page",
+             [(rc, page.count('class="xview" href="/features#goal-'), 'class="xviews"' in page)
+              for rc, _said, page in (first, second, third)], [(0, 0, False), (0, 0, True), (0, 4, True)])
+        rows = [re.findall(r'<p class="open-rows">(.*?)</p>', page) for _rc, _said, page in (first, third)]
+        case("explain wave 4 cut 4: with no features page the open rows are counted, and that page is not named",
+             ("/features" in first[2], rows[0], [re.sub("<[^>]*>", "", x) for x in rows[1]]),
+             (False, ["4 open backlog rows not shown here (4·) · 6 open, 2 already a thread on this page", "0 open backlog rows"],
+              ["4 open backlog rows not shown here (4·) · 6 open on /features, 2 already a thread on this page",
+               "0 open backlog rows on /features"]))
+        case("explain wave 4 cut 4: a new project's page names no port of ours",
+             (first[0], "7391" in first[2], "7391" in second[2], len(first[2]) > 1000), (0, False, False, True))
+        case("explain wave 4 cut 4: a dropped link is reported",
+             [[ln + "\n" for ln in said.split("\n") if "not linked" in ln] for _rc, said, _page in (first, second, third)],
+             [[not_linked(base / "pages", x)] if x else [] for x in
+              (others, ["features", "work-lines-archive"], [])])
+        case("explain wave 4 cut 4: a needs-you row with no backlog page is named without a link",
+             [(linked(page), '<span class="src">backlog</span> <code>backlog #5</code> · ' in page,
+               '<span class="src">backlog</span> <a href="/backlog-table#i5">backlog #5</a> · ' in page)
+              for _rc, _said, page in (first, second)],
+             [(["goal-tree"], True, False), (["backlog-table", "goal-tree", "goals"], False, True)])
+
+    with tempfile.TemporaryDirectory() as d:
+        got = []
+        for name, pages in (("one", ["features", "goal-tree", "goals"]), ("two", ["backlog-table", "goal-tree"])):
+            world = nodes(_c1_world(f"{d}/{name}", runner=False))
+            _c1_register(world[1], pages)
+            rc, said, page = built(world, marker=True)
+            got.append((rc, linked(page), not_linked(world[0] / "pages", [x for x in others if x not in pages]) in said))
+        case("explain wave 4 cut 4: a page the runner builds is linked before its file is there",
+             got, [(0, ["features", "goal-tree", "goals"], True), (0, ["backlog-table", "goal-tree"], True)])
+
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        m, side = base / "project", base / "side"
+        for name in ("home", "pages"):
+            (base / name).mkdir()
+        _r, fake, _goals = _t8_fake_world(str(m))
+        (m / ASKS_REL / ".gitkeep").write_text("", encoding="utf-8")   # so the worktree has the folder too
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "the project"],
+                     ["worktree", "add", "-q", "-b", "side", str(side)]):
+            sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", str(m), *args],
+                   capture_output=True, text=True, timeout=60, check=True)
+        # real git names the main checkout; everything else is read from the fixture
+        live = lambda cmd, cwd, timeout: (_SS._run if "--git-common-dir" in cmd else fake)(cmd, cwd, timeout)
+        got = [built((base, side, live), marker=m)]
+        _c1_register(m, ["goal-tree", "goals"])
+        got.append(built((base, side, live), marker=m))
+        case("explain wave 4 cut 4: a runner in the main checkout alone counts for a page built in a worktree",
+             [(rc, refresh in page, "/goals#goal-g" in page) for rc, _said, page in got], [(0, False, False), (0, True, True)])
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = world = _c1_world(d, runner=False)
+        real = base / "tree" / "docs" / "explainers"
+        real.mkdir(parents=True)
+        (base / "linked").symlink_to(real)
+        (real / "goals.html").mkdir()
+        (real / "features.html").symlink_to(real / "gone.html")
+        rc, said, page = built(world, ["work-lines-archive", "backlog-table"], serve="linked")
+        case("explain wave 4 cut 4: a page root that is a link keeps its links",
+             (rc, archive in page, linked(page), not_linked(base / "linked", ["features", "goals"]) in said),
+             (0, True, ["backlog-table", "work-lines-archive"], True))
+        rc, said, page = built(world, argv=("--out", str(base / "p.html")))
+        case("explain wave 4 cut 4: a page written elsewhere keeps every link",
+             (rc, linked(page), "not linked" in said), (0, others, False))
+        # the home folder's page is a home of the page too, as the guard of the plain command has it
+        (base / "home" / "explainers").mkdir()
+        got = [built(world, argv=("--out", str(base / "home" / "explainers" / "goal-tree.html")))]
+        if not (base / "PAGES").exists():            # a file system that tells the two spellings apart
+            (base / "PAGES").symlink_to(base / "pages")
+        got.append(built(world, argv=("--out", str(base / "PAGES" / "goal-tree.html"))))
+        case("explain wave 4 cut 4: the page is in its home under every name of that folder",
+             [(rc, linked(page), "not linked, no such page in " in said) for rc, said, page in got], [(0, [], True)] * 2)
+
+    with tempfile.TemporaryDirectory() as d:
+        base, r, run = world = nodes(_c1_world(d, runner=True))
+        (base / "agenda.txt").write_text("window: w1\nuntil: 2026-11-05 02:00\n## g\n- write the notes\n", encoding="utf-8")
+        recorded = _c1_main(["--record-agenda", str(base / "agenda.txt")], base, r, run)[0]
+        ours = built(world, others, marker=True)
+        kept = built(world, argv=("--out", str(base / "p.html")))   # a page that keeps every link, whatever is there
+        whole = [refresh, archive, '<span class="xviews"><a class="xview" href="/goals#goal-g">goals</a> '
+                 '<a class="xview" href="/features#goal-g">features</a></span>',
+                 ' &quot;h waits&quot; · <a href="/goal-tree#goal-g">g</a> &gt; <a href="/goal-tree#goal-h">h</a></p>',
+                 ' — primary: <a href="/goal-tree#goal-g">g</a>']
+        case("explain wave 4 cut 4: our page is the same",
+             (recorded, [x in ours[2] for x in whole], "not linked" in ours[1], ours[2] == kept[2]), (0, [True] * 5, False, True))
+        (r / "scripts" / "explainer-pages.json").write_text("not json", encoding="utf-8")
+        rc, said, page = built(world, marker=True)
+        case("explain wave 4 cut 4: a registration that cannot be read is said, and the page names no runner",
+             (rc, "regen-pages" in page, said.count("⚠  the page names no runner — scripts/explainer-pages.json: ")), (0, False, 1))
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
@@ -11222,6 +11614,12 @@ def _cases_392(case) -> None:
           (True, "2026-12-12 20:00", ["added [fix] PR #2: ⏳ second fix"])])
     # ⟳ r1 CL-H1: a minute stamp ENDS with its minute, so the snapshot stamped 20:00 is at or before T from 20:01 on —
     # the boundary is now the end of its stamp, at or before (not before)
+    takes = "shows once the next one is taken — Refresh takes one.)"
+    case("explain wave 4 cut 4: with no runner the answer does not say Refresh takes a snapshot",
+         _try(lambda: [(a["say"].count(takes), a["say"].count("shows once the next one is taken.)"))
+                       for a in (ans("12-13 15:00"), since_answer(log, "12-13 15:00", now, runner=True),
+                                 since_answer(log, "12-13 15:10", now, runner=False))]),
+         [(1, 0), (1, 0), (0, 1)])
     case("392 the snapshot logged AT T is the base (at or before, not before)",
          _try(lambda: [ans("12-12 20:01")["base"], ans("12-12 20:00")["base"],
                        pick_base(log, _dt.datetime(2026, 12, 12, 19, 59)),
@@ -11328,6 +11726,25 @@ def _cases_392(case) -> None:
                 return (0, str(m / ".git") + "\n") if cmd[:2] == ["git", "rev-parse"] else (1, "")
             rc, a = since_request(q, w, run=run_wt, clock=lambda: clock_at)
             return rc, a["kind"], a.get("asked_at")
+    def refresh_said(registered):
+        """Whether the answer to a request at a checkout says that Refresh takes a snapshot."""
+        with tempfile.TemporaryDirectory() as dx:
+            r = pathlib.Path(dx).resolve()
+            (r / "docs").mkdir()
+            (r / ".git").mkdir()
+            (r / FEATURES_REL).write_text("# Feature map\n## PRODUCT\n### g\nfor: g.\n", encoding="utf-8")
+            (r / LOG_REL).parent.mkdir(parents=True)
+            (r / LOG_REL).write_text(good, encoding="utf-8")
+            if registered is not None:
+                _c1_register(r)
+            if registered is False:
+                (r / "scripts" / "explainer-pages.json").write_text("not json", encoding="utf-8")
+            rc, a = since_request(json.dumps({"t": "12-13 15:00"}), r, run=lambda cmd, cwd, timeout=None: (0, str(r / ".git") + "\n")
+                                  if cmd[:2] == ["git", "rev-parse"] else (1, ""), clock=lambda: now)
+            return rc, a["kind"], "Refresh takes one" in a["say"]
+    case("explain wave 4 cut 4: a request's answer speaks of Refresh only where a runner is registered",
+         _try(lambda: [refresh_said(x) for x in (True, None, False)]),
+         [(0, "answer", True), (0, "answer", False), (0, "answer", False)])
     later = now + _dt.timedelta(minutes=75)
     case("392 from a worktree the request reads the main checkout's log, asked at its clock's time",
          _try(lambda: [from_worktree(now), from_worktree(later)]),
@@ -14874,20 +15291,22 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _gt.write_text(_tray_text.replace(_bc.TRAY_BEGIN, _bc.TRAY_BEGIN + "/* SELF-LIFT */", 1), encoding="utf-8")
         _empty = _D / "empty-root"
         _empty.mkdir()
-        _env = os.environ.get("EXPLAINER_SERVE_ROOT")
+        _env, _tree_root = os.environ.get("EXPLAINER_SERVE_ROOT"), ROOT
         try:
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_root)
             _why_self = write_page(_gt, log2, "2026-10-28 07:00", answers_path=_ap)
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_empty)
+            globals()["ROOT"] = _empty       # a tree with no seed page (backlog #1115 cut 2)
             _why_none = write_page(_empty / "goal-tree.html", log2, "2026-10-28 07:00", answers_path=_ap)
         finally:
+            globals()["ROOT"] = _tree_root
             if _env is None:
                 os.environ.pop("EXPLAINER_SERVE_ROOT", None)
             else:
                 os.environ["EXPLAINER_SERVE_ROOT"] = _env
         _gtp, _nonep = _rt(_gt), _rt(_empty / "goal-tree.html")
         case("⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree "
-             "page being replaced; an empty served root is a tray-less page that says why, with this build's fragment",
+             "page being replaced; an empty served root in a tree with no seed page is a tray-less page that says why, with this build's fragment",
              (_why_self, _bc.has_tray(_gtp), "SELF-LIFT" in _gtp, "no page in" in _why_none,
               'id="tray-missing"' in _nonep, _rt(_empty / "goal-tree.fragment.html") == _want_side),
              ("", True, False, True, True, True))
@@ -17646,6 +18065,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
     _cases_1115_c6(case)   # backlog #1115 cut 6: the refusal for no threads file names the shipped template
+    _cases_1115_c2(case)   # backlog #1115 cut 2: the first page of a project has the question box
+    _cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
 
 
 if __name__ == "__main__":

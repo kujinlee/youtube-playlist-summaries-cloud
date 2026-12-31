@@ -573,3 +573,4 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 3 r1 fold | 3 | fold | `afold-w4-t3-r1-c91cbd4e6d475bb6` | 2026-12-30 11:53 | 2026-12-30 12:25 | task 3 |
 | Task 3 r2 review, Codex | 3 | review | `explain-w4-task3-r2-codex` | 2026-12-30 12:28 | 2026-12-30 12:33 | task 3 |
 | Task 3 r3 review, Codex | 3 | review | `explain-w4-task3-r3-codex` | 2026-12-30 12:48 | 2026-12-30 12:54 | task 3 |
+| Task 2 r3 review, Claude | 2 | review | `arev-w4-t2-r3-770d83dbf6159453` | 2026-12-30 13:43 | 2026-12-30 13:56 | task 2 |
