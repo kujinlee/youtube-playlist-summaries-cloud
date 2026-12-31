@@ -4741,8 +4741,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "refused = (direct and a.out.resolve() in [",
-        "refused = (direct and ["
+        "refused = (direct and any(_same_page(a.out, p) for p in (",
+        "refused = (direct and any(True for p in ("
       ]
     ],
     "expect": [
@@ -4754,8 +4754,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "a.out.resolve() in [p.resolve() for p in (",
-        "a.out in [p for p in ("
+        "any(_same_page(a.out, p) for p in (",
+        "any(a.out == p for p in ("
       ]
     ],
     "expect": [
@@ -15546,6 +15546,396 @@
     ],
     "expect": [
       "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, or in a clone whose settings send a push elsewhere, changes that branch of the remote and no other"
+    ]
+  },
+  {
+    "name": "backlog #1135: a composer that will not load is refused in words only when it does not compile",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        except Exception as exc:                 # noqa: BLE001 - without the composer the page root is unknown\n",
+        "        except SyntaxError as exc:\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 4 cut 2: with a composer that will not load a direct build is refused in one line that names it"
+    ]
+  },
+  {
+    "name": "backlog #1131: another project's page is replaced without a word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if other:\n        here = shlex",
+        "    if False:\n        here = shlex"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a direct run does not replace the page another project has in the home folder, and names that project; a second run of the same project builds"
+    ]
+  },
+  {
+    "name": "backlog #1131: a worktree is taken as another project than its main checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "other = other_project(page, main_root)",
+        "other = other_project(page, root)"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a worktree and its main checkout are one project"
+    ]
+  },
+  {
+    "name": "backlog #1131: the run is refused also where a page root is set",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not os.environ.get(\"EXPLAINER_SERVE_ROOT\", \"\").strip()\n        if guarded",
+        "\n        if guarded"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: with a page root set, or through the page runner, the home folder's page is replaced as before, and a page the runner built there names its project too"
+    ]
+  },
+  {
+    "name": "backlog #1131: the page runner's build is refused too",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "guarded = direct and shared and not",
+        "guarded = shared and not"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: with a page root set, or through the page runner, the home folder's page is replaced as before, and a page the runner built there names its project too"
+    ]
+  },
+  {
+    "name": "backlog #1131: a preview names its project",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if a.page and shared and not taken:",
+        "if a.page and not taken:"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a build of any other page neither waits for that lock nor writes the file, and prints as before"
+    ]
+  },
+  {
+    "name": "backlog #1131: a page that cannot be read ends the run in a traceback",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except OSError as exc:\n        raise PageRefused(f\"CANNOT RUN — the page {page}",
+        "    except UnicodeError as exc:\n        raise PageRefused(f\"CANNOT RUN — the page {page}"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a page or an owner file that cannot be read is refused in one line that names it, and nothing is written"
+    ]
+  },
+  {
+    "name": "backlog #1131: the lock on the home folder's page is not taken",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a build that waits in vain for the one that is writing the page says so, and logs and writes nothing"
+    ]
+  },
+  {
+    "name": "backlog #1131: whose page it is is not asked again under the lock",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if guarded:\n                refuse_other",
+        "            if False:\n                refuse_other"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: of two projects that both build their first page, the one that comes second to the lock is refused, logs nothing and leaves the other's page"
+    ]
+  },
+  {
+    "name": "backlog #1131: the file that names the page's project is not written",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            _replace_into(owner, whose)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a direct run does not replace the page another project has in the home folder, and names that project; a second run of the same project builds"
+    ]
+  },
+  {
+    "name": "backlog #1131: the file beside the page is believed though the page is gone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        page.open(\"rb\").close()\n",
+        "        page.exists() and page.open(\"rb\").close()\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a page that is gone belongs to nobody, whatever the file beside it says"
+    ]
+  },
+  {
+    "name": "backlog #1131: an owner file that names no folder ends the run in a traceback",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except ValueError as exc:\n        raise PageRefused(",
+        "    except KeyError as exc:\n        raise PageRefused("
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a page or an owner file that cannot be read is refused in one line that names it, and nothing is written"
+    ]
+  },
+  {
+    "name": "backlog #1131: an owner file that holds no string is read as a path",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "not named.startswith('\"') or ",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a page or an owner file that cannot be read is refused in one line that names it, and nothing is written"
+    ]
+  },
+  {
+    "name": "backlog #1131: an owner file may name a relative path",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "not os.path.isabs(whose := json.loads(named))",
+        "not (whose := json.loads(named))"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a page or an owner file that cannot be read is refused in one line that names it, and nothing is written"
+    ]
+  },
+  {
+    "name": "backlog #1131: a home folder that may not be written is found out after the log",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if not os.access(path.parent, os.W_OK | os.X_OK):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a home folder that cannot be written is refused in one line that names it, and nothing is logged"
+    ]
+  },
+  {
+    "name": "backlog #1131: a home folder that cannot be made ends the run in a traceback",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except OSError as exc:\n        raise PageRefused(f\"CANNOT RUN — the home",
+        "    except UnicodeError as exc:\n        raise PageRefused(f\"CANNOT RUN — the home"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a home folder that cannot be written is refused in one line that names it, and nothing is logged"
+    ]
+  },
+  {
+    "name": "backlog #1131: a build does not wait for the one before it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if time.monotonic() >= ends:",
+        "            if True:"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a build waits for the one before it: two of one project, one of them in a worktree, both end well, and of two projects the later is refused"
+    ]
+  },
+  {
+    "name": "backlog #1131: an agenda is recorded before the page is taken",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            take_page()\n            # ⛔ the replaced",
+        "            # ⛔ the replaced"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a build that waits in vain for the one that is writing the page says so, and logs and writes nothing"
+    ]
+  },
+  {
+    "name": "backlog #1131: a step is ticked before the page is taken",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            take_page()\n            print(tick",
+        "            print(tick"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a build that waits in vain for the one that is writing the page says so, and logs and writes nothing"
+    ]
+  },
+  {
+    "name": "backlog #1131: a snapshot is logged before the page is taken",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                take_page()\n                print(\"goal tree",
+        "                print(\"goal tree"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: of two projects that both build their first page, the one that comes second to the lock is refused, logs nothing and leaves the other's page"
+    ]
+  },
+  {
+    "name": "backlog #1131: a page that cannot be written ends the run in a traceback",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if not shared:\n                    raise\n",
+        "                raise\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a disk that is full leaves the old page as it was, on a page that nobody owns and when the owner changes; the one line says what was not written, and the next build may have the page"
+    ]
+  },
+  {
+    "name": "backlog #1131: a refusal prints the bytes of a folder's name that are no text",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "str(exc).encode(\"utf-8\", \"backslashreplace\").decode(\"utf-8\")",
+        "str(exc)"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: the file names a folder whatever characters that has, for the page and for a link to it"
+    ]
+  },
+  {
+    "name": "backlog #1131: the page of a project without plans holds the path of its checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"no .claude/plans/ in the main checkout — no plan",
+        "f\"no .claude/plans/ in the main checkout ({main}) — no plan"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: neither the page nor its saved fragment holds the path of the checkout"
+    ]
+  },
+  {
+    "name": "backlog #1131: a build removes the lock file that another build holds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)\n",
+        "        path.unlink(missing_ok=True)\n        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: the owner file removed by the printed command while a build writes the page lets no second build in"
+    ]
+  },
+  {
+    "name": "backlog #1131: the owner file stays while another project's page is written",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        owner.unlink(missing_ok=True)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: wherever a build that takes the page over ends, the next build of either project gets a right answer"
+    ]
+  },
+  {
+    "name": "backlog #1131: the owner file is written before the page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    yield\n    try:\n        if not known:\n",
+        "        _replace_into(owner, whose)\n    yield\n    try:\n        if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: wherever a build that takes the page over ends, the next build of either project gets a right answer"
+    ]
+  },
+  {
+    "name": "backlog #1131: a project's own build writes the owner file again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    known = owner.exists() and owner.read_bytes() == whose.encode(\"ascii\")\n",
+        "    known = False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: where one project builds, two small files are all that is new, and only another project's build writes the one with the name again"
+    ]
+  },
+  {
+    "name": "backlog #1131: an owner file that was not written is told as a page that was not",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except OSError as exc:\n        raise PageRefused(f\"CANNOT RUN — the page was built",
+        "    except UnicodeError as exc:\n        raise PageRefused(f\"CANNOT RUN — the page was built"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: a disk that is full leaves the old page as it was, on a page that nobody owns and when the owner changes; the one line says what was not written, and the next build may have the page"
+    ]
+  },
+  {
+    "name": "backlog #1131 r3: the home folder's page is known by its resolved path alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return _same_page(out, default_out({}))",
+        "    return out.resolve() == default_out({}).resolve()"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: the home folder's page is that page under every spelling the disk takes for it, there or not yet, and no other page is"
+    ]
+  },
+  {
+    "name": "backlog #1131 r3: a page that is not there yet is not known by its name in its folder",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return _same_folder(a, b) or (a.name == b.name and _same_folder(a.parent, b.parent))",
+        "    return _same_folder(a, b)"
+      ]
+    ],
+    "expect": [
+      "backlog #1131: the home folder's page is that page under every spelling the disk takes for it, there or not yet, and no other page is"
     ]
   }
 ]

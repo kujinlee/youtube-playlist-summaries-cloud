@@ -2755,5 +2755,83 @@
     "expect": [
       "⭐ #1126: of a subject or a failure text of any length only a short start is kept and cleaned, and the line shows the same words"
     ]
+  },
+  {
+    "name": "backlog #1132: a second element of one kind takes the place of the first",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "for t in COMMAND_TAGS if t not in parts and ",
+        "for t in COMMAND_TAGS if "
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a message that does not repeat the name is dropped without a word",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "or parts.get(\"command-message\") != name[1:]:",
+        "or False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: a paste in ANY element of a command leaves its notice"
+    ]
+  },
+  {
+    "name": "backlog #1132: a name of any words is read as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "re.fullmatch(r\"/[^\\s<]+\", name)",
+        "name"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a name with no message beside it is read as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "parts.get(\"command-message\")",
+        "parts.get(\"command-message\", name[1:])"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a queued message is taken as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "return form == \"queued\" or \"promptSource\" in d",
+        "return \"promptSource\" in d"
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; the harness's own command, whose record does not, reads as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1132: a record that names a person as its writer is read as a command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if typed:\n        return text\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; the harness's own command, whose record does not, reads as `/name args`"
+    ]
   }
 ]

@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 245 cases
+    python3 scripts/compaction-state.py --self-test  # 248 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -401,24 +401,40 @@ def _answer_text(text: str) -> str:
     return text[:tail.start()].rstrip() if tail else text
 
 
-def _between(text: str, tag: str) -> str | None:
-    """What stands between the first `<tag>` and the first `</tag>` after it, or None. Two `find` calls: a regular expression
-    tries every opener against the whole text (20 s for 200 kB of openers), and nothing can interrupt it."""
-    start = text.find(f"<{tag}>") + len(tag) + 2
-    end = text.find(f"</{tag}>", start) if start > len(tag) + 1 else -1
-    return text[start:end].strip() if end >= 0 else None
+COMMAND_TAGS = ("command-message", "command-name", "command-args")
 
 
-def _prompt_text(text: str) -> str:
-    """A text that is ONE slash command's wrapper and nothing else reads as `/name args`; any other is handed back as it
-    is, so a text with words never comes out empty (r3 CX3-1). A pasted block is not shown in either."""
+def _prompt_text(text: str, typed: bool = False) -> str:
+    """A text that is ONE slash command as the harness writes it, and nothing else, reads as `/name args`; any other is
+    handed back as it is, tags too (r3 CX3-1, backlog #1132). The harness writes the elements side by side, each at most
+    once: a name that is one word after a slash, and a message that repeats it without the slash. Both are required. So a
+    command written without its message would be shown with its tags. A person can type the same elements: `typed` says that
+    the record names a person as the writer, and the text stays as it is (`_is_typed`). A pasted block is not shown in either. Only `find` and `startswith` read the tags: a regular expression tries every opener against the whole
+    text (20 s for 200 kB of openers), and nothing can interrupt it."""
     text = withhold_pasted(text)
-    name, rest = _between(text, "command-name"), text
-    for tag in ("command-message", "command-name", "command-args"):
-        start = rest.find(f"<{tag}>")
-        end = rest.find(f"</{tag}>", start) if start >= 0 else -1
-        rest = rest[:start] + rest[end + len(tag) + 3:] if end >= 0 else rest
-    return text if not name or rest.strip() else f"{name} {_between(text, 'command-args') or ''}".strip()
+    if typed:
+        return text
+    rest, parts = text.strip(), {}
+    while rest:
+        tag = next((t for t in COMMAND_TAGS if t not in parts and rest.startswith(f"<{t}>")), None)
+        end = rest.find(f"</{tag}>") if tag else -1
+        if end < 0:
+            return text
+        parts[tag], rest = rest[len(tag) + 2:end].strip(), rest[end + len(tag) + 3:].lstrip()
+    name = parts.get("command-name", "")
+    if not re.fullmatch(r"/[^\s<]+", name) or parts.get("command-message") != name[1:]:
+        return text
+    return f"{name} {parts.get('command-args', '')}".strip()
+
+
+def _is_typed(d: dict, form: str) -> bool:
+    """Whether a record of human origin holds what a person wrote, not a command as the harness writes it. The harness gives
+    `promptSource` to a text and not to a command. Counted on 2026-12-31 over the 1454 transcripts on this machine, in the
+    `user` records whose `origin.kind` is human: 198 of 198 texts have it, 0 of the 4 that begin with a command's tag. (With
+    those of no `origin`, which are not read, 12 records begin with one; all 12 have the name and the message.) A queued
+    message never has the field: 0 of the 73 of human origin was a command, so each is taken as typed. If a later version
+    gives the field to commands too, they are shown with their tags."""
+    return form == "queued" or "promptSource" in d
 
 
 def _off(d: dict, *flags: str) -> bool:
@@ -478,7 +494,7 @@ def owner_items(records, session_id) -> tuple[list[tuple[str, str]], list[tuple[
             continue
         text_turns[form][0] += 1
         uid = d.get("uuid") if isinstance(d.get("uuid"), str) else ""
-        text = _prompt_text(_text_of(content)).strip() if origin.get("kind") == "human" else ""
+        text = _prompt_text(_text_of(content), _is_typed(d, form)).strip() if origin.get("kind") == "human" else ""
         text_turns[form][1] += origin.get("kind") == "human"
         if text and uid not in seen:
             seen.update([uid] if uid else [])
@@ -1942,7 +1958,7 @@ def _self_test_body(script: Path, light: Path) -> int:
     t0 = time.thread_time()   # this thread's own work, so a busy machine cannot turn it red
     many_names = "<command-name>" * 14000
     case("⭐ #1129: a command reads as `/name args`, and 14,000 openers with no closer (200 kB) cost under 1 s of work, not 20 s",
-         ([_prompt_text(t) for t in (many_names, "<command-name> /a </command-name>", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
+         ([_prompt_text(t) for t in (many_names, "<command-message>a</command-message><command-name> /a </command-name>", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
                                      "<command-name>/c</command-name> <command-args>open")]
           == [many_names, "/a", "</command-name><command-name>/b</command-name><command-args> x\ny </command-args>",
               "<command-name>/c</command-name> <command-args>open"],
@@ -1991,7 +2007,31 @@ def _self_test_body(script: Path, light: Path) -> int:
     case("⭐ r3 CX3-1: only a text that is ONE command's wrapper and nothing else reads as `/name args`; any other is shown as it is",
          [_prompt_text(t) for t in odd],
          [odd[0], odd[1], "/x PR 9", odd[3], odd[4], "<command-name>/x</command-name><command-args>do [pasted content and EVERYTHING "
-          "after it, 29 chars — not shown: the paste's boundary is ambiguous]", "/x"])
+          "after it, 29 chars — not shown: the paste's boundary is ambiguous]", odd[6]])
+    by_hand = ("<command-message>ord</command-message><command-name>word</command-name>",
+               "<command-message>x and more</command-message><command-name>/x and more</command-name>",
+               "<command-message>y</command-message><command-name>/x</command-name><command-name>/y</command-name>",
+               "<command-name>/x</command-name><command-args></command-args>", "<command-message></command-message><command-name>/x</command-name>",
+               "<command-message><command-name>/wrong</command-name></command-message><command-name>/right</command-name>"
+               "<command-args>keep this</command-args>", "<command-message>my words</command-message><command-name>/x</command-name>",
+               "<command-name>/x<command-args>y</command-args></command-name>", "<command-args>only this</command-args>")
+    harness = [f"<command-name>/x</command-name>\n   <command-message>{m}</command-message>\n   <command-args>{a}</command-args>"
+               for m, a in (("x", ""), ("x", "say <command-name>/y</command-name>"), ("x", "PR 7"))]
+    case("⭐ #1132: command tags typed by hand, or one inside another, are shown as typed; the harness's own three still read as `/name args`",
+         [_prompt_text(t) for t in (*by_hand, *harness)],
+         [*by_hand, "/x", "/x say <command-name>/y</command-name>", "/x PR 7"])
+    both = ["<command-message>{0}</command-message><command-name>/{0}</command-name>".format(n) for n in ("x", "deploy")]
+    case("⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; "
+         "the harness's own command, whose record does not, reads as `/name args`",
+         safe(lambda: [said(dict(typed(t, "01"), promptSource=by), typed(t, "02"), queued(t, "03")) for t, by in zip(both, ("typed", "queued"))]),
+         [[both[0], "/x", both[0]], [both[1], "/deploy", both[1]]])
+    case("⭐ #1132: a paste in ANY element of a command leaves its notice",
+         [_prompt_text(f"<command-message>{m}</command-message><command-name>{n}</command-name><command-args>{a}</command-args>")
+          for m, n, a in (("<pasted_content>SECRET</pasted_content>", "/x", ""), ("x", "/x<pasted_content>SECRETS</pasted_content>", ""),
+                          ("x", "/x", "see <pasted_content>SECRETIVE</pasted_content>"))],
+         ["<command-message>[pasted content, 6 chars — not shown]</command-message><command-name>/x</command-name><command-args></command-args>",
+          "<command-message>x</command-message><command-name>/x[pasted content, 7 chars — not shown]</command-name><command-args></command-args>",
+          "/x see [pasted content, 9 chars — not shown]"])
     case("⭐ r3 CX3-1: a human turn with text always gives a prompt, so nothing says 'none'; one of another origin is still NAMED",
          [safe(lambda k=k, t=t: lost_form(dict(typed(t, "01"), origin={"kind": k}))) for k in ("human", "new") for t in odd[:2]],
          [([], True, False), ([], True, False)] + [([f"### Prompts: {NC} — NOT EXTRACTED, 1 user"], False, True)] * 2)
