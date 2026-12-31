@@ -276,3 +276,6 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #906 · tests of the page server no longer race the clock
 - side · backlog #1134 · a faster self-test for the compaction capture
 - side · backlog #1123, backlog #1124, backlog #1076, backlog #1136 · four small harness defects
+- side · backlog #1131, backlog #1132, backlog #1135 · three small harness defects
+- side · backlog #1140 · the goal-tree and session-state self-tests are fast again
+- side · backlog #1115, PR #832 · explain plugin wave 4, Tasks 3 to 12: a new project builds the goal tree page from the shipped scripts alone
