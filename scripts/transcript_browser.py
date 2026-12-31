@@ -60,7 +60,7 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 155 cases
+    python3 scripts/transcript_browser.py --self-test  # 156 cases
 """
 from __future__ import annotations
 
@@ -2531,6 +2531,16 @@ def _self_test_body() -> int:
                  "and any save, whatever the error, and the file keeps its bytes",
                  [(pass_seen(o63, why), titles_path(o63).read_bytes() == good63)
                   for why in ("PermissionError", "OSError")], [((2, 0, 0), True)] * 2)
+            tp36 = td / "damaged.json"
+            read36 = []
+            for bad36 in (b"\xff\xfe not text", b'{"v": 1}'):
+                tp36.write_bytes(bad36)
+                read36.append((attempt(lambda: load_titles(tp36, must_read=True)),
+                               attempt(lambda: load_titles(tp36, must_read=False))))
+            case("4.36 cache (backlog #1063): a cache that is read and found damaged is no refusal: a pass and a build "
+                 "both get no title and the note",
+                 read36, [(({}, f"the title cache damaged.json could not be read ({e})"),) * 2
+                          for e in ("UnicodeDecodeError", "KeyError")])
             name35 = ("4.35 cache (backlog #1063): a title cache without read permission is not changed by a pass, which "
                       "calls nothing and is told as failed; the page says only that the cache could not be read")
             import fixture_git

@@ -1314,10 +1314,8 @@ def _self_test_body() -> int:
         fork = subprocess.run(["git", "rev-parse", "base2~1"], cwd=str(root), check=True, capture_output=True,
                               text=True).stdout.strip()
         check("#1040: ...while a branch, a full sha and `HEAD~1` are still read as the base",
-              [(git_lines(root, "rev-parse", b) == [fork], sorted(changed_paths(root, b)))
-               for b in ("base2", fork, "HEAD~1")],
-              [(False, ["scripts/a.py", "scripts/d.py"]),
-               *[(True, ["launcher.sh", "scripts/a.py", "scripts/d.py", "scripts/r.py"])] * 2])
+              [changed_scope(root, pinned | {"r.py"}, b) for b in ("base2", fork, "HEAD~1")],
+              [frozenset({"a.py", "b.py", "d.py"}), *[frozenset({"a.py", "b.py", "d.py", "r.py"})] * 2])
 
     # ── scoped mode: `only` scopes which suites RUN, never the population ratchet ──
     with tempfile.TemporaryDirectory() as td:
