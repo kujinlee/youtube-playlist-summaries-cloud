@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 512 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 513 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -10907,7 +10907,7 @@ def _self_test_wave3(case):
          [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 5)
 
 
-def _w4_world_cases(case):
+def _self_test_w4_world_cases(case):
     """Explain wave 4, plan Task 3: the new project the targets run in."""
     def beside(d, scratch):
         """Every file of `d` outside `scratch`, with the time it was written."""
@@ -11072,7 +11072,7 @@ def _w4_ran(out="", rc=0, wrote=(), home=(), calls=()) -> dict:
     return {"rc": rc, "out": out, "wrote": list(wrote), "home": list(home), "calls": list(calls)}
 
 
-def _w4_page(thread_under="welcome-screen", nodes=("welcome-screen", "reader-site", "setup-notes", "site-pages"), extra="",
+def _self_test_w4_page(thread_under="welcome-screen", nodes=("welcome-screen", "reader-site", "setup-notes", "site-pages"), extra="",
              needs=()) -> str:
     """A small goal tree page: the needs section, a goal block for each node, the world's thread under one of them (or
     before them all, when it names none), and the history of the page, whose goal blocks have no id."""
@@ -11472,6 +11472,13 @@ def _w4_words_cases(case):
         need(p), standins()
         return [(ran["rc"], ran["out"].strip().splitlines()[:1]) for ran in (w4_paste(p, b) for b in blocks)]
 
+    def pasted_elsewhere():
+        """A block pasted in a copy of the project: its exit code, and where it wrote."""
+        need(p), standins()
+        q = w4_copy(p, "paste")
+        (p.tree / "made").unlink(missing_ok=True)
+        return w4_paste(q, "python3 scripts/make.py")["rc"], (q.tree / "made").exists(), (p.tree / "made").exists()
+
     py = "python3 scripts/"
     with tempfile.TemporaryDirectory(prefix="w4-follow-") as td:
         d = Path(td).resolve()
@@ -11481,6 +11488,7 @@ def _w4_words_cases(case):
              lambda: (pasted("# say it\npython3 scripts/ok.py 'a # b' \\\n  c", "python3 scripts/ok.py scripts/o*.py", "python3 scripts/ok.py a\nfalse",
                              "python3 scripts/one.py\npython3 scripts/ok.py a"), pasted("python3 scripts/ok.py 'a")[0][0] != 0),
              ([(0, ["ok a # b c"]), (0, ["ok scripts/ok.py scripts/one.py"]), (1, ["ok a"]), (1, ["no"])], True))
+        case("explain wave 4 P9: a pasted block runs in the project it is given", pasted_elsewhere, (0, True, False))
         case("explain wave 4 P7: the follower runs a block's commands in order; one that exits 2 with a command between backticks "
              "is followed by that command, and then by the next of the block; blank lines, comments and other blocks are not run, "
              "and it runs in the project it is given",
@@ -11830,7 +11838,7 @@ def _self_test_w4_clone_cases(case) -> dict:
                                   "texts": {rel: " ".join(expect_names(v)) for rel, v in real.items()}, "pins": {"x": 1}, "counts": {"x": 1}}}
 
 
-def _w4_target_cases(case):
+def _self_test_w4_target_cases(case):
     """Explain wave 4, plan Task 3: each target's rule at one MET observation, and NOT MET, with its reason, when any one
     of the things its row lists is broken alone."""
     READS = (True, [])
@@ -11887,7 +11895,7 @@ def _w4_target_cases(case):
     # ---- P2
     lifted = "  (Ask tray lifted from the seed page a/seed.html)"        # what the script prints after the path
     built = {"run": _w4_ran(f"goal tree page -> {page}{lifted}\nrun scripts/goal-tree.py again", wrote=[rel, "x"]),
-             "page": page, "html": _w4_page(), "nodes": nodes, "files": ["goal-tree.py"]}
+             "page": page, "html": _self_test_w4_page(), "nodes": nodes, "files": ["goal-tree.py"]}
     ran = built["run"]
     case("explain wave 4 P2: w4-plain-builds is MET when the plain command writes the page it names under the page root, and "
          "NOT MET when it fails, names another page or none, leaves the page as it was, shows no node, writes in the home "
@@ -11928,21 +11936,21 @@ def _w4_target_cases(case):
 
     # ---- P3
     tree = {"the backlog page": _w4_ran(), "the features page": _w4_ran(), "the goal tree page": _w4_ran(wrote=[rel]),
-            "html": _w4_page(), "nodes": nodes}
+            "html": _self_test_w4_page(), "nodes": nodes}
     case("explain wave 4 P3: w4-page-nodes-threads is MET when every node has its id and the thread is under its goal, and NOT "
          "MET when a build fails, a node is absent, or the thread is under another goal, under none, under two, or absent",
          lambda: _told_why(rules["w4-page-nodes-threads"], tree, [
              *(b for k in tree if k.startswith("the ") for b in ran_badly(tree, k, k)),
-             *((f"no node id: goal-{n}", {**tree, "html": _w4_page(nodes=[x for x in nodes if x != n])}) for n in nodes[1:]),
-             ("the thread is under goal-site-pages", {**tree, "html": _w4_page("site-pages")}),
-             ("the thread is under no goal", {**tree, "html": _w4_page("elsewhere")}),
+             *((f"no node id: goal-{n}", {**tree, "html": _self_test_w4_page(nodes=[x for x in nodes if x != n])}) for n in nodes[1:]),
+             ("the thread is under goal-site-pages", {**tree, "html": _self_test_w4_page("site-pages")}),
+             ("the thread is under no goal", {**tree, "html": _self_test_w4_page("elsewhere")}),
              ("the thread is under goal-welcome-screen, goal-site-pages",
-              {**tree, "html": _w4_page() + _w4_page("site-pages", nodes=["site-pages"])}),
-             ("the thread is not on the page", {**tree, "html": _w4_page().replace("the welcome screen says", "it says")})]),
+              {**tree, "html": _self_test_w4_page() + _self_test_w4_page("site-pages", nodes=["site-pages"])}),
+             ("the thread is not on the page", {**tree, "html": _self_test_w4_page().replace("the welcome screen says", "it says")})]),
          READS)
     row, ask = "Search box drops a query", "Which colour does it open with?"
     waits = {"row": row, "ask": ask, "builds": {
-        name: {"run": _w4_ran(wrote=[rel]), "html": _w4_page(needs=needs)} for name, needs in
+        name: {"run": _w4_ran(wrote=[rel]), "html": _self_test_w4_page(needs=needs)} for name, needs in
         (("row and ask", (row, ask)), ("neither", ()), ("row alone", (row,)), ("ask alone", (ask,)))}}
 
     def waits_with(name, **new):
@@ -11954,22 +11962,22 @@ def _w4_target_cases(case):
              *((f"{n}: rc 7", waits_with(n, run=_w4_ran(rc=7))) for n in waits["builds"]),
              *((f"{n}: no exit code", {**waits, "builds": {k: v for k, v in waits["builds"].items() if k != n}})
                for n in waits["builds"]),
-             ("row and ask: the row is not listed", waits_with("row and ask", html=_w4_page(needs=(ask,)))),
-             ("row and ask: the ask is not listed", waits_with("row and ask", html=_w4_page(needs=(row,)))),
-             ("row alone: the row is not listed", waits_with("row alone", html=_w4_page(extra=row))),
-             ("ask alone: the ask is not listed", waits_with("ask alone", html=_w4_page(extra=ask))),
-             ("ask alone: the row is listed", waits_with("ask alone", html=_w4_page(needs=(row, ask)))),
-             ("neither: the ask is listed", waits_with("neither", html=_w4_page(needs=(ask,)))),
+             ("row and ask: the row is not listed", waits_with("row and ask", html=_self_test_w4_page(needs=(ask,)))),
+             ("row and ask: the ask is not listed", waits_with("row and ask", html=_self_test_w4_page(needs=(row,)))),
+             ("row alone: the row is not listed", waits_with("row alone", html=_self_test_w4_page(extra=row))),
+             ("ask alone: the ask is not listed", waits_with("ask alone", html=_self_test_w4_page(extra=ask))),
+             ("ask alone: the row is listed", waits_with("ask alone", html=_self_test_w4_page(needs=(row, ask)))),
+             ("neither: the ask is listed", waits_with("neither", html=_self_test_w4_page(needs=(ask,)))),
              ("neither: it does not say that nothing waits",
-              waits_with("neither", html=_w4_page().replace("nothing waits", "")))]), READS)
-    worded = {"the goal tree page": _w4_ran(wrote=[rel]), "html": _w4_page(extra="read /backlog-table")}
+              waits_with("neither", html=_self_test_w4_page().replace("nothing waits", "")))]), READS)
+    worded = {"the goal tree page": _w4_ran(wrote=[rel]), "html": _self_test_w4_page(extra="read /backlog-table")}
     case("explain wave 4 P3: w4-page-words is MET on a page without our four words, and NOT MET, naming it, with any one of "
          "them in the text or in a link, or with no page to read",
          lambda: _told_why(rules["w4-page-words"], worded, [
              *ran_badly(worded, "the goal tree page", "the goal tree page"),
-             *((f"the page says {w}", {**worded, "html": _w4_page(extra=f"<p>x {w} y</p>")})
+             *((f"the page says {w}", {**worded, "html": _self_test_w4_page(extra=f"<p>x {w} y</p>")})
                for w in ("regen-pages", "work-lines-archive", "backlog #389", "7391")),
-             ("the page says work-lines-archive", {**worded, "html": _w4_page(extra='<a href="/work-lines-archive">x</a>')}),
+             ("the page says work-lines-archive", {**worded, "html": _self_test_w4_page(extra='<a href="/work-lines-archive">x</a>')}),
              ("no node id", {**worded, "html": "<p>empty</p>"})]), READS)
 
     def linked(*hrefs, **answers):
@@ -12001,7 +12009,7 @@ def _w4_target_cases(case):
 
     # ---- P5
     answer = json.dumps({"ok": True, "say": "answer"})
-    served_ = {"page": (200, _w4_page()), "with": (200, answer), "without": (403, json.dumps({"ok": False})),
+    served_ = {"page": (200, _self_test_w4_page()), "with": (200, answer), "without": (403, json.dumps({"ok": False})),
                "calls": []}
     case("explain wave 4 P5: w4-served is MET when the server gives the page and answers the page's own request, and NOT MET "
          "when either is not 200, the page is another, the answer is not JSON or not ok, the same request without the "
@@ -12009,25 +12017,25 @@ def _w4_target_cases(case):
          lambda: _told_why(rules["w4-served"], served_, [
              ("with its header: answered 500", {**served_, "with": (500, answer)}),
              ("with its header: answered 404", {**served_, "with": (404, answer)}), *server_asked(served_),
-             ("GET /goal-tree answered 404", {**served_, "page": (404, _w4_page())}),
+             ("GET /goal-tree answered 404", {**served_, "page": (404, _self_test_w4_page())}),
              ("no goal-welcome-screen", {**served_, "page": (200, "<p>x</p>")}),
              ("with its header: not JSON", {**served_, "with": (200, "<p>x</p>")}),
              ("with its header: not ok", {**served_, "with": (200, json.dumps({"ok": False, "say": "unread"}))}),
              ("with its header: not ok", {**served_, "with": (200, json.dumps(["ok"]))}),
              ("without its header: answered as if it had one", {**served_, "without": (200, answer)}),
              ("without its header: no answer", {**served_, "without": (None, "no HTTP response: refused")})]), READS)
-    first = {"run": _w4_ran(wrote=[rel]), "html": _w4_page(extra='<textarea id="qbox"></textarea>')}
+    first = {"run": _w4_ran(wrote=[rel]), "html": _self_test_w4_page(extra='<textarea id="qbox"></textarea>')}
     case("explain wave 4 P5: w4-qbox-first-page is MET when the project's first page has a question box, and NOT MET when it "
          "has none, or when there is no page",
          lambda: _told_why(rules["w4-qbox-first-page"], first, [
-             *ran_badly(first, "run", "the plain command"), ("no question box", {**first, "html": _w4_page()}),
+             *ran_badly(first, "run", "the plain command"), ("no question box", {**first, "html": _self_test_w4_page()}),
              ("the page was not written", {**first, "run": _w4_ran()})]), READS)
 
     # ---- P6
     shown = lambda *names: "".join(f'<a href="/goal-tree#goal-{n}">goal-tree</a>' for n in names)  # noqa: E731
     others = [f"other-{n}" for n in range(1, 5)]        # on the goal tree page, and no nodes of the project
     linking = {"the goal tree page": _w4_ran(wrote=[rel]), "the features page": _w4_ran(wrote=[feat]),
-               "tree_html": _w4_page(nodes=[*nodes, *others]), "nodes": nodes,
+               "tree_html": _self_test_w4_page(nodes=[*nodes, *others]), "nodes": nodes,
                "features_html": shown(*nodes) + '<a href="/goals#goal-x">goals</a>'}
     case("explain wave 4 P6: w4-features-links is MET when both pages are built and the features page's four links each name an "
          "id of the goal tree page, and NOT MET when a build fails, a page is left as it was, a link is gone, twice or one "
@@ -12205,9 +12213,9 @@ def _self_test_wave4(case):
                    "check-reference-namespace, gen-status-ask-page, gen-work-lines, goal-tree, session-state, suite-stop"],
           ["missing from the map: goal-tree"], ["missing from the map: suite-stop"],
           ["missing from the map: page-chrome"]))
-    _w4_world_cases(case)
+    _self_test_w4_world_cases(case)
     _w4_row_cases(case)
-    _w4_target_cases(case)
+    _self_test_w4_target_cases(case)
 
 
 def _standin_told(names, missing=(), extra="", why="no such file here", count=None, total=None):

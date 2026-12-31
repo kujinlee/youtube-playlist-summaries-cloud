@@ -1294,8 +1294,13 @@ def _self_test_watched(seen: list):
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
+    with fixture_git.isolated():
+        return _self_test_run()
+
+
+def _self_test_run() -> int:
     asked: list = []
-    with fixture_git.isolated(), _self_test_watched(asked):
+    with _self_test_watched(asked):
         return _self_test_body(asked)
 
 
