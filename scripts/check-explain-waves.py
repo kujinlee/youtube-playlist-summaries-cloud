@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 496 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 500 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -5606,7 +5606,8 @@ def w4_page_faults(name, ran, state, second=False) -> list:
     "new" and "earlier": a page this run wrote, with the world's thread; a new one holds the second thread too when `second`,
     and does not say that the live read could not run; an earlier one says so, and lacks the second thread.
     A page the run wrote has a time that is not before the run's start and is not the time it had before the run. What this
-    cannot see is a page that another process wrote during the run."""
+    cannot see is a page that another process wrote during the run. On a file system whose times are coarse, such as whole
+    seconds, a page written within the same second as the start can be called not written by this run: a false red only."""
     if "before" not in ran or "after" not in ran:
         return [f"{name}: the page was not read before and after the run"]
     before, after = ran["before"], ran["after"]
@@ -5785,7 +5786,7 @@ def follow_command_file(world, path) -> dict:
     def refused(line):
         """Why the follower does not run `line`, or None."""
         said, bare = w4_shell_line(line)
-        held = next((c for c in ";|&$<>`" if c in said), None) or next((c for c in "*~" if c in bare), None)
+        held = next((c for c in ";|&$<>`" if c in said), None) or next((c for c in "*~()" if c in bare), None)
         held = held or ("\\" if said.endswith("\\") else None)
         if held:
             return f"it holds `{held}`, which only a shell can run"
@@ -5863,12 +5864,18 @@ def fetch_w4_followed(ctx):
 
 # --- P9: the conventions page
 def w4_examples(text) -> tuple:
-    """The page's two examples, each from its first fenced block that has one, or None: the words of the command that adds
-    an entry to the ledger, less `python3`, and the line of a thread."""
+    """The page's two examples, each from its first fenced block that has one, or None, and why there is no first one, or
+    None: the words of the command that adds an entry to the ledger, less `python3` and less a comment after it, and the line
+    of a thread. A command that cannot be split into words, as one with an open quote, is no example."""
     blocks = [re.sub(r"\\\n\s*", " ", b) for b in fenced(text)]
     adds = re.search(rf"^python3 {re.escape(SESSION_STATE)} --add .+$", "\n".join(blocks), re.M)
     thread = re.search(r"^- .+$", "\n".join(blocks), re.M)
-    return shlex.split(adds[0])[1:] if adds else None, thread and thread[0]
+    words, why = None, None if adds else "no example of the command that adds an entry"
+    try:
+        words = shlex.split(w4_shell_line(adds[0])[0])[1:] if adds else None
+    except ValueError as e:
+        why = f"the first example cannot be split into words: {e}"
+    return words, thread and thread[0], why
 
 
 def w4_without_line(text) -> list:
@@ -5897,7 +5904,8 @@ def w4_thread_shown(thread, goal) -> bool:
     """Whether `goal`, one goal's block of the printed tree, shows the thread line `thread`. The tree prints the relation as the
     heading of a branch, and under it one line for each thread: a mark, `queued` or `parked` where it is so, the references,
     the description, and its state after ` — `. It cuts and wraps none of them. What `also` and `waits on` say is not in that
-    line, so it is not compared."""
+    line, so it is not compared. A `side` or `bookkeeping` thread that is not started has no line: the tree folds it into a
+    count, so it is not shown here."""
     m = re.match(r"- (\S+) · (.+?) · (.+?)(?: · also [^·]+?)?(?: · waits on .+)?$", thread)
     if m is None:
         return False
@@ -5916,27 +5924,29 @@ def w4_conventions_rule(obs):
     a sentence on the file an empty folder of asks needs; its first example runs, its second is accepted, and the tree then
     shows both, the thread with its relation, its references and its whole description under the goal. Whether what the
     page says is true is for its reader: this does not judge it."""
-    text, (adds, thread) = obs.get("text") or "", w4_examples(obs.get("text") or "")
+    text, (adds, thread, why) = obs.get("text") or "", w4_examples(obs.get("text") or "")
     said = [] if obs.get("owners") else [f"in no component of the subset: {W4_THREE[2]}"]
     said += [f"no line of its own for {row}" for row in w4_without_line(text)]
     sentences = re.split(r"(?<=[.!?])\s+|\n\s*\n|\n(?=\s*[|#*-])", text)
     said += [] if any(f"{ASKS}/" in s and ".gitkeep" in s for s in sentences) else [f"no sentence names both `{ASKS}/` and `.gitkeep`"]
-    said += [] if adds else ["no example of the command that adds an entry"]
+    said += [why] if why else []
     said += [] if thread else ["no example of a thread line"]
     said += _run_faults("the first example", obs.get("add")) + _run_faults("with the second example", obs.get("shown"))
     shown = (obs.get("shown") or {}).get("out") or ""
-    if adds and f"declared in the ledger ({adds[2]})" not in shown:
-        said.append(f"the entry {adds[2]} is not shown as declared in the ledger")
+    entry = " ".join((adds or [])[2:3])
+    if adds and f"declared in the ledger ({entry})" not in shown:
+        said.append(f"the entry {entry} is not shown as declared in the ledger")
     block = re.search(r"^GOAL \d+ · welcome-screen\b.*?(?=^\s*$|\Z)", shown, re.M | re.S)
     if thread and not w4_thread_shown(thread, block[0] if block else ""):
-        said.append("the thread is not under welcome-screen")
+        said.append("the thread is not under welcome-screen, or is folded there: --print folds a side or bookkeeping thread that "
+                    "is not started, so use fix or blocker")
     return _w4_verdict(said, f"a line for each of {len(W4_ROWS)} inputs, and both examples run")
 
 
 def fetch_w4_conventions(ctx):
     """The page as this repository holds it, and its examples done in a new project, where they are there to do."""
     text = _read(ctx.src / W4_THREE[2])
-    adds, thread = w4_examples(text)
+    adds, thread, _ = w4_examples(text)
     obs = {"owners": fetch_w4_subset(ctx)["owners"][W4_THREE[2]], "text": text}
     if adds and thread:
         p = wave4_world(ctx, "w4-conventions")
@@ -11250,6 +11260,12 @@ def _w4_words_cases(case):
                  "docs/*.md", "~/x", "'*' \"~\"", "\\* 7")],
              [(None, "it holds `*`, which only a shell can run"), (None, "it holds `~`, which only a shell can run"),
               (0, "ok * ~"), (0, "ok * 7")])
+        case("explain wave 4 P7: the follower does not run a line with a `(` or a `)` that is neither quoted nor escaped, which a shell "
+             "refuses, and passes a quoted or an escaped one on",
+             lambda: (need(p), standins()) and [followed(("bash", f"{py}ok.py {ln}"))[-1][1:] for ln in (
+                 "a(b", "a)b", "'(' \")\"", "\\(7\\)")],
+             [(None, "it holds `(`, which only a shell can run"), (None, "it holds `)`, which only a shell can run"),
+              (0, "ok ( )"), (0, "ok (7)")])
         case("explain wave 4 P7: the follower ends when the command a refusal names fails, and at one it has run already though a comment "
              "is after it",
              lambda: (need(p), standins()) and [[x[:2] for x in followed(("bash", f"{py}{x}.py\n{py}ok.py"))] for x in ("bad", "noted")],
@@ -11351,6 +11367,11 @@ def _w4_words_cases(case):
                   tree("⚠ " + long[9:], branch="blocker"), tree("⚠ " + long[9:-5]), tree("⚠ " + long[9:] + " later"),
                   tree("⚠ PR #6 · " + long[9:]), tree("⚠ " + long[9:], goal="reader-site")],
          [(True, False)] * 2 + [(False, True)] * 6)
+    case("explain wave 4 P9: a thread the tree folds is NOT MET, and the reason names the fold and the relations that are not folded",
+         lambda: [(ok, "fix or blocker" in said) for ok, said in (rules["w4-conventions"](
+             {**conv, "text": doc(ex=(entry, f"- {rel} · backlog #8 · the first screen")), "shown": _w4_ran(
+                 shown["out"].split("└─ side")[0] + "└─ … 1 later (collapsed on the page)\n\n")}) for rel in ("side", "bookkeeping"))],
+         [(False, True)] * 2)
     case("explain wave 4 P9: a table row is a line of the page with or without a space after its first bar, and a list item needs one",
          lambda: [w4_without_line("\n".join(x.replace("| ", mark, 1) for x in listed)) for mark in ("|", "| ", "- ", "-")]
          + [w4_without_line("a page with no table")], [[], [], [], *[[r.row for r in W4_ROWS]] * 2])
@@ -11358,8 +11379,17 @@ def _w4_words_cases(case):
          "them has none",
          lambda: [w4_examples(doc()), w4_examples(doc(ex=("python3 scripts/session-state.py --add b x y", "- side · backlog #9 · q"))),
                   w4_examples("- fix · backlog #1 · in no block")],
-         [(["scripts/session-state.py", "--add", "my-work", "x", "y", "--goal", "welcome-screen", "--thread", "fix · backlog #1 · z"], line),
-          (["scripts/session-state.py", "--add", "b", "x", "y"], "- side · backlog #9 · q"), (None, None)])
+         [(["scripts/session-state.py", "--add", "my-work", "x", "y", "--goal", "welcome-screen", "--thread", "fix · backlog #1 · z"], line, None),
+          (["scripts/session-state.py", "--add", "b", "x", "y"], "- side · backlog #9 · q", None),
+          (None, None, "no example of the command that adds an entry")])
+    noted = "python3 scripts/session-state.py --add "
+    case("explain wave 4 P9: a comment after the first example is dropped as the follower drops one, and a quoted `#` is kept",
+         lambda: [w4_examples(doc(ex=(noted + ln, line)))[0] for ln in ("k 'a b' # note", "k 'a # b'")],
+         [["scripts/session-state.py", "--add", "k", "a b"], ["scripts/session-state.py", "--add", "k", "a # b"]])
+    case("explain wave 4 P9: a first example with an open quote is NOT MET, and the reason says that it cannot be split into words",
+         lambda: [(ok, "the first example cannot be split into words: No closing quotation" in said, "no example of the command" in said)
+                  for ok, said in (rules["w4-conventions"]({**conv, "text": doc(ex=(noted + ln, line))}) for ln in ("k 'a b", 'k "it'))],
+         [(False, True, False)] * 2)
     return {"w4-main-page": main_page, "w4-main-state-report": told, "w4-command-shipped": ships, "w4-command-text": text,
             "w4-command-followed": went, "w4-conventions": conv}
 

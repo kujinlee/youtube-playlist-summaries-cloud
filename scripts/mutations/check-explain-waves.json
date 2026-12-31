@@ -4612,5 +4612,38 @@
       ]
     ],
     "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside the text of the note on keyword matches (backlog #1089) and nothing more: NOT MET when the next note differs, a sentence follows it, or the note is gone"
+  },
+  {
+    "name": "explain wave 4 P7: the follower passes an unquoted parenthesis on, so a line that no shell runs is run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for c in \"*~()\" if",
+        "for c in \"*~\" if"
+      ]
+    ],
+    "expect": "explain wave 4 P7: the follower does not run a line with a `(` or a `)` that is neither quoted nor escaped, which a shell refuses, and passes a quoted or an escaped one on"
+  },
+  {
+    "name": "explain wave 4 P9: the first example is split with its comment, so a right one is run with the comment's words",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "shlex.split(w4_shell_line(adds[0])[0])[1:]",
+        "shlex.split(adds[0])[1:]"
+      ]
+    ],
+    "expect": "explain wave 4 P9: a comment after the first example is dropped as the follower drops one, and a quoted `#` is kept"
+  },
+  {
+    "name": "explain wave 4 P9: an open quote in the first example is raised, so the target is NOT RUN and says nothing of the page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        why = f\"the first example cannot be split into words: {e}\"",
+        "        raise"
+      ]
+    ],
+    "expect": "explain wave 4 P9: a first example with an open quote is NOT MET, and the reason says that it cannot be split into words"
   }
 ]

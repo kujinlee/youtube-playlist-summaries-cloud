@@ -10999,9 +10999,11 @@ def _cases_1115_c4(case) -> None:
         case("explain wave 4 cut 4: a page root that is a link keeps its links",
              (rc, archive in page, linked(page), not_linked(base / "linked", ["features", "goals"]) in said),
              (0, True, ["backlog-table", "work-lines-archive"], True))
-        rc, said, page = built(world, argv=("--out", str(base / "p.html")))
+        (base / "other").mkdir()
+        # neither the home's name alone nor its folder alone makes a page the home's
+        got = [built(world, argv=("--out", str(base / at))) for at in ("p.html", "other/goal-tree.html", "pages/preview.html")]
         case("explain wave 4 cut 4: a page written elsewhere keeps every link",
-             (rc, linked(page), "not linked" in said), (0, others, False))
+             [(rc, linked(page), "not linked" in said) for rc, said, page in got], [(0, others, False)] * 3)
         # the home folder's page is a home of the page too, as the guard of the plain command has it
         (base / "home" / "explainers").mkdir()
         got = [built(world, argv=("--out", str(base / "home" / "explainers" / "goal-tree.html")))]
