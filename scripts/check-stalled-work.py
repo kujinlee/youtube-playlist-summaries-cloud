@@ -53,7 +53,7 @@ THE SIX SIGNALS:
       clock, or older than a merge no step names — goal-tree's own `plan_stale`, which the page's STALE line is made
       from. When the agenda log holds a plan recorded after that snapshot, that plan is the one judged (backlog #1123).
       A plan whose steps are all done, and one past its declared end, have no age here: the page says those in
-      their own words. No log, a last line that cannot be read, or merges the snapshot could not read, is a NOTE `stale
+      their own words (a plan recorded after the snapshot differs: `newest_plan`'s BOUND). No log, a last line that cannot be read, or merges the snapshot could not read, is a NOTE `stale
       agenda NOT CHECKED`, and the hook prints it even when nothing else is stalled.
       ⚠ BOUND: it reads the newest LOGGED snapshot, not live master: a merge after the last goal-tree build is in no
       snapshot, so neither the page nor this note shows it until the next build (r1 Claude). A snapshot whose git or gh
@@ -863,7 +863,8 @@ def newest_plan(snap: dict, path: Path, gt) -> dict:
     was set later, or was not read, has merges nobody listed: that is `unread`, a NOTE, never clear.
     ⚠ BOUND: nothing is read for the new plan. A pull request merged after the snapshot shows at the next logged one, and
     each step with a source says `cannot`, so a plan over 24 h old whose steps are all done is called stale by its age
-    until then. The advice, to re-plan, is right for it too."""
+    until then. The advice, to re-plan, is right for it too. What the snapshot could not read is said of the new plan
+    too, though it may lie before it: that takes a clock that moved back."""
     if path.exists() and not (path.is_file() or path.is_dir()):
         raise ValueError(f"{path.name} is neither a file nor a folder")
     plans = gt.agendas(gt.read_agenda_log(path)) if gt.agenda_gap(snap, path) else []
