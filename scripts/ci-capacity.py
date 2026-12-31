@@ -36,6 +36,17 @@ says), with no submodule recursion configured (r2 fold). A pre-push or reference
 pre-push hook landed a second branch), so it is the BOUND's "made by a git hook", not refused. Every other update counts and replaces nothing; `git` fed by xargs, parallel or
 `find -exec` is an unread start that counts.
 
+REFUSED WITHOUT NEED, stated (backlog #948): a read-only command passes only when every part of it is positively read
+as harmless, so these are refused at the limit though they start nothing:
+  - text that names a start, written to a scratch file whose name ends in `.md`, `.py`, `.sh` or `.json`, written
+    inside a loop, or given as a heredoc without a quoted delimiter that holds `$` or a backquote;
+  - a read beside a program this reader does not know (`npm`, `python3 x.py`, `git -C dir fetch`, `sed` that does more
+    than print lines), inside `( … )`, or after `GH_PAGER=…` or any other NAME=value on the same command;
+  - a read after an assignment to a name longer than a few letters (`run_id=7;`), which is not told from a setting, or
+    beside `$((…))` or `${x:0:7}`;
+  - a file named by a variable whose value is built from another one (`F=$S/n.txt`);
+  - `gh pr close|edit|comment`, `gh api "$path"`, `gh api --cache 1h`, `gh api -iX GET`.
+
 READING GITHUB. `gh` only, through an injected `Run`; the default kills its process group at the
 INVOCATION_DEADLINE_S deadline. The heavy count's completeness rests on five self-certifying `--status`
 queries (exactly `limit` rows is CANNOT RUN); `gh` unreachable, a non-zero exit, empty or malformed output, a
@@ -53,7 +64,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1126 cases
+    python3 scripts/ci-capacity.py --self-test  # 1151 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1102,6 +1113,10 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #        data even when it holds `$` or a backtick (bash expands nothing there). An existing target must carry no
 #        execute bit (r2). BOUND: the hook judges ONE command; a file written by one command and run by a later one is
 #        not seen (on master either), and a file written with the Write tool is never seen.
+#        backlog #948: a variable of the command's own set ahead is no setting (`_LOCAL`), and one whose value the
+#        command spells is read as that value (`_known`); `gh api` with the method GET (`_api_reads`); an expansion as an
+#        operand of a read; more inert words (`_INERT_MORE`, `_filter_inert`); a read written to a scratch file. None
+#        of them holds beside an interpreter's body that spells a start (`_new_948`).
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
 #        A heredoc body under an UNQUOTED delimiter that holds `$` or a backtick adds one `unread` start whatever steps
 #        4 and 5 said, an interpreter's body included (`_open_body`, backlog #1028).
@@ -1250,8 +1265,9 @@ def _unescape_bt(body: str, in_dq: bool) -> str:
 
 
 class _Lexer:
-    def __init__(self, t: str, depth: int):
+    def __init__(self, t: str, depth: int, known: Optional[dict] = None):
         self.t, self.depth, self.i = t, depth, 0
+        self.known = known or {}               # backlog #948: {name: value} the command spells itself (`_known`)
         self.segs, self.bad, self.skipped = [], False, []
         self.pending = []                      # (segment, delimiter, dash, quoted) whose body follows the next newline
         self._new_seg()
@@ -1272,6 +1288,17 @@ class _Lexer:
         if not self.nonlit:
             self.head = "".join(self.chars)
         self.nonlit = self.inword = True
+
+    def _name(self, name: str):
+        """`$name` or `${name}`: its value when `_known` gives one, else an expansion. Never a value in a heredoc's
+        delimiter (bash expands none there) nor after a leading `~` (`~$S` is no home directory). The word counts as
+        quoted: `a $S>f` passes a value of `2` to `a`, it names no descriptor."""
+        value = self.known.get(name)
+        if value is None or self.redir in ("<<", "<<-") or self.tilde:
+            self._expand()
+            return
+        self.chars.append(value)
+        self.inword = self.quoted = True
 
     def _flush(self):
         if not self.inword:
@@ -1334,7 +1361,7 @@ class _Lexer:
         if self.depth + 1 > PARSE_DEPTH:
             self.bad = True
             return
-        segs, bad, skipped = _parse(body, self.depth + 1)
+        segs, bad, skipped = _parse(body, self.depth + 1, self.known)
         self.bad |= bad
         self.skipped += skipped
         self.seg.subs.append(segs)
@@ -1362,11 +1389,12 @@ class _Lexer:
             if j < 0 or not _PARAM.fullmatch(t, i + 2, j):
                 self.bad = True
                 return len(t)
-            self._expand()
+            self._name(t[i + 2:j])
             return j + 1
         if nx and (nx.isalpha() or nx == "_"):
-            self._expand()
-            return re.compile(r"[A-Za-z0-9_]*").match(t, i + 2).end()
+            j = re.compile(r"[A-Za-z0-9_]*").match(t, i + 2).end()
+            self._name(t[i + 1:j])
+            return j
         if nx and (nx.isdigit() or nx in "@*#?$!-"):
             self._expand()
             return i + 2
@@ -1555,10 +1583,10 @@ class _Lexer:
         self.i = save
 
 
-def _parse(text: str, depth: int = 0) -> tuple:
+def _parse(text: str, depth: int = 0, known: Optional[dict] = None) -> tuple:
     """(segments, bad, skipped): the text's segments, whether it holds anything the reader does not model, and the
-    heredoc bodies fed to an interpreter (not read)."""
-    return _Lexer(text, depth).parse()
+    heredoc bodies fed to an interpreter (not read). `known`: the variables read as their values (`_known`)."""
+    return _Lexer(text, depth, known).parse()
 
 
 def _walk(segs: list):
@@ -2094,6 +2122,38 @@ _READ_GH = {
     ("run", "cancel"): (),
 }
 _GH_PAIRED = ("pr", "run", "issue", "repo")
+_API_FIELDS = ("-f", "-F", "--field", "--raw-field")
+
+
+def _api_reads(ws: list) -> bool:
+    """backlog #948: `gh api …` that can only read: every method given is `GET`, and a field stands only beside one (it
+    makes a POST otherwise). Each option is matched EXACTLY with its value: a cluster (`-iX POST`), `--input` and every
+    option not listed are no proof, and neither is a word that is not a literal."""
+    methods, field, i = [], False, 0
+    if not all(w.safe for w in ws):
+        return False
+    while i < len(ws) and ws[i].lit != "--":
+        w = ws[i].lit
+        i += 1
+        if not w.startswith("-") or w == "-":
+            continue
+        long = w.startswith("--")
+        name, value = (w.split("=", 1)[0], w.split("=", 1)[1] if "=" in w else None) if long else (w[:2], w[2:] or None)
+        if name not in _READ_GH[("api",)] + _API_FIELDS + ("-X", "--method"):
+            return False
+        if name in _READ_GH[("api",)] and name not in _API_VALUE_OPTS:
+            if value is not None:
+                return False                                      # `-iX`: a cluster
+            continue
+        if value is None:
+            if i >= len(ws):
+                return False
+            value = ws[i].lit
+            i += 1
+        field = field or name in _API_FIELDS
+        if name in ("-X", "--method"):
+            methods.append(value)
+    return all(m == "GET" for m in methods) and (bool(methods) or not field)
 
 
 def _proof_a(ws: list) -> bool:
@@ -2105,7 +2165,7 @@ def _proof_a(ws: list) -> bool:
         return False
     cmd = ws[i].lit
     if cmd == "api":
-        key, i = ("api",), i + 1
+        return _api_reads(ws[i + 1:])
     elif cmd in _GH_PAIRED:
         i = _gh_skip(ws, i + 1)
         if i >= len(ws) or ws[i].lit is None:
@@ -2117,7 +2177,9 @@ def _proof_a(ws: list) -> bool:
     if allowed is None:
         return False
     for w in ws[i:]:
-        if w.lit is None or not w.safe:
+        if w.lit is None and key != ("pr", "merge") and not w.head.startswith("-"):
+            continue                                              # backlog #948: `gh pr view "$x"`: no option of a read
+        if w.lit is None or not w.safe:                           # starts a run, whatever the value spells
             return False                                          # backlog #1022: `{--method=POST,x}`
         if w.lit == "--":
             break
@@ -2163,6 +2225,10 @@ def _proof_d(ws: list) -> bool:
 
 _INERT = ("cd", "pwd", "sleep", "date", "true", "echo", "cat", "head", "tail", "wc", "cut", "grep", "egrep", "fgrep",
           "jq", "ls", "done", "fi", "}")
+# backlog #948: inert too, but no word that may stand before a push keeping its own-run exception (`_SAFE_BEFORE`)
+_INERT_MORE = ("break", "continue", "exit", ":", "seq", "tr", "mkdir")
+_SORT_OPT = re.compile(r"-[bcdfghimnruzCMRV]*([kt].*)?", re.S)    # no `-o` (a file), `-T`, `-S`, and no long option
+_SED_PRINT = re.compile(r"([0-9]+|\$)(,([0-9]+|\$))?p")           # `sed -n 1,40p`: `e` runs a program, `w` writes
 _TEST_FLAGS = ("-z", "-n", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-f", "-d", "-e", "-s")
 # backlog #845: an awk program runs a command only through system(), a `|` pipe (`print | "sh"`, `"cmd" | getline`)
 # or a gawk `@` call or directive, and writes a file only through `>`; a program holding none of them, given by no
@@ -2201,18 +2267,40 @@ def _name_safe(name: str, ahead: bool) -> bool:
     return name not in _EVALUATED and (not ahead or name == name.lower())
 
 
+def _filter_inert(name: str, ws: list) -> bool:
+    """backlog #948: `sort`, `uniq` or `sed` with arguments that write no file and run no program. Every word is a
+    literal: `$X` may spell `-o x.sh`."""
+    if not all(w.safe for w in ws):
+        return False
+    lits = [w.lit for w in ws]
+    opts = [x for x in lits if x.startswith("-") and x != "-"]
+    if name == "sort":
+        return all(_SORT_OPT.fullmatch(x) for x in opts)
+    if name == "uniq":                                            # a second operand is the file it WRITES
+        return all(re.fullmatch(r"-[cdiu]+", x) for x in opts) and len(lits) - len(opts) <= 1
+    return opts == ["-n"] and lits[0] == "-n" and len(lits) > 1 and bool(_SED_PRINT.fullmatch(lits[1]))
+
+
+def _test_operator_hidden(ws: list) -> bool:
+    """backlog #948: a `[` or `test` in which an expansion may spell the operator of the word after it: `x=-v; [ $x
+    'a[$(…)]' ]` runs the `$(…)` from bash 4.2 on."""
+    return any(a.lit is None and b.lit not in _TEST_FLAGS + ("=", "==", "!=", "]") for a, b in zip(ws, ws[1:]))
+
+
 def _inert(ws: list) -> bool:
     """An INERT shape, from its command word: it executes nothing it is given and writes no file of its own."""
     w = ws[0].lit
-    if w in _INERT:
+    if w in _INERT or w in _INERT_MORE:
         return True
+    if w in ("sort", "uniq", "sed"):
+        return _filter_inert(w, ws[1:])
     if w == "for":
         return len(ws) > 1 and ws[1].lit is not None and _name_safe(ws[1].lit, True)      # it ASSIGNS its name
     flags = [x.lit for x in ws[1:] if x.lit is not None and x.lit.startswith("-")]
     if w == "printf":
         return not flags and all(x.safe for x in ws[1:])          # backlog #1022: `{-v,PATH}` is `-v PATH`
     if w in ("[", "test"):
-        return all(f in _TEST_FLAGS for f in flags)
+        return all(f in _TEST_FLAGS for f in flags) and not _test_operator_hidden(ws[1:])
     if w == "awk":
         return _awk_inert(ws[1:])
     return False
@@ -2394,7 +2482,7 @@ def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
     """backlog #1022 r1: every segment's write target is a `_scratch_file`, read under EVERY directory the command may
     stand in (`cwd`, and each `cd` any segment makes from ANY directory reachable before it, `_next_cwd` — SEC-1: a
     `cd` after `;` may fail and leave bash where it was; past `_DIRS_CAP` directories it counts); every segment that writes nothing is
-    empty or `_inert` after its `_SHELL_WORDS` (no `ln`, `mv`, `cp`, `tee`, `chmod`, git, wrapper or assignment can
+    empty, `_inert`, a `_gh_reads` or a `_local_only` after its `_SHELL_WORDS` (no `ln`, `mv`, `cp`, `tee`, `chmod`, git, wrapper or assignment can
     reshape what the write reaches); and no loop leads any segment (a loop runs the segments before the write again
     AFTER it). The writer itself is `_rule_holds`'s to read (inert or `_git_data`)."""
     dirs = {cwd}
@@ -2412,9 +2500,15 @@ def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
             if s.words[k].lit in _LOOPS:
                 return False
             k += 1
-        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):
+        if not s.writes and k < len(s.words) and not (_inert(s.words[k:]) or _gh_reads(s.words[k:])
+                                                      or _local_only(s.words[k:])):
             return False
     return True
+
+
+def _gh_reads(ws: list) -> bool:
+    """backlog #948: a proven `gh` that changes nothing a later program reads: `gh pr merge` moves the branch."""
+    return _proof_a(ws) and not any(w.lit == "merge" for w in ws)
 
 
 def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
@@ -2441,8 +2535,10 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     if i >= len(ws) or ws[i].lit is None:
         return False                                              # the command word is an expansion
     if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing
-        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):
+        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]) or _gh_reads(ws[i:]))):
             return False
+        if _gh_reads(ws[i:]):
+            return True
     elif _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
     if _git_data(ws[i:]):
@@ -2498,19 +2594,69 @@ def _git_read(ws: list) -> bool:
     return True
 
 
-def _assigns_ahead(segs: list) -> bool:
+# backlog #948: a variable of the command's own: one letter, or two or three small ones, and at most one digit. No program
+# and no shell reads a setting under such a name (zsh's `path` has four letters), so setting it changes nothing that runs
+# later. A longer name (PATH, TZ, GH_PAGER, `path`) is not told apart from a setting.
+_LOCAL = re.compile(r"(?:[A-Za-z]|[a-z]{2,3})[0-9]?")
+
+
+def _local_only(ws: list) -> bool:
+    """NAME=value words alone, each name a `_LOCAL` one."""
+    return bool(ws) and all(_assign(w) and _LOCAL.fullmatch(w.head.split("=", 1)[0]) for w in ws)
+
+
+_PLAIN_VALUE = re.compile(r"[A-Za-z0-9._/@%+:,-]+")
+
+
+def _known(segs: list, command: str) -> dict:
+    """backlog #948: {name: value} for the variables whose value the command itself spells, so `S=/tmp/x; cat > $S/n.txt`
+    names a file. Only a plain literal, in an assignment that surely ran before the rest: the assignments that lead the
+    command, each ended by `;`, a newline or `&&`; a `cd` may stand between them, but one ended by `&&` may fail, so
+    nothing after it is known. And only a name every other place in the command merely READS, as `$NAME` or `${NAME}`:
+    a second assignment, a `for NAME`, a `${NAME:=x}` or the bare letters anywhere else leave it unknown."""
+    known = {}
+    text = re.sub(r"[\\'\"]", "", command.replace(_CONT, ""))
+    for s in segs:
+        if s.sep not in (";", "&&") or s.paren or s.subs or s.redirs or not s.words:
+            break
+        if s.words[0].lit == "cd" and s.sep == ";":
+            continue
+        if not _local_only(s.words):
+            break
+        for w in s.words:
+            name, value = w.head.split("=", 1)
+            others = re.sub(r"\$(?:%s(?![A-Za-z0-9_])|\{%s\})" % (name, name), "", text)
+            once = len(re.findall(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % name, others)) == 1
+            if w.safe and once and _PLAIN_VALUE.fullmatch(value):
+                known[name] = value
+    return known
+
+
+def _assigns_ahead(segs: list, strict: bool = False) -> bool:
     """backlog #845 r1 fold (R1-CL-L1): a segment of NAME=value words alone that some later segment of its own list
     follows (`PATH=/tmp/evil; grep -c '…' f`, `BASH_ENV=…;`, `GH_PAGER=sh;`): an assignment to a name the shell
     already exports reaches every later program, so no proof after it holds. Last in its list (`PR=$(gh pr view 7)`,
-    one inside a substitution) it reaches nothing the command runs."""
+    one inside a substitution) it reaches nothing the command runs. A `_LOCAL` name reaches nothing either (backlog
+    #948), unless `strict`."""
     for lst in [segs] + [sub for s in _walk(segs) for sub in s.subs]:
         for s in lst[:-1]:
             k = 0
             while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:
                 k += 1
-            if k < len(s.words) and all(_assign(w) for w in s.words[k:]):
+            if k < len(s.words) and all(_assign(w) for w in s.words[k:]) and (strict or not _local_only(s.words[k:])):
                 return True
     return False
+
+
+def _new_948(s: _Seg) -> bool:
+    """Whether a segment is let through only by backlog #948's wider rules. Beside an interpreter's body that spells a
+    start they do not hold: that body may make the start, and nobody read it."""
+    ws = s.words[_skip(s.words):]
+    if not ws:
+        return False
+    if ws[0].lit == "gh":
+        return any(w.lit is None or w.lit.startswith(("-X", "--method")) for w in ws)
+    return ws[0].lit in _INERT_MORE + ("sort", "uniq", "sed")
 
 
 def _proven(s: _Seg) -> bool:
@@ -2618,15 +2764,28 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     anything is parsed or run; text that spells one counts unless it is proven to start nothing. The start of a heredoc
     body bash expands (`_open_body`) comes FIRST: it holds no reservation, so it never refuses the starts beside it.
     `resolve=False` (Task 5, the hook's `starts` step) reads the starts by KIND only: no `git` and no `gh` call.
-    `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd)."""
+    `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd).
+    A command answered only `unread` is read once more with its `_known` variables as their values (backlog #948), and
+    that reading counts only when it finds nothing at all."""
     if not has_trigger(command):
         return []
-    segs, bad, skipped = _parse(command)
+    parsed = _parse(command)
+    ctx = _Ctx(prs, runs, run, ci_yml, True, cwd if start is None else start, home)
+    got = _classified(command, parsed, cwd, ctx, resolve)
+    if got and all(s.kind == "unread" for s in got) and not parsed[1]:
+        known = _known(parsed[0], command)
+        if known and not _classified(command, _parse(command, 0, known), cwd, ctx, False):
+            return []
+    return got
+
+
+def _classified(command: str, parsed: tuple, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list:
+    """`classify`'s answer for one parse of the command."""
+    segs, bad, skipped = parsed
     if bad:
         return [_unread()]
     every = list(_walk(segs))
-    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
-               cwd if start is None else start, home)
+    ctx = ctx._replace(exact=not any(s.words and s.words[0].lit in _LOOPS for s in every))
     ahead = _assigns_ahead(segs)                                  # backlog #845 r1 fold (R1-CL-L1)
     writes_ok = _writes_reach_nothing(every, cwd)                 # backlog #1022: a data write nothing later runs
     rule = not ahead and all(_rule_holds(s, writes_ok) for s in every)
@@ -2637,7 +2796,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
             rest = rest.replace(body, "", 1)
         if has_trigger(rest):
             return [_unread()]                                    # a trigger no segment holds (a comment)
-    if any(has_trigger(b) for b in skipped) and (ahead or not all(
+    if any(has_trigger(b) for b in skipped) and (
+            _assigns_ahead(segs, strict=True) or any(map(_new_948, every)) or not all(
             _rule_holds(s, writes_ok) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
         out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
     return _open_body(segs) + out
@@ -5213,7 +5373,7 @@ def _task3_cases(case, part: str = "all") -> None:
         for i, c in enumerate(row37):
             case(f"row 37 ({_ORD[i]} command): output something executes counts", all_counts(cl(c)), True)
 
-        row38 = ["gh x-alias 7", "gh pr view 7 --frob", "gh pr view 7 --web", "gh api -X GET repos/o/r/pulls",
+        row38 = ["gh x-alias 7", "gh pr view 7 --frob", "gh pr view 7 --web", "gh api -X GET repos/o/r/pulls --input f",
                  "gh api repos/o/r/pulls --cache 1h", "GH_PAGER=sh gh pr view 7", "G=gh; $G pr create",
                  "python3 scripts/batch-ci.py plan --" + "pu" "sh && gh pr list",
                  "python3 scripts/batch-ci.py plan --pu && gh pr list"]
@@ -5318,7 +5478,7 @@ def _task3_cases(case, part: str = "all") -> None:
                   "git fetch origin +refs/heads/x:refs/heads/master; gh pr view 7", "GIT_PAGER=sh git log; gh pr view 7",
                   "git log --ext-diff -p; gh pr view 7", "git config core.pager sh; gh pr view 7",
                   "git status -uall --ignored; sh x; gh pr view 7", "git log & sh x; gh pr view 7",
-                  "PATH=/tmp/evil && echo 'gh pr view'", "X=1; gh pr view 7", "BASH_ENV=/tmp/e; gh pr view 7",
+                  "PATH=/tmp/evil && echo 'gh pr view'", "XY=1; gh pr view 7", "BASH_ENV=/tmp/e; gh pr view 7",
                   "PATH=/tmp/evil; python3 - <<'EOF'\n" + gh_create + "\nEOF",
                   "echo $(PATH=/tmp/evil; " + gc + " f)", "if true; then PATH=/tmp/evil; fi; gh pr view 7",
                   "git log $X; gh pr view 7", "gh pr checks 7 | awk '{print > \"x.sh\"}'"]
@@ -5855,6 +6015,89 @@ def _task3_cases(case, part: str = "all") -> None:
                "typeset @=$_", "readonly @=$_", "let @=$_", "select @ in $_; do break; done", "getopts x: @ -x $_",
                "@=$_ echo", "@=; echo ${@:=$_}")]
              + [verdict(said + n + "+=$_") for n in ("LINENO", "BASHPID")], [True] * 86)
+
+        # backlog #948: read-only commands refused for what stood beside them. One pair of lists a rule: what now starts
+        # nothing, and the neighbours that still count. The text is read, never run.
+        body = " <<'EOF'\n" + push + " origin x; gh pr create\nEOF"
+        d948 = "/tmp/ci948"
+        b948 = {
+            "a variable of the command's own": (
+                ["pr=7; gh pr view 7", "S=/tmp/a; git fetch -q origin && grep -n '" + push + "' f",
+                 'while true; do s=$(gh pr checks 7 2>&1); echo "$s" | grep -q pending || break; sleep 30; done; echo "$s"',
+                 "sha=$(git rev-parse HEAD); W2=/tmp/b; gh run list --commit abc"],
+                ["PATH=/tmp/evil; gh pr view 7", "GH_PAGER=sh; gh pr view 7", "TZ=x; gh pr view 7", "path=/tmp/evil; gh pr view 7",
+                 "X=1 gh pr view 7", "s=$(gh pr create --fill); echo $s", "S=1; bash x; gh pr view 7",
+                 "S=1; python3 - <<'EOF'\n" + push + "\nEOF", "s=$(gh pr view 7 -q .body); $s", "S='gh pr create'; echo 1"]),
+            "a variable whose value the command spells": (
+                ["S=" + d948 + "; cat > $S/n.txt" + body, "S=" + d948 + '\ncat > "${S}/n.txt"' + body + '\nwc -l "$S/n.txt"',
+                 "S=" + d948 + " && mkdir -p $S && cat > $S/n.txt" + body, "cd /tmp/x; S=" + d948 + "; cat > $S/n.txt" + body],
+                ["S=/r/docs; cat > $S/n.txt" + body, "S=" + d948 + "; S=/r; cat > $S/n.txt" + body,
+                 "cd /x && S=" + d948 + "; cat > $S/n.txt" + body, "S=" + d948 + " & cat > $S/n.txt" + body,
+                 "S=" + d948 + " | cat > $S/n.txt" + body, "false || S=" + d948 + "; cat > $S/n.txt" + body,
+                 "cat > $S/n.txt" + body + "\nS=" + d948, "S='/tmp/a b'; cat > $S/n.txt" + body,
+                 "S=/n; cat > ~$S/n.txt" + body, "X=create; gh pr $X", "X=gh; $X pr create"]),
+            "a value is no heredoc delimiter": (
+                ["S=E; cat <<'E'\n" + push + " $S\nE"],
+                ["S=E\ncat <<$S\n$S\ngh pr create --fill\nE", "S=E\ncat <<\"${S}\"\n${S}\ngh pr create --fill\nE"]),
+            "a value before `>` is an argument, no descriptor": (
+                ["S=2; echo '" + push + "' | uniq $S>" + d948 + "/x.txt"],
+                ["S=2; echo '" + push + "' | uniq a $S>" + d948 + "/x.txt"]),
+            "a word that runs nothing": (
+                ["for i in $(seq 1 20); do gh pr checks 7 && break; sleep 5; done", "gh pr view 7 && exit 0",
+                 "for i in 1 2; do gh pr checks 7 || continue; done", "gh pr list | tr a b; :",
+                 "mkdir -p " + d948 + " && cat > " + d948 + "/n.txt" + body],
+                ["for i in $(seq 1 20); do gh pr create && break; done", "gh pr view 7 | tee x", "mkdir x; bash x; gh pr view 7",
+                 "for x in -v; do [ $x 'a[$(gh pr create --fill)]' ]; done", "x=-v; test $x 'a[$(gh pr create)]'"]),
+            "sort": (
+                ["gh run view 1 --log | grep FAIL | sort | uniq -c | sort -rn", "gh pr list | sort -t, -k2,2n -u"],
+                ["gh pr view 7 | sort " + o for o in ("-o x.sh", "-ro x.sh", "-ox.sh", "--output=x.sh", "--compress-program=sh",
+                                                      "$X", "--outp x.sh")]),
+            "uniq": (["gh pr list | uniq", "gh pr list | uniq -cd", "gh pr list; uniq -u f"],
+                     ["gh pr view 7 | uniq - x.sh", "gh pr view 7 | uniq $X", "gh pr view 7 | uniq -c - x.sh"]),
+            "sed": (
+                ["gh run view 1 --log-failed | sed -n '1,40p'", "gh pr diff 7 | sed -n '3,$p'", "gh pr list; sed -n 5p f g"],
+                ["gh pr view 7 | sed " + o for o in ("-n '1e sh'", "-n '1w x.sh'", "-n '1,40p;1e sh'", "-n 1p -i f", "-n 1p $X",
+                                                     "-n $X", "-n -f x 1p", "-n p", "-n '1p\n1e sh'", "'1,4!e sh'")]),
+            "a read written to a scratch file": (
+                ["gh run view 1 --log > " + d948 + "/x.log; grep -c FAIL " + d948 + "/x.log",
+                 "gh pr view 7 > " + d948 + "/a.txt 2>&1", "gh pr view 7; cat > " + d948 + "/n.txt" + body],
+                ["gh pr view 7 > x.sh", "gh pr view 7 > ~/bin/t", "gh pr view 7 > " + d948 + "/x.log && bash " + d948 + "/x.log",
+                 "gh pr merge 7 > " + d948 + "/x.log", "gh pr merge 7; cat > " + d948 + "/n.txt" + body,
+                 "while true; do gh pr view 7 > " + d948 + "/x.log; done", "gh pr create --fill > " + d948 + "/x.log",
+                 "gh api -X POST a > " + d948 + "/x.log"]),
+            "an API call whose method is GET": (
+                ["gh api -X GET repos/o/r/pulls -f state=open", "gh api --method GET a --raw-field b=c --jq .x",
+                 "gh api -XGET a", "gh api --method=GET a -Fper_page=5", "gh api -f a=b -X GET c -i", "gh api a --paginate -q .x"],
+                ["gh api " + o for o in ("-X POST a", "-X GET -X POST a", "-X GET a --method=POST", "-q -X GET a -f a=b",
+                                         "-H -X GET -f a=b", "a -f a=b", "-X GET --input f a", "-X \"$M\" a", "-X GET a $X",
+                                         "-X", "-iX POST a", "-iXPOST a", "-if a=b c", "-X GET -if a=b -X POST c")]),
+            "an expansion as an operand of a read": (
+                ['gh pr view "$x"', "for r in 1 2; do gh run cancel $r; done", 'gh pr list --head "$b" --json state',
+                 "gh run view $(gh run list -L1 --json databaseId -q .x) --log"],
+                ["gh pr $x 7", "gh $x view 7", "gh -R $x pr view 7", "gh pr merge $x", "gh api $x", "gh pr view --we$x",
+                 "gh run view $(gh pr create --fill)", "gh run rerun $r", "gh run view \"$x\" | sh", "gh pr view {a,b}"]),
+        }
+        inside = "; python3 - <<'EOF'\nrun('" + push + "')\nEOF"
+        b948["a word beside an interpreter's body that spells a start"] = (
+            ["echo 1" + inside, "cat f | wc -l" + inside],
+            [c + inside for c in ("sed -n 1p f", "sort f", "uniq f", "seq 3", "mkdir x", 'gh pr view "$x"',
+                                  "gh api -X GET a", "pr=7", "S=/tmp/a; echo $S")])
+        for label, (let, keep) in b948.items():
+            case(f"backlog #948 {label}: starts nothing", [c for c in let if cl(c, cwd="/tmp/x") != []], [])
+            case(f"backlog #948 {label}: its neighbours still count", [c for c in keep if not all_counts(cl(c, cwd="/tmp/x"))], [])
+        # every kind of start, in every place a shell runs one, beside each thing the rules above let through
+        starts = [push + " origin feat", "gh pr create --fill", "gh pr ready 7", "gh workflow run x", "gh run rerun 1",
+                  "gh api -X POST repos/o/r/dispatches", "gh api repos/o/r/dispatches -f a=b"]
+        places = ["@", "for i in 1 2; do @; done", "while @; do sleep 1; done", "until false; do @; done", "true && @", "true; @",
+                  "false || @", "echo a | @", "(@)", "{ @; }", "x=$(@)", "echo `@`", 'echo "$(@)"', 'bash -c "@"', "eval '@'",
+                  "echo 1 | xargs @", "env X=y @", "X=y @", "nohup @ &", "timeout 5 @", "bash <<EOF\n@\nEOF", "bash <<'EOF'\n@\nEOF",
+                  "S=/tmp/a; @", "S=/tmp/a && @ $S", "S='@'; $S", "S='@'; eval \"$S\"", "S=@; bash -c \"$S\"",
+                  "@ > /tmp/ci948/x.log", "mkdir -p /tmp/a; @", "gh pr view $x; @", "@ || exit", "sed -n 1p f | @",
+                  "for i in $(seq 1 3); do @ && break; done", "gh api -X GET a -f b=c; @", "gh pr list | sort | @",
+                  "cat > /tmp/ci948/x.txt <<EOF\n$(@)\nEOF", "gh run view $(@) --log", "echo '@' | sort | sh",
+                  "echo '@' > /tmp/ci948/x.txt; bash /tmp/ci948/x.txt"]
+        case("backlog #948: every start in every place is still a start",
+             [c for c in (p.replace("@", s) for p in places for s in starts) if cl(c, cwd="/tmp/x") == []], [])
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",

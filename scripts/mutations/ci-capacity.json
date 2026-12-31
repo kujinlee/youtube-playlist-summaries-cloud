@@ -954,8 +954,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if not has_trigger(command):\n        return []\n    segs, bad, skipped = _parse(command)",
-        "    _current(_Ctx(prs, runs, run, ci_yml), cwd)\n    segs, bad, skipped = _parse(command)"
+        "    if not has_trigger(command):\n        return []\n    parsed = _parse(command)",
+        "    _current(_Ctx(prs, runs, run, ci_yml), cwd)\n    parsed = _parse(command)"
       ]
     ],
     "expect": [
@@ -1427,12 +1427,12 @@
     ]
   },
   {
-    "name": "-X GET is accepted by proof (a)",
+    "name": "`gh api --input` is accepted by proof (a)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
         "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\"),",
-        "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\", \"-X\"),"
+        "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\", \"--input\"),"
       ]
     ],
     "expect": [
@@ -1600,7 +1600,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing\n        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):\n            return False\n    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n",
+        "    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing\n        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]) or _gh_reads(ws[i:]))):\n            return False\n        if _gh_reads(ws[i:]):\n            return True\n    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n",
         "    if _proof_a(ws[i:]) or _proof_d(ws[i:]):\n"
       ]
     ],
@@ -1942,8 +1942,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),\n               cwd if start is None else start, home)",
-        "    ctx = _Ctx(prs, runs, run, ci_yml, True,\n               cwd if start is None else start, home)"
+        "exact=not any(s.words and s.words[0].lit in _LOOPS for s in every)",
+        "exact=True"
       ]
     ],
     "expect": [
@@ -1994,8 +1994,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if any(has_trigger(b) for b in skipped) and (ahead or not all(",
-        "    if False and (ahead or not all("
+        "    if any(has_trigger(b) for b in skipped) and (\n",
+        "    if False and (\n"
       ]
     ],
     "expect": [
@@ -2098,8 +2098,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "               cwd if start is None else start, home)",
-        "               None, home)"
+        "True, cwd if start is None else start, home)",
+        "True, None, home)"
       ]
     ],
     "expect": [
@@ -3492,8 +3492,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "\n               cwd if start is None else start, home",
-        "\n               cwd, home"
+        "ctx = _Ctx(prs, runs, run, ci_yml, True, cwd if start is None else start,",
+        "ctx = _Ctx(prs, runs, run, ci_yml, True, cwd,"
       ]
     ],
     "expect": [
@@ -5280,8 +5280,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "skipped) and (ahead or not all(",
-        "skipped) and (not all("
+        "            _assigns_ahead(segs, strict=True) or any(",
+        "            any("
       ]
     ],
     "expect": [
@@ -5524,7 +5524,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):\n            return False\n",
+        "        if not s.writes and k < len(s.words) and not (_inert(s.words[k:]) or _gh_reads(s.words[k:])\n                                                      or _local_only(s.words[k:])):\n            return False\n",
         "        if False:\n            return False\n"
       ]
     ],
@@ -5589,8 +5589,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if w.lit is None or not w.safe:\n            return False                                          # backlog #1022: `{--method=POST,x}`",
-        "        if w.lit is None:\n            return False                                          # backlog #1022: `{--method=POST,x}`"
+        "if w.lit is None or not w.safe:                           # starts",
+        "if w.lit is None:                           # starts"
       ]
     ],
     "expect": [
@@ -6511,6 +6511,162 @@
     ],
     "expect": [
       "T2 row 4: the sleeping grandchild is dead afterwards"
+    ]
+  },
+  {
+    "name": "b948 -- any name set ahead is a variable of its own",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "re.compile(r\"(?:[A-Za-z]|[a-z]{2,3})[0-9]?\")",
+        "re.compile(r\"[A-Za-z_][A-Za-z0-9_]*\")"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable of the command's own: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a variable of its own passes ahead of an interpreter's body",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_assigns_ahead(segs, strict=True)",
+        "_assigns_ahead(segs)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable of the command's own: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- the wider rules hold beside an interpreter's body that spells a start",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(map(_new_948, every))",
+        "False"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a word beside an interpreter's body that spells a start: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a value set after a `cd` that may fail is known",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "s.words[0].lit == \"cd\" and s.sep == \";\"",
+        "s.words[0].lit == \"cd\""
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable whose value the command spells: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a name set twice is known by its first value",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if w.safe and once and _PLAIN_VALUE",
+        "if w.safe and _PLAIN_VALUE"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a variable whose value the command spells: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a value is put into a heredoc's delimiter",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "value is None or self.redir in (\"<<\", \"<<-\") or",
+        "value is None or"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a value is no heredoc delimiter: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a value before `>` is read as a descriptor",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "self.inword = self.quoted = True\n\n    def _flush",
+        "self.inword = True\n\n    def _flush"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a value before `>` is an argument, no descriptor: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- sort takes any option",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(_SORT_OPT.fullmatch(x) for x in opts)",
+        "True"
+      ]
+    ],
+    "expect": [
+      "backlog #948 sort: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- sed runs any script",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "bool(_SED_PRINT.fullmatch(lits[1]))",
+        "True"
+      ]
+    ],
+    "expect": [
+      "backlog #948 sed: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a merge written to a scratch file is a read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return _proof_a(ws) and not any(w.lit == \"merge\" for w in ws)",
+        "return _proof_a(ws)"
+      ]
+    ],
+    "expect": [
+      "backlog #948 a read written to a scratch file: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- only the first method of an API call is read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(m == \"GET\" for m in methods)",
+        "all(m == \"GET\" for m in methods[:1])"
+      ]
+    ],
+    "expect": [
+      "backlog #948 an API call whose method is GET: its neighbours still count"
+    ]
+  },
+  {
+    "name": "b948 -- a test may hide its operator in an expansion",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " and not _test_operator_hidden(ws[1:])",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #948 a word that runs nothing: its neighbours still count"
     ]
   }
 ]
