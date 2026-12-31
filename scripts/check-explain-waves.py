@@ -5027,13 +5027,8 @@ W4_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipp
         "docs/marketplace/components.json --subset " + WAVE4_SUBSET)
 THREADS = "docs/goal-threads.md"
 ASKS = "docs/asks"
-# The world's threads file: one goal of the template tree, one line of its owner's words, one thread.
-W4_THREADS = """## GOAL welcome-screen
-
-> 2026-12-29 09:00 "A new reader should see what this project is for."
-
-- fix · backlog #1 · the welcome screen says what the project is for
-"""
+# The world's threads file is the shipped template, copied: one goal of the template tree, one request, one thread.
+THREADS_TEMPLATE = "scripts/goal-threads-template.md"
 # The world's `gh`: each command the goal tree and the state report ask, answered in its own shape for a project with no
 # pull request, no issue and no artifact. Any other call is written to a log, and fails.
 W4_GH = """#!/bin/sh
@@ -5055,10 +5050,11 @@ class Project:
 
 
 def wave4_world(ctx, name, *, branch="master", files=None) -> Project:
-    """A new project that ships wave 4: the subset's files, the two template documents, a threads file and an empty folder
+    """A new project that ships wave 4: the subset's files, the three template documents and an empty folder
     of asks, with `files` over them (`{path: text}`), in one commit on `branch`; its bare origin, fetched, so that
     `origin/<branch>` is there; and a `gh` of its own. All of it is in a new folder of the scratch."""
-    given = {**two_documents(ctx.src), THREADS: W4_THREADS, f"{ASKS}/.gitkeep": "", **(files or {})}
+    threads = (ctx.src / THREADS_TEMPLATE).read_text(encoding="utf-8")
+    given = {**two_documents(ctx.src), THREADS: threads, f"{ASKS}/.gitkeep": "", **(files or {})}
     world, tree = new_project(ctx, name, 4, given, WAVE3_ALLOW)
     log, origin = tree.parent / "gh.log", str(tree.parent / "origin.git")
     for argv in (["branch", "-M", branch], ["clone", "-q", "--bare", str(tree), origin], ["remote", "add", "origin", origin],
@@ -5155,7 +5151,7 @@ def _goal_ids(html_text) -> list:
 
 
 # --- P1
-W4_THREE = (".claude/commands/goal-tree.md", "scripts/goal-threads-template.md", "scripts/goal-tree-conventions.md")
+W4_THREE = (".claude/commands/goal-tree.md", THREADS_TEMPLATE, "scripts/goal-tree-conventions.md")
 
 
 def w4_closure_rule(obs):
@@ -5961,11 +5957,11 @@ WAVE4_TARGETS: list[Target] = [
 # that reads MET exits 1 (the ratchet), so the task that turns one moves it here.
 WAVE4_REQUIRED = ("w4-closure", "w4-plain-builds", "w4-print-out", "w4-here-refuses", "w4-page-nodes-threads", "w4-served",
                   "w4-features-links", "w4-backlog-page-unchanged",
-                  *(f"w4-missing-input-R{n}" for n in (2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)))
+                  *(f"w4-missing-input-R{n}" for n in (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)))
 W4_2 = "python3 scripts/check-explain-waves.py --wave 4 --run --require " + ",".join(WAVE4_REQUIRED)
 # The other targets, NOT MET until a later task of the plan's cut: `{id: the task that turns it}`.
 W4_NOT_YET_REQUIRED = {"w4-subset-holds": 12, "w4-page-waiting": 6, "w4-page-words": 7, "w4-page-links": 7,
-                       "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-missing-input-R1": 9, "w4-missing-input-R7": 8,
+                       "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-missing-input-R7": 8,
                        "w4-main-page": 8, "w4-main-state-report": 8, "w4-command-shipped": 10, "w4-command-text": 10,
                        "w4-command-followed": 10, "w4-conventions": 12}
 
@@ -10644,7 +10640,7 @@ def _w4_world_cases(case):
             finally:
                 os.environ.pop("HOME") if home is None else os.environ.update(HOME=home)
     one = {"branch": ["master"], "its origin holds it": True, "commits": ["1"], "clean": [],
-           "asks": ["docs/asks/.gitkeep"], "threads": W4_THREADS, "has": [True] * 4,
+           "asks": ["docs/asks/.gitkeep"], "threads": _read(REPO / "scripts/goal-threads-template.md"), "has": [True] * 4,
            "answers": [(0, {"nameWithOwner": "world/project"}), (0, []), (0, []), (0, {"t": 0, "a": []})],
            "known calls not logged": True, "unknown": [(1, ""), (1, "")], "log": ["api user", "pr merge 7"]}
     case("explain wave 4: a new project is one commit on its branch, which its origin holds, with the documents given it; its "
@@ -10954,12 +10950,12 @@ def _w4_row_cases(case):
             (src / GOAL_TREE).write_text(gen)
             (src / SESSION_STATE).write_text("import pathlib as P\nP.Path('.claude').mkdir(exist_ok=True)\n"
                                              "P.Path('.claude/inflight.jsonl').write_text('{}\\n'); print('added')\n")
-            ctx = Ctx(_commit(src), d)
+            ctx, template = Ctx(_commit(src), d), _read(REPO / "scripts/goal-threads-template.md")
             out = []
             for n, obs in ((8, fetch_w4_row(row(8), ctx)), (4, fetch_w4_row(row(4), Ctx(ctx.src, Path(tempfile.mkdtemp(dir=d)))))):
                 a, b = obs["with no page"], obs["after a snapshot"]
-                out.append([(a["rc"], b["rc"]), a["before"] is None, a["after"] and a["after"][0].decode() == W4_THREADS,
-                            b["before"] == obs["first"]["after"], b["after"][0].decode() == W4_THREADS + (W4_SECOND if n == 8 else ""),
+                out.append([(a["rc"], b["rc"]), a["before"] is None, a["after"] and a["after"][0].decode() == template,
+                            b["before"] == obs["first"]["after"], b["after"][0].decode() == template + (W4_SECOND if n == 8 else ""),
                             (b["after"][1] > b["at"], b["after"] == b["before"]), a["input"][0] != a["input"][1]])
             return out
     case("explain wave 4 P4: a row runs the plain command twice, in a project with no page and in one whose page was built "
@@ -11499,15 +11495,15 @@ def _w4_target_cases(case):
 
     # ---- the required list
     listed = ("w4-closure,w4-plain-builds,w4-print-out,w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,"
-              "w4-backlog-page-unchanged,w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,"
-              "w4-missing-input-R6,w4-missing-input-R8,w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,"
-              "w4-missing-input-R12,w4-missing-input-R13")
+              "w4-backlog-page-unchanged,w4-missing-input-R1,w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,"
+              "w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R8,w4-missing-input-R9,w4-missing-input-R10,"
+              "w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13")
     case("explain wave 4 P1: the targets not yet required are the ones W4_NOT_YET_REQUIRED names, each with the task that turns "
          "it, and no target is in both lists",
          lambda: (",".join(WAVE4_REQUIRED), W4_NOT_YET_REQUIRED,
                   sorted([*WAVE4_REQUIRED, *W4_NOT_YET_REQUIRED]) == sorted(t.id for t in WAVE4_TARGETS)),
          (listed, {"w4-subset-holds": 12, "w4-page-waiting": 6, "w4-page-words": 7, "w4-page-links": 7,
-                   "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-missing-input-R1": 9, "w4-missing-input-R7": 8,
+                   "w4-qbox-first-page": 5, "w4-no-sweep-lines": 11, "w4-missing-input-R7": 8,
                    "w4-main-page": 8, "w4-main-state-report": 8, "w4-command-shipped": 10, "w4-command-text": 10,
                    "w4-command-followed": 10, "w4-conventions": 12}, True))
 
@@ -11527,8 +11523,8 @@ def _self_test_wave4(case):
 
     # Typed whole as well: neither the wave's number nor a target may leave the step unseen.
     run_step = ("python3 scripts/check-explain-waves.py --wave 4 --run --require w4-closure,w4-plain-builds,w4-print-out,"
-                "w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,w4-backlog-page-unchanged,w4-missing-input-R2,"
-                "w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R8,"
+                "w4-here-refuses,w4-page-nodes-threads,w4-served,w4-features-links,w4-backlog-page-unchanged,w4-missing-input-R1,"
+                "w4-missing-input-R2,w4-missing-input-R3,w4-missing-input-R4,w4-missing-input-R5,w4-missing-input-R6,w4-missing-input-R8,"
                 "w4-missing-input-R9,w4-missing-input-R10,w4-missing-input-R11,w4-missing-input-R12,w4-missing-input-R13")
 
     def without(old, new):

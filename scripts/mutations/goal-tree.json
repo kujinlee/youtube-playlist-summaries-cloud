@@ -14273,8 +14273,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not threads.is_file():\n                print(f\"CANNOT RUN",
-        "            if not (a.agenda or threads.is_file()):\n                print(f\"CANNOT RUN"
+        "            if not threads.is_file():\n                copy = ",
+        "            if not (a.agenda or threads.is_file()):\n                copy = "
       ]
     ],
     "expect": [
@@ -15182,5 +15182,27 @@
       ]
     ],
     "expect": "explain wave 4 cut 1: a malformed registration is refused in words"
+  },
+  {
+    "name": "explain wave 4 cut 6: the refusal for no threads file names no template",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if it has none, start from the shipped \"\n                      f\"template {THREADS_TEMPLATE}: `{copy}`\")",
+        "if it has none, write one.\")"
+      ]
+    ],
+    "expect": "explain wave 4 cut 6: the refusal names the template"
+  },
+  {
+    "name": "explain wave 4 cut 6: the refusal's command copies to a path of the folder it is run in",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_copy_command(THREADS_TEMPLATE, threads)",
+        "_copy_command(THREADS_TEMPLATE, pathlib.Path(THREADS_REL))"
+      ]
+    ],
+    "expect": "explain wave 4 cut 6: the refusal's one command puts the template where this project's threads file is read"
   }
 ]

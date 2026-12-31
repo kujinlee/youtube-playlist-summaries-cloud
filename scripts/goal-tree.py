@@ -12,7 +12,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1157 cases
+    python3 scripts/goal-tree.py --self-test                 # 1161 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -141,6 +141,7 @@ import backlog_status as _BS  # noqa: E402  (backlog #471: the four values, ONE 
 
 ROOT = SCRIPTS.parent
 THREADS_REL = "docs/goal-threads.md"
+THREADS_TEMPLATE = "scripts/goal-threads-template.md"
 # Answers to questions asked FROM this page (owner 2026-11-11 06:18: Q&A must not clutter the tree). A SEPARATE
 # source, so an answer survives every regeneration, keyed to a goal or thread so it survives the tree changing.
 ANSWERS_REL = "docs/goal-tree-answers.json"
@@ -6810,7 +6811,10 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
             print(tick_agenda(agenda_path, a.tick_agenda, now))
         if a.snapshot or a.agenda:   # ONE derivation: --agenda is this reading, printed and not logged (backlog #1032)
             if not threads.is_file():
-                print(f"CANNOT RUN — {THREADS_REL} does not exist, so there is no tree to draw.")
+                copy = _sibling("gen-features-page")._copy_command(THREADS_TEMPLATE, threads)
+                print(f"CANNOT RUN — {THREADS_REL} does not exist, so there is no tree to draw. If the project keeps its "
+                      f"threads under another name, move that file there; if it has none, start from the shipped "
+                      f"template {THREADS_TEMPLATE}: `{copy}`")
                 return 2
             goals = parse_threads(threads.read_text(), tree())   # before any fetch: a bad heading writes nothing
             src = collect(root, run, nodes=tree())
@@ -10417,6 +10421,59 @@ def _cases_1115_c1(case) -> None:
               for (rc, said, wrote), name in zip(got, names)], [(2, True, True, [])] * 2)
         case("explain wave 4 cut 1: no runner in the worktree or in its main checkout, the worktree builds",
              from_side()[::2], (0, [*page("pages"), log]))
+
+
+def _cases_1115_c6(case) -> None:
+    """backlog #1115 cut 6: a project with no threads file is told which shipped template starts one, and the template
+    gives a tree beside the two other templates. Every case builds its own project.
+    FAILS IF: the refusal does not lead to a file this script reads, or the template as copied is not a tree."""
+    import subprocess as sp
+    import tempfile
+    shipped = SCRIPTS / "goal-threads-template.md"
+
+    # no threads file: one project keeps it under another name, one has no docs folder, and one's path needs quoting
+    got, made = [], []
+    for prefix, left in (("plain-", "docs/our-threads.md"), ("a reader's ", None)):
+        with tempfile.TemporaryDirectory(prefix=prefix) as d:
+            base, r, run = _c1_world(d, runner=False)
+            if left:
+                (r / THREADS_REL).rename(r / left)
+            else:
+                (r / "docs").rename(r / "papers")
+            for argv in ([], ["--agenda"]):
+                rc, said, wrote = _c1_main(argv, base, r, run)
+                got.append((rc, said.startswith(f"CANNOT RUN — {THREADS_REL} does not exist"),
+                            "scripts/goal-threads-template.md" in said, said.count("\n"), wrote))
+            command = re.findall(r"`([^`]+)`", said)
+            ran = [sp.run(["/bin/sh", "-c", c], cwd=base, capture_output=True, text=True, timeout=60).returncode for c in command]
+            f = r / THREADS_REL
+            made.append((ran, f.is_file() and f.read_bytes() == shipped.read_bytes(), not left or (r / left).is_file()))
+    case("explain wave 4 cut 6: the refusal names the template", got, [(2, True, True, 1, [])] * 4)
+    case("explain wave 4 cut 6: the refusal's one command puts the template where this project's threads file is read",
+         made, [([0], True, True)] * 2)
+
+    text = shipped.read_text(encoding="utf-8") if shipped.is_file() else ""
+
+    def drawn(nodes):
+        """The template's goals over `nodes`: each name, how many requests it has and its threads; or the refusal."""
+        try:
+            return [(g["slug"], len(g["requests"]), [t["key"] for t in g["threads"]]) for g in parse_threads(text, nodes)]
+        except Malformed as exc:
+            return str(exc)
+    with tempfile.TemporaryDirectory() as d:
+        beside, other = pathlib.Path(d, "beside"), pathlib.Path(d, "other")   # `other`: a project with nodes of its own
+        tree = (SCRIPTS / "features-template.md").read_text(encoding="utf-8")
+        for r, said in ((beside, tree), (other, tree.replace("welcome-screen", "front-door"))):
+            (r / "docs").mkdir(parents=True)
+            (r / FEATURES_REL).write_text(said, encoding="utf-8")
+        case("explain wave 4 cut 6: the template is a tree",
+             (drawn(read_tree(beside)), "welcome-screen" in drawn(read_tree(other))),
+             ([("welcome-screen", 1, ["fix · backlog #1"])], True))
+    rows = {int(row["num"]) for row in _sibling("gen-backlog-page").parse(
+        (SCRIPTS / "backlog-template.md").read_text(encoding="utf-8").splitlines())}
+    named = [int(n) for n in re.findall(r"backlog #(\d+)", text)]
+    case("explain wave 4 cut 6: the template's row is in the backlog template",
+         (named != [], [n for n in named if n not in rows]), (True, []))
 
 
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
@@ -17588,6 +17645,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
     _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
     _cases_1115_c1(case)   # backlog #1115 cut 1: the plain command builds the page where no runner is registered
+    _cases_1115_c6(case)   # backlog #1115 cut 6: the refusal for no threads file names the shipped template
 
 
 if __name__ == "__main__":
