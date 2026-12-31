@@ -1131,7 +1131,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem and the repair, never recommending `--from-ledger` (it exits CANNOT RUN on that ledger)"
+      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem and the file to correct, and recommending `--from-ledger` (it exits at once on that ledger, naming the fault)"
     ]
   },
   {
@@ -1139,7 +1139,7 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "        found, main, problem = [], \"\", f\"the in-flight ledger was NOT READ ({type(exc).__name__}: {str(exc)[:120]})\"",
+        "        found, main, problem = [], \"\", f\"the ledger pass raised {type(exc).__name__}: {str(exc)[:120]}\"",
         "        found, main, problem = [], \"\", None"
       ]
     ],
@@ -1191,8 +1191,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem",
-        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], (problem if not covered else None)"
+        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem, unread",
+        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], (problem if not covered else None), unread"
       ]
     ],
     "expect": [
@@ -1217,8 +1217,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "ledger_builders(root, now, started + wd().LEDGER_BUDGET_S, clock,",
-        "ledger_builders(root, now, clock() + wd().LEDGER_BUDGET_S, clock,"
+        "ledger_builders(root, now, started + wd()",
+        "ledger_builders(root, now, clock() + wd()"
       ]
     ],
     "expect": [
@@ -1230,7 +1230,7 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "return wd().ledger_builders(root, now, started + wd().LEDGER_BUDGET_S, clock,",
+        "return wd().ledger_builders(root, now, started + wd().LEDGER_BUDGET_S - wd().BEAT_RESERVE_S, clock,",
         "return wd().ledger_builders(root, now, None, clock,"
       ]
     ],
@@ -1249,19 +1249,6 @@
     ],
     "expect": [
       "#848 END TO END: the same launcher once a fresh heartbeat whose lock is held names the worktree exits 0, silent"
-    ]
-  },
-  {
-    "name": "#848 r1 H3: the advice over an unread ledger recommends --from-ledger",
-    "file": "scripts/check-idle-stop.py",
-    "edits": [
-      [
-        "                + (f\"; and the builder(s) it could read ({ids}) have no live watchdog",
-        "                + ARM + (f\"; and the builder(s) it could read ({ids}) have no live watchdog"
-      ]
-    ],
-    "expect": [
-      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem and the repair, never recommending `--from-ledger` (it exits CANNOT RUN on that ledger)"
     ]
   },
   {
@@ -1308,8 +1295,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "\"worktree).\" + stall + nowt + \" DO ONE",
-        "\"worktree).\" + stall + \" DO ONE"
+        "or correct it (python3 \"\n    \"scripts/session-state.py --set-worktree <ID> <PATH>)",
+        "or correct it (python3 \"\n    \"scripts/session-state.py)"
       ]
     ],
     "expect": [
@@ -1327,6 +1314,45 @@
     ],
     "expect": [
       "⭐ #848 r2 H2: the heartbeat read shares main's ONE deadline — past it, a fresh heartbeat of a live watchdog covers nothing and the stop BLOCKS once"
+    ]
+  },
+  {
+    "name": "backlog #1128: the ledger pass may use the heartbeats' part of the time",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        " - wd().BEAT_RESERVE_S, clock,",
+        ", clock,"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1128: a ledger pass that uses up ALL its time (2 of 3 worktrees asked) leaves time for the heartbeats — a fresh one still covers → exit 0; the same with its lock released → exit 2, naming the missing heartbeat"
+    ]
+  },
+  {
+    "name": "backlog #1128: why the heartbeats were not read is dropped, and the builder is called unwatched",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        unread = f\"{type(exc)",
+        "        _ = f\"{type(exc)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1128: the refusal says each fact that holds, the same alone and beside others, and then ONE remedy, word for word the same in every state"
+    ]
+  },
+  {
+    "name": "backlog #1128: the constant remedy advises a watchdog by name again",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "`python3 scripts/agent-watchdog.py 30 --from-ledger` as ONE \"\n    \"BACKGROUND",
+        "`python3 scripts/agent-watchdog.py 30 <ID>=<PATH>` as ONE \"\n    \"BACKGROUND"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1128: the refusal says each fact that holds, the same alone and beside others, and then ONE remedy, word for word the same in every state"
     ]
   }
 ]

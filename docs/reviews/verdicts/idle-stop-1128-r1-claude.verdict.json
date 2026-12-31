@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/idle-stop-1128-r1-claude.md": "100644 68976eadde7539068d9d0d4867df2c8dbd657e2f",
+    "docs/reviews/codex/idle-stop-1128-r1-codex.md": "100644 dad533cc354ee39cbc229aec54df9b48b091faa5",
+    "docs/reviews/verdicts/idle-stop-1128-r1-codex.verdict.json": "100644 b783fe9085ddba4c32f39fb4077603212ae9f715"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4201b826732c05c2223f85ac6cbabdcd3d0dffd8",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-idle-stop-1128-r1.txt",
+  "reason": "claude half filed: 9548 chars, names 4201b826732c",
+  "refused": false,
+  "review": "idle-stop-1128-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/idle-stop-1128",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
