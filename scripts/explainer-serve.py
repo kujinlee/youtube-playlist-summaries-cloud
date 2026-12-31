@@ -9925,13 +9925,19 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # A stand-in SERVER in its own process, so the OS reports IT as the listener: it answers every GET with
         # `body` (404 when empty — what a server from before `/__whoami` does), and carries `argv` as extra
-        # arguments, which is all `ps` sees of it.
-        _STAND = ("import http.server, sys\n"
+        # arguments, which is all `ps` sees of it. Told to stop, it notes that and runs on, and each answer says in
+        # `X-Told` how many times it was told: a stop signal is seen before anything has obeyed it (backlog #906).
+        _NOTE_STOPS = ("import signal\n"
+                       "told = []\n"
+                       "for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):\n"
+                       "    signal.signal(s, lambda n, _f: told.append(n))\n")
+        _STAND = ("import http.server, sys\n" + _NOTE_STOPS +
                   "b = sys.argv[1].encode()\n"
                   "class H(http.server.BaseHTTPRequestHandler):\n"
                   "    def do_GET(self):\n"
                   "        self.send_response(200 if b else 404)\n"
                   "        self.send_header('Content-Length', str(len(b)))\n"
+                  "        self.send_header('X-Told', str(len(told)))\n"
                   "        self.end_headers()\n"
                   "        self.wfile.write(b)\n"
                   "    def log_message(self, *a):\n"
@@ -10016,10 +10022,13 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: (_status_on_foreign(_Listener()), _status_on_foreign(_Listener(b'{"server": "nginx"}')))
              == ((3, True),) * 2)
 
-        # backlog #906: "it was not signalled" is proved by an ANSWER, never by waiting a while and finding it alive. A
-        # signal sent during `--stop` is pending before the question is written, and a process takes a pending signal
-        # before it runs another line of its own, so one that was told to end cannot answer.
-        _ECHO = "import sys\nfor line in sys.stdin:\n    print(line, end='', flush=True)\n"
+        # backlog #906: "it was not signalled" is proved by an ANSWER that says how many stop signals came before it, never
+        # by waiting a while and finding the process alive. A signal sent during `--stop` is pending before the question
+        # is written, and a process takes a pending signal before it runs another line of its own; one that cannot be
+        # noted ends it, and then no answer comes.
+        _ECHO = "import sys\n" + _NOTE_STOPS + ("for line in sys.stdin:\n"
+                                                "    print(line.rstrip(), len(told), flush=True)\n")
+        _BASH_ECHO = ["bash", "-c", "n=0; trap 'n=$((n+1))' TERM INT HUP; while read -r line; do echo \"$line $n\"; done"]
 
         def _echoer(argv):
             return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -10031,15 +10040,16 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 p.stdin.flush()
             except OSError:
                 return False
-            return bool(select.select([p.stdout], [], [], 30)[0]) and os.read(p.stdout.fileno(), 99) == b"still there?\n"
+            return bool(select.select([p.stdout], [], [], 30)[0]) and os.read(p.stdout.fileno(), 99) == b"still there? 0\n"
 
         def _still_serves(p, port):
-            """The same question to a stand-in server: any HTTP answer from it, `p` being the one that holds `port`."""
+            """The same question to a stand-in server, `p` being the one that holds `port`: any HTTP answer from it that
+            says it was never told to stop."""
             import http.client
             c = http.client.HTTPConnection(HOST, port, timeout=30)
             try:
                 c.request("GET", "/")
-                return c.getresponse().status > 0 and p.poll() is None
+                return c.getresponse().getheader("X-Told") == "0" and p.poll() is None
             except (OSError, http.client.HTTPException):
                 return False
             finally:
@@ -10056,12 +10066,12 @@ def _self_test_body(shard: "str | None" = None) -> int:
             finally:
                 _kill(p)
         case("#631 --stop with a pidfile naming an UNRELATED live process leaves it alive and exits 3, at two processes",
-             lambda: [r[:3] for r in (_stop_spares(["cat"]),
+             lambda: [r[:3] for r in (_stop_spares(_BASH_ECHO),
                                       _stop_spares([sys.executable, "-c", _ECHO]))]
              == [(3, True, True)] * 2)
         # r1 X7: a pid that is ALIVE is never forgotten — the pidfile goes only with a dead pid.
         case("#631 r1 X7 --stop on a live pid that is not ours KEEPS its pidfile, at two processes",
-             lambda: [r[3] for r in (_stop_spares(["cat"]),
+             lambda: [r[3] for r in (_stop_spares(_BASH_ECHO),
                                      _stop_spares([sys.executable, "-c", _ECHO]))]
              == [True, True])
 
@@ -10090,7 +10100,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # ── r1 X1/X4/X9: a forged answer — the marker, our root and port, the pidfile's pid — is not ours ───
         def _forged_answer(answer_of, token_on_disk):
-            victim = _echoer(["cat"])
+            victim = _echoer(_BASH_ECHO)
             try:
                 with tempfile.TemporaryDirectory() as t:
                     tr = pathlib.Path(t)
@@ -10103,7 +10113,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         with suite_servers() as start:
                             rc_start, _o = _start(start, ln.port, t)
                             rc_stop, _o = _cli(ln.port, t, "--stop")
-                            return rc_start, rc_stop, _still_echoes(victim)
+                        return rc_start, rc_stop, _still_echoes(victim)     # after the block: its clean-up counts too
                     finally:
                         ln.close()
             finally:
@@ -10215,7 +10225,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         rc1, _o = _start(start, port, t)
                         rc2, _o = _cli(port, t, "--status")
                         rc3, _o = _cli(port, t, "--stop")
-                        return rc1, rc2, rc3, _still_serves(p, port)
+                    return rc1, rc2, rc3, _still_serves(p, port)            # after the block: its clean-up counts too
                 finally:
                     _kill(p)
         case("#631 r1 X2 a listener whose argv only MENTIONS the file, or runs another copy, is not ours: start 3, stop 3, alive",
