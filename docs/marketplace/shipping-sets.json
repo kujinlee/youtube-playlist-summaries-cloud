@@ -219,6 +219,7 @@
     "scripts/gen-status-ask-page.py",
     "scripts/gen-work-lines.py",
     "scripts/goal-threads-template.md",
+    "scripts/goal-tree-conventions.md",
     "scripts/goal-tree.py",
     "scripts/page_chrome.py",
     "scripts/page_markup.py",
@@ -373,9 +374,10 @@
      "files": [
       ".claude/commands/goal-tree.md",
       "scripts/goal-threads-template.md",
+      "scripts/goal-tree-conventions.md",
       "scripts/goal-tree.py"
      ],
-     "expected_count": 3
+     "expected_count": 4
     },
     "hook-dispatcher": {
      "files": [
