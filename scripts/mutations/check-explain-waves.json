@@ -3262,7 +3262,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "if not ln.startswith(\"  ok     \"))",
+        "if not ln.startswith(aside))",
         "if True)"
       ]
     ],
@@ -3273,7 +3273,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "ln.startswith(\"  ok     \")",
+        "ln.startswith(aside)",
         "ln.lstrip().startswith(\"ok\")"
       ]
     ],
@@ -4655,7 +4655,7 @@
         "((\"the refresh line\", W4_REFRESH_LINE),)"
       ]
     ],
-    "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, the page is an older one, is absent or lacks a line, or the commit is absent or another"
+    "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, that one did not write the page or the refusing one did, the page lacks a line, a goal, every goal or the part on what waits on the owner, or the commit is absent or another"
   },
   {
     "name": "explain wave 4 P8: a clone's commit is not compared with the one under test, so a page built from another commit passes",
@@ -4666,18 +4666,18 @@
         "elif False:"
       ]
     ],
-    "expect": "explain wave 4 P8: the line of each clone target names the commit it tested and says that files not committed were not, MET or NOT MET"
+    "expect": "explain wave 4 P8: the line of each clone target names the commit its clone's origin holds and says that the page's own commit and files not committed were not tested, MET or NOT MET"
   },
   {
-    "name": "explain wave 4 P8: the clone is fetched without --update-shallow, so a tree with a short history gives an origin without a branch",
+    "name": "explain wave 4 P8: a clone of a tree with a short history is made, so the runner's refusal of it is told as a fault of the page",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "\"--update-shallow\", ",
-        ""
+        "\"--is-shallow-repository\") == \"true\":",
+        "\"--is-shallow-repository\") == \"never\":"
       ]
     ],
-    "expect": "explain wave 4 P8: the clone holds the commit under test as its origin's `master`, on another branch and from a history of one commit too, and a file that was changed and not committed is in it as it was committed"
+    "expect": "explain wave 4 P8: from a shallow clone both clone targets are NOT RUN, saying so"
   },
   {
     "name": "explain wave 4 P8: w4-clone-command does not compare the command file with a new project's, so a file of our own passes",
@@ -4688,7 +4688,7 @@
         "said += [] if ours else"
       ]
     ],
-    "expect": "explain wave 4 P8: w4-clone-command is MET when the follower ran the command the refusal named, printed the tree and wrote the page, and the file is a new project's, and NOT MET when one of these is not so, or the commit is absent or another"
+    "expect": "explain wave 4 P8: w4-clone-command is MET when the follower ran the command the refusal named, which wrote the page with every goal, and printed the tree, and the file is a new project's, and NOT MET when one of these is not so, or the commit is absent or another"
   },
   {
     "name": "explain wave 4 P8: w4-suites-here does not ask for as many cases as at the base commit, so a suite that lost some passes",
@@ -4733,5 +4733,104 @@
       ]
     ],
     "expect": "explain wave 4 P8: w4-mutations-grew is MET when each script a cut edits has a new mutation of that cut's own, and NOT MET, naming the cut and the script, when it has none, one of another wave's or one for two cuts, the case is not in the script, the base held it, or a pin disagrees"
+  },
+  {
+    "name": "explain wave 4 P8: the clone's page is not asked for the goals of its features tree, so an empty tree passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "lost = [g for g in goals or [] if g not in shown]",
+        "lost = []"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, that one did not write the page or the refusing one did, the page lacks a line, a goal, every goal or the part on what waits on the owner, or the commit is absent or another"
+  },
+  {
+    "name": "explain wave 4 P8: a clone's features tree in which no goal was read is no fault, so a page is compared with nothing",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if goals else [\"no goal was read",
+        "said += [] if True else [\"no goal was read"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, that one did not write the page or the refusing one did, the page lacks a line, a goal, every goal or the part on what waits on the owner, or the commit is absent or another"
+  },
+  {
+    "name": "explain wave 4 P8: a node under a deeper heading is not asked of the clone's page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "tree_nodes(re.sub(r\"^#{4,} \", \"### \", _read(p.tree / FEATURES), flags=re.M))",
+        "tree_nodes(_read(p.tree / FEATURES))"
+      ]
+    ],
+    "expect": "explain wave 4 P8: the goals a clone's page must have are its own features tree's nodes, those under a deeper heading too, and a heading over prose is none"
+  },
+  {
+    "name": "explain wave 4 P8: the clone's page is not asked for the part on what waits on the owner",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return said + ([] if _needs_part(text) else",
+        "return said + ([] if True else"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, that one did not write the page or the refusing one did, the page lacks a line, a goal, every goal or the part on what waits on the owner, or the commit is absent or another"
+  },
+  {
+    "name": "explain wave 4 P8: a page that the refusing command wrote is no fault",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if page.get(\"held\", \"not read\") == page.get(\"before\") else",
+        "if True else"
+      ]
+    ],
+    "expect": "explain wave 4 P8: the page is credited to the command the refusal named, and to no other: one that the refusing command wrote is a fault, whether the named one wrote it again or not, for the runner's target and the follower's"
+  },
+  {
+    "name": "explain wave 4 P8: a page of the run's own start time is called the run's",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "old = after[1] <= ran[\"at\"]",
+        "old = after[1] < ran[\"at\"]"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-clone-runner is MET when the plain command names one command, which exits 0 and writes the page with our archive link and the refresh line, and NOT MET when it exits otherwise, names no command or two, the named one fails or was not run, that one did not write the page or the refusing one did, the page lacks a line, a goal, every goal or the part on what waits on the owner, or the commit is absent or another"
+  },
+  {
+    "name": "explain wave 4 P8: the page's state before the named command is the one before the refusing command, which then goes unseen",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "{\"held\": held, \"before\": before,",
+        "{\"held\": held, \"before\": held,"
+      ]
+    ],
+    "expect": "explain wave 4 P8: the page is credited to the command the refusal named, and to no other: one that the refusing command wrote is a fault, whether the named one wrote it again or not, for the runner's target and the follower's"
+  },
+  {
+    "name": "explain wave 4 P8: w4-suites-here takes a last line that only ends in a tally",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "wave1_suite_rule(ran, W4_ASIDE, W4_TALLY)",
+        "wave1_suite_rule(ran, W4_ASIDE)"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-suites-here is NOT MET when a suite with its full tally also prints a case not run, one skipped or one that failed, when its tally is not the script's own count, or when its last line only ends in a tally; a passing case's words and a tested refusal's are no such report, and each form of the tally is read"
+  },
+  {
+    "name": "explain wave 4 P8: w4-suites-here searches what a tested refusal prints for the refused words",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"  [ok] \", \"CANNOT RUN — \")",
+        "\"  [ok] \")"
+      ]
+    ],
+    "expect": "explain wave 4 P8: w4-suites-here is NOT MET when a suite with its full tally also prints a case not run, one skipped or one that failed, when its tally is not the script's own count, or when its last line only ends in a tally; a passing case's words and a tested refusal's are no such report, and each form of the tally is read"
   }
 ]
