@@ -15490,7 +15490,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "send it up: \"\n                                 f\"`git push origin {shlex.quote('refs/heads/' + branch)}`; if the default branch has \"\n                                 f\"another name, name it:",
+        "send it up: \"\n                                 f\"`git push origin {shlex.quote(f'refs/heads/{branch}:refs/heads/{branch}')}`; if the default branch has \"\n                                 f\"another name, name it:",
         "\"\n                                 f\"if the default branch has \"\n                                 f\"another name, name it:"
       ]
     ],
@@ -15503,8 +15503,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "`git push origin {shlex.quote('refs/heads/' + branch)}`",
-        "`git push origin refs/heads/{branch}`"
+        "`git push origin {shlex.quote(f'refs/heads/{branch}:refs/heads/{branch}')}`",
+        "`git push origin refs/heads/{branch}:refs/heads/{branch}`"
       ]
     ],
     "expect": [
@@ -15516,12 +15516,25 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "shlex.quote('refs/heads/' + branch)",
+        "shlex.quote(f'refs/heads/{branch}:refs/heads/{branch}')",
         "shlex.quote(branch)"
       ]
     ],
     "expect": [
-      "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, changes that branch of the remote and no other"
+      "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, or in a clone whose settings send a push elsewhere, changes that branch of the remote and no other"
+    ]
+  },
+  {
+    "name": "backlog #1137: the printed push names no destination",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f'refs/heads/{branch}:refs/heads/{branch}')}`",
+        "f'refs/heads/{branch}')}`"
+      ]
+    ],
+    "expect": [
+      "backlog #1137: the printed push, obeyed for a branch whose name is an option of `git push`, or in a clone whose settings send a push elsewhere, changes that branch of the remote and no other"
     ]
   }
 ]
