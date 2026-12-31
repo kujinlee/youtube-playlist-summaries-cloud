@@ -64,7 +64,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1151 cases
+    python3 scripts/ci-capacity.py --self-test  # 1153 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2648,6 +2648,16 @@ def _assigns_ahead(segs: list, strict: bool = False) -> bool:
     return False
 
 
+def _all_in_segments(text: str, segs: list) -> bool:
+    """backlog #948: whether the segments hold all of the text but blanks and separators. Then a trigger no segment
+    holds is made of words of two of them (`git fetch; grep push f`), and the whole-command rule has read each."""
+    for s in segs:
+        if s.text not in text:
+            return False
+        text = text.replace(s.text, " ", 1)
+    return not text.strip(" \t\n;&|")
+
+
 def _new_948(s: _Seg) -> bool:
     """Whether a segment is let through only by backlog #948's wider rules. Beside an interpreter's body that spells a
     start they do not hold: that body may make the start, and nobody read it."""
@@ -2794,7 +2804,7 @@ def _classified(command: str, parsed: tuple, cwd: Optional[str], ctx: _Ctx, reso
         rest = command
         for body in skipped:
             rest = rest.replace(body, "", 1)
-        if has_trigger(rest):
+        if has_trigger(rest) and not (rule and _all_in_segments(rest, segs)):
             return [_unread()]                                    # a trigger no segment holds (a comment)
     if any(has_trigger(b) for b in skipped) and (
             _assigns_ahead(segs, strict=True) or any(map(_new_948, every)) or not all(
@@ -6077,6 +6087,11 @@ def _task3_cases(case, part: str = "all") -> None:
                 ["gh pr $x 7", "gh $x view 7", "gh -R $x pr view 7", "gh pr merge $x", "gh api $x", "gh pr view --we$x",
                  "gh run view $(gh pr create --fill)", "gh run rerun $r", "gh run view \"$x\" | sh", "gh pr view {a,b}"]),
         }
+        b948["two harmless commands that spell a start between them"] = (
+            ["git fetch origin master && grep -n '" + P + "' f", "git log --oneline -3; echo '" + P + " | x' | wc -l",
+             "cd /tmp/x; git status --short\ngrep -c " + P + " f"],
+            ["git fetch origin # " + P, "git status; grep " + P + " f # gh", "git status; grep " + P + " f | sh",
+             "git status; bash x " + P, "echo " + P + " | xargs git", "git status; (echo " + P + ")", "XY=1; git status; echo " + P])
         inside = "; python3 - <<'EOF'\nrun('" + push + "')\nEOF"
         b948["a word beside an interpreter's body that spells a start"] = (
             ["echo 1" + inside, "cat f | wc -l" + inside],

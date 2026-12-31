@@ -5591,6 +5591,10 @@
       [
         "if w.lit is None or not w.safe:                           # starts",
         "if w.lit is None:                           # starts"
+      ],
+      [
+        "    methods, field, i = [], False, 0\n    if not all(w.safe for w in ws):",
+        "    methods, field, i = [], False, 0\n    if not all(w.lit is not None for w in ws):"
       ]
     ],
     "expect": [
@@ -6592,16 +6596,16 @@
     ]
   },
   {
-    "name": "b948 -- a value before `>` is read as a descriptor",
+    "name": "b948 -- words of two commands are no start whatever else stands there",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "self.inword = self.quoted = True\n\n    def _flush",
-        "self.inword = True\n\n    def _flush"
+        "not (rule and _all_in_segments(rest, segs))",
+        "not _all_in_segments(rest, segs)"
       ]
     ],
     "expect": [
-      "backlog #948 a value before `>` is an argument, no descriptor: its neighbours still count"
+      "backlog #948 two harmless commands that spell a start between them: its neighbours still count"
     ]
   },
   {
