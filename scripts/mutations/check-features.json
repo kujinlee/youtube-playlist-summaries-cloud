@@ -768,7 +768,7 @@
     "file": "scripts/check-features.py",
     "edits": [
       [
-        "            problems += thread_name_problems(read_threads_text(GOAL_THREADS), nodes)\n",
+        "            problems += thread_name_problems(threads, nodes)\n",
         "            pass\n"
       ]
     ],
@@ -1005,8 +1005,8 @@
     "file": "scripts/check-features.py",
     "edits": [
       [
-        "        if kept:\n            problems += thread_name_problems(",
-        "        if True:\n            problems += thread_name_problems("
+        "        if kept:\n            threads = read_threads_text(",
+        "        if True:\n            threads = read_threads_text("
       ]
     ],
     "expect": "explain wave 3 cut L: L1 with neither goal-tree file a sound tree passes, and its one line says no goal tree is kept"
@@ -1382,8 +1382,8 @@
     "file": "scripts/check-features.py",
     "edits": [
       [
-        "            problems += [f\"{GOAL_THREADS.name} {p}\" for p in parse_goals(threads)[1]]",
-        "            problems += [f\"{GOAL_THREADS.name} {p}\" for p in parse_goals(threads)[1][:1]]"
+        "parse_goals(threads)[1]]",
+        "parse_goals(threads)[1][:1]]"
       ]
     ],
     "expect": [
@@ -1427,6 +1427,19 @@
     ],
     "expect": [
       "backlog #1145: every other bad line of a threads file is named, and the good lines beside it are read"
+    ]
+  },
+  {
+    "name": "node tree T14: the `· also` group never matches, so `also` is read as part of <what>",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "(.+?)(?:{ALSO_FIELD.pattern})?(?: · waits on",
+        "(.+?)(?:( · NEVER \\S+))?(?: · waits on"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a thread line gives each of its refs as a pair, its text, its `also` and what it waits on"
     ]
   }
 ]

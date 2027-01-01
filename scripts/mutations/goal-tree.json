@@ -7174,19 +7174,6 @@
     ]
   },
   {
-    "name": "node tree T14: the `· also` group never matches, so `also` is read as part of <what>",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "(.+?)(?:{_CHECK_FEATURES.ALSO_FIELD.pattern})?(?: · waits on",
-        "(.+?)(?:( · NEVER \\S+))?(?: · waits on"
-      ]
-    ],
-    "expect": [
-      "also: parsed before waits"
-    ]
-  },
-  {
     "name": "node tree T14: a logged snapshot is not read through `was:`, so a rename alone is history",
     "file": "scripts/goal-tree.py",
     "edits": [
