@@ -10866,7 +10866,7 @@ def _self_test_body() -> int:
          "selected; without it each key is current",
          (sorted({k for k in DATA_PATHS if not k.endswith(("/", "/**"))} ^ set(_rf)), [[(any(l.startswith("stale:") for l in log), sel is None or "scripts/check-zz.py" in sel)
                       for sel, log in pair] for pair in _rws]),
-         ([], [[(False, False), (True, True)]] * 15))
+         ([], [[(False, False), (True, True)]] * 16))
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
