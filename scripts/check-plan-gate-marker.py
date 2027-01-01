@@ -2,7 +2,7 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 118 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 119 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
@@ -271,6 +271,7 @@ _ARM, _BLOCK = "check-plan-gate.sh", "block-implementation-before-plan-gate.sh"
 # and the fixture then runs the real hook with that clause weakened. A clause not found exactly once raises.
 _HOOK_CLAUSES = [
     (_ARM, 'if "docs/superpowers/plans/" in path:', "if path:", False),
+    (_ARM, 'in path:', 'in path and "draft" not in path:', False),
     (_ARM, '"Cc", ', "", False),
     (_ARM, '"Cs", ', "", False),
     (_ARM, '"Zl", ', "", False),
@@ -672,6 +673,10 @@ def _self_test_body() -> int:
         def named(*rels: str) -> "list[str]":
             return [Path(p).name for p in read_marker(w.arm(*rels))[0]]
         check("arming a second plan keeps the first", lambda: named(_OTHER, _REL), [Path(_OTHER).name, Path(_REL).name])
+        kinds = ["2026-01-04-draft-plan.md", "draft.md", "2026-01-05-Upper CASE.md", "no-date.md", "old/2026-01-06-below.md",
+                 "2026-01-07-\u00e4-letter.md", "2026-01-08-wip_template.v2.md", "README.md", "notes.txt", "no-extension"]
+        check("a plan of each kind of name is armed, a draft included",
+              lambda: [p[len(f"{w.root}/{PLANS}"):] for p in read_marker(w.arm(*(PLANS + k for k in kinds)))[0]], kinds)
         check("arming one plan twice lists it once", lambda: w.arm(_REL, _REL).count("plan: "), 1)
         check("a plan is armed beside one whose name begins with its own", lambda: len(named(_REL + ".bak.md", _REL)), 2)
         check("a plan is armed beside one its name matches as a pattern", lambda: len(named(PLANS + "aXmd", PLANS + "a.md")), 2)

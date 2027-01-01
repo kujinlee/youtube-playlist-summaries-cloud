@@ -780,6 +780,19 @@
     ]
   },
   {
+    "name": "the arming hook skips a plan with draft in its name",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_ARM, 'in path:', 'in path and \"draft\" not in path:', False),",
+        "    (_ARM, 'in path:', 'in path and \"draft\" not in path:', True),"
+      ]
+    ],
+    "expect": [
+      "a plan of each kind of name is armed, a draft included"
+    ]
+  },
+  {
     "name": "the arming hook takes a control character",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
