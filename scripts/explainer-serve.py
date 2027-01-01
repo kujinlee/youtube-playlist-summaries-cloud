@@ -6751,13 +6751,19 @@ def _transcript_cases(case) -> None:
 def _self_test(shard: "str | None" = None) -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382). ⟳ backlog #822:
     `--self-test` runs it as SELF_TEST_SHARDS child processes (`_run_shards`), each `--suite-shard I/K@PID` its own
-    isolated suite running its share (`shard`, through `_self_test_shard`); at SELF_TEST_SHARDS 1, in this process.
-    `isolated` makes its folder inside one whose name holds spaces, so a path that is cut at one is a red case on every
-    machine (backlog #1146)."""
+    isolated suite running its share (`shard`, through `_self_test_shard`); at SELF_TEST_SHARDS 1, in this process."""
+    import fixture_git
+    with fixture_git.isolated():
+        return _self_test_spaced(shard)
+
+
+def _self_test_spaced(shard: "str | None") -> int:
+    """The suite in a second isolated folder, made inside one whose name holds spaces: a path that is cut at one is a red
+    case on every machine (backlog #1146). The first block removes both."""
     import fixture_git
     from unittest import mock
-    with tempfile.TemporaryDirectory(prefix="serve suite with a space-", ignore_cleanup_errors=True) as spaced, \
-            mock.patch.object(tempfile, "tempdir", spaced), fixture_git.isolated():
+    spaced = tempfile.mkdtemp(prefix="serve suite with a space-")
+    with mock.patch.object(tempfile, "tempdir", spaced), fixture_git.isolated():
         return _self_test_body(shard) if shard or SELF_TEST_SHARDS == 1 else _run_shards()
 
 

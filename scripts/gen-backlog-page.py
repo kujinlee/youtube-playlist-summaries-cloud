@@ -2852,12 +2852,19 @@ def link_rule_drift(page: str) -> list[str]:
 
 
 def self_test() -> int:
-    """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373). It makes its
-    folder inside one whose name holds spaces, so a path that is cut at one is a red case on every machine (backlog #1146)."""
+    """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373)."""
+    import fixture_git
+    with fixture_git.isolated():
+        return _self_test_spaced()
+
+
+def _self_test_spaced() -> int:
+    """The suite in a second isolated folder, made inside one whose name holds spaces: a path that is cut at one is a red
+    case on every machine (backlog #1146). The first block removes both."""
     import fixture_git
     from unittest import mock
-    with tempfile.TemporaryDirectory(prefix="backlog page with a space-", ignore_cleanup_errors=True) as spaced, \
-            mock.patch.object(tempfile, "tempdir", spaced), fixture_git.isolated():
+    spaced = tempfile.mkdtemp(prefix="backlog page with a space-")
+    with mock.patch.object(tempfile, "tempdir", spaced), fixture_git.isolated():
         return _self_test_body()
 
 
