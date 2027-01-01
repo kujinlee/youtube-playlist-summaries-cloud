@@ -402,7 +402,8 @@ class TreeUnreadable(Exception):
 
 class _NoExit:
     """check-features.py or goal-tree.py as this script calls it (backlog #1151): a function of it that ends the program
-    (SystemExit) is `TreeUnreadable`, which a command says as CANNOT RUN. Left alone, such an exit with code 0 would end
+    (SystemExit) is `TreeUnreadable`: CANNOT RUN from `--add` and `--set-after`, and from `--done`, which has closed the
+    entry by then, a warning. Left alone, such an exit with code 0 would end
     `--add` or `--set-after` in silence, like a success, with nothing stored. Every other raise, an interrupt included, a class,
     and every name that cannot be called pass as they are."""
 
