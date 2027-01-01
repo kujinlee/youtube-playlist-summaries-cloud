@@ -1300,7 +1300,7 @@
     ]
   },
   {
-    "name": "refs are searched, not fully matched, so trailing prose rides along as a ref field",
+    "name": "refs are searched, not fully matched, so prose rides along in a ref field",
     "file": "scripts/check-features.py",
     "edits": [
       [

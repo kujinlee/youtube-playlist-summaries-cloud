@@ -1736,9 +1736,9 @@ expected-because: standard for a hosted multi-tenant service.
            ({"key": "side · PR #7", "relation": "side", "refs": [["PR", 7]], "what": "row", "waits": "the tide",
              "also": ["find-a-port", "sail"]}, None)])
     check("backlog #1145: a thread's refs are matched whole, and its fields are read in one order",
-          [parse_thread_line(f"- {t}") for t in ("fix · PR #21 maybe · x", "fix · PR #5 · x · waits on y · also sail",
+          [parse_thread_line(f"- {t}") for t in ("fix · maybe PR #21 · x", "fix · PR #5 · x · waits on y · also sail",
                                                  "side · PR #6 · x · also · y", "just words")],
-          [(None, "refs 'PR #21 maybe' must be `backlog #N` / `PR #N`, joined by `, ` — a thread names a backlog row or a PR"),
+          [(None, "refs 'maybe PR #21' must be `backlog #N` / `PR #N`, joined by `, ` — a thread names a backlog row or a PR"),
            (None, "the `· also` field comes BEFORE `· waits on`: '- fix · PR #5 · x · waits on y · also sail'"),
            (None, "an `· also` field lists slugs joined by `, `: '- side · PR #6 · x · also · y'"),
            (None, "a thread must be `- <relation> · <refs> · <what>`: '- just words'")])
