@@ -286,7 +286,7 @@ Cut A. Also backlog #1150, and the row spec §5 leaves for the plan to file.
 | the pins | `ci.yml` without the whole W5-1 or W5-2 command | the instrument's suite case is red |
 
 - [x] Write the six rows of spec §9 into the text of §1 and §3 they correct, and add to §9 one column that names the place each was written. Change no other sentence. In §5, the row for branch `main` and old git already holds this plan's result.
-- [ ] Add the subset and pin W5-1. Run the closure (M11 says what to expect).
+- [x] Add the subset and pin W5-1. Run the closure (M11 says what to expect).
 - [ ] Write the cases above, watch each fail, then write `wave5_world` on `wave4_world`, and `written_by_run`.
 - [ ] Make `fetch_under_root` use `written_by_run`, and its rule `_page_age_faults`. The suite cases that hand this rule an observation written by hand gain its three fields and keep their expected values. Then run the real targets, one at a time: `--wave 2 --run --require w2-page-under-project-root --only w2-page-under-project-root`, and the same for `w4-missing-input-R1` and `w4-main-page` of wave 4. M19 says what to expect.
 - [ ] Add `w5-closure`, `WAVE5_REQUIRED` with it, `WAVES[5]`, and pin W5-2.

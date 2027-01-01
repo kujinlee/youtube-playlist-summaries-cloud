@@ -6358,6 +6358,16 @@ WAVE4_REQUIRED = ("w4-closure", "w4-plain-builds", "w4-print-out", "w4-here-refu
 W4_2 = "python3 scripts/check-explain-waves.py --wave 4 --run --require " + ",".join(WAVE4_REQUIRED)
 
 
+# ------------------------------------------------------------------------------------------------- wave 5: the goals page
+WAVE5_SUBSET = "explain-wave-5"
+# The commit wave 5's new mutations are counted from: origin/master as Task 1 starts from it, which holds no cut of wave 5.
+WAVE5_BASE = "715073fac3997414ca54a31c26b25a4fe8f59385"
+# The subset, WRITTEN OUT and never derived from the map: wave 4's components, and the goals page's generator.
+WAVE5_COMPONENTS = (*WAVE4_COMPONENTS, "gen-goals-page")
+W5_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
+        "docs/marketplace/components.json --subset " + WAVE5_SUBSET)
+
+
 WAVES: dict[int, Wave] = {
     1: Wave(SUBSET, tuple(TARGETS), functools.partial(wave_tree, 1), _accept_wave1),
     2: Wave(WAVE2, tuple(WAVE2_TARGETS), functools.partial(wave_tree, 2), _accept_wave2),
@@ -12361,6 +12371,19 @@ def _self_test_w4_target_cases(case):
          lambda: (",".join(WAVE4_REQUIRED), sorted(WAVE4_REQUIRED) == sorted(t.id for t in WAVE4_TARGETS)), (listed, True))
 
 
+def _ids_without(name, *gone) -> list:
+    """The ids of the map's subset `name`, read by the map's own loader from a copy of the map whose subset lacks `gone`."""
+    data = json.loads(_read(REPO / MAP))
+    if name not in data["subsets"]:
+        return []
+    subset = data["subsets"][name]
+    subset["components"] = [c for c in subset["components"] if c not in gone]
+    with tempfile.TemporaryDirectory() as t:
+        copy = Path(t) / "components.json"
+        copy.write_text(json.dumps(data))
+        return _css().load_map(copy, REPO).subsets[name]["components"]
+
+
 def _self_test_wave4(case):
     """Explain wave 4, plan Task 1: the closure step of ci.yml, and the map's subset."""
     # ---- P1
@@ -12392,17 +12415,7 @@ def _self_test_wave4(case):
          lambda: (pin_red(ci, W4_2), without(run_step, "true"), without("--wave 4", "--wave 3"),
                   without(",w4-missing-input-R13", ""), without("w4-closure,", "")), (None, True, True, True, True))
 
-    def subset_without(*gone):
-        """The ids of the subset, read by the map's own loader from a copy of the map whose subset lacks `gone`."""
-        data = json.loads(_read(REPO / MAP))
-        if WAVE4_SUBSET not in data["subsets"]:
-            return []
-        subset = data["subsets"][WAVE4_SUBSET]
-        subset["components"] = [c for c in subset["components"] if c not in gone]
-        with tempfile.TemporaryDirectory() as t:
-            copy = Path(t) / "components.json"
-            copy.write_text(json.dumps(data))
-            return _css().load_map(copy, REPO).subsets[WAVE4_SUBSET]["components"]
+    subset_without = functools.partial(_ids_without, WAVE4_SUBSET)
     case("explain wave 4 P1: the subset holds wave 3 and the ten",
          lambda: (len(subset_without()), subset_differs(subset_without(), WAVE4_COMPONENTS),
                   subset_differs(subset_without(), WAVE3_COMPONENTS),
@@ -12416,6 +12429,26 @@ def _self_test_wave4(case):
     _self_test_w4_world_cases(case)
     _w4_row_cases(case)
     _self_test_w4_target_cases(case)
+
+
+def _self_test_wave5(case):
+    """Explain wave 5, plan Task 1: the steps of ci.yml, the map's subset, the world, and the page a run wrote."""
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    # Typed whole, never read from `W5_1`: a pin that names another wave's step is red here.
+    step = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
+            "docs/marketplace/components.json --subset explain-wave-5")
+    removed = re.sub(rf"^ *run: {re.escape(step)}\n", "", ci, flags=re.M)
+    other = ci.replace(step, step.replace("explain-wave-5", "explain-wave-4"))
+    names_it = lambda wf: (pin_red(wf, W5_1) or "").startswith(f"no step runs `{step}`: ")  # noqa: E731
+    case("explain wave 5 Task 1: the closure step is pinned",
+         lambda: (pin_red(ci, W5_1), names_it(removed), names_it(other)), (None, True, True))
+    case("explain wave 5 Task 1: the subset holds wave 4 and the goals page's generator",
+         lambda: (len(_ids_without(WAVE5_SUBSET)), subset_differs(_ids_without(WAVE5_SUBSET), WAVE5_COMPONENTS),
+                  subset_differs(_ids_without(WAVE5_SUBSET), WAVE4_COMPONENTS),
+                  subset_differs(_ids_without(WAVE5_SUBSET, "gen-goals-page"), WAVE5_COMPONENTS),
+                  subset_differs(_ids_without(WAVE5_SUBSET, "goal-tree"), WAVE5_COMPONENTS)),
+         (25, [], ["not in the plan's list: gen-goals-page"], ["missing from the map: gen-goals-page"],
+          ["missing from the map: goal-tree"]))
 
 
 def _standin_told(names, missing=(), extra="", why="no such file here", count=None, total=None):
@@ -13664,7 +13697,7 @@ def _harness_cases(case):
         def groups_run():
             """(the parts, the groups of cases they run between them), each group replaced by one that only says its name."""
             names = ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
-                     "_self_test_wave4", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]
+                     "_self_test_wave4", "_self_test_wave5", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]
             real, ran = {n: globals()[n] for n in names}, []
             globals().update({n: lambda _case, n=n: ran.append(n) for n in names})
             try:
@@ -13676,7 +13709,7 @@ def _harness_cases(case):
         case("backlog #1107: the four parts hold every group of cases, each once", groups_run,
              (["rules", "accept", "tray", "wave3"],
               ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
-               "_self_test_wave4", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]))
+               "_self_test_wave4", "_self_test_wave5", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]))
 
         def blocks():
             """Two blocks asked for at the same place: (their ports are in the range, no port is in both, one round of the first
@@ -13737,7 +13770,8 @@ def _suite_parts():
         "rules": (lambda case: _self_test_rules(case), lambda case: _tray_serve_cases(case)),
         "accept": (lambda case: _self_test_accept(case), lambda case: _claim_cases(case)),
         "tray": (lambda case: _wave2_cases(case), lambda case: _harness_cases(case), lambda case: _tray_accept_cases(case)),
-        "wave3": (lambda case: _self_test_wave3(case), lambda case: _self_test_wave4(case)),
+        "wave3": (lambda case: _self_test_wave3(case), lambda case: _self_test_wave4(case),
+                  lambda case: _self_test_wave5(case)),
     }
 
 

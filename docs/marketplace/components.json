@@ -870,6 +870,36 @@
         "session-state",
         "suite-stop"
       ]
+    },
+    "explain-wave-5": {
+      "package": "comprehensibility",
+      "components": [
+        "skill-explain-topic",
+        "contract-explainer-delivery",
+        "explainer-serve",
+        "ask-answerer",
+        "brief-compose",
+        "page-chrome",
+        "page-markup",
+        "fixture-git",
+        "gen-backlog-page",
+        "check-docs",
+        "backlog-vocab",
+        "gen-features-page",
+        "check-features",
+        "check-anchors",
+        "agent-watchdog",
+        "backlog-status",
+        "check-dashboard-entry",
+        "check-goal-status",
+        "check-reference-namespace",
+        "gen-status-ask-page",
+        "gen-work-lines",
+        "goal-tree",
+        "session-state",
+        "suite-stop",
+        "gen-goals-page"
+      ]
     }
   },
   "exclusions": [
