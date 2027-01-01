@@ -231,7 +231,7 @@ argues no upper figure. Read 14 hours as a floor.
 | Round 4's findings were sentences about behaviour that nobody had run. | Every sentence about today's behaviour cites a row, and the row says RUN, RUN-D or READ. |
 | An observation with one input passed with its check skipped. | G2, G3 and G5 each use worlds that must give different results. |
 | A done item grew from 2 rows to 13 and the hours were not argued again. | Round 1 grew G6 from 9 rows to 13 and the tasks from four to five; §6 was argued again in the same fold. |
-| The spec was 401 lines; joined tasks took eight joint review rounds. | Under 320 lines. Five tasks, each small enough for its own review under the round cap. |
+| The spec was 401 lines; joined tasks took eight joint review rounds. | Under 330 lines. Five tasks, each small enough for its own review under the round cap. |
 
 ## 7. Questions for the owner
 
