@@ -76,6 +76,8 @@ The Claude half on cd5201a46: NOT CONVERGED, one Major and seven Minors. It buil
 
 **What changed instead.** Section 3 now describes the worlds once, in one table: bare, bare with the smallest data file, used 1, used 2 and here, and a page root that is absent, empty or full. G2, G3, G5, G7 and G8 name them. So a used project, which no item but G3 had, is now the place where G5 and G7 are observed too.
 
+**The architecture review, and a correction of the paragraph above.** `check-review-decision.py` answered ARCHITECTURE_REVIEW for G3, so a fresh reader held the three rounds' findings against the new table ([review](../architecture-review-2027-01-01-explain-w5-done-items.md)). "One cause" is half right: CL3-5 is no fault of a test project, and the table removes the cause of neither finding that armed the review. The second cause is that G3 copied section 1's column by hand. Its design (b) is taken: G3 is split into G3a (the conventions page) and G3b (the cards), G3b cites the column and holds no list, and the start states stand in the worlds table. Two words were added to its text: the last row of the column, the links between the pages, is left to G5, since it cannot differ between two worlds; and an earlier page needs a page root that exists.
+
 **The other four** are one-place corrections: the table of section 1 gains the done and was lines; G4 takes in the footer's promise for answer B of question 2; section 6 says what pushes the hours up and what pushes them down; the two records are right.
 
 **Round 4 is the cap.** It reads the new table and the items that name it. Only a Blocker is fixed after it; anything else goes to the plan's first task or to the backlog.

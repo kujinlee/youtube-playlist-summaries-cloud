@@ -84,18 +84,19 @@ Four more findings are **not** cuts of this wave. §5 says why.
 Each item is met or not. Every one is observed by the instrument, `scripts/check-explain-waves.py --wave 5 --run
 --require <target>`. The targets do not exist yet; the plan names them.
 
-**The worlds are described here and nowhere else;** an item names them. Each is the world of wave 4 plus
-`gen-goals-page`.
+**The worlds and their start states are described here and nowhere else;** an item names them and adds none. Each is the
+world of wave 4 plus `gen-goals-page`, with `EXPLAINER_SERVE_ROOT` naming its own `docs/explainers`.
 
 | World | What it holds |
 |---|---|
 | **bare** | the three templates, no spec, plan or record, no data file |
-| **bare with the smallest data file** | the same, and the smallest data file the backlog page accepts [T5] |
-| **used 1**, **used 2** | built from the examples of the conventions page (G3) and from nothing else. Each has two nodes with documents, and a data file whose `roots` and `depends` name nodes of its own; one pull request touches documents of **both** nodes, the others one node's. The texts of the documents differ enough that git's `--follow` does not take one for another [T12]. The two worlds differ in every value §1 says the goals page shows |
+| **bare with the smallest data file** | the same, and the smallest data file the backlog page accepts [T5], not committed, since a card names its commit |
+| **used 1**, **used 2** | built from the examples of the conventions page (G3a) and from nothing else. Each has two nodes with documents, a topic page about one of them, and a data file whose `roots` and `depends` name nodes of its own; one pull request touches documents of **both** nodes, the others one node's. The texts of the documents differ enough that git's `--follow` does not take one for another [T12]. **Coverage, said once:** every value and every state word in the goals page column of §1's table is on a card of one of the two worlds, and the two worlds differ in every row of that column but the last, the links between the pages, which G5 observes |
 | **here** | this repository |
 
 The page root of a world is **absent**, **empty**, or **full**: it holds the backlog page, the features page and the goal
-tree, built first.
+tree, built first. A used world's topic page lies in the page root [T11]: there "empty" means that page alone. Before a
+run, a page root that exists holds **no goals page**, or **an earlier one** that the instrument marked.
 
 **G1. The subset is closed, and it holds the generator.** `explain-wave-5` is written out in
 `docs/marketplace/components.json` as wave 4's 24 components and `gen-goals-page`.
@@ -107,24 +108,23 @@ right subset [T1].
 
 **G2. The plain command builds the page in the page root, with no data file.**
 FAILS IF, in the world, `python3 scripts/gen-goals-page.py`: exits other than 0; or the `goals.html` in the
-page root was not written by this run (the instrument puts a marked file there first, or none); or the page does not
+page root was not written by this run (observed from both start states); or the page does not
 hold exactly one card for each node of the world's `docs/features.md`, with that node's name; or a new file appears
 under the home folder; or the page has other than one question box. Observed in the bare world with each of the three
 page roots, so that a skipped step cannot pass, and in the bare world with the smallest data file and a full page
-root, where the cards must equal those built with none (the data file is not committed, since a card names its commit).
+root, where the cards must equal those built with none.
 
-**G3. A card shows what the project's documents say, and a shipped page says how to write them.** The wave ships
-`scripts/goals-page-conventions.md`, as wave 4 shipped one for the goal tree. It says how to write each line the page
-reads, what the page shows when a line is nearly right (G6 rows R10, R11), and what the pull request line counts (§5,
-row 2). The instrument builds the worlds used 1 and used 2. Their differences cover: the record's status; its count
-of amendments; the pair's state, once from a plan and once from a spec alone; each milestone's state and the document
-they are read from; the pull request number; "touched code" against "docs only"; the N of "on N documents"; the
-`depends` relation; the `done:` and `was:` lines; the topic page link; the request.
-FAILS IF a card's record, document names, pairs (with "no spec" or "no plan" where a side is missing) and milestones are
-not exactly those of the world's documents for its node; or a listed value is not on the card of its own node in its
-own world; or is on the other node's card, except the pull request that touches both nodes, which must be on both
-cards with the N that counts both;
-or the two worlds' cards do not differ in each listed place; or a node with documents shows "a name only".
+**G3a. A shipped page says how to write the lines the goals page reads.** `scripts/goals-page-conventions.md` is a file
+of component `gen-goals-page`, as wave 4 shipped one with the goal tree.
+FAILS IF the file is not in the world; or a row of the goals page column of §1's table, but the last, has no example in
+it; or used 1 and used 2 cannot be built from its examples alone; or it does not say what the page shows for G6 rows
+R10 and R11, in the words those rows print; or it does not say what the pull request line counts (§5, row 2).
+
+**G3b. A card shows what the project's documents say.** Observed in used 1 and used 2, page root full. For each node
+the instrument holds what that column says its documents give, written apart from the generator.
+FAILS IF a node's card differs from that in any row (a missing side says "no spec" or "no plan"; the pull request on
+both nodes is on both cards, with the N that counts both); or holds a value of the other node; or the coverage of the
+worlds table is not met; or a node with documents shows "a name only".
 
 **G4. The page holds none of our words.**
 FAILS IF the page built in the world holds: the count "716", or any count of files that was not counted in the
@@ -139,7 +139,7 @@ has: a link to a page that is not in the page root is left out, and the build pr
 <page root>: <names>" [T19].
 FAILS IF, with the world served on a free port:
 - *used 1, page root empty* (goals page only): `/goals` answers other than 200; or the page holds a link to
-  `/features`, `/goal-tree` or `/backlog-table`; or the build does not print the line above with all three names;
+  a page that is not in the page root; or the build does not print the line above with the names of all those pages;
 - *used 1, page root full* (then goals): the goals build does not print which pages must
   be built again to link to it (the features page and the goal tree); or, after those two are built again, a
   node's card on any of the three pages lacks a link to `/<other page>#goal-<its own slug>`; or a `depends` row lacks
@@ -148,7 +148,8 @@ FAILS IF, with the world served on a free port:
   not shown on the served goals page (cut D: the server's record must follow the page to its new place).
 
 **G6. A missing or damaged input is named; a refusal writes nothing.** One row, one observation.
-The rows that need a document or a data file (R4, R5, R7, R10, R11) start from used 1, the others from bare:
+The rows that need a document or a data file (R4, R5, R7, R10, R11) start from used 1, the others from bare, page root
+full:
 
 | # | Input state | Today [T16] | After the wave |
 |---|---|---|---|
@@ -168,7 +169,7 @@ The rows that need a document or a data file (R4, R5, R7, R10, R11) start from u
 
 FAILS IF a row's run differs from its last column; or a row that exits other than 0 changes a byte of an
 earlier `goals.html` or `goals.fragment.html`, or leaves either file where there was none. Each refusing row is
-observed both ways. Today that already holds for every such row [T16]; the item keeps it so.
+observed from both start states. Today that already holds for every such row [T16]; the item keeps it so.
 
 **G7. The suite answers in a new project, and goes on answering once the project is used.** Today
 `python3 scripts/gen-goals-page.py --self-test` exits 1 in every world but *here*, for three causes [T17]: with no data file it
@@ -193,7 +194,7 @@ here writes another file than before; or `/goals` served here answers other than
 | Cut | Done item | Cut | Done item |
 |---|---|---|---|
 | A | G1 | F | G4 |
-| B | G2, G6 rows R1 to R3 | G | G3, G6 rows R10 and R11 |
+| B | G2, G6 rows R1 to R3 | G | G3a, G3b, G6 rows R10 and R11 |
 | C | G2 (bare world with the smallest data file) | H | G6 row R9 |
 | D | G2, G5 (third clause), G8 | I | G5 |
 | E | G2 (page root absent, and empty) | none | G7, G8: they guard what the fixes could break |
