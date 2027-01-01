@@ -1688,12 +1688,38 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "        if len(page[\"a\"]) != page[\"t\"]:\n",
-        "        if False:\n"
+        "    if len(page[\"a\"]) < page[\"t\"]:",
+        "    if False:"
       ]
     ],
     "expect": [
       "⭐ #651 redesign: a page SHORT of total_count, a gh failure, output that is no JSON and a page that is not {t, a} are each (None, why), never a partial list"
+    ]
+  },
+  {
+    "name": "backlog #1057: a page longer than its total count is read as the whole marker list",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "        if len(page[\"a\"]) > page[\"t\"]:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1057: a page shorter than its total count is an INCOMPLETE list, with both numbers, never called unparseable; a page cut off in the middle, or longer than its count, still is"
+    ]
+  },
+  {
+    "name": "backlog #1057: a well-formed page short of its total count is called unparseable again",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "return None, f\"the marker list is incomplete (gh listed",
+        "return None, f\"gh output unparseable (listed"
+      ]
+    ],
+    "expect": [
+      "backlog #1057: a page shorter than its total count is an INCOMPLETE list, with both numbers, never called unparseable; a page cut off in the middle, or longer than its count, still is"
     ]
   },
   {
