@@ -1486,8 +1486,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
         'audit.root', 'coverage_shortfall.docs_root', 'coverage_shortfall.seen',
         'main.argv',),
     'check-plan-gate-marker.py': (
-        'git.args', 'git.root', 'git.stdin', 'lacks.disk', 'lacks.master',
-        'lacks.rel', 'lacks.rounds', 'main.argv', 'plan_rel.path',
+        'git.args', 'git.root', 'git.stdin', 'lacks.disk', 'lacks.files',
+        'lacks.ids', 'lacks.rel', 'lacks.rounds', 'main.argv', 'plan_rel.path',
         'read_marker.text', 'read_round.name', 'read_round.text',
         'report.marker', 'report.root',),
     'check-plan-progress.py': (

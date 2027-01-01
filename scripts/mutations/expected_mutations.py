@@ -3443,5 +3443,6 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-24, redesign r3 fold: 105 -> 110. 5 in, each a weakening that stayed green in round 3: the plan read in
     # the main checkout, two copies of one plan judged as one, a filter on the rounds' file names (2), one skill name.
     # 2026-12-28, backlog #1049: 110 -> 120 (one weakening for each clause that refuses a call the hook cannot judge).
-    "scripts/check-plan-gate-marker.py": 120,
+    # 2026-12-31, backlog #1056: 120 -> 134 (the hook that arms skips a draft; 13 on which plan a bad record refuses).
+    "scripts/check-plan-gate-marker.py": 134,
 }
