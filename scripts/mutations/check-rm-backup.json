@@ -2328,7 +2328,7 @@
       ]
     ],
     "expect": [
-      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
+      "such a program is found after its wrappers and their options (backlog #1068)"
     ]
   },
   {
@@ -2544,8 +2544,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "not in (\"{}\", ",
-        "not in ("
+        "word not in (\"{}\", \"-I{}\")",
+        "word != \"-I{}\""
       ]
     ],
     "expect": [

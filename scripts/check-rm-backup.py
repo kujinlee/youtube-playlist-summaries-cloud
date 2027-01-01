@@ -1522,7 +1522,7 @@ def _self_test_body() -> int:
                  "xargs -I >cat %", "R='a -I'; xargs -I $R", "xargs -I ?", "xargs --unknown", "xargs env -S")],
              ["refused"] * 5)
         case("a brace list, a bracket glob or a backquote before the program leaves it unknown (backlog #1068)",
-             [targets(f"ls | xargs {c} cat sh -c 'rm x'") for c in ("-I{a,}", "-I {a,}", "-I [ab]", "-I `x`")], ["refused"] * 4)
+             [targets(f"ls | xargs {c} cat sh -c 'rm x'") for c in ("-I{a,}", "-I {a,}", "-I [ab]", '-I "`x`"')], ["refused"] * 4)
         case("the program is unknown where `xargs -I` or `find` puts other text in a word up to it (backlog #1068)",
              [targets(f"ls | xargs {c} cat sh -c 'rm x'") for c in ("-I cat", "-I A=b env A=b", "-J cat")]
              + finds("W/ -exec timeout {} cat sh -c 'rm x' \\;"), ["refused"] * 4)
