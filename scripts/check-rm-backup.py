@@ -20,8 +20,8 @@ THE DECISION, for a PreToolUse payload (the first that applies wins):
 
     allow        the tool is not Bash, or the command has no `rm` in a command position
     NOT CHECKED  the payload or command cannot be read (stderr, exit 1: allowed, and said)
-    deny         an `rm` whose targets the hook cannot SEE: `xargs rm`, `xargs find … -delete`, `-exec rm`, `find -delete`, `find -L`, a target
-                 holding `$(`, a backtick, a brace list or a variable with no known value, a RELATIVE target after a
+    deny         an `rm` whose targets the hook cannot SEE: `xargs rm`, `xargs find … -delete`, `-exec rm`,
+                 `find -delete`, `find -L`, a target holding `$(`, a backtick, a brace list or a variable with no known value, a RELATIVE target after a
                  `cd` the hook cannot follow (a `$(mktemp …)` value is unknown: r2 S21); and a command substitution the lexer cannot split (an unquoted heredoc body, a
                  double-quoted string) whose text holds an `rm` word; a command NAME that is a glob or brace list
                  that may expand to `rm`/`find`/`xargs` (`/bin/r? v`, `{rm,v}`); after `eval`/`source`/`.`, any
@@ -47,12 +47,12 @@ changes either. If one is missing or malformed, or Claude Code changes the numbe
 A REFUSAL IS THE ANSWER TO A SHAPE THE HOOK CANNOT READ (Phase 6, 2026-11-20): it is the safe side, and it is how a
 thrash on re-deriving bash's behaviour ends — `xargs rm`, brace lists, opaque variables and bracket targets alike.
 
-A `find` in that folder or in the backup root is exempt only when it is PLAIN (`_plain_find`): every start path is written out, absolute, with
-no variable, glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
+A `find` in that folder or in the backup root is exempt only when it is PLAIN (`_plain_find`): every start path is
+written out, absolute, with no variable, glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
 command and writes no file. A relative start is never exempt, nor is `$PWD` or a variable set from it: both need the
 shell's directory, and what the hook makes of a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails;
-CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused. At the older form of the folder (`<project>/<session>/scratchpad`) that refusal is new, on purpose: before
-this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
+CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused. At the older form of the folder
+(`<project>/<session>/scratchpad`) that refusal is new, on purpose: before this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
 that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). A `find` anywhere whose
 `-exec` starts a shell on text holding an `rm` or a `-delete` is refused (`-exec sh -c 'rm x' \\;`, backlog #1068).
 
@@ -628,10 +628,9 @@ def _after_substitution(toks: list[str], j: int) -> list[str]:
 
 
 def _moves(before: list[str]) -> bool:
-    """Whether the words before an `rm` run it in another directory: `env -C W rm x`, `sudo --chdir=W rm x` (backlog
-    #1068). Any option of theirs with a `C`, `D` or `R` counts: too wide refuses a relative target only."""
-    return (any(os.path.basename(w.lstrip("\\")) in ("env", "sudo") for w in before)
-            and any(re.match(r"-[A-Za-z]*[CDR]|--c", w) for w in before))
+    """Whether the words before an `rm` may run it in another directory: `env -C W rm x`, `sudo --chdir=W rm x` (backlog
+    #1068). Any option with a `C`, `D` or `R` counts, whatever the runner: too wide refuses a relative target only."""
+    return any(re.match(r"-[A-Za-z]*[CDR]|--c", w) for w in before)
 
 
 def _writes_file(cmd: list[str]) -> bool:
@@ -642,8 +641,8 @@ def _writes_file(cmd: list[str]) -> bool:
 
 
 def _plain_find(tests: list[str], starts: list[str]) -> bool:
-    """THE one rule for a `find` an exemption covers, in the scratch folder or the backup root (backlog #1051): what it deletes is under the start paths
-    written. `starts` are as written, not expanded; `tests` is every word after them. `-L`/`-follow` are refused before."""
+    """THE one rule for a `find` an exemption covers, in the scratch folder or the backup root (backlog #1051): what it
+    deletes is under the start paths written. `starts` are as written, not expanded; `tests` is every word after them. `-L`/`-follow` are refused before."""
     if not starts or any(not os.path.isabs(t) or re.search(r"[*?\[{$`]", t) for t in starts):
         return False         # relative or `$PWD`: the shell's directory is a guess. `--`, `-O3`, `-files0-from` hide the real
     if any(re.search(r"[$`]", w) or "{" in w and w != "{}" for w in tests):     # start. A glob may match a link out
@@ -819,9 +818,9 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                         here = os.path.normpath(dest)
                 except Refuse:
                     here = None
-                if here is not None and (risky or not os.path.isdir(here) or not os.path.isdir(dest)):
+                if here is not None and (risky or not os.path.isdir(dest)):
                     cond_cd = True   # r2 R2-4: it may fail or not run; the shell is there only inside its `&&` chain.
-                    # `dest` as written too (backlog #1068): `cd none/..` fails, though its collapsed path exists
+                    # `dest` is as written (backlog #1068): `cd none/..` fails, though its collapsed path exists
             env["OLDPWD"], env["PWD"] = old, here
         elif name in ("pushd", "popd"):
             here = env["PWD"] = None
@@ -950,8 +949,8 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
             ends = [p for t in starts if t is not None for p in (t, os.path.realpath(t))]    # -H, `link/`: where it LEADS
             if targets[0] == FIND_ODD or None in starts or not all(_inside(p, root) or in_scratch(p, scratch) for p in ends):
                 raise Refuse("a `find` with `-delete` or an `rm` deletes targets the hook cannot see. In the session "
-                             "scratchpad or the backup folder write it as `find /absolute/path [tests] -delete` or `… -exec rm [options] {} "
-                             "\\;`: no relative path, `( )`, `$`, `{…}`, other command or output file, and any "
+                             "scratchpad or the backup folder write it as `find /absolute/path [tests] -delete` or "
+                             "`… -exec rm [options] {} \\;`: no relative path, `( )`, `$`, `{…}`, other command or output file, and any "
                              "redirection last, to `/dev/null` or a descriptor")
             continue
         for t in targets:
@@ -1199,7 +1198,8 @@ def _self_test_body() -> int:
              finds("W/ -exec sh -c 'rm x' \\;", "S/ -execdir /bin/bash -c 'rm \"$1\"' _ {} \\;", "W/ -ok env zsh -ec 'a;rm x' \\;",
                    "W/ -exec sh -c 'find \"$1\" -de\"\"lete' _ {} +"), ["refused"] * 4)
         case("a `find` that runs a shell on text holding neither is allowed (backlog #1068)",
-             finds("W/ -exec sh -c 'wc -l \"$1\"' _ {} \\;", "W/ -name 'rm x' -exec sh -c 'echo confirm' \\;"), [[]] * 2)
+             finds("W/ -exec sh -c 'wc -l \"$1\"' _ {} \\;", "W/ -name 'rm x' -exec sh -c 'echo confirm' \\;",
+                   "W/sh -name 'rm x'"), [[]] * 3)
         case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
              finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
         case("a `find` is read past an unquoted `$(…)`, backquotes or `<(…)` among its words (backlog #1068)",
