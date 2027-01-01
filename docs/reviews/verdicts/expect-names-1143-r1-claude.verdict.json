@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/expect-names-1143-r1-claude.md": "100644 97461a050f19d59fcf0faba4010eeb1ee98f8824",
+    "docs/reviews/codex/expect-names-1143-r1-codex.md": "100644 e40581cb6b123daed950785a59827851d8d3a4ba",
+    "docs/reviews/coordinator/expect-names-1143-r1-coordinator.md": "100644 6aaa9cee59fbf5541811b75660afed76cf4ac7d6",
+    "docs/reviews/verdicts/expect-names-1143-r1-codex.verdict.json": "100644 97a9c2115e23020290f2b680affe319fc76a9eb9"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "772ad1a2a10bbb33a736c92941a22edad9ea97b0",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/929248238034/scratchpad/brief-rev-expect-names-1143-r1.txt",
+  "reason": "claude half filed: 6824 chars, names 772ad1a2a10b",
+  "refused": false,
+  "review": "expect-names-1143-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/expect-names-1143",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
