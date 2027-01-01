@@ -66,6 +66,7 @@
   "hand-timed:scripts/compaction-state.py@PR #830 CI shard 81 (job 163626962970, 2026-12-30: control 25 s, 155 mutations in 3796 s = 24.5 s each, out of its time budget with 37 not reached; the row said 6.54 s, from nightlies that predate the cases of backlog #1105, #1106 and #1120, which start real hooks and repositories; rounded up to 25 s for control, re-control and mutation. That runner ran codex-review.py 1.29x over its row, so the price is on the high side)",
   "hand-timed:scripts/compaction-state.py@branch selftest-speed-1134 (backlog #1134, no CI cost before it merges: in a mutation run on the Mac, old and new suite run in turn, the median wall time went from 56.1 s to 23.6 s, x0.42; 25 s x 0.42 = 10.5 s, a second pair of runs in its review gave x0.57 = 14.3 s, so 15 s for control, re-control and mutation; the branch's own CI sweep is the first real figure)",
   "hand-timed:scripts/goal-tree.py@branch suite-speed-1140 (backlog #1140, an ESTIMATE until a CI sweep has run it: 26.2 s a mutation on PR #832's CI, 269 of them in two shards, times 0.53, the ratio of the old and new suite's median wall time on the Mac, 124.1 s to 65.2 s, run in turn: 13.9 s, so 14 s for control, re-control and mutation)",
+  "hand-timed:scripts/session-skill-report.py@backlog #1042 (new target, no CI cost before it merges: its self-test, 8 cases, ran 0.15 s real locally, x1.44 for PR CI being up to 44% slower than the nightly = 0.22, rounded up to 1 s for its control, re-control and each mutation; the next --run replaces it)",
   "hand-timed:scripts/session-state.py@branch suite-speed-1140 (backlog #1140, an ESTIMATE until a CI sweep has run it: 41.5 s a mutation on PR #832's CI, 95 in one shard, times 0.20, the ratio of the old and new suite's median wall time on the Mac, 67.5 s to 13.8 s, run in turn: 8.5 s, and 10 s for control, re-control and mutation to stay on the high side)"
  ],
  "defaults": {
@@ -954,6 +955,13 @@
    "mutation": 1.0,
    "samples": 1,
    "mutations": 27
+  },
+  "scripts/session-skill-report.py": {
+   "control": 1.0,
+   "recontrol": 1.0,
+   "mutation": 1.0,
+   "samples": 1,
+   "mutations": 4
   }
  }
 }

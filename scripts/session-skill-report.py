@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Render a readable skill-usage report from a Claude Code session transcript."""
+"""Render a readable skill-usage report from a Claude Code session transcript.
+
+  python3 scripts/session-skill-report.py --transcript <file.jsonl>
+  python3 scripts/session-skill-report.py --self-test  # 8 cases
+"""
 
 from __future__ import annotations
 
@@ -7,6 +11,7 @@ import argparse
 import json
 import re
 import sys
+import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -22,6 +27,8 @@ HOOK_SKILL_RE = re.compile(
     r"['\"]([\w-]+:[\w-]+)['\"]\s+skill",
     re.IGNORECASE,
 )
+# The tool that starts a sub-agent: its current name, and the one older transcripts hold.
+SUBAGENT_TOOLS = ("Agent", "Task")
 USER_SLASH_RE = re.compile(r"^/([\w:-]+(?:\s+.*)?)$")
 
 
@@ -206,7 +213,7 @@ def parse_transcript(path: Path) -> Report:
                             detail=detail,
                         )
                     )
-                elif block_type == "tool_use" and block.get("name") == "Task":
+                elif block_type == "tool_use" and block.get("name") in SUBAGENT_TOOLS:
                     task_input = block.get("input") or {}
                     subagent = str(task_input.get("subagent_type") or "subagent")
                     description = truncate(str(task_input.get("description") or ""))
@@ -313,8 +320,83 @@ def render_text(report: Report) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def self_test() -> int:
+    import fixture_git
+    with fixture_git.isolated():
+        return _self_test_body()
+
+
+def _self_test_body() -> int:
+    cases: list[tuple[str, Any, Any]] = []
+
+    def case(name: str, got: Any, want: Any) -> None:
+        cases.append((name, got, want))
+
+    def record(second: int, kind: str, **fields: Any) -> dict[str, Any]:
+        return {"type": kind, "sessionId": "s1", "timestamp": f"2026-12-31T10:00:{second:02d}Z", **fields}
+
+    def call(second: int, tool: str, **tool_input: Any) -> dict[str, Any]:
+        block = {"type": "tool_use", "name": tool, "input": tool_input}
+        return record(second, "assistant", message={"content": [block]})
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "s1.jsonl"
+
+        def write(*records: dict[str, Any]) -> Path:
+            path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+            return path
+
+        def events(*records: dict[str, Any]) -> list[tuple[str, str, str]]:
+            return [(e.kind, e.name, e.detail) for e in parse_transcript(write(*records)).events]
+
+        case("a sub-agent started with the tool's current name, Agent, is counted, at two types",
+             events(call(1, "Agent", subagent_type="reviewer", description="Read it"),
+                    call(2, "Agent", subagent_type="builder", description="Build it")),
+             [("subagent", "reviewer", "Read it"), ("subagent", "builder", "Build it")])
+        case("a sub-agent started with the tool's old name, Task, is counted, at two types",
+             events(call(1, "Task", subagent_type="planner", description="Plan it"),
+                    call(2, "Task", subagent_type="explorer", description="Find it")),
+             [("subagent", "planner", "Plan it"), ("subagent", "explorer", "Find it")])
+        case("a tool whose name only begins with Task or Agent, and any other tool, is no sub-agent",
+             events(call(1, "TaskCreate", description="a"), call(2, "AgentList", description="b"),
+                    call(3, "Read", description="c")), [])
+        case("a sub-agent started with no type is counted under the word subagent",
+             events(call(1, "Agent", description="Look"), call(2, "Task")),
+             [("subagent", "subagent", "Look"), ("subagent", "subagent", "")])
+        case("a Skill call is a skill and not a sub-agent, at two skills",
+             events(call(1, "Skill", skill="tdd", args="one"), call(2, "Skill", skill="a:b")),
+             [("skill-tool", "tdd", "one"), ("skill-tool", "a:b", "")])
+        case("a slash command the user typed is counted, and a plain message is not",
+             events(record(1, "user", message={"content": "/commit now"}),
+                    record(2, "user", message={"content": "commit now"})),
+             [("user-slash", "commit", "commit now")])
+        mixed = (call(1, "Agent", subagent_type="reviewer"), call(2, "Task", subagent_type="reviewer"),
+                 call(3, "Skill", skill="tdd"))
+        case("the summary adds both names of the tool together, in text and in Markdown",
+             [render_text(parse_transcript(write(*mixed))).splitlines()[-2:],
+              render_markdown(parse_transcript(write(*mixed))).splitlines()[-2:]],
+             [["    2x  reviewer", "    1x  tdd"], ["- `reviewer`: 2", "- `tdd`: 1"]])
+        case("a transcript with no such call says so, and prints no timeline",
+             [[out.splitlines()[-1], "Timeline" in out] for out in
+              (render_text(parse_transcript(write(call(1, "Read")))),
+               render_markdown(parse_transcript(write(call(1, "Edit")))))],
+             [["No skill or slash-command activity found.", False],
+              ["_No skill or slash-command activity found in this transcript._", False]])
+
+    failed = 0
+    for name, got, want in cases:
+        ok = got == want
+        failed += not ok
+        print(f"  ok     {name}" if ok else f"  [FAIL] {name}: got {got!r} want {want!r}")
+    print(f"\n{len(cases) - failed}/{len(cases)} passed")
+    return 1 if failed else 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--self-test", action="store_true", help="Run this script's own cases")
     parser.add_argument("--transcript", type=Path, help="Path to a session .jsonl file")
     parser.add_argument("--session-id", help="Claude Code session id")
     parser.add_argument("--cwd", help="Project cwd used to locate the transcript")
@@ -324,7 +406,9 @@ def main() -> int:
         default="text",
         help="Output format",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.self_test:
+        return self_test()
 
     try:
         transcript = resolve_transcript(
@@ -343,4 +427,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

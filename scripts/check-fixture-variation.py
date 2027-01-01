@@ -787,6 +787,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "sweep-red-alert.py": ("check_records.records", "flaky_body.event", "flaky_body.names", "flaky_body.run_url",
                            "flaky_body.sha", "read_records.record_dir", "red_body.event", "red_body.run_url",
                            "red_body.sha", "red_body.sweep", "step_run_block.workflow_text"),
+    # 2026-12-31, backlog #1042: the session skill report, pinned in the commit that gives it a self-test.
+    "session-skill-report.py": ("parse_transcript.path", "render_markdown.report", "render_text.report"),
     # 2026-12-25, backlog #1070: the full sweep's starter, pinned in the commit series that creates it; every key varied.
     "start-full-sweep.py": ("due.listing", "due.now", "gh.cmd", "start.dry_run", "start.now", "start.run"),
     # 2026-12-04, side job transcript-page: the explainer server's /transcripts page, pinned in the commit that creates

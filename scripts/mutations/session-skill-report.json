@@ -1,0 +1,46 @@
+[
+  {
+    "name": "backlog #1042: the tool's current name is not counted, so a recent session shows no sub-agent",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "(\"Agent\", \"Task\")",
+        "(\"Task\",)"
+      ]
+    ],
+    "expect": "a sub-agent started with the tool's current name, Agent, is counted, at two types"
+  },
+  {
+    "name": "backlog #1042: the tool's old name is not counted, so an older session shows no sub-agent",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "\"Agent\", \"Task\")",
+        "\"Agent\",)"
+      ]
+    ],
+    "expect": "a sub-agent started with the tool's old name, Task, is counted, at two types"
+  },
+  {
+    "name": "backlog #1042: any tool call is counted as a sub-agent",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "elif block_type == \"tool_use\" and block.get(\"name\") in SUBAGENT_TOOLS:",
+        "elif block_type == \"tool_use\":"
+      ]
+    ],
+    "expect": "a tool whose name only begins with Task or Agent, and any other tool, is no sub-agent"
+  },
+  {
+    "name": "backlog #1042: a sub-agent started with no type is not named",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "or \"subagent\")",
+        "or \"\")"
+      ]
+    ],
+    "expect": "a sub-agent started with no type is counted under the word subagent"
+  }
+]

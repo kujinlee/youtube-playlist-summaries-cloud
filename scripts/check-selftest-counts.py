@@ -234,6 +234,8 @@ POPULATION: frozenset[str] = frozenset({
     "sweep-red-alert.py",
     # ⟳ 2026-12-25 (backlog #1070): the nightly sweep's starter, pinned in the commit that creates it.
     "start-full-sweep.py",
+    # 2026-12-31 (backlog #1042): the session skill report, pinned in the commit that gives it a self-test.
+    "session-skill-report.py",
     # ⟳ 2026-11-06 (backlog #534): the batch full sweep, pinned in the commit that creates it.
     "batch-ci.py",
     # ⟳ 2026-11-09 (backlog #397): the CI-duration tripwire, pinned in the commit that creates it.
