@@ -2498,7 +2498,8 @@ retraction is kept beside the reasoning it replaces.
         accepted by CI's step W4-2 on PR #834, all 37 targets MET (`docs/marketplace/wave-4-acceptance.md`, read by an
         agent and not by the owner). Build pull requests: PR #828 (Task 1), PR #830 (Task 2), PR #832 (Tasks 3 to 12),
         PR #834 (Task 13); the record and this tick are in Task 14's own pull request. Agent minutes were 1.69 of the
-        plan's argued hours, by recorded run times that leave some work out (`docs/marketplace/spend-log.md`).
+        plan's argued hours, by recorded run times that leave
+        some work out and count about 255 minutes of sleep of the Mac (`docs/marketplace/spend-log.md`).
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
 - [ ] **NOT CONVERGED. One review round is DEFERRED, by the owner's decision of 2026-10-17** —

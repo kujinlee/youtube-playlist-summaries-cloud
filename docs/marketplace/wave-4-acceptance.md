@@ -18,7 +18,8 @@ output below was pasted by a script from the log of CI's job, never typed.
 | Read by | the agent that built this record, a model and not a person. The owner has not read this run |
 
 **How to read it.** Each line names one target and says what was seen. The last line is the verdict. In the targets
-`w4-missing-input-R1` to `w4-missing-input-R13`, each R is one input that a new project does not have yet.
+`w4-missing-input-R1` to `w4-missing-input-R13`, each R is one row of the table of inputs in the wave's spec: an input that
+is missing, or one that is there and is wrong or cannot be read.
 
 **What this run does not show:**
 
