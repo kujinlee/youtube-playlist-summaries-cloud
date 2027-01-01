@@ -225,18 +225,18 @@ quotes must be built before it, so "our words" (Task 3) and "the conventions pag
 be one task. That the plan passes the spec's figure by 2.6 hours is point 3 of *Points reported*.
 
 **No split by task is argued.** The only measured figure is the average of twelve build runs; a per-task split
-would be invented. Each build task is priced 2.7 hours; Task 7, 0.3.
+would be invented. Each build task is priced 163 minutes; Task 7, 18.
 
-| Task | Hours | New entries (estimate, INFERRED) | Sweep seconds |
+| Task | Minutes | New entries (estimate, INFERRED) | Sweep seconds |
 |---|---|---|---|
-| 1 | 2.7 | instrument 4 | 108 |
-| 2 | 2.7 | generator 8, server 2, runner 1, instrument 5 | 316 |
-| 3 | 2.7 | generator 8, instrument 3 | 84 |
-| 4 | 2.7 | instrument 6 | 162 |
-| 5 | 2.7 | generator 8, instrument 8 | 219 |
-| 6 | 2.7 | generator 5, instrument 4 | 110 |
-| 7 | 0.3 | none | 0 |
-| | **16.5** (16.6 before rounding each row) | **62**: instrument 30, generator 29, server 2, runner 1 | **999** |
+| 1 | 163 | instrument 4 | 108 |
+| 2 | 163 | generator 8, server 2, runner 1, instrument 5 | 316 |
+| 3 | 163 | generator 8, instrument 3 | 84 |
+| 4 | 163 | instrument 6 | 162 |
+| 5 | 163 | generator 8, instrument 8 | 219 |
+| 6 | 163 | generator 5, instrument 4 | 110 |
+| 7 | 18 | none | 0 |
+| | **996** (16.6 hours) | **62**: instrument 30, generator 29, server 2, runner 1 | **999** |
 
 The entries are one for each clause a task's table names, rounded up; the seconds are entries × the prices of M13.
 The exact numbers are the ones each task writes. CI hours are not agent hours and are in *Slice map*.
@@ -388,7 +388,7 @@ list; `ci.yml`; the bookkeeping files. No generator is edited: a card that diffe
 - [ ] Footer. Commit: `Explain wave 5 Task 4: a shipped page says how to write what the goals page reads, and two worlds built from it show every card (backlog #1147)`.
 
 **FAILS IF** a used world holds a file that is not an example of the page; or `W5_CARDS` was filled from the
-generator's output; or the page states a git version (backlog #1156 is wave 4's row for such claims).
+generator's output; or the page states a git version (*Points reported*, point 1).
 
 ### Task 5: Every refusal is named, and every link leads somewhere
 
@@ -544,6 +544,6 @@ The checklist's steps (`docs/process-checklists.md` → *Post-Plan Gate Checklis
 2. No task consumes a name a later task produces (`python3 scripts/check-plan-task-order.py <this file>`).
 3. No fact is stated in two places with two values (*How to read this plan*).
 4. No world or start state of spec §3 is missing from the target that the done-item table names for it.
-5. The hours sum to 16.5 by rows, the entries to 62 and the seconds to 999, in every place that states them.
+5. The minutes sum to 996 by rows (16.6 hours), the entries to 62 and the seconds to 999, in every place that states them.
 6. No task adds a mutation target, a second NOT RUN mechanism, or a second rule for the page root, the first page
    or the links.
