@@ -12067,7 +12067,7 @@ def _cases_1144(case) -> None:
 
         def page(name):
             out = base / name
-            rc, _said = _t8_main(["--snapshot", "--out", str(out)], m, real)
+            rc, _said = _t8_main(["--snapshot", "--page", "--out", str(out)], m, real)
             return rc, out.is_file()
         says = lambda v: f"echo {shlex.quote(v)}; exit 0"
         problems = lambda: ask_copies(m, m, [], None, real, "master")[1]
