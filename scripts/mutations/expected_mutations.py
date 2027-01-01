@@ -1704,7 +1704,9 @@ EXPECTED_MUTATIONS = {
     # 10 -> 13, backlog #1006: a repeated task key is a fault, a lettered task is no repeat, and a fault stops the run.
     # 13 -> 20, backlog #1007: an unreadable task heading with interfaces under it is a fault (any case, any number), and
     # four bounds: prose, a code fence, a part with no interfaces, and the interfaces of the next task.
-    "scripts/check-plan-task-order.py": 20,
+    # 20 -> 24, backlog #1006 and backlog #1007: a fenced heading ends no text, fenced interfaces are no interfaces, heading
+    # faults come before the stop on a plan with no interfaces, and that stop itself.
+    "scripts/check-plan-task-order.py": 24,
     # ⟳ 2026-09-08, the plan-mode retirement. A NEW file, 8 entries. It fences the tag grammar
     # this very script used to parse, and it exists because retiring plan mode removed the only
     # reader those tags ever had — so `no plan embeds code` went from enforced to merely true.
