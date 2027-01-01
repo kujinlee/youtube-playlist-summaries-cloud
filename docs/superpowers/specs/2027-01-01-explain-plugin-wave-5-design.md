@@ -3,8 +3,9 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** draft, reviewed twice, not approved. The owner has not seen it. Nothing is implemented. Round 1 (two
-reviews, 26 findings, all to fix) and round 2 (one review, four findings) are folded in. The open decisions are the two questions of §7.
+**Status:** draft, reviewed three times, not approved. The owner has not seen it. Nothing is implemented. Round 1 (two
+reviews, 26 findings, all to fix), round 2 (one review, four findings) and round 3 (one review, eight findings) are
+folded in. The open decisions are the two questions of §7.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of the appendix, cited as `[T4]`.
 A row marked RUN gives a command and what it printed, run on 2027-01-01 at commit `3f940a85e` with Python 3.14.4 and
@@ -43,14 +44,16 @@ spec and a plan) and `site-pages` (a record, a spec alone, a plan alone) [T10]. 
 | the owner's request | no | yes, with the threads under it | the request only |
 | a decision record | its title | no | no title; its status ("accepted 2026-12-30", "proposed") and "+1 amended" |
 | the names of specs and plans | yes | no | yes |
-| a spec and plan **as a pair, with a state** | no | no | yes: one state for the pair. It is the plan's when there is a plan, else the spec's: ✅ shipped, 🟠 current, ⏸ parked, ⛔ obsolete, or "no status declared". A missing side says "no spec" or "no plan" |
-| **milestones** | no | no | yes: done, next, deferred or none, read from the newest dated document of the node that has milestone headings. That may be a spec |
+| a spec and plan **as a pair, with a state** | no | no | yes: one state for the pair. It is the plan's when there is a plan, else the spec's: ✅ shipped, 🟠 current, ⏸ parked, ⛔ obsolete, "needs you", or "no status declared". A missing side says "no spec" or "no plan" |
+| **milestones** | no | no | yes: done, next, deferred or, with no mark, to do; read from the newest dated document of the node that has milestone headings. That may be a spec |
 | **pull requests** | the subjects of recent commits | a thread's pull request, by `gh` | per pair: each commit whose subject ends in `(#N)`, "touched code" or "docs only", and "on N documents". N counts anchored documents of **all** nodes: one commit on three documents of two nodes says "on 3 documents" on both cards |
+| the owner's word that a node is done, and a node's **old names** (`done:` and `was:`) | no | no | yes: "Done" with its date and the words, and "Was" [T24] |
 | links to **topic pages** about the node ("Explained by") | no | no | yes [T11] |
 | a link to the same node on the other two pages | yes | yes | yes |
 
 So the goals page answers one question the other two do not: *what do this node's own documents say about how far it
-is?* Four lines are its own: the record's status, the pair's state, the milestones and the topic pages. Two are partly
+is?* Five lines are its own: the record's status, the pair's state, the milestones, the owner's word that a node is
+done (with its old names) and the topic pages. Two are partly
 its own: the pull requests (the card counts commit subjects, not merges [T12]) and the backlog rows (one relation of
 four).
 
@@ -72,14 +75,27 @@ The owner of a new project runs `python3 scripts/gen-goals-page.py`. Each row is
 | **F** | The page carries our words: a sentence about "716 files" of our reviews, and a footer that names two of our decision records, which a new project does not hold. | [T9] |
 | **G** | Nothing shipped says how to write the header, the status line or the milestone heading that fill a card. A header that is nearly right, or a status line with an unknown word, is dropped without a word (G6 rows R10, R11). | [T13] [T16] |
 | **H** | With no `git` on the path the command ends in a Python traceback. | [T15] |
-| **I** | Links between the pages do not follow what is built. The goals page links each card to `/features` and `/goal-tree` whether or not those pages exist. A features page or goal tree built before the goals page has no link to it, and says so only in its own build output ("not linked, no such page … goals"), until it is built again. | [T18] [T19] |
+| **I** | Links between the pages do not follow what is built. The goals page links each card to `/features` and `/goal-tree`, and each `depends` row to `/backlog-table`, whether or not those pages exist. A features page or goal tree built before the goals page has no link to it, and says so only in its own build output ("not linked, no such page … goals"), until it is built again. | [T18] [T19] |
 
 Four more findings are **not** cuts of this wave. §5 says why.
 
 ## 3. The finished state — done items
 
 Each item is met or not. Every one is observed by the instrument, `scripts/check-explain-waves.py --wave 5 --run
---require <target>`, in the world of wave 4 plus one component. The targets do not exist yet; the plan names them.
+--require <target>`. The targets do not exist yet; the plan names them.
+
+**The worlds are described here and nowhere else;** an item names them. Each is the world of wave 4 plus
+`gen-goals-page`.
+
+| World | What it holds |
+|---|---|
+| **bare** | the three templates, no spec, plan or record, no data file |
+| **bare with the smallest data file** | the same, and the smallest data file the backlog page accepts [T5] |
+| **used 1**, **used 2** | built from the examples of the conventions page (G3) and from nothing else. Each has two nodes with documents, and a data file whose `roots` and `depends` name nodes of its own; one pull request touches documents of **both** nodes, the others one node's. The texts of the documents differ enough that git's `--follow` does not take one for another [T12]. The two worlds differ in every value §1 says the goals page shows |
+| **here** | this repository |
+
+The page root of a world is **absent**, **empty**, or **full**: it holds the backlog page, the features page and the goal
+tree, built first.
 
 **G1. The subset is closed, and it holds the generator.** `explain-wave-5` is written out in
 `docs/marketplace/components.json` as wave 4's 24 components and `gen-goals-page`.
@@ -93,29 +109,28 @@ right subset [T1].
 FAILS IF, in the world, `python3 scripts/gen-goals-page.py`: exits other than 0; or the `goals.html` in the
 page root was not written by this run (the instrument puts a marked file there first, or none); or the page does not
 hold exactly one card for each node of the world's `docs/features.md`, with that node's name; or a new file appears
-under the home folder; or the page has other than one question box. Observed in four worlds, so that a skipped step
-cannot pass: the page root folder is absent; it is present and empty; the other three pages were built first; and the
-last again with the smallest data file the backlog page accepts [T5], where the cards must equal those built with
-none.
+under the home folder; or the page has other than one question box. Observed in the bare world with each of the three
+page roots, so that a skipped step cannot pass, and in the bare world with the smallest data file and a full page root, where the
+cards must equal those built with none (the data file is not committed, since a card names its commit).
 
 **G3. A card shows what the project's documents say, and a shipped page says how to write them.** The wave ships
 `scripts/goals-page-conventions.md`, as wave 4 shipped one for the goal tree. It says how to write each line the page
 reads, what the page shows when a line is nearly right (G6 rows R10, R11), and what the pull request line counts (§5,
-row 2). The instrument builds two worlds from that page's own examples and from nothing else. Each world has **two
-nodes with documents**, and the texts of the example documents differ enough that git's `--follow` does not take one
-for another [T12]. The worlds differ in every value §1 says the goals page shows: the record's status; its count of
-amendments; the pair's state, once from a plan and once from a spec alone; each milestone's state and the document
+row 2). The instrument builds the worlds used 1 and used 2. Their differences cover: the record's status; its count
+of amendments; the pair's state, once from a plan and once from a spec alone; each milestone's state and the document
 they are read from; the pull request number; "touched code" against "docs only"; the N of "on N documents"; the
-`depends` relation; the topic page link; the request.
+`depends` relation; the `done:` and `was:` lines; the topic page link; the request.
 FAILS IF a card's record, document names, pairs (with "no spec" or "no plan" where a side is missing) and milestones are
 not exactly those of the world's documents for its node; or a listed value is not on the card of its own node in its
-own world; or is on the other node's card;
+own world; or is on the other node's card, except the pull request that touches both nodes, which must be on both
+cards with the N that counts both;
 or the two worlds' cards do not differ in each listed place; or a node with documents shows "a name only".
 
 **G4. The page holds none of our words.**
 FAILS IF the page built in the world holds: the count "716", or any count of files that was not counted in the
 world; or an ADR number or a path of a decision record for which the world holds no file (today `ADR-0016` and
-`docs/adr/0010-documents-declare-their-anchor.md`) [T9]. The names of the standard places may stay:
+`docs/adr/0010-documents-declare-their-anchor.md`) [T9]; or, if question 2 is answered B, the footer's promise
+"Enforced by `scripts/check-anchors.py`", a check that fails there [T22]. The names of the standard places may stay:
 `docs/features.md`, `docs/goal-threads.md`, `docs/backlog-page.json`, `docs/adr/`, `docs/superpowers/specs`, `/plans`.
 The instrument reads the built page, not the generator's text.
 
@@ -123,16 +138,17 @@ The instrument reads the built page, not the generator's text.
 has: a link to a page that is not in the page root is left out, and the build prints "not linked, no such page in
 <page root>: <names>" [T19].
 FAILS IF, with the world served on a free port:
-- *first-page world* (goals page only): `/goals` answers other than 200; or the page holds a link to
-  `/features` or `/goal-tree`; or the build does not print the line above with both names;
-- *four-page world* (backlog, features, goal tree, then goals): the goals build does not print which pages must
+- *used 1, page root empty* (goals page only): `/goals` answers other than 200; or the page holds a link to
+  `/features`, `/goal-tree` or `/backlog-table`; or the build does not print the line above with all three names;
+- *used 1, page root full* (then goals): the goals build does not print which pages must
   be built again to link to it (the features page and the goal tree); or, after those two are built again, a
-  node's card on any of the three pages lacks a link to `/<other page>#goal-<its own slug>`; or such a link
-  answers other than 200; or the target page holds no element with that id;
+  node's card on any of the three pages lacks a link to `/<other page>#goal-<its own slug>`; or a `depends` row lacks
+  its link to `/backlog-table`; or such a link answers other than 200; or the target page holds no element with that id;
 - *here*, in this repository's own suites, since the world has no runner: a failed rebuild of the goals page is
   not shown on the served goals page (cut D: the server's record must follow the page to its new place).
 
-**G6. A missing or damaged input is named; a refusal writes nothing.** One row, one observation:
+**G6. A missing or damaged input is named; a refusal writes nothing.** One row, one observation.
+The rows that need a document or a data file (R4, R5, R7, R10, R11) start from used 1, the others from bare:
 
 | # | Input state | Today [T16] | After the wave |
 |---|---|---|---|
@@ -154,18 +170,21 @@ FAILS IF a row's run differs from its last column; or a row that exits other tha
 earlier `goals.html` or `goals.fragment.html`, or leaves either file where there was none. Each refusing row is
 observed both ways. Today that already holds for every such row [T16]; the item keeps it so.
 
-**G7. The suite answers in the world.** Today `python3 scripts/gen-goals-page.py --self-test` there exits 1: with no
-data file it stops on a Python error, with one it fails one or two cases that read our data file [T17].
-FAILS IF, in the world with no data file or with the smallest one, the suite exits other than 0 with
-every case run, or 4 with no case NOT RUN but one or both of the two named in [T17]; or a case fails. Exit 4 is wave
-3's rule for a suite with a case not run.
+**G7. The suite answers in a new project, and goes on answering once the project is used.** Today
+`python3 scripts/gen-goals-page.py --self-test` exits 1 in every world but *here*, for three causes [T17]: with no data file it
+stops on a Python error; two cases want what our data file holds, one of them a node name of ours, so it fails in a
+project whose data file names its own nodes; and one case needs a spec or plan on disk, and where there is none it raises
+and ends the suite early.
+FAILS IF, in the bare world, in the bare world with the smallest data file, or in used 1, the suite exits other than 0
+with every case run, or 4 with no case NOT RUN but one or both of the two that read the data file [T17]; or a case
+fails. In used 1 no case may be NOT RUN: that data file holds roots. Exit 4 is wave 3's rule for a suite with a case not
+run.
 
 **G8. Nothing changes for this repository.** Two goals pages are built fresh from one commit of this repository, one
-by the generator before the wave and one by the generator after it, into one page root that holds the features page and
-the goal tree, so that no link is left out.
+by the generator before the wave and one by the generator after it, into one full page root, so that no link is left out.
 FAILS IF: the two differ in a line that is not of these kinds: the sentences G4 rewords; the pull request
-line §5 rewords; a note of G6 rows R7, R10 or R11 where our documents have such a state; the line that names the
-commit and the build time; or the suite here exits other than 0, passes fewer than 118 cases or reports one NOT RUN
+line §5 rewords; a note of G6 rows R7, R10 or R11 where our documents have such a state, and the style rules those
+notes need; the line that names the commit and the build time; or the suite here exits other than 0, passes fewer than 118 cases or reports one NOT RUN
 [T17]; or a target of waves 1 to 4 is no longer MET in CI; or, with `EXPLAINER_SERVE_ROOT` unset, the plain command
 here writes another file than before; or `/goals` served here answers other than 200.
 
@@ -175,9 +194,9 @@ here writes another file than before; or `/goals` served here answers other than
 |---|---|---|---|
 | A | G1 | F | G4 |
 | B | G2, G6 rows R1 to R3 | G | G3, G6 rows R10 and R11 |
-| C | G2 (with the smallest data file) | H | G6 row R9 |
+| C | G2 (bare world with the smallest data file) | H | G6 row R9 |
 | D | G2, G5 (third clause), G8 | I | G5 |
-| E | G2 (first two worlds) | none | G7, G8: they guard what the fixes could break |
+| E | G2 (page root absent, and empty) | none | G7, G8: they guard what the fixes could break |
 
 ## 5. Scope, and what is left out
 
@@ -221,7 +240,8 @@ hours more for each task question 2 adds.
 
 **What the 14 hours leave out.** Wave 4's record, and so the rate, holds no time for its Task 14, for the eight joint
 review rounds of PR #834 and their folds, or for the coordinator's own work. No record gives their size, so this spec
-argues no upper figure. Read 14 hours as a floor.
+argues no upper figure. The other way, the rate holds about 255 minutes in which the laptop slept; without them it is
+about 141 minutes a task and the five tasks are about 12 hours. So 14 hours is a rough figure, not a floor.
 
 **Which mistakes of wave 4 this spec avoids, and how:**
 
@@ -229,9 +249,9 @@ argues no upper figure. Read 14 hours as a floor.
 |---|---|
 | Most fix-made findings had one cause: a promise made in one place, and a done item that copied part of it by hand. | Each list is written once: cuts in §2, inputs in G6, left-out work in §5. A done item points at the rows. |
 | Round 4's findings were sentences about behaviour that nobody had run. | Every sentence about today's behaviour cites a row, and the row says RUN, RUN-D or READ. |
-| An observation with one input passed with its check skipped. | G2, G3 and G5 each use worlds that must give different results. |
+| An observation with one input passed with its check skipped. | G2, G3, G5 and G7 each use worlds that must give different results, and the worlds are described once (§3). |
 | A done item grew from 2 rows to 13 and the hours were not argued again. | Round 1 grew G6 from 9 rows to 13 and the tasks from four to five; §6 was argued again in the same fold. |
-| The spec was 401 lines; joined tasks took eight joint review rounds. | Under 330 lines. Five tasks, each small enough for its own review under the round cap. |
+| The spec was 401 lines; joined tasks took eight joint review rounds. | Under 360 lines. Five tasks, each small enough for its own review under the round cap. |
 
 ## 7. Questions for the owner
 
@@ -239,14 +259,14 @@ argues no upper figure. Read 14 hours as a floor.
 
 | | Option | What it gives | What it gives up |
 |---|---|---|---|
-| **A** | Build wave 5 now, as this spec says. | The next project gets the one page that shows what each node's documents declare (§1), and a page that says how to write them. | About 14 hours before wave 6 starts: a rough figure and a floor, which leaves out the kinds of work §6 names. On day one the page is nearly empty. |
-| B | Skip it. Go on to wave 6 and never ship the page. | Those hours. | The four lines of §1 that only this page shows. Wave 6 must then take the goals page out of what it ships: the runner's table names it, the hook's closure holds its generator [T1], and the source view's header links to `/goals`, which answers 404 [T7]. That work is not in this estimate. |
+| **A** | Build wave 5 now, as this spec says. | The next project gets the one page that shows what each node's documents declare (§1), and a page that says how to write them. | About 14 hours before wave 6 starts: a rough figure, which leaves out the kinds of work §6 names. On day one the page is nearly empty. |
+| B | Skip it. Go on to wave 6 and never ship the page. | Those hours. | The five lines of §1 that only this page shows. Wave 6 must then take the goals page out of what it ships: the runner's table names it, the hook's closure holds its generator [T1], and the source view's header links to `/goals`, which answers 404 [T7]. That work is not in this estimate. |
 | C | Wave 6 first, wave 5 after, once the next project has its first anchored spec. | Auto-rebuild sooner. The page ships when it has something to show. | Wave 6's runner reports the goals page as not rebuilt on every full run until then (wave 4 spec, row F26). The order the owner approved in wave 4 (question 3, answer A) changes. |
 
 **Recommended: A, as before, on a narrower claim.** The corrected table takes away part of the first draft's case: the
 pull request line is a count of commit subjects, the pair shows one state and not two, and the features page already
 lists recent commits. What stays only here is the state the documents declare: the record's status, the pair's state,
-the milestones, and the links to topic pages. The next project will be run with this process, so it will hold such
+the milestones, the owner's word that a node is done, and the links to topic pages. The next project will be run with this process, so it will hold such
 documents within days. If the owner expects it to write no specs or plans, or no status lines, B is the honest choice.
 
 **Question 2. Should the two checks that guard the page's inputs work in a new project in this wave?** Both already
@@ -297,7 +317,7 @@ commits "(#3)", "(#4)", and "(#5)" on three documents of both nodes; a data file
 | T4 | RUN-D | world B: `python3 scripts/gen-backlog-page.py` | exit 0, "no docs/backlog-page.json — the page was built without its groups and dependencies (absent means empty)" |
 | T5 | RUN-D | world B, data file `{"roots": {}, "depends": {}}`: goals page, then backlog page | goals exit 0; backlog exit 2, "REFUSED: … key 'version': missing — nothing was written". Both accept `{"version": 1, "summaries": {}, "groups": [], "answers": {}, "roots": {}, "depends": {}, "notes": {}}` (RUN again in the fold) |
 | T6 | RUN-D | world B with that file: `python3 scripts/gen-goals-page.py` | exit 0, "wrote <T>/b/home/explainers/goals.html  (4 node cards, 0 docs, 0 with a spine)"; the page root is untouched |
-| T7 | RUN-D | world served on port 7427, page under the home folder only: `curl` of `/goals` | 404 |
+| T7 | RUN-D; READ | world served on port 7427, page under the home folder only: `curl` of `/goals` | 404. READ: the header of the source view in `scripts/explainer-serve.py` holds `<a href="/goals">goals</a>` |
 | T8 | RUN-D | world B: the text of the built page | three cards "a name only"; `welcome-screen` shows its request, "no ADR recorded", "No milestone plan", "No spec or plan declares this goal" |
 | T9 | RUN | world C2: `grep` in the built page | "716 files named by round and subject, in three vocabularies"; "docs/adr/0010-documents-declare-their-anchor.md"; "ADR-0016"; and the standard names "docs/superpowers/specs and /plans" |
 | T10 | RUN | world C2: backlog page, features page, goal tree, goals; the cards of the two nodes on each page | all exit 0; goals: "4 node cards, 4 docs, 2 with a spine". Every cell of §1's table. Goals, `welcome-screen`: "ADR-0001 · accepted 2026-12-30 +1 amended"; M1 done, M2 next, M3 deferred, "spine: 2026-12-30-welcome.md"; "backlog #2 · survives"; "🟠 current 2026-12-30-welcome"; "docs only PR #5 … on 3 documents", "docs only PR #3 … on 2 documents". `site-pages`: "ADR-0002 · proposed"; "spine: 2027-01-02-search-design.md"; "no status declared 2027-01-03-print no pull requests", "no spec"; "✅ shipped 2027-01-02-search", "no plan", "docs only PR #5 … on 3 documents", "touched code PR #4". Features, `welcome-screen`: "Known gaps" #1 and #2, "ADR-0001 · welcome is one screen", two file names, "Recent changes · read from git". Goal tree: the request, "⬜ queued · backlog #1", "1 open backlog row not shown here (1·) · 2 open on /features". All three pages use the ids `goal-<slug>`. The backlog, features and goals builds each print a line that names port 7391. The backlog page refuses a `depends` relation other than survives, partly-dissolved-by, blocked-by, dissolved-by |
@@ -307,13 +327,14 @@ commits "(#3)", "(#4)", and "(#5)" on three documents of both nodes; a data file
 | T14 | RUN | world B with the data file, goals: page root absent; then present and empty; then the plain command | exit 1, "brief-compose: no explainer directory at <T>/…/docs/explainers"; exit 1, "brief-compose: no page in <T>/…"; exit 1, "FAILED — brief-compose did not write <T>/…/home/explainers/goals.html". No file written in any of the three |
 | T15 | RUN | world C2, `git` taken off the path, goals | exit 1, a traceback that ends "FileNotFoundError: [Errno 2] No such file or directory: 'git'" |
 | T16 | RUN (R8: RUN-D) | world C2, each input state of G6 in turn, goals; each state twice: after a good build, and with no earlier page; the hashes of `goals.html` and `goals.fragment.html` before and after | the column "Today" of G6. Rows R1 to R6, R9 and R13: both files unchanged after a good build, both absent where there was none. R7: exit 0, "ADR-0002" is nowhere on the page. R10, both forms: exit 0, "4 node cards, 3 docs", the plan is nowhere on the page, the footer says "1 more under docs/superpowers/specs and /plans declare no anchor". R11: "no status declared". R12 (a world with `git init` and no commit): exit 0, "derived from git at unknown", "Generated from the node tree · unknown · unknown"; the goal tree there exits 2 |
-| T17 | RUN | `python3 scripts/gen-goals-page.py --self-test` in a world with no data file, and in world C2 (a data file that names two roots). RUN-D: with a data file of empty roots, and in this repository | no data file: exit 1, "the suite ended early: a raise outside any case: got RAISED FileNotFoundError". C2: "117/118 self-test cases passed", exit 1; the failure is "band: the ROOTS relation still renders". Empty roots (RUN-D): "116/118"; the second failure is "parse_roots reads the shipped data file at docs/backlog-page.json, and it names at least one root". Here (RUN-D): "118/118" |
+| T17 | RUN | `python3 scripts/gen-goals-page.py --self-test` in a world with no data file, and in world C2 (a data file that names two roots). RUN-D: with a data file of empty roots, and in this repository | no data file: exit 1, "the suite ended early: a raise outside any case: got RAISED FileNotFoundError". C2: "117/118 self-test cases passed", exit 1; the failure is "band: the ROOTS relation still renders". Empty roots (RUN-D): "116/118"; the second failure is "parse_roots reads the shipped data file at docs/backlog-page.json, and it names at least one root". That figure is of a project with documents. RUN in review round 3 (CL3-1), templates only with the smallest data file: exit 1, the same two failures and a third, "the suite ended early: a raise outside any case: got RAISED ValueError: shown (1) exceeds total (0)". Here (RUN-D): "118/118" |
 | T18 | RUN | a world with no commit and no goal tree or features page: backlog page, goals; the links of the goals page | exit 0; the page root holds the backlog page and the goals page only; the goals page holds four links to `/features#goal-…` and four to `/goal-tree#goal-…`, and its build prints no "not linked" line |
 | T19 | RUN | world C2, features page and goal tree built before the goals page; then built again after it | before: each prints "not linked, no such page in <page root>: backlog-table, goals, …" and holds no link to `/goals`. After: four links each, `/goals#goal-<slug>`, one for each node. READ: the line is printed by `scripts/gen-features-page.py` and by `scripts/goal-tree.py`; `scripts/gen-goals-page.py` holds no such line |
 | T20 | RUN-D | world with the page in the page root, served on port 7427 | `/goals`, `/features`, `/goal-tree`, `/backlog-table` 200; the links of the goals page 200; one question box; `POST /regenerate` answers 400 "no page runner is registered — nothing is rebuildable in this install." |
 | T21 | RUN; READ | world C2: `SERVED_ROOT_PAGES` and `generated_page(<name>)` of `scripts/explainer-serve.py`, imported | RUN: the set is backlog-table, features, goal-tree; `generated_page` gives the page root for those three and `<home>/explainers/goals.html` for goals. READ: `scripts/regen-pages.py` names the same place for the goals page in a comment above its `main` |
 | T22 | RUN-D; READ | world with documents: `python3 scripts/check-anchors.py`; `python3 scripts/check-goal-status.py` | exit 1, "only 2 documents carry a valid anchor header, below the floor of 22"; exit 1, "`dev-speed` is in UNARMED but is no current node slug of docs/features.md", and the same for `harness-ships-elsewhere`. READ: `FLOOR` in `check-anchors.py`, `UNARMED` in `check-goal-status.py`; the wave 3 checkers spec, Q1 and its status line ("APPROVED by the owner 2026-12-25, with every recommended answer"); a search of that spec for `check-goal-status` finds nothing |
 | T23 | RUN-D | `ls .claude/commands` | `clean_gone.md`, `goal-tree.md`, `session-skills.md` |
+| T24 | RUN in review round 3 (CL3-4) | world C2 with `done: 2026-12-31 09:00 "it is finished"` and `was: old-welcome` on a node; goals, features, goal tree | the goals card says "old-welcome Done 2026-12-31 09:00 it is finished"; the features page and the goal tree show neither |
 
 **Not checked:** a project whose branch is `main`; git older than 2.47; Linux; `--fragment-only`; the real `gh`; the
 served pages in the two-node world (T20 is the first draft's run, with one node); G3's two example worlds, which do
