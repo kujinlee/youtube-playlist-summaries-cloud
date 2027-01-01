@@ -1471,7 +1471,7 @@ def _self_test_body() -> int:
              [targets(f"echo {work}/ | {c}") for c in ("xargs -I% find % -delete", "xargs -0 /usr/bin/find . -type f -delete",
                                                        "xargs -I% sh -c 'rm %'")], ["refused"] * 3)
         case("an `xargs` that runs a `find` with no `-delete`, or only looks for the word, is allowed (backlog #1068)",
-             [targets(f"ls | {c}") for c in ("xargs -I% find % -name rm.txt", "xargs grep -l -- -delete",
+             [targets(f"ls | {c}") for c in ("xargs -I% find % -name rm.txt", "xargs ack -l -- -delete",
                                              "xargs grep -n 'rm x'")], [[]] * 3)
         case("an `xargs` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)",
              [targets(f"ls | {c}") for c in ("xargs grep -e sh -e 'rm x'", "xargs grep -l -e find -e -delete")], [[]] * 2)
