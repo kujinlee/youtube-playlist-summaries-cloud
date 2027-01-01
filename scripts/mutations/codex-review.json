@@ -1305,29 +1305,81 @@
     ]
   },
   {
-    "name": "a `codex` without its execute bit is raised (backlog #1062)",
+    "name": "a `codex` that the system will not start is raised (backlog #1062)",
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "(errno.EACCES, errno",
-        "(errno"
+        "            print(f\"[codex-review] the `codex` on the PATH",
+        "            raise\n            print(f\"[codex-review] the `codex` on the PATH"
       ]
     ],
     "expect": [
-      "backlog #1062: a `codex` without its execute bit, or that is no program, is Codex unavailable: rc 1 and a verdict, as when it is missing"
+      "backlog #1062: a `codex` the system will not start (no execute bit, no program, a link to itself) is Codex unavailable: rc 1 and a verdict, as when it is missing"
     ]
   },
   {
-    "name": "a `codex` that is no program is raised (backlog #1062)",
+    "name": "a prompt too long for a command line reads as Codex unavailable (backlog #1062)",
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        ", errno.ENOEXEC)",
-        ",)"
+        "exc.errno == errno.E2BIG",
+        "False"
       ]
     ],
     "expect": [
-      "backlog #1062: a `codex` without its execute bit, or that is no program, is Codex unavailable: rc 1 and a verdict, as when it is missing"
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
+    ]
+  },
+  {
+    "name": "a NUL character in the prompt is not looked for (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "if \"\\0\" in prompt:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: ...and so is one that holds a NUL character"
+    ]
+  },
+  {
+    "name": "the message about a prompt does not name the prompt file (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "f\"the prompt file {args.prompt_file}\" if args.prompt_file else ",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
+    ]
+  },
+  {
+    "name": "the verdict about a prompt takes the name of a review's own verdict (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "refused=True, reason=f\"cannot run: {what}",
+        "refused=False, reason=f\"cannot run: {what}"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
+    ]
+  },
+  {
+    "name": "the verdict about a prompt says a review was begun (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "            span[\"started_at\"] = None      # no review was begun\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
     ]
   },
   {
@@ -1340,7 +1392,7 @@
       ]
     ],
     "expect": [
-      "backlog #1062: a `codex` without its execute bit, or that is no program, is Codex unavailable: rc 1 and a verdict, as when it is missing"
+      "backlog #1062: a `codex` the system will not start (no execute bit, no program, a link to itself) is Codex unavailable: rc 1 and a verdict, as when it is missing"
     ]
   }
 ]

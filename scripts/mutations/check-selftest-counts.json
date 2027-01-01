@@ -1544,14 +1544,36 @@
     ]
   },
   {
-    "name": "#1040: git's argument list is not ended, so a base that holds a glob is read as a path pattern and the scope is empty",
+    "name": "#1040: an empty base is read as HEAD, so the scope is empty",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "f\"{base}...HEAD\", \"--\"))",
-        "f\"{base}...HEAD\"))"
+        "\"--verify\", base)[0]",
+        "\"--verify\", base or \"HEAD\")[0]"
       ]
     ],
-    "expect": "#1040: a base that holds a glob is CANNOT RUN, never an empty scope"
+    "expect": "#1040: an empty base, or one that git reads as an option, is CANNOT RUN and writes no file"
+  },
+  {
+    "name": "#1040: the base is asked for as a commit in one call, so a commit named by its words is not found",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    base = git_lines(root, \"rev-parse\", \"--verify\", base)[0]\n",
+        ""
+      ]
+    ],
+    "expect": "#1040: ...and so are a tag with a message, a short sha and a commit's words"
+  },
+  {
+    "name": "#1040: what the base names is not asked to be a commit",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "f\"{base}^{{commit}}\"",
+        "base"
+      ]
+    ],
+    "expect": "#1040: a base that is a tree, a range or an excluded commit is CANNOT RUN: it is not one commit"
   }
 ]

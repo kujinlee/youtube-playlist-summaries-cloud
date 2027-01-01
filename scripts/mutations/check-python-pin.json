@@ -15,8 +15,8 @@
     "file": "scripts/check-python-pin.py",
     "edits": [
       [
-        "            if line and not line.startswith(\" \") and not line.startswith(\"#\"):\n                break",
-        "            if False:\n                break"
+        "elif in_jobs and line[:1] not in (",
+        "elif False and line[:1] not in ("
       ]
     ],
     "expect": "...and a top-level key after jobs ends the block"
@@ -26,8 +26,8 @@
     "file": "scripts/check-python-pin.py",
     "edits": [
       [
-        "        end = ordered[idx + 1][1] if idx + 1 < len(ordered) else len(lines)",
-        "        end = len(lines)"
+        "        end = ordered[idx + 1][1] if idx + 1 < len(ordered) else",
+        "        end = len(lines) if True else"
       ]
     ],
     "expect": "a pin in a SIBLING job does not cover its neighbour"
@@ -614,5 +614,38 @@
       ]
     ],
     "expect": "#1043: a key before `jobs:` that has a job's name does not open the job's block, for one job and for the second of two"
+  },
+  {
+    "name": "#1043: the last job's block runs to the end of the file, past the next top-level key",
+    "file": "scripts/check-python-pin.py",
+    "edits": [
+      [
+        "_jobs_lines(text)[-1][0] + 1",
+        "len(lines)"
+      ]
+    ],
+    "expect": "#1043: ...and the last job's block ends at the next top-level key, so a pin after that key does not pin the job"
+  },
+  {
+    "name": "#1043: a line that starts with a tab ends `jobs:`, so the jobs after it are never looked at",
+    "file": "scripts/check-python-pin.py",
+    "edits": [
+      [
+        "\" \", \"\\t\", \"#\"):",
+        "\" \", \"#\"):"
+      ]
+    ],
+    "expect": "#1043: a line of white space only, or a comment after a tab, does not end `jobs:`: the jobs after it are found"
+  },
+  {
+    "name": "#1043: the count of unreadable jobs reads the whole file, not the lines under `jobs:`",
+    "file": "scripts/check-python-pin.py",
+    "edits": [
+      [
+        "    for _, line in _jobs_lines(text):",
+        "    for line in text.split(\"\\n\"):"
+      ]
+    ],
+    "expect": "#1043: ...and a job after such a line whose key cannot be read is counted, while one under the next top-level key is not"
   }
 ]

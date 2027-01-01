@@ -288,8 +288,7 @@ def job_keys(block: str) -> dict[str, str]:
 
 def job_lines(workflow: str) -> list[tuple[str, str]]:
     """PURE. (job id, the value on its line without a comment) for every job line under a top-level `jobs:`, in file order
-    and repeats kept. The value is "" for a job that opens its own block. ⚠ BOUND: `job_blocks` can start a job's block at
-    a line not read here, one of the same name under a top-level key before `jobs:` (backlog #1043)."""
+    and repeats kept. The value is "" for a job that opens its own block."""
     out: list[tuple[str, str]] = []
     in_jobs = False
     for ln in workflow.split("\n"):

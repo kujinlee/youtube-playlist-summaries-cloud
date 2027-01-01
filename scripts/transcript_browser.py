@@ -692,8 +692,9 @@ def load_titles(path: pathlib.Path, *, must_read: bool = False) -> tuple[dict, s
     """(key -> {"title", "gist", "last"}, note). No file: ({}, ""). A file that cannot be read, or is not the shape
     `save_titles` writes — a blank title or gist, or a `last` that is not a UTC time, included — is ({}, a note
     SAYING so). Reading writes nothing. With `must_read`, which a pass gives since it writes the file next, a file the
-    system will not let it read is CannotRun: its titles may be good, and each was paid for (backlog #1063). A file it
-    reads and finds damaged holds none to keep: a pass makes those again, TITLE_CALLS at a time."""
+    system will not let it read is CannotRun: its titles may be good, and each was paid for (backlog #1063). Of a
+    file it reads and finds damaged nothing is kept: the good entries in it are lost with the bad ones, and a pass
+    makes them all again, TITLE_CALLS at a time."""
     if not path.is_file():
         return {}, ""
     try:

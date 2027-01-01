@@ -849,7 +849,8 @@ def classify(latest: "dict | None", jobs: list[dict]) -> tuple[str, object]:
 def _run(cmd: list[str], cwd: "str | Path | None" = None) -> subprocess.CompletedProcess:
     """Every child runs with `GIT_TERMINAL_PROMPT=0`: a git that needs a password fails and says so, where its prompt
     would show the address, token included, on the terminal (backlog #1062). BOUND: a password helper the caller set
-    up (`GIT_ASKPASS`, a credential helper) is still used, and `ssh` may still ask for a key's passphrase."""
+    up (`GIT_ASKPASS`, a credential helper) is still used, and `ssh`
+    may still ask for anything: a passphrase, a password, or whether to trust an unknown host key."""
     timeout = READY_TIMEOUT if cmd[:1] == ["python3"] else None
     try:
         return subprocess.run(cmd, capture_output=True, text=True, cwd=str(cwd or ROOT), timeout=timeout,
