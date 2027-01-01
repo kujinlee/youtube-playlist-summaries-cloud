@@ -160,8 +160,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "_write(path, entries, raw)\n\n\ndef ledger_set_after",
-        "_write(path, entries, [])\n\n\ndef ledger_set_after"
+        "_write(path, entries, raw)\n    return note\n\n\ndef ledger_set_after",
+        "_write(path, entries, [])\n    return note\n\n\ndef ledger_set_after"
       ]
     ],
     "expect": [
@@ -2676,6 +2676,97 @@
     ],
     "expect": [
       "explain wave 4 cut 5: the printed repair, obeyed, ends the refusal in each state"
+    ]
+  },
+  {
+    "name": "backlog #1145: a thread the parser refuses is stored",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if why:\n        raise ValueError(f\"the goal tree cannot",
+        "    if False:\n        raise ValueError(f\"the goal tree cannot"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add refuses a thread the goal tree cannot read, and no ledger is written"
+    ]
+  },
+  {
+    "name": "backlog #1145: the refusal leaves the parser's reason out",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "cannot read --thread: {why}. A right",
+        "cannot read --thread. A right"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: the refusal gives the parser's own reason for that thread"
+    ]
+  },
+  {
+    "name": "backlog #1145: the refusal shows no right thread",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "A right one: --thread '{THREAD_EXAMPLE}'; nothing was added",
+        "nothing was added"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: the refusal shows one right thread, and the goal tree reads it"
+    ]
+  },
+  {
+    "name": "backlog #1145: a thread written with its dash is refused",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "read(\"- \" + thread.removeprefix(\"- \"))\n    if why",
+        "read(\"- \" + thread)\n    if why"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a right thread is stored, with or without its dash, and no word is said of it"
+    ]
+  },
+  {
+    "name": "backlog #1145: an entry is lost where goal-tree.py cannot be loaded",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "except Exception as exc:  # noqa: BLE001 - whatever stops the load",
+        "except KeyError as exc:  # noqa: BLE001 - whatever stops the load"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: where goal-tree.py cannot be loaded the entry is stored, and the thread is said NOT CHECKED with the cause"
+    ]
+  },
+  {
+    "name": "backlog #1145: a thread that was not checked is stored without a word",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            if note:\n                print(f\"⚠ {note}\"",
+        "            if False:\n                print(f\"⚠ {note}\""
+      ]
+    ],
+    "expect": [
+      "backlog #1145: where goal-tree.py cannot be loaded the entry is stored, and the thread is said NOT CHECKED with the cause"
+    ]
+  },
+  {
+    "name": "backlog #1145: an entry with no thread asks for goal-tree.py",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "thread_unread(thread) if thread else None",
+        "thread_unread(thread or \"fix · PR #1 · x\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: an entry with no thread is stored without asking for goal-tree.py"
     ]
   }
 ]

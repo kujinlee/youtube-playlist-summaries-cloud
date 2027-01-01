@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 222 cases
+    python3 scripts/session-state.py --self-test  # 229 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -540,14 +540,31 @@ def declared_worktree(worktree: str, ledger: "Path | None" = None) -> str:
     return path
 
 
+def thread_unread(thread: str) -> str | None:
+    """backlog #1145: `thread` read by goal-tree.py's own parser before it is stored, since a stored line that parser
+    refuses stops every build of the goal tree page. ValueError with the parser's reason when it refuses; None when it
+    reads. Where goal-tree.py cannot be loaded, a sentence that the thread was NOT CHECKED and why: the entry is still
+    stored, because a record of work in flight is worth more than its grammar."""
+    try:
+        read = _goal_tree().parse_thread_line
+    except Exception as exc:  # noqa: BLE001 - whatever stops the load is said, as the reason nothing was checked
+        return (f"thread NOT CHECKED — goal-tree.py, which holds its grammar, could not be loaded "
+                f"({type(exc).__name__}: {clean(str(exc), 120)}); a thread it cannot read stops the goal tree page")
+    _thread, why = read("- " + thread.removeprefix("- "))
+    if why:
+        raise ValueError(f"the goal tree cannot read --thread: {why}. A right one: --thread '{THREAD_EXAMPLE}'; nothing was added")
+    return None
+
+
 def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: str | None = None,
                goal: str | None = None, thread: str | None = None, waits: str | None = None,
                after: list | None = None, worktree: str | None = None, until: str | None = None,
-               today: "dt.date | None" = None, also: list | None = None, done_when: list | None = None) -> None:
+               today: "dt.date | None" = None, also: list | None = None, done_when: list | None = None) -> str | None:
     """`kind` is DECLARED by the caller. Left out, it is `guess_kind` of the entry — the WIDE reading, so an owner entry
     written without `--kind` is stored as the owner entry it looks like and never as `routine` (r3 R3-1: storing the
     strict-prefix answer made every R2-1 phrasing routine again, and the declared field then bypassed the fallback).
-    A kind that is not one of KINDS is refused, never guessed."""
+    A kind that is not one of KINDS is refused, never guessed.
+    Returns what the writer has to be told about the stored entry (`thread_unread`), or None."""
     if not id_.strip():
         raise ValueError("an empty id could never be shown or removed")
     if kind is not None and kind not in KINDS:
@@ -558,6 +575,7 @@ def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: st
     # tree would only flag it after the fact
     if goal is not None and (not goal.strip() or goal != goal.strip()):
         raise ValueError(f"goal {goal!r} is blank or carries surrounding whitespace: name a `## GOAL` slug")
+    note = thread_unread(thread) if thread else None   # backlog #1145: also refused BEFORE the lock
     what = normalise_what(what)
     if kind is None:
         kind = guess_kind({"what": what, "on_done": on_done})
@@ -582,6 +600,7 @@ def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: st
                        | ({"until": until} if until else {})
                        | ({"done_when": finish} if finish is not None else {}))
         _write(path, entries, raw)
+    return note
 
 
 def ledger_set_after(path: Path, id_: str, after: list) -> bool:
@@ -3058,10 +3077,12 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             if why:
                 print(f"REFUSED — {'; '.join(why)}; nothing was added", file=sys.stderr)
                 return 1
-            ledger_add(led, args.add[0], args.add[1], args.add[2], time.strftime("%m-%d %H:%M"), args.kind,
-                       args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
-                       also=args.also, done_when=parse_done_when(args.done_when))
+            note = ledger_add(led, args.add[0], args.add[1], args.add[2], time.strftime("%m-%d %H:%M"), args.kind,
+                              args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
+                              also=args.also, done_when=parse_done_when(args.done_when))
             print(f"ledger: added {args.add[0]}")
+            if note:
+                print(f"⚠ {note}", file=sys.stderr)
             return 0
         if args.set_after:
             if not ledger_set_after(led, args.set_after[0], parse_after(args.set_after[1])):
