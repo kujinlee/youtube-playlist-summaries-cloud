@@ -20,8 +20,8 @@ THE DECISION, for a PreToolUse payload (the first that applies wins):
 
     allow        the tool is not Bash, or the command has no `rm` in a command position
     NOT CHECKED  the payload or command cannot be read (stderr, exit 1: allowed, and said)
-    deny         an `rm` whose targets the hook cannot SEE: `xargs rm`, `-exec rm`, `find -delete`, `find -L`, a target
-                 holding `$(`, a backtick, a brace list or a variable with no known value, a RELATIVE target after a
+    deny         an `rm` whose targets the hook cannot SEE: `xargs rm`, `xargs find … -delete`, `-exec rm`,
+                 `find -delete`, `find -L`, a target holding `$(`, a backtick, a brace list or a variable with no known value, a RELATIVE target after a
                  `cd` the hook cannot follow (a `$(mktemp …)` value is unknown: r2 S21); and a command substitution the lexer cannot split (an unquoted heredoc body, a
                  double-quoted string) whose text holds an `rm` word; a command NAME that is a glob or brace list
                  that may expand to `rm`/`find`/`xargs` (`/bin/r? v`, `{rm,v}`); after `eval`/`source`/`.`, any
@@ -47,15 +47,16 @@ changes either. If one is missing or malformed, or Claude Code changes the numbe
 A REFUSAL IS THE ANSWER TO A SHAPE THE HOOK CANNOT READ (Phase 6, 2026-11-20): it is the safe side, and it is how a
 thrash on re-deriving bash's behaviour ends — `xargs rm`, brace lists, opaque variables and bracket targets alike.
 
-A `find` in that folder is exempt only when it is PLAIN (`_plain_find`): every start path is written out, absolute, with
-no variable, glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
+A `find` in that folder or in the backup root is exempt only when it is PLAIN (`_plain_find`): every start path is
+written out, absolute, with no variable, glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
 command and writes no file. A relative start is never exempt, nor is `$PWD` or a variable set from it: both need the
 shell's directory, and what the hook makes of a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails;
-CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused unless every start is in the
-backup root. At the older form of the folder (`<project>/<session>/scratchpad`) that refusal is new, on purpose: before
-this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
-that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). An `rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there
-as elsewhere (backlog #1068).
+CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused. At the older form of the folder
+(`<project>/<session>/scratchpad`) that refusal is new, on purpose: before this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
+that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). A `find` anywhere whose
+`-exec` starts a shell on text holding an `rm` or a `-delete` is refused (`-exec sh -c 'rm x' \\;`, backlog #1068);
+no shell is looked for where `-exec` or `xargs [options]` is followed at once by a program that never runs its arguments
+(`-exec grep -e sh -e 'rm x' {} \\;`) and the hook is certain of that program and of where its words end.
 
 WHAT IS READ. Heredoc bodies are removed first (their text is data, not commands). The rest is split into words by
 `shlex` with the shell operators as punctuation; a word is in a COMMAND POSITION at the start and after `;`, `&`,
@@ -67,7 +68,8 @@ NOT_RUNNERS (`echo`, `grep`, `git`, …) is read as a possible runner: a later s
 holds a tracked file). The working directory starts at the payload's `cwd` (so does `$PWD`) and
 follows a top-level `cd <literal>`, moving `$PWD`/`$OLDPWD`; any other `cd` (inside `(…)` or a compound, `cd -`, after
 `||`, unresolvable) makes it UNKNOWN. A `cd` into a directory that does not exist now, or after a command in its own
-`&&` chain, is followed only to the end of that chain (r2 R2-4). VARIABLES ARE READ ONLY IN A COMMAND THAT SETS
+`&&` chain, is followed only to the end of that chain (r2 R2-4). A relative `cd` is not followed when `CDPATH` is set or
+named, and an `rm` that `env -C` or `sudo -D` runs has an UNKNOWN directory (backlog #1068). VARIABLES ARE READ ONLY IN A COMMAND THAT SETS
 THEM BY PLAIN `NAME=value` WORDS (r3): if anything else that can set one appears anywhere — `let`, `read`, `declare`
 and the other OPAQUE_WORDS, `eval`/`source`/`.` as a command, `printf -v`/`wait -p`/`compgen -V`, a `$`-built command
 name, `((…))`, `$[…]`, `[[…]]`, `IFS`, `X+=`, `X[i]=`, a `${…}` holding `=`, a computed subscript or `:offset`, or a
@@ -88,17 +90,22 @@ whose delimiter is not on a line of its own takes the rest of the command as its
 backup or a refusal, never a missed `rm` in real command text. A command NAME from an unknown variable (`$X v`) is
 not seen, nor is a glob word found after a runner's options (`timeout 5 /bin/r? v`). Containment in an exempt place is
 judged on the ENTRY `rm` removes (its last link not followed), as the disk is BEFORE the command runs. The environment is the HOOK's, not the shell's after
-earlier commands ran (a `source` is not followed).
+earlier commands ran (a `source` is not followed). After `set -P`, or a `cd` run by a command name from an unknown
+variable, a relative `rm` target is looked for in the directory the hook believes in, which can be the wrong one; so it is
+after `env -C $(…)` with no quotes, which ends the command at the bracket, and after `sudo -i`, which starts in the other
+user's home folder (backlog #1068). What a `find` or an `xargs` runs is read for the shells in SHELLS only: another shell, a
+shell whose name is a variable or comes from the input of an `xargs -I`, `su -c` and `env -S` are not seen. A `find` is not read past a `$(…)` that holds a `case`.
 
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 163 cases
+    python3 scripts/check-rm-backup.py --self-test  # 194 cases
 """
 from __future__ import annotations
 
 import datetime as _dt
 import fnmatch
+import getopt
 import glob
 import hashlib
 import itertools
@@ -126,6 +133,11 @@ NOT_RUNNERS = {"echo", "printf", "grep", "egrep", "fgrep", "rg", "git", "gh", "m
                "ls", "head", "tail", "wc", "sort", "uniq", "diff", "sed", "awk", "jq", "tr", "cut", "less", "more",
                "tee", "export", "declare", "local", "readonly", "unset", "set", "shift", "read", "return", "exit",
                "true", "false", ":"}     # never `for`/`case`/`function`: their bodies run (push-time review)
+# the members of NOT_RUNNERS with no option or argument that runs a command: after one of these, and no other, no shell
+# is looked for. `git bisect run`, `gh alias`, `rg --pre`, `man -P`, `sort --compress-program`, `awk`, `sed`, `less` can.
+NEVER_RUN = {"echo", "printf", "grep", "egrep", "fgrep", "cat", "ls", "wc", "head", "tail", "uniq", "tr", "cut", "test", "true", "false"}
+# the `getopt` options of `xargs`, short and long: to find the program it runs. Another option leaves the program unknown.
+XARGS_OPTIONS = ("0oprtxa:d:E:I:J:L:n:P:R:s:S:", ["null", "no-run-if-empty", "arg-file=", "delimiter=", "max-args=", "max-procs="])
 # `rm` as a word in text the lexer does not split into commands, after quote characters are dropped (`r\m`, `"r"m`)
 RM_WORD = re.compile(r"(?<![A-Za-z0-9_.-])(?:[A-Za-z0-9_./-]*/)?rm(?![A-Za-z0-9_.-])")
 ANSI_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)", re.S)
@@ -161,8 +173,9 @@ COMPOUND_OPEN, COMPOUND_CLOSE = {"if", "while", "until", "{"}, {"fi", "done", "e
 HEREDOC_RM = ("an unquoted heredoc body runs a command substitution with an `rm` the hook does not read; quote the "
               "delimiter (`<<'EOF'`)")
 FIND = "\0find"     # marks a `find … -delete` / `-exec rm` call: its start paths follow
-FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: the scratch exemption does not cover it (backlog #1051)
+FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: no exemption covers it (backlog #1051, backlog #1068)
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+SHELLS = {"sh", "bash", "dash", "csh", "tcsh", "fish", "ksh", "zsh"}
 FIND_WRITES = {"-fprint", "-fprint0", "-fprintf", "-fls"}       # each empties the file it is given
 PLAIN_RM = re.compile(r"rm\0(?:--?[A-Za-z][A-Za-z-]*\0)*(?:--\0)?\{\}\0([;+])\0")   # `rm [options] {}`, NUL after each word
 
@@ -514,6 +527,8 @@ def expand(word: str, env: dict[str, str | None]) -> str:
         if not home:
             raise Refuse(f"`~` in `{word}` has no HOME the hook can see")
         word = home + word[1:]
+    elif word.startswith("~"):     # `~-`, `~+`, `~user` (backlog #1068): not a name in the working directory
+        raise Refuse(f"the `~` form in `{word}` names a directory the hook does not know")
     return word.translate(UNPROTECT)     # r2 R2-11 fold: `rm "a;b"` names `a;b`
 
 
@@ -598,6 +613,82 @@ def _opaque(toks: list[str], command: str, environ: dict[str, str]) -> tuple[boo
     return False, poisoned
 
 
+def _unsure(word: str) -> bool:
+    """Whether the shell may make other words of `word`, or none: a redirection, or a variable, a substitution, a glob or a
+    brace list. The lexer drops quotes, so a quoted one counts too."""
+    return word in REDIRECTS or bool(re.search(r"[$`*?\[]", word)) or "{" in word and word not in ("{}", "-I{}")
+
+
+def _system_name(program: str) -> str:
+    """`program` without a system folder before it. With any other folder it stays as it is: that is another program."""
+    return re.sub(r"^(/usr|/usr/local|/opt/homebrew)?/bin/", "", program)
+
+
+def _xargs_program(args: list[str]) -> str:
+    """The program that `args`, an `xargs` and its words, runs (backlog #1068). Empty where that is not certain: a word up
+    to it is `_unsure`, an option is not in XARGS_OPTIONS, or the program holds the mark that `-I` or `-J` puts text in."""
+    run = list(itertools.takewhile(lambda w: not _unsure(w), args))
+    try:
+        opts, run = getopt.getopt(run[1:], *XARGS_OPTIONS)
+    except getopt.GetoptError:
+        return ""
+    marked = any(v in w for w in run[:1] for o, v in opts if o in ("-I", "-J"))
+    return run[0] if run and not marked and _system_name(args[0]) == "xargs" else ""
+
+
+def _exec_words(args: list[str]) -> list[str]:
+    """A `find`'s words from its first `-exec` on, without each `-exec` whose program never runs its arguments and whose end
+    is certain; the tests before the first `-exec` kept are left out too (backlog #1068). From a word that is `_unsure`, or
+    an `-exec` with no end or with another `-exec` before it, every word is kept. BOUND: not from one before the first `-exec`."""
+    rest, out = list(itertools.dropwhile(lambda w: w not in FIND_EXEC, args)), []
+    while rest:
+        end, keep = 1, bool(out)
+        if rest[0] in FIND_EXEC:
+            end = next((k for k in range(1, len(rest)) if rest[k].translate(UNPROTECT) == ";"
+                        or rest[k - 1:k + 1] == ["{}", "+"]), len(rest))
+            if end == len(rest) or any(_unsure(w) or w in FIND_EXEC for w in rest[1:end]):
+                return out + rest
+            keep = _system_name(rest[1]) not in NEVER_RUN
+        elif _unsure(rest[0]):
+            return out + rest
+        out += rest[:end] if keep else []
+        rest = rest[end:]
+    return out
+
+
+def _shell_deletes(run: list[str]) -> bool:
+    """Whether `run`, the words a `find -exec` or an `xargs` runs, starts a shell on text holding an `rm` or a `-delete`
+    (backlog #1068). BOUND: a shell not in SHELLS, or named by a variable or by the input of an `xargs -I`, `su -c` and
+    `env -S` are not seen; text from a variable or a script file is not read, nor is another language's or one that a program
+    runs itself (`git submodule foreach 'rm x'`)."""
+    shell = next((k for k, w in enumerate(run) if os.path.basename(w) in SHELLS), len(run))
+    return any(mentions_rm(t) or "-delete" in re.sub(r"[\\'\"]", "", t) for t in run[shell + 1:])
+
+
+def _after_substitution(toks: list[str], j: int) -> list[str]:
+    """The words a simple command goes on with after the `(` at `toks[j]`, which cuts it there: an unquoted `$(…)`, backquote
+    or `<(…)` (backlog #1068). What is inside the brackets is its own command and is left out. BOUND: a `case` inside them
+    ends the reading at its first `)` or `;;`, so a `-delete` after it is not seen."""
+    rest: list[str] = []
+    depth = 0
+    for t in toks[j:]:
+        if t == "(":
+            depth += 1
+        elif depth == 0:
+            if t in SEPARATORS:
+                break
+            rest.append(t)
+        elif t == ")":
+            depth -= 1
+    return rest
+
+
+def _moves(before: list[str]) -> bool:
+    """Whether the words before an `rm` may run it in another directory: `env -C W rm x`, `sudo --chdir=W rm x` (backlog
+    #1068). Any option with a `C`, `D` or `R` counts, whatever the runner: too wide refuses a relative target only."""
+    return any(re.match(r"-[A-Za-z]*[CDR]|--c", w) for w in before)
+
+
 def _writes_file(cmd: list[str]) -> bool:
     """Whether one simple command sends output to a file, which empties that file, wherever it is (backlog #1051, r2).
     BOUND: only the `find`'s own redirections; one on a `{ …; }` round it is as unseen here as a bare `> FILE`."""
@@ -606,8 +697,8 @@ def _writes_file(cmd: list[str]) -> bool:
 
 
 def _plain_find(tests: list[str], starts: list[str]) -> bool:
-    """THE one rule for a `find` the scratch exemption covers (backlog #1051): what it deletes is under the start paths
-    written. `starts` are as written, not expanded; `tests` is every word after them. `-L`/`-follow` are refused before."""
+    """THE one rule for a `find` an exemption covers, in the scratch folder or the backup root (backlog #1051): what it
+    deletes is under the start paths written. `starts` are as written, not expanded; `tests` is every word after them. `-L`/`-follow` are refused before."""
     if not starts or any(not os.path.isabs(t) or re.search(r"[*?\[{$`]", t) for t in starts):
         return False         # relative or `$PWD`: the shell's directory is a guess. `--`, `-O3`, `-files0-from` hide the real
     if any(re.search(r"[$`]", w) or "{" in w and w != "{}" for w in tests):     # start. A glob may match a link out
@@ -633,6 +724,7 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
     for v in poisoned:
         env[v] = None            # r3: a `for`/`select`/`unset` name is unknown for the whole command
     here: str | None = cwd
+    cdpath = bool(environ.get("CDPATH")) or any("CDPATH" in t for t in toks)     # where a `cd dir` looks first
     depth = compound = in_case = 0
     in_pat = cond = False        # r2 S16: inside a `case` pattern list; this command may not run
     chained: set[str] = set()    # r2 S20: set only after `&&`: true for the rest of that `&&` chain, unknown after it
@@ -710,6 +802,9 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                     args, name = args[a:], w   # `timeout 5 rm x`, `nice -n 5 find …` (r2 R2-2)
                     break
             base = os.path.basename(name)
+        cut = sep_after == "(" and base in ("find", "xargs")
+        if cut:
+            args = args + _after_substitution(toks, j)
         if not args:
             for var, val in assigns:     # a bare assignment sets a shell variable; forgotten when its subshell
                 if val == "$" and sep_after == "(":     # closes (S3); piped: None
@@ -733,12 +828,20 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                 else:
                     targets.append(w)
                 a += 1
-            calls.append(([w for t in targets for w in expand_words(t, env)], here))
+            moved = _moves(cmd[:len(cmd) - len(args)])
+            calls.append(([w for t in targets for w in expand_words(t, env)], None if moved else here))
         elif base == "xargs" and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]):
             raise Refuse("`xargs rm` deletes targets the hook cannot see")
+        elif base == "xargs" and _system_name(_xargs_program(args)) not in NEVER_RUN and (
+                _shell_deletes(args) or "-delete" in args and any(os.path.basename(w) == "find" for w in args)):
+            raise Refuse("an `xargs` runs a `find -delete`, or a shell on text that deletes, on targets the hook cannot see")
+        elif base == "find" and _shell_deletes(_exec_words(args)):
+            raise Refuse("a `find` runs a shell whose text deletes targets the hook cannot see")
         elif base == "find" and ("-delete" in args or (
                 FIND_EXEC & set(args)       # `-exec sudo rm {}` is an `-exec rm`
                 and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]))):
+            if cut:
+                raise Refuse("a `find` that deletes has an unquoted substitution among its words")
             starts = []
             lead, follow = 1, False
             while lead < len(args) and re.fullmatch(r"-[HLPEXdsxf]+", args[lead]):
@@ -764,16 +867,18 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
             else:
                 try:
                     dest = expand(args[1], env)
-                    if os.path.isabs(dest):
+                    if cdpath and not re.match(r"/|\.\.?(/|$)", dest):
+                        here = None      # backlog #1068: the shell may find `dir` under a `CDPATH` folder
+                    elif os.path.isabs(dest) or here is not None:
+                        dest = os.path.join(here or "/", dest)
                         here = os.path.normpath(dest)
-                    elif here is None:
-                        pass
-                    else:
-                        here = os.path.normpath(os.path.join(here, dest))
                 except Refuse:
                     here = None
-                if here is not None and (risky or not os.path.isdir(here)):
-                    cond_cd = True   # r2 R2-4: it may fail or not run; the shell is there only inside its `&&` chain
+                if here is not None and os.path.isdir(dest) and not os.path.isdir(here):
+                    here = None      # a symbolic link before `..`: the shell goes to a third folder (backlog #1068)
+                if here is not None and (risky or not os.path.isdir(dest)):
+                    cond_cd = True   # r2 R2-4: it may fail or not run; the shell is there only inside its `&&` chain.
+                    # `dest` is as written (backlog #1068): `cd none/..` fails, though its collapsed path exists
             env["OLDPWD"], env["PWD"] = old, here
         elif name in ("pushd", "popd"):
             here = env["PWD"] = None
@@ -897,13 +1002,13 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
         raise
     for targets, here in calls:
         if targets and targets[0] in (FIND, FIND_ODD):
-            # a `find` that deletes: allowed only when every start path is exempt (it needs no backup)
+            # a `find` that deletes: allowed only when it is plain and every start path is exempt (it needs no backup)
             starts = [t if os.path.isabs(t) else os.path.join(here, t) if here is not None else None for t in targets[1:]]
             ends = [p for t in starts if t is not None for p in (t, os.path.realpath(t))]    # -H, `link/`: where it LEADS
-            if None in starts or not all(_inside(p, root) or targets[0] == FIND and in_scratch(p, scratch) for p in ends):
+            if targets[0] == FIND_ODD or None in starts or not all(_inside(p, root) or in_scratch(p, scratch) for p in ends):
                 raise Refuse("a `find` with `-delete` or an `rm` deletes targets the hook cannot see. In the session "
-                             "scratchpad write it as `find /absolute/path [tests] -delete` or `… -exec rm [options] {} "
-                             "\\;`: no relative path, `( )`, `$`, `{…}`, other command or output file, and any "
+                             "scratchpad or the backup folder write it as `find /absolute/path [tests] -delete` or "
+                             "`… -exec rm [options] {} \\;`: no relative path, `( )`, `$`, `{…}`, other command or output file, and any "
                              "redirection last, to `/dev/null` or a descriptor")
             continue
         for t in targets:
@@ -917,7 +1022,8 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
                              "lets bash read them")
             if not os.path.isabs(t):
                 if here is None:
-                    raise Refuse(f"the relative target `{t}` follows a `cd` the hook cannot follow")
+                    raise Refuse(f"the relative target `{t}` is in a folder the hook cannot know: a `cd`, `pushd`, `popd`, "
+                                 "`eval` or `source` comes before it, or an option such as `env -C` or `sudo -D`; or `CDPATH` is set")
             lit = t if os.path.isabs(t) else os.path.join(here, t)       # r6 push-time: the NAME, unescaped
             pat = t if os.path.isabs(t) else os.path.join(glob.escape(here), t)   # Phase 6 P6-2: `cd app/[id]` is literal
             matches = (glob.glob(pat) if any(c in t for c in "*?") else []) + [lit]   # the lexer drops quotes: a
@@ -1144,11 +1250,47 @@ def _self_test_body() -> int:
                    "S/ -exec rm -rf W/dir {} +", "S/ -exec rm -- -x {} \\;", "S/ -exec rm - {} \\;"), ["refused"] * 6)
         case("a wrapped `rm` in a scratch `find` is refused (backlog #1051)",
              finds("S/ -exec sudo rm {} \\;", "S/ -exec sh -c 'x' rm \\;"), ["refused"] * 2)
-        case("an `rm` in quoted text is not seen, in the scratch folder as outside it (backlog #1051)",
-             finds("S/ -exec python3 -c 'print(\"rm x\")' \\;", "S/ -exec grep -l 'rm x' {} \\;", "W/ -exec sh -c 'rm x' \\;"),
-             [[]] * 3)
+        case("an `rm` in quoted text that no shell runs is not seen, in the scratch folder as outside it (backlog #1051)",
+             finds("S/ -exec python3 -c 'print(\"rm x\")' \\;", "S/ -exec grep -l 'rm x' {} \\;",
+                   "W/ -exec grep -l 'rm x' {} \\;"), [[]] * 3)
+        case("a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)",
+             finds("W/ -exec sh -c 'rm x' \\;", "S/ -execdir /bin/bash -c 'rm \"$1\"' _ {} \\;", "W/ -ok env zsh -ec 'a;rm x' \\;",
+                   "W/ -exec sh -c 'find \"$1\" -de\"\"lete' _ {} +"), ["refused"] * 4)
+        case("a `find` that runs a shell on text holding neither is allowed (backlog #1068)",
+             finds("W/ -exec sh -c 'wc -l \"$1\"' _ {} \\;", "W/ -name 'rm x' -exec sh -c 'echo confirm' \\;",
+                   "W/sh -name 'rm x'"), [[]] * 3)
+        case("a `find` that runs `csh`, `tcsh` or `fish` on text holding an `rm` is refused (backlog #1068)",
+             finds(*(f"W/ -exec {s} -c 'rm x' \\;" for s in ("/bin/csh", "tcsh", "fish"))), ["refused"] * 3)
+        case("a `find` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)",
+             finds("W/ -exec grep -e sh -e 'rm x' {} \\;", "W/ -execdir /usr/bin/grep -e bash -e 'x -delete' {} +",
+                   "W/ -exec chmod +x {} + -exec grep -e sh -e 'rm x' {} +",
+                   "W/ -exec grep -e x {} + -name sh -name 'rm x'"), [[]] * 4)
+        case("a `find` that runs such a program and then a shell on text holding an `rm` is refused (backlog #1068)",
+             finds("W/ -exec cat {} \\; -exec sh -c 'rm x' \\;", "W/ -exec cat {} + -exec sh -c 'rm x' \\;",
+                   "W/ -exec sh -c 'rm x' \\; -exec cat {} \\;"), ["refused"] * 3)
+        case("no `-exec` is left unread where its end is not certain (backlog #1068)",
+             finds(*(f"W/ -exec cat {c} sh -c 'rm x' \\;" for c in (
+                 "{} >out + -exec", "$X", "`x`", "{\\;,a}", "[\\;]", "* -name", "{} -exec")), "W/ -exec cat sh -c 'rm x'"),
+             ["refused"] * 8)
+        case("the words after an `-exec` are read from the first one the shell may expand (backlog #1068)",
+             finds("W/ -exec cat {} \\; $X sh -c 'rm x' \\;"), ["refused"])
+        case("a `find` or an `xargs` that runs a program which can run its arguments is refused (backlog #1068)",
+             finds("W/ -exec git bisect run sh -c 'rm x' \\;")
+             + [targets(f"ls | xargs {c} sh 'rm x'") for c in ("git bisect run", "gh alias set x --shell", "rg --pre", "man -P",
+                                                              "sort --compress-program", "awk", "sed", "less", "./cat")],
+             ["refused"] * 10)
+        case("the words after an `-ok … {} +` are read too, where GNU `find` goes on to the `;` (backlog #1068)",
+             finds("W/ -ok foo {} + sh -c 'rm x' \\;"), ["refused"])
         case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
              finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
+        case("a `find` is read past an unquoted `$(…)`, backquotes or `<(…)` among its words (backlog #1068)",
+             finds("W/$(echo x) -delete", "W/`echo x` -delete", "W/ -newer <(echo x) -delete", "S/ -newer <(echo x) -delete",
+                   "W/$(echo x; (echo y)) -type f$(echo) -exec rm {} \\;", "W/$((1+1)) -exec sh -c 'rm x' \\;"), ["refused"] * 6)
+        case("an `xargs` is read past an unquoted `$(…)` among its options (backlog #1068)",
+             targets("ls | xargs -P$(nproc) rm"), "refused")
+        case("a `find` with a `$(…)` that deletes nothing is allowed, whatever the next command says (backlog #1068)",
+             finds("W/$(echo x) -name rm", "W/$(echo x); echo -delete", "W/$(echo x) | grep -- -delete")
+             + [targets(f"echo $(find {work}/$(echo x)) -delete")], [[]] * 4)
         case("a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)",
              finds('{"}",W/dir} -delete', 'S/1/{"}",../../../dir} -delete',
                    'S/ -delete -name {"}",-exec} rm -rf W/dir \\;', "S/ -name {} -delete"), ["refused"] * 3 + [[]])
@@ -1179,10 +1321,13 @@ def _self_test_body() -> int:
                  f"CDPATH={work}; cd dir && find $OLDPWD -delete", "D=$PWD; find $D -delete", f"X=dir; find {scratch}/$X -delete",
                  f'find "{scratch}/$(echo x)" -delete')], ["refused"] * 6)
         os.makedirs(os.path.join(root, "x"))
-        case("a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)",
-             [targets(f"find {root}/{t}") for t in ("x -exec rm -rf {}/y \\;", "* -delete")]
-             + [targets("find . -delete", cwd=os.path.join(root, "x")), targets(f"find {root}/x {work}/dir -delete")],
-             [[]] * 3 + ["refused"])
+        case("a plain `find` in the backup root is allowed; with one start outside it is refused (backlog #1051)",
+             [targets(f"find {root}/x {t}") for t in ("-delete", "-exec rm -rf {} \\;", f"{work}/dir -delete")],
+             [[], [], "refused"])
+        case("a `find` in the backup root that is not plain is refused, as in the scratch folder (backlog #1068)",
+             [targets(f"find {root}/{t}") for t in (f"x -exec rm -rf {work}/dir \\;", "x -exec rm -rf {}/../../y \\;",
+                                                    "* -delete", f"x -delete > {work}/b.txt")]
+             + [targets("find . -delete", cwd=os.path.join(root, "x"))], ["refused"] * 5)
         shutil.rmtree(root)
         case("the scratch folder's parents are backed up, its content is not (backlog #1051)",
              [targets(f"rm -rf {d}") for d in (f"{scratch}/big", f"{scratch}/..", os.path.dirname(scratch), f"{base}/s")],
@@ -1344,6 +1489,34 @@ def _self_test_body() -> int:
         case("a variable from a command substitution is refused", targets("T=$(ls -d x*); rm -f $T"),
              "refused")
         case("`xargs rm` is refused", targets("ls | xargs rm"), "refused")
+        case("an `xargs` that runs a `find -delete`, or a shell on text holding an `rm`, is refused (backlog #1068)",
+             [targets(f"echo {work}/ | {c}") for c in ("xargs -I% find % -delete", "xargs -0 /usr/bin/find . -type f -delete",
+                                                       "xargs -I% sh -c 'rm %'")], ["refused"] * 3)
+        case("an `xargs` that runs a `find` with no `-delete`, or only looks for the word, is allowed (backlog #1068)",
+             [targets(f"ls | {c}") for c in ("xargs -I% find % -name rm.txt", "xargs ack -l -- -delete",
+                                             "xargs grep -n 'rm x'")], [[]] * 3)
+        case("an `xargs` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)",
+             [targets(f"ls | {c}") for c in ("xargs grep -e sh -e 'rm x'", "xargs grep -l -e find -e -delete")], [[]] * 2)
+        case("such a program is found after the options of `xargs` (backlog #1068)",
+             [targets(f"ls | {c} grep -e sh -e 'rm x'") for c in (
+                 "xargs -0 -n 5 -P4 -I %", "/usr/bin/xargs --null --max-args 5")], [[]] * 2)
+        case("a word that an option of `xargs` takes is not the program: the shell after it is refused (backlog #1068)",
+             [targets(f"ls | xargs {c} cat sh -c 'rm x'") for c in ("-I", "-a")], ["refused"] * 2)
+        case("no wrapper is looked through: the words after it are read for a shell (backlog #1068)",
+             [targets(f"ls | xargs {c} cat sh -c 'rm x'") for c in (
+                 "-I cat xargs", "-I A=b env A=b", "env -S", "sudo -n", "nice -n 5", "timeout -s KILL 5", "time -p",
+                 "command -p", "nohup")]
+             + finds(*(f"W/ -exec {c} cat sh -c 'rm x' \\;" for c in ("xargs", "env", "timeout {}"))), ["refused"] * 12)
+        case("a shell is refused where the hook cannot tell which word is the program (backlog #1068)",
+             [targets(f"ls | {c} cat sh -c 'rm x'") for c in (
+                 "xargs -I >cat %", "R='a -I'; xargs -I $R", "xargs -I ?", "xargs --unknown", "./xargs")],
+             ["refused"] * 5)
+        case("a brace list, a bracket glob or a backquote before the program leaves it unknown (backlog #1068)",
+             [targets(f"ls | xargs {c} cat sh -c 'rm x'") for c in ("-I{a,}", "-I {a,}", "-I [ab]", '-I "`x`"')], ["refused"] * 4)
+        case("the program is unknown where `xargs -I` or `-J` puts other text in it (backlog #1068)",
+             [targets(f"ls | xargs {c} cat sh -c 'rm x'") for c in ("-I cat", "-I ca", "-J cat")], ["refused"] * 3)
+        case("`{}` for `xargs -I` is no doubt, and neither is what follows the program (backlog #1068)",
+             [targets(f"ls | xargs {c} grep -e sh -e 'rm x' {{}} *") for c in ("-I{}", "-I {}")], [[]] * 2)
         case("`/usr/bin/xargs rm`, `/usr/bin/find -delete` and `-exec sudo rm` are refused (r1 Claude probe)",
              [targets("/usr/bin/xargs rm < list"), targets("/usr/bin/find . -delete"),
               targets("find . -exec sudo rm {} \\;")], ["refused", "refused", "refused"])
@@ -1472,6 +1645,45 @@ def _self_test_body() -> int:
               targets("X=a.tmp; for X in b.txt; do :; done; rm $X"), targets("X=a.tmp; unset $V; rm $X"),
               targets("for KNOWN in b.txt; do :; done; rm $KNOWN/a.tmp")],
              ["refused", "refused", ["repo/sub/a.tmp"], "refused", "refused", "refused", "refused"])
+        # backlog #1068: a relative target after a directory change the hook cannot follow
+        case("a `~` form other than `~` and `~/` is refused, `cd` to one is not followed (backlog #1068)",
+             [targets(c) for c in (f"cd {scratch}/ && rm -rf ~-/dir", "rm -rf ~+/dir", "rm -rf ~user/x", "cd ~- && rm a.tmp",
+                                   "rm a.tmp~")], ["refused"] * 4 + [[]])
+        case("a `cd` through a missing directory and back fails, so the shell may still be where it was (backlog #1068)",
+             [targets(f"cd {work}/{c}") for c in ("none/..; rm -rf dir", "none/..; rm -rf $PWD/dir", "dir/..; rm a.tmp",
+                                                  "none/.. && rm a.tmp")],
+             ["refused"] * 2 + [["repo/sub/a.tmp"]] * 2)
+        linked = os.path.join(tmp, "linked")
+        for d in ("a", "other/deep", "other/b"):
+            os.makedirs(os.path.join(linked, d))
+        Path(linked, "other/b/keep.txt").write_text("x")
+        os.symlink(os.path.join(linked, "other/deep"), os.path.join(linked, "a/link"))
+        case("a `cd` through a symbolic link and back is not followed when the collapsed folder is missing (backlog #1068)",
+             [targets(f"cd {linked}/{c}") for c in ("a/link/../b; rm keep.txt", "a/link/../b && rm keep.txt",
+                                                    "other/deep/../b && rm keep.txt")],
+             ["refused"] * 2 + [["linked/other/b/keep.txt"]])
+        case("a relative target of an `rm` that `env` or `sudo` runs in another directory is refused (backlog #1068)",
+             [targets(f"{c} rm -rf dir") for c in (f"env -C {work}", f"env -iC{work}", f"env --chdir={work}",
+                                                   f"sudo -D {work}", f"sudo --chdir {work}", f"timeout 5 env -C {work}",
+                                                   f"timeout 5 /usr/bin/env -C {work}")], ["refused"] * 7)
+        def words_of(command):
+            try:
+                return str(plan(pay(command), env, root))
+            except Refuse as exc:
+                return str(exc)
+        case("the refusal of a relative target names each cause, not a `cd` alone (backlog #1068)",
+             [w in words_of(f"env -C {work} rm -rf dir") for w in ("`dir`", "`cd`", "`pushd`", "`popd`", "`eval`", "`source`",
+                                                              "`env -C`", "`sudo -D`", "`CDPATH`")], [True] * 9)
+        case("an absolute target after `env -C`, and a relative one after another `env` option, are backed up (backlog #1068)",
+             [targets(f"env -C / rm {work}/a.tmp"), targets("env -u CC rm a.tmp"), targets("timeout -k 5 9 rm a.tmp")],
+             [["repo/sub/a.tmp"]] * 3)
+        case("a relative `cd` is not followed when the command or the environment sets `CDPATH` (backlog #1068)",
+             [targets(f"CDPATH={tmp}; cd dir && rm inner/c"), targets(f"CDPATH={tmp} cd dir && rm inner/c"),
+              targets(f"export CDPATH={tmp}; cd dir && rm inner/c"),
+              targets("cd dir && rm inner/c", environ={**env, "CDPATH": tmp})], ["refused"] * 4)
+        case("`CDPATH` changes no `cd` that is absolute or begins with `.` or `..`, and an empty one none (backlog #1068)",
+             [targets(f"CDPATH={tmp}; cd {c} && rm inner/c") for c in (f"{work}/dir", "./dir", "../sub/dir")]
+             + [targets("cd dir && rm inner/c", environ={**env, "CDPATH": ""})], [["repo/sub/dir/inner/c"]] * 4)
         case("`builtin cd` moves the shell (r2 R2-7)", targets("builtin cd ..; rm x.tmp"), ["repo/x.tmp"])
         case("`eval`, `source` and `.` make the cwd and every variable unknown (r2 R2-7)",
              [targets("source f; rm a.tmp"), targets("X=$KNOWN/a.tmp; eval X=b.txt; rm $X"), targets(". f; rm a.tmp")],
