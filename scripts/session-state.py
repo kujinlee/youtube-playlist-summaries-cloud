@@ -1977,7 +1977,6 @@ def _self_test_body(asked: list) -> int:
                  [(_add15("own", "token-usage", "--thread", t)[0], read_ledger(_l15)[0][-1]["thread"])
                   for t in ("side · PR #4 · x · also picked, dev-speed", "fix · PR #5 · y · also picked")],
                  [(0, "side · PR #4 · x · also picked, dev-speed"), (0, "fix · PR #5 · y · also picked")])
-            ledger_take(_l15, "own")
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
                 _stray15 = stray(["--also", "token-usage"], _r15)
             case("also: outside --add is a stray flag", _stray15, 2)
