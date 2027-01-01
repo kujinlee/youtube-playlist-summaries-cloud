@@ -10,42 +10,42 @@ halves:
 findings:
   - id: CX1-1
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: which names are refused
     disposition: declined
     summary: "A case name made by join is refused, though it is right."
   - id: CX1-2
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: which names pass
     disposition: declined
     summary: "A built name that lost its last word can pass in silence when what is left is a text of the script."
   - id: CL1-1
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: which names are refused
     disposition: fixed
     summary: "A middle part is taken at its first place only, so 9 real names built in a loop are refused when a mutation names them."
   - id: CL1-2
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the figures of the row
     disposition: fixed
     summary: "Two totals are one too high, and the damage figures count distinct names without saying so."
   - id: CL1-3
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: which names are refused
     disposition: fixed
     summary: "A script that starts with a byte order mark is refused as not parseable."
   - id: CL1-4
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the words
     disposition: fixed

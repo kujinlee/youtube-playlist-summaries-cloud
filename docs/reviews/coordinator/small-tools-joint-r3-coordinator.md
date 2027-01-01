@@ -12,28 +12,28 @@ halves:
 findings:
   - id: CL3-1
     severity: Blocker
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the delete hook
     disposition: fixed
     summary: "A cd through a symbolic link and back lets a delete through that origin/master refuses."
   - id: CL3-2
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: the note of --add
     disposition: fixed
     summary: "The note says that the page leaves the entry off; the page shows it among the entries under no goal."
   - id: CL3-3
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: the rule on built names
     disposition: fixed
     summary: "A way after the first should count only when it accounts for the whole name."
   - id: CL3-4
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the figures
     disposition: fixed

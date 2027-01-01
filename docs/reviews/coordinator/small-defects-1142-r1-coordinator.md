@@ -10,28 +10,28 @@ halves:
 findings:
   - id: CX1-1
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: where the path ends
     disposition: fixed
     summary: "A path that holds two spaces and a bracket is cut there, so a page written elsewhere is taken for the one at the shorter path."
   - id: CL1-1
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: what the suite guards
     disposition: fixed
     summary: "No case runs the fetch of the target that the row is about, and two sentences say that every run checks it."
   - id: CL1-2
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the words
     disposition: fixed
     summary: "The row leaves out regen-pages.py, whose suite also fails under a temp folder with a space."
   - id: CL1-3
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: where the path ends
     disposition: fixed

@@ -10,21 +10,21 @@ halves:
 findings:
   - id: CX1-1
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: what the parent believes
     disposition: fixed
     summary: "Any single word that a failed child prints as the error's name is shown on the page, a title of one word too."
   - id: CL1-1
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: which cause is named
     disposition: fixed
     summary: "A full disk, a read-only volume and a quota all read OSError, which names no cause."
   - id: CL1-2
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the words
     disposition: fixed

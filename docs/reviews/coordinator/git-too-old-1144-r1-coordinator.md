@@ -31,7 +31,7 @@ findings:
     summary: "A ref file whose name begins with a dot and the private refs of another worktree are silent too; docstring and row name only one kind."
   - id: CL1-2
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the cases
     disposition: fixed

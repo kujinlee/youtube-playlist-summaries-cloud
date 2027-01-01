@@ -10,42 +10,42 @@ halves:
 findings:
   - id: CX1-1
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: what --add stores
     disposition: fixed
     summary: "An entry under a goal without a heading in the threads file is stored without a word, and the page leaves it off."
   - id: CX1-2
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the thread grammar
     disposition: fixed
     summary: "A reference number of more than 4,300 digits ends the check in a traceback that names no line."
   - id: CX1-3
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: what --add stores
     disposition: fixed
     summary: "When check-features.py exits with 0 at load, --add stores nothing, says nothing and returns 0."
   - id: CL1-1
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the words
     disposition: fixed
     summary: "The module docstring of check-features.py does not say that every line of the threads file is read, or that a file without a goal passes."
   - id: CL1-2
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the words
     disposition: fixed
     summary: "The docstring of refs_problem leaves out three harms that an old git names and git refs verify passes."
   - id: CL1-3
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: the thread grammar
     disposition: declined

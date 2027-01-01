@@ -12,7 +12,7 @@ halves:
 findings:
   - id: CX2-1
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: what --add stores
     disposition: fixed
