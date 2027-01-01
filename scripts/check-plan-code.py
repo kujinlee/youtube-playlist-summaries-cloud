@@ -11868,9 +11868,11 @@ def _self_test_body() -> int:
          _names("m = f'the {n} hook runs'\ncase(f'mutant {m} dies', 1)\nf('late')\n",
                 "mutant the late hook runs dies", "mutant the the late hook runs hook runs dies"), ["ok", "part"])
     case("#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place",
-         _names("case(f'from {a} then {b} until {c} end', 1)\ncase(f'a red row{n}row on top', 1)\n",
+         _names("case(f'from {a} then {b} until {c} end', 1)\ncase(f'a red row{n}row on top', 1)\n"
+                "case(f'a name kept whole {d} and then a long middle text {e}', 1)\n",
                 "from x then y until z end", "from x until y then z end", "from x then y and z end", "with x then y until z end",
-                "a red row and row on top", "a red row on top"), ["part", "refused", "refused", "refused", "part", "refused"])
+                "a red row and row on top", "a red row on top", "a name kept whole x"),
+         ["part", "refused", "refused", "refused", "part", "refused", "refused"])
     case("#1143: of the built texts that fit a name, the one that accounts for the most of it counts",
          _names("case(f'{a} rows', 1)\ncase(f'all the late {b}', 1)\ncase(f'all {c} rows', 1)\nf('the late', 'the new')\n",
                 "all the late rows", "all the new rows", "all the old rows"), ["ok", "ok", "part"])
