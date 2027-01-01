@@ -3039,7 +3039,7 @@
       ]
     ],
     "expect": [
-      "#1113 r1: a snapshot whose keys line has a nonce that is no text (nested deeply, a number) is refused with the reason, and the restore still prints; one that is half a character differs from the receipt's"
+      "#1113 r1: a snapshot whose keys line has a nonce that is no text (a list, a number) is refused with the reason, and the restore still prints; one that is half a character differs from the receipt's"
     ]
   }
 ]

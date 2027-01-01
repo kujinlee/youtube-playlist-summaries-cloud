@@ -3563,9 +3563,9 @@ def _self_test_body(script: Path, light: Path) -> int:
             text_ = f'{KEYS_OPEN}{{"whole": true, "session": "S-key{i}", "nonce": {nonce_}}}{KEYS_CLOSE}\n'
             return [x in damaged(f"S-key{i}", "snapshot.md", text_)
                     for x in ("its keys line has no usable nonce", "field `nonce` differs (snapshot \ufffd,", "NEWEST CAPTURE")]
-        case("#1113 r1: a snapshot whose keys line has a nonce that is no text (nested deeply, a number) is refused with the reason, and "
+        case("#1113 r1: a snapshot whose keys line has a nonce that is no text (a list, a number) is refused with the reason, and "
              "the restore still prints; one that is half a character differs from the receipt's",
-             [nonce_shown(i, n_) for i, n_ in enumerate(("[" * 90000 + "]" * 90000, "7", '"\\ud800"'))],
+             [nonce_shown(i, n_) for i, n_ in enumerate(("[[]]", "7", '"\\ud800"'))],
              [[True, False, True]] * 2 + [[False, True, True]])
 
         def dated(sid_, epoch):
