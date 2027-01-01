@@ -1982,7 +1982,7 @@ def wrote_path(out: str) -> "str | None":
     spaces and brackets. The generators put their note after it, two spaces and then brackets to the line's end: so the path
     ends at the LAST two spaces and a `(` of a line that ends with `)`, and any other line is the path to its end.
     BOUND: a path that itself ends in such a part, with no note after it, is cut there; the two page generators always
-    print a note."""
+    print a note for a page. `wrote fragment <path>`, a line of `--fragment-only`, is not one of a page: do not read it here."""
     m = re.search(r"^wrote (.+)$", out, re.M)
     line = m and m.group(1)
     return line.rpartition("  (")[0] or line if line and line.endswith(")") else line
