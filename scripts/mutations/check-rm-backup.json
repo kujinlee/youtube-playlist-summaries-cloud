@@ -1881,7 +1881,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "_shell_deletes(list(itertools.dropwhile(lambda w: w not in FIND_EXEC, args)))",
+        "_shell_deletes(_exec_words(args))",
         "_shell_deletes(args)"
       ]
     ],
@@ -2147,6 +2147,357 @@
     ],
     "expect": [
       "a `find` with a `$(…)` that deletes nothing is allowed, whatever the next command says (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `csh` is not a shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"csh\", ",
+        ""
+      ]
+    ],
+    "expect": [
+      "a `find` that runs `csh`, `tcsh` or `fish` on text holding an `rm` is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `tcsh` is not a shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"csh\", \"tcsh\", ",
+        "\"csh\", "
+      ]
+    ],
+    "expect": [
+      "a `find` that runs `csh`, `tcsh` or `fish` on text holding an `rm` is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `fish` is not a shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"fish\", \"ksh\"",
+        "\"ksh\""
+      ]
+    ],
+    "expect": [
+      "a `find` that runs `csh`, `tcsh` or `fish` on text holding an `rm` is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `find -exec grep` is read for a shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "keep = not _never_runs(rest[1:end])",
+        "keep = True"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs grep` is read for a shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "not _never_runs(args) and (",
+        "("
+      ]
+    ],
+    "expect": [
+      "an `xargs` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: every program never runs its arguments",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "return name in NOT_RUNNERS",
+        "return True"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs `csh`, `tcsh` or `fish` on text holding an `rm` is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a program with a path is not one that never runs its arguments",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "name = os.path.basename(run[0])",
+        "name = run[0]"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the program is looked for past a redirection",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "w not in REDIRECTS and not re.search",
+        "not re.search"
+      ]
+    ],
+    "expect": [
+      "a shell is refused where the hook cannot tell which word is the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the program is looked for past a `$X`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "re.search(r\"[$*?]\", w)",
+        "re.search(r\"[*?]\", w)"
+      ]
+    ],
+    "expect": [
+      "a shell is refused where the hook cannot tell which word is the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the program is looked for past a glob",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "r\"[$*?]\"",
+        "r\"[$]\""
+      ]
+    ],
+    "expect": [
+      "a shell is refused where the hook cannot tell which word is the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an unknown option of a wrapper takes no value",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "            return False\n        run = list(",
+        "            run = run[1:]\n        run = list("
+      ]
+    ],
+    "expect": [
+      "a shell is refused where the hook cannot tell which word is the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the duration of a `timeout` is the program",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "run[name == \"timeout\":]",
+        "run"
+      ]
+    ],
+    "expect": [
+      "such a program is found after its wrappers and their options (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `A=b` after `env` is the program",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "itertools.dropwhile(ASSIGN.match, ",
+        "itertools.dropwhile(lambda w: False, "
+      ]
+    ],
+    "expect": [
+      "such a program is found after its wrappers and their options (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `xargs -I` takes no value",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"0oprtxa:d:E:I:",
+        "\"0oprtxa:d:E:I"
+      ]
+    ],
+    "expect": [
+      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `env -u` takes no value",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "(\"iu:v",
+        "(\"iuv"
+      ]
+    ],
+    "expect": [
+      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `sudo -u` takes no value",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "PSu:",
+        "PSu"
+      ]
+    ],
+    "expect": [
+      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `nice -n` takes no value",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "(\"n:\",",
+        "(\"n\","
+      ]
+    ],
+    "expect": [
+      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `timeout -s` takes no value",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "(\"fpvk:s:\",",
+        "(\"fpvk:s\","
+      ]
+    ],
+    "expect": [
+      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `nohup` is not a wrapper",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "**dict.fromkeys(LOOK_THROUGH, (\"\", [])),",
+        ""
+      ]
+    ],
+    "expect": [
+      "such a program is found after its wrappers and their options (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `time -p` is not known",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"ahlpqvf:o:\"",
+        "\"ahlqvf:o:\""
+      ]
+    ],
+    "expect": [
+      "such a program is found after its wrappers and their options (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `command -p` is not known",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"command\": (\"p\", [])",
+        "\"command\": (\"\", [])"
+      ]
+    ],
+    "expect": [
+      "such a program is found after its wrappers and their options (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `xargs --max-args` is not known",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"max-args=\", ",
+        ""
+      ]
+    ],
+    "expect": [
+      "such a program is found after its wrappers and their options (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `-exec` does not end at its `;`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "rest[k].translate(UNPROTECT) == \";\"",
+        "False"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs such a program and then a shell on text holding an `rm` is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `-exec` does not end at its `{} +`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "rest[k - 1:k + 1] == [\"{}\", \"+\"]",
+        "False"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs such a program and then a shell on text holding an `rm` is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `find`'s tests after an `-exec grep` are read for a shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "end, keep = 1, bool(out)",
+        "end, keep = 1, True"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the words after an `-ok … {} +` are not read",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "end, keep = 1, bool(out)\n",
+        "end, keep = 1, False\n"
+      ]
+    ],
+    "expect": [
+      "the words after an `-ok … {} +` are read too, where GNU `find` goes on to the `;` (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the refusal of a relative target does not name `env -C`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        ", or an option such as `env -C`\")",
+        "\")"
+      ]
+    ],
+    "expect": [
+      "the refusal of a relative target names each cause, not a `cd` alone (backlog #1068)"
     ]
   }
 ]
