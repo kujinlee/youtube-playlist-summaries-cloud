@@ -99,7 +99,7 @@ shell whose name is a variable or comes from the input of an `xargs -I`, `su -c`
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 193 cases
+    python3 scripts/check-rm-backup.py --self-test  # 194 cases
 """
 from __future__ import annotations
 
@@ -874,6 +874,8 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                         here = os.path.normpath(dest)
                 except Refuse:
                     here = None
+                if here is not None and os.path.isdir(dest) and not os.path.isdir(here):
+                    here = None      # a symbolic link before `..`: the shell goes to a third folder (backlog #1068)
                 if here is not None and (risky or not os.path.isdir(dest)):
                     cond_cd = True   # r2 R2-4: it may fail or not run; the shell is there only inside its `&&` chain.
                     # `dest` is as written (backlog #1068): `cd none/..` fails, though its collapsed path exists
@@ -1651,6 +1653,15 @@ def _self_test_body() -> int:
              [targets(f"cd {work}/{c}") for c in ("none/..; rm -rf dir", "none/..; rm -rf $PWD/dir", "dir/..; rm a.tmp",
                                                   "none/.. && rm a.tmp")],
              ["refused"] * 2 + [["repo/sub/a.tmp"]] * 2)
+        linked = os.path.join(tmp, "linked")
+        for d in ("a", "other/deep", "other/b"):
+            os.makedirs(os.path.join(linked, d))
+        Path(linked, "other/b/keep.txt").write_text("x")
+        os.symlink(os.path.join(linked, "other/deep"), os.path.join(linked, "a/link"))
+        case("a `cd` through a symbolic link and back is not followed when the collapsed folder is missing (backlog #1068)",
+             [targets(f"cd {linked}/{c}") for c in ("a/link/../b; rm keep.txt", "a/link/../b && rm keep.txt",
+                                                    "other/deep/../b && rm keep.txt")],
+             ["refused"] * 2 + [["linked/other/b/keep.txt"]])
         case("a relative target of an `rm` that `env` or `sudo` runs in another directory is refused (backlog #1068)",
              [targets(f"{c} rm -rf dir") for c in (f"env -C {work}", f"env -iC{work}", f"env --chdir={work}",
                                                    f"sudo -D {work}", f"sudo --chdir {work}", f"timeout 5 env -C {work}",
