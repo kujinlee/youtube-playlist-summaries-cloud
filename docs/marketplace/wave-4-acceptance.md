@@ -85,7 +85,7 @@ From the wave's section of `docs/marketplace/spend-log.md`: 86 agent runs, 1,951
 | The spec | 15.0 h | 25 to 32 h | 2.17 |
 | The plan | 19.20 h | 32 to 41 h | **1.69** |
 
-**The hours are a lower bound.** Not recorded, and not estimated here:
+**The hours are the sum of recorded run times, not of all work.** Not recorded, and not estimated here:
 
 - **Task 14**, this record: no line.
 - **Task 10:** no line of its own. It was built together with Task 9, and its minutes are in Task 9's.
@@ -93,7 +93,8 @@ From the wave's section of `docs/marketplace/spend-log.md`: 86 agent runs, 1,951
   read Task 13 together with the other repairs.
 - **The coordinating session's own work**, folds included.
 
-In the other direction, three runs include about 85 minutes in which the Mac was asleep. The spend log names them.
+In the other direction, three runs each include about 85 minutes in which the Mac was asleep, about 255 in all. Without
+them the sum is 28.3 hours, 1.47 times the plan's. The spend log names the runs.
 
 ## The whole output of the step
 

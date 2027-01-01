@@ -552,7 +552,7 @@ Times are read from the harness records, not typed live. Row is the plan's prici
 Coordinating session: `a2fd8c88-9b51-48f3-a7c3-f3cb8fc73c0c`.
 
 ⚠ The Mac was asleep from 09:33 to 10:58 on 2026-12-30 (`pmset -g log`), except for one minute. The measured minutes of a run that
-spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85 minutes in which nothing ran.
+spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) each include about 85 minutes in which nothing ran, about 255 in all.
 
 | Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
 |---|---|---|---|---|---|---|
@@ -658,7 +658,8 @@ The minutes are the checker's, from `python3 scripts/check-spend-log.py --wave "
 
 The plan priced 32 to 41 hours, and the spec 25 to 32.
 
-**Read both as lower bounds.** What the rows leave out:
+**Both are sums of recorded run times, not hours of work.** They count the sleep of the Mac in three runs, about 255 minutes:
+without it the sum is 1,696.9 minutes, 28.3 hours, 1.47 times the plan's hours. And they leave work out. What the rows leave out:
 
 - **Task 14** has no line: its run was not over when this was written. Its 0.15 h is in the 19.20.
 - **Task 10** has no line of its own. It was built with Task 9, and the joint run is in Task 9's minutes.
