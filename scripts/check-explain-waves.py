@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 521 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 522 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -185,11 +185,23 @@ def free_port(bind=None, answers=None) -> int:
 port_finder = free_port
 
 
-def _commit(tree: Path) -> Path:
+# A repository with these settings starts no maintenance of its own. Without them `git commit` leaves one running behind it,
+# whose lock file comes and goes while the files of the tree are listed (backlog #1154), and which can outlive the run.
+GIT_QUIET = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
+
+
+def _commit(tree: Path, trace: "Path | None" = None) -> Path:
+    """`tree`, made a repository that starts no maintenance, with all its files in one commit more. Git's own trace of the
+    programs it starts goes to the file `trace`, when one is given."""
     fg = _fixture_git()
     env = fg.env(GIT_AUTHOR_NAME="wave1", GIT_AUTHOR_EMAIL="wave1@example.invalid",
                  GIT_COMMITTER_NAME="wave1", GIT_COMMITTER_EMAIL="wave1@example.invalid")
+    if trace is not None:
+        env["GIT_TRACE"] = str(trace)
     for argv in (["git", "init", "-q"], ["git", "add", "-A"], ["git", "commit", "-qm", "tree", "--allow-empty"]):
+        if argv[1] == "add":
+            with (tree / ".git/config").open("a") as f:
+                f.write(GIT_QUIET)
         r = subprocess.run(argv, cwd=tree, env=env, capture_output=True, text=True)
         if r.returncode:
             raise NotRun(f"`{' '.join(argv)}` failed in the built tree: {r.stderr.strip()[:200]}")
@@ -6118,12 +6130,10 @@ def wave4_clone(ctx) -> Project:
             world = iso.build_world(base / "world", list(WAVE3_ALLOW))
         except iso.CannotRun as e:
             raise NotRun(f"the clone's world cannot be built: {e}") from e
-        # Git starts no maintenance of its own in either repository: it could outlive the run.
-        quiet = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
-        (world.home / ".gitconfig").write_text(quiet)
+        (world.home / ".gitconfig").write_text(GIT_QUIET)
         _w4_git(base, "init", "-q", "--bare", str(bare))
         with (bare / "config").open("a") as f:
-            f.write(quiet)
+            f.write(GIT_QUIET)
         _w4_git(bare, "fetch", "-q", "--no-tags", str(Path(ctx.src).resolve()), "HEAD:refs/heads/master")
         _w4_git(bare, "symbolic-ref", "HEAD", "refs/heads/master")
         _w4_git(base, "clone", "-q", str(bare), str(tree))
@@ -12667,6 +12677,29 @@ def _w3_checker_cases(case):
          ((0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept"]),
           (0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept", "world/left/page.html"]),
           (1, checker, ["tree/gone"], [])))
+
+    def maintenance_started():
+        """Whether git starts maintenance after a commit: (the one `_commit` makes, the next one in that repository, one in
+        a repository without `GIT_QUIET`), by git's own trace."""
+        with tempfile.TemporaryDirectory(prefix="w3-maint-") as td:
+            d, fg = Path(td).resolve(), _fixture_git()
+
+            def traced(name, tree):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty",
+                                "-m", "x"], cwd=tree, env=fg.env() | {"GIT_TRACE": str(d / name)}, check=True, capture_output=True)
+                return told(name)
+
+            def told(name):
+                said = _read(d / name)
+                return ("git commit" in said, "maintenance run" in said)
+            tree, plain = _map_files(d / "tree"), d / "plain"
+            plain.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=plain, env=fg.env(), check=True, capture_output=True)
+            _commit(tree, d / "first")
+            return told("first"), traced("next", tree), traced("other", plain)
+    case("explain wave 3 C3: git starts no maintenance in a built tree, neither after the commit that makes it nor after a later "
+         "one, as it does in any other repository: its lock would come and go in the list of the tree's files",
+         maintenance_started, ((True, False), (True, False), (True, True)))
 
     def copied_to_a_new_folder():
         """(exit code, output, whether the file is there) of the command a refusal prints for a project with no docs folder,

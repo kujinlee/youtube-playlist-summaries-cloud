@@ -4934,5 +4934,27 @@
       ]
     ],
     "expect": "backlog #1142: the fetch of w2-page-under-project-root reads the page's path whole: MET for our own generator in a folder whose name holds spaces and a bracket"
+  },
+  {
+    "name": "backlog #1154: a built tree's repository starts its maintenance after a commit again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                f.write(GIT_QUIET)\n        r = ",
+        "                f.write(\"\")\n        r = "
+      ]
+    ],
+    "expect": "explain wave 3 C3: git starts no maintenance in a built tree, neither after the commit that makes it nor after a later one, as it does in any other repository: its lock would come and go in the list of the tree's files"
+  },
+  {
+    "name": "backlog #1154: a built tree is told to start no maintenance only after its first commit",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if argv[1] == \"add\":\n            with (tree / \".git/config\").open(\"a\") as f:\n                f.write(GIT_QUIET)\n        r = subprocess.run(argv, cwd=tree, env=env, capture_output=True, text=True)\n",
+        "        r = subprocess.run(argv, cwd=tree, env=env, capture_output=True, text=True)\n        if argv[1] == \"commit\":\n            with (tree / \".git/config\").open(\"a\") as f:\n                f.write(GIT_QUIET)\n"
+      ]
+    ],
+    "expect": "explain wave 3 C3: git starts no maintenance in a built tree, neither after the commit that makes it nor after a later one, as it does in any other repository: its lock would come and go in the list of the tree's files"
   }
 ]
