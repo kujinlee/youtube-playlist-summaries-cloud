@@ -3,7 +3,7 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** draft, reviewed four times, not approved. The owner has not seen it. Nothing is implemented. Round 1 (two
+**Status:** 🟠 current: a draft, reviewed four times, NOT approved. Nothing is implemented. Round 1 (two
 reviews, 26 findings, all to fix), round 2 (one review, four findings) and round 3 (one review, eight findings) are
 folded in. Round 4, the last, found no Blocker; its six findings stand in §9, and the plan applies them first. The open
 decisions are the two questions of §7.
