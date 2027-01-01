@@ -4871,8 +4871,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "wrote (.+?)",
-        "wrote (\\S+)"
+        "r\"^wrote (.+)$\"",
+        "r\"^wrote (\\S+).*$\""
       ]
     ],
     "expect": "explain wave 3 P2, backlog #1142: the first `wrote` line is read as the whole path it names, spaces in it included, without the note after it; a later line is not read, and with no such line there is no path"
@@ -4882,8 +4882,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "(?:  \\(.*)?$\"",
-        "$\""
+        "[0] or line if",
+        "[0] and line if"
       ]
     ],
     "expect": "explain wave 3 P2, backlog #1142: the first `wrote` line is read as the whole path it names, spaces in it included, without the note after it; a later line is not read, and with no such line there is no path"
@@ -4898,5 +4898,41 @@
       ]
     ],
     "expect": "backlog #1107, backlog #1142: a part that ends early is exit 2, and its temp folder, in a folder whose name holds a space, is removed"
+  },
+  {
+    "name": "backlog #1142: a path ends at the first two spaces and a bracket, not at the last",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "line.rpartition(\"  (\")",
+        "line.partition(\"  (\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1142: a page written outside the page root is NOT MET when its path goes on, after two spaces and a bracket, from that of an old page inside it, with a note on the line and without one",
+      "backlog #1142, backlog #1083: a path ends at the last two spaces and a bracket, and only in a line that ends with the closing one, so one that holds such a part, or goes on after the page asked for, is read whole"
+    ]
+  },
+  {
+    "name": "backlog #1142: two spaces and a bracket end the path in a line with no closing bracket",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "line.endswith(\")\") else",
+        "line.endswith(\"\") else"
+      ]
+    ],
+    "expect": "backlog #1142, backlog #1083: a path ends at the last two spaces and a bracket, and only in a line that ends with the closing one, so one that holds such a part, or goes on after the page asked for, is read whole"
+  },
+  {
+    "name": "backlog #1142: the fetch of w2-page-under-project-root cuts the page's path at a space",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    at = wrote_path(out)\n",
+        "    at = re.search(r\"^wrote (\\S+)\", out, re.M)[1]\n"
+      ]
+    ],
+    "expect": "backlog #1142: the fetch of w2-page-under-project-root reads the page's path whole: MET for our own generator in a folder whose name holds spaces and a bracket"
   }
 ]

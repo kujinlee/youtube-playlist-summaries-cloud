@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 518 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 521 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -1978,11 +1978,14 @@ def world_child(world, tree, argv, timeout=120, port=None):
 
 
 def wrote_path(out: str) -> "str | None":
-    """The path that the first `wrote` line of a generator's output names, or None when no line does. The path may hold a
-    space (backlog #1142): it ends where the generators put their note, two spaces and a `(`, or at the line's end.
-    BOUND: a path that itself holds two spaces and a `(` is cut there."""
-    m = re.search(r"^wrote (.+?)(?:  \(.*)?$", out, re.M)
-    return m and m.group(1)
+    """The path that the first `wrote` line of a generator's output names, or None when no line does. The path may hold
+    spaces and brackets. The generators put their note after it, two spaces and then brackets to the line's end: so the path
+    ends at the LAST two spaces and a `(` of a line that ends with `)`, and any other line is the path to its end.
+    BOUND: a path that itself ends in such a part, with no note after it, is cut there; the two page generators always
+    print a note."""
+    m = re.search(r"^wrote (.+)$", out, re.M)
+    line = m and m.group(1)
+    return line.rpartition("  (")[0] or line if line and line.endswith(")") else line
 
 
 def fetch_closure2(ctx):
@@ -6659,7 +6662,7 @@ def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_
     that is not `declared` (the docstring's, whether or not the parts gave a total of their own). Then the exit is 2, or 1
     when a case was red. The last line counts each such problem, and each case NOT RUN, as a case that did not pass, so
     it never reads as a full pass. The parts' temp folders are all inside one, `run`, which this removes when they have
-    ended. Its name holds spaces, so a path that is cut at one is a red case on every machine (backlog #1142).
+    ended. Its name holds spaces, so a case that cuts a path of its own at one is red on every machine (backlog #1142).
 
     BOUND: no process is looked for. One that a killed part had started in a session of its own can outlive it when it
     holds no lifeline: which do is said at `Lifeline`. A whole run that is itself SIGKILLed removes nothing."""
@@ -6810,6 +6813,30 @@ def _wave2_cases(case):
                                    "page": "/w/t/docs/explainers/backlog-table.html"}) for made in (False, True)],
          [(False, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root, and no file is at it"),
           (True, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root")])
+
+    def under_root_fetched(*ends):
+        """The verdict on the target's own fetch. With no `ends`, this repository's generator runs in a folder whose name
+        holds single spaces, and two spaces and a bracket. Each pair of `ends` is a run of a stand-in that leaves an old
+        page where the page belongs, writes its own at that path with the first text added, and adds the second to its line."""
+        with tempfile.TemporaryDirectory(prefix="w2-under-") as td:
+            at = Path(td) / ("plain" if ends else "one two  (b) x")
+            src = _commit(_map_files(at / "src"))
+            if not ends:
+                return under_root_rule(fetch_under_root(Ctx(src, at)))[0]
+            met = []
+            for more, note in ends:
+                (src / GENERATOR).write_text(
+                    "import os, pathlib\nold = pathlib.Path(os.environ['EXPLAINER_SERVE_ROOT'], 'backlog-table.html')\n"
+                    f"new = pathlib.Path(str(old) + {more!r})\nfor p in (old, new):\n    os.makedirs(p.parent, exist_ok=True)\n"
+                    f"    p.write_text('a page')\nprint('wrote ' + str(new) + {note!r})\n", encoding="utf-8")
+                met.append(under_root_rule(fetch_under_root(Ctx(src, Path(tempfile.mkdtemp(dir=at)))))[0])
+            return met
+    case("backlog #1142: the fetch of w2-page-under-project-root reads the page's path whole: MET for our own generator in a "
+         "folder whose name holds spaces and a bracket", under_root_fetched, True)
+    case("backlog #1142: a page written outside the page root is NOT MET when its path goes on, after two spaces and a bracket, "
+         "from that of an old page inside it, with a note on the line and without one",
+         lambda: under_root_fetched(("", "  (40 rows)"), ("  (b/../../out.html", "  (40 rows)"), ("  (b/../../out.html", "")),
+         [True, False, False])
 
     def page(rows, extra=""):
         return "".join(f'<tr id="i{n}"><td>Kestrel item {n}</td></tr>' for n in rows) + extra
@@ -10455,6 +10482,11 @@ def _self_test_wave3(case):
                   wrote_path("wrote /h/f.html  (3 nodes)\nnote"), wrote_path("wrote /t/f.html.bak\n"),
                   wrote_path("wrote /h/f.html\nwrote /t/f.html"), wrote_path("done")],
          ["/t/my pages/f.html", "/t/a (b) c/f.html", "/h/f.html", "/t/f.html.bak", "/h/f.html", None])
+    case("backlog #1142, backlog #1083: a path ends at the last two spaces and a bracket, and only in a line that ends with the "
+         "closing one, so one that holds such a part, or goes on after the page asked for, is read whole",
+         lambda: [wrote_path(f"wrote {at}{note}") for at in ("/t/two  (b) x/f.html", "/t/f.html  (elsewhere", "/t/f.html backup")
+                  for note in ("  (3 nodes)", "")],
+         [at for at in ("/t/two  (b) x/f.html", "/t/f.html  (elsewhere", "/t/f.html backup") for _ in range(2)])
     one = {"rc": 0, "out": "", "html": _self_test_w3_page(), "at": "/s/x.html", "root": [], "home": []}
     outs = {"nodes": ["site", "alpha-node"], "--out": one, "--fragment-only": one}
     case("explain wave 3 P2: w3-out-flags is MET when both options write where told and nowhere else, and NOT MET when either "
