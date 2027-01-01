@@ -20,7 +20,7 @@ THE DECISION, for a PreToolUse payload (the first that applies wins):
 
     allow        the tool is not Bash, or the command has no `rm` in a command position
     NOT CHECKED  the payload or command cannot be read (stderr, exit 1: allowed, and said)
-    deny         an `rm` whose targets the hook cannot SEE: `xargs rm`, `-exec rm`, `find -delete`, `find -L`, a target
+    deny         an `rm` whose targets the hook cannot SEE: `xargs rm`, `xargs find … -delete`, `-exec rm`, `find -delete`, `find -L`, a target
                  holding `$(`, a backtick, a brace list or a variable with no known value, a RELATIVE target after a
                  `cd` the hook cannot follow (a `$(mktemp …)` value is unknown: r2 S21); and a command substitution the lexer cannot split (an unquoted heredoc body, a
                  double-quoted string) whose text holds an `rm` word; a command NAME that is a glob or brace list
@@ -94,7 +94,7 @@ variable, a relative `rm` target is looked for in the directory the hook believe
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 172 cases
+    python3 scripts/check-rm-backup.py --self-test  # 174 cases
 """
 from __future__ import annotations
 
@@ -757,6 +757,9 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
             calls.append(([w for t in targets for w in expand_words(t, env)], None if moved else here))
         elif base == "xargs" and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]):
             raise Refuse("`xargs rm` deletes targets the hook cannot see")
+        elif base == "xargs" and (_shell_deletes(args)
+                                  or "-delete" in args and any(os.path.basename(w) == "find" for w in args)):
+            raise Refuse("an `xargs` runs a `find -delete`, or a shell on text that deletes, on targets the hook cannot see")
         elif base == "find" and _shell_deletes(list(itertools.dropwhile(lambda w: w not in FIND_EXEC, args))):
             raise Refuse("a `find` runs a shell whose text deletes targets the hook cannot see")
         elif base == "find" and ("-delete" in args or (
@@ -1375,6 +1378,12 @@ def _self_test_body() -> int:
         case("a variable from a command substitution is refused", targets("T=$(ls -d x*); rm -f $T"),
              "refused")
         case("`xargs rm` is refused", targets("ls | xargs rm"), "refused")
+        case("an `xargs` that runs a `find -delete`, or a shell on text holding an `rm`, is refused (backlog #1068)",
+             [targets(f"echo {work}/ | {c}") for c in ("xargs -I% find % -delete", "xargs -0 /usr/bin/find . -type f -delete",
+                                                       "xargs -I% sh -c 'rm %'")], ["refused"] * 3)
+        case("an `xargs` that runs a `find` with no `-delete`, or only looks for the word, is allowed (backlog #1068)",
+             [targets(f"ls | {c}") for c in ("xargs -I% find % -name rm.txt", "xargs grep -l -- -delete",
+                                             "xargs grep -n 'rm x'")], [[]] * 3)
         case("`/usr/bin/xargs rm`, `/usr/bin/find -delete` and `-exec sudo rm` are refused (r1 Claude probe)",
              [targets("/usr/bin/xargs rm < list"), targets("/usr/bin/find . -delete"),
               targets("find . -exec sudo rm {} \\;")], ["refused", "refused", "refused"])
