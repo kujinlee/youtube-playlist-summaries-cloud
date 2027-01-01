@@ -548,7 +548,7 @@
       ]
     ],
     "expect": [
-      "a window just above the smallest one allowed is printed whole, never rounded down to one that is refused"
+      "⭐ backlog #1133: a window just above the smallest one allowed is printed whole, never rounded down to one that is refused: on a ledger fault, and in the report of a watchdog that ends"
     ]
   },
   {
