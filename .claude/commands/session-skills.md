@@ -30,6 +30,6 @@ What the report includes:
 - hook-injected skills at SessionStart (for example `superpowers:using-superpowers`)
 - explicit user slash commands such as `/feature-dev` or `/commit-commands:commit`
 - Claude `Skill` tool invocations such as `superpowers:test-driven-development`
-- subagent spawns via `Task` tool
+- sub-agents started with the `Agent` tool (older sessions call it `Task`)
 
 If the report is empty, tell the user the transcript may not have recorded skill activity yet, or they can rerun with an explicit `--transcript` path.

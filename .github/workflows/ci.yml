@@ -1277,6 +1277,8 @@ jobs:
         run: python3 scripts/sweep-costs.py --self-test
       - name: start-full-sweep's own cases
         run: python3 scripts/start-full-sweep.py --self-test
+      - name: session-skill-report's own cases
+        run: python3 scripts/session-skill-report.py --self-test
       # ⟳ dashboard-retire S2: the per-PR entry rule and its `NO-ENTRY:` waiver are retired; no step
       # reads a PR body. On a pull request: A1, F1 against the base and L1 (the old store is frozen).
       # On a push: A1 and L1. ⟳ S3: C1 (the old store holds no open ask) left with its generator. The push step runs on `batch/**`
