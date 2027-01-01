@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 176 cases
+    python3 scripts/regen-pages.py --self-test             # 177 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -823,6 +823,17 @@ def _self_test() -> int:
     """No generator runs: every launch is a fake. Wrapped per backlog #382's canonical entry."""
     import fixture_git
     with fixture_git.isolated():
+        return _self_test_spaced()
+
+
+def _self_test_spaced() -> int:
+    """The suite in a second isolated folder, made inside one whose name holds spaces: a path that is cut at one is a red
+    case on every machine (backlog #1146). The first block removes both; a signal that ends Python without its clean-up
+    (a plain SIGTERM) leaves them, as it did before."""
+    import fixture_git
+    from unittest import mock
+    spaced = tempfile.mkdtemp(prefix="regen suite with a space-")
+    with mock.patch.object(tempfile, "tempdir", spaced), fixture_git.isolated():
         return _self_test_body()
 
 
@@ -1971,6 +1982,12 @@ def _self_test_cases() -> int:
     case("an inherited GIT_DIR / GIT_WORK_TREE is DROPPED for git and the generators; config vars pass",
          ("GIT_DIR" in _e, "GIT_WORK_TREE" in _e, _e.get("GIT_CONFIG_NOSYSTEM")), (False, False, "1"))
 
+    case("backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one",
+         (" " in os.path.basename(os.path.dirname(tempfile.gettempdir())), subprocess.run(
+             [sys.executable, "-c", "import tempfile; print(tempfile.gettempdir())"],
+             capture_output=True, text=True, timeout=60).stdout),
+         (True, tempfile.gettempdir() + "\n"))
+
     # ⛔ review r3 R3-F3: a stop signal arriving mid-git (here a SIGALRM whose handler raises, as `_on_signal`
     # raises SystemExit) takes the timeout's path: SIGTERM first, so git can remove its lock, and a BOUNDED
     # drain after a SIGKILL. A fake `git` on PATH stands in for a fetch; the signal is sent only once it says it
@@ -1986,16 +2003,19 @@ def _self_test_cases() -> int:
     # ⛔ Each case gives its own `grace`: a git that cleans up gets a LONG one, spent only when the case fails, since a
     # short one races the trap on a busy machine; a git that ignores SIGTERM always spends it all, so it gets a short
     # one. No case reads a clock: each asserts what is alive when `_git` returns, and the bound each wait on git was
-    # given (backlog #906).
+    # given (backlog #906). The fake git runs in `tmp` and names its files there by name alone: in a shell line, a whole
+    # path that holds a space is cut at it (backlog #1146).
     def _stopped_git(script, grace):
         _ready.unlink(missing_ok=True)
-        _fgit.write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {_ready}"))
+        _fgit.write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {_ready.name}"))
         _fgit.chmod(0o755)
 
         def _send_when_ready():
             deadline = time.monotonic() + 30
             while not (_ready.exists() and waits) and time.monotonic() < deadline:
                 time.sleep(0.02)
+            if not _ready.exists():
+                waits.append(("the fake git was not ready in time", 30))
             os.kill(os.getpid(), signal.SIGALRM)
         _saved_path, _saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
         srv, waits = _server(), []                              # `_stop_git` reads the SERVER's globals
@@ -2022,17 +2042,17 @@ def _self_test_cases() -> int:
             vars(srv).update(_saved_k)
         return got, waits
     _lockmark = tmp / "fakegit-cleaned"
-    _stop_term = _stopped_git(f"trap 'echo cleaned > {_lockmark}; exit 143' TERM\nREADY\n"
+    _stop_term = _stopped_git(f"trap 'echo cleaned > {_lockmark.name}; exit 143' TERM\nREADY\n"
                               "while :; do sleep 0.05; done\n", 30)
     case("⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) "
          "runs — and the signal is still re-raised",
          (_stop_term, _read(_lockmark).strip()), (("re-raised", [("communicate", 60), ("communicate", 30)]), "cleaned"))
     _pids = tmp / "fakegit-pids"        # git's own pid, then its child's, which holds git's pipes for 15 s
-    _stop_kill = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {_pids}\nREADY\n"
+    _stop_kill = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {_pids.name}\nREADY\n"
                               "while :; do sleep 0.05; done\n", 0.5)
-    _git_pid, _holder = (int(n) for n in _read(_pids).split())
-    _alive = _server().pid_alive(_git_pid), _server().pid_alive(_holder)
-    for _pid in (p for p, up in zip((_git_pid, _holder), _alive) if up):
+    _told = tuple(int(n) for n in _read(_pids).split() if n.isdigit())     # none when no pid file was written
+    _alive = tuple(_server().pid_alive(n) for n in _told)
+    for _pid in (p for p, up in zip(_told, _alive) if up):
         with contextlib.suppress(OSError):
             os.kill(_pid, signal.SIGKILL)
     case("⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a "
