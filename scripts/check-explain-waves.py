@@ -13365,13 +13365,14 @@ def _claim_cases(case):
             s = socket.socket()
             s.bind(("127.0.0.1", 0))
             s.listen()
+            s.settimeout(10)    # longer than the 5 s the teardown waits: the closer ends even if nothing connects again
             port, looked = s.getsockname()[1], threading.Event()
 
             def let_go():
-                for _ in range(5):
-                    s.accept()[0].close()   # returns once a look has connected: the port answered it
-                looked.set()
-                s.close()
+                with s, contextlib.suppress(TimeoutError):
+                    for _ in range(5):
+                        s.accept()[0].close()   # returns once a look has connected: the port answered it
+                    looked.set()
             closer = threading.Thread(target=let_go)
             closer.start()
             try:
