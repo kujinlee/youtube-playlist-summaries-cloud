@@ -289,5 +289,4 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #1042 · a report that misses sub-agents
 - fix · backlog #1006, backlog #1007 · headings of a plan that the order check misreads
 - fix · backlog #1031, backlog #1057 · advice from a re-run, a short list of markers
-- fix · seven small tool branches as one pull request
-- explain wave 4 · Task 14 · the acceptance record
+- fix · backlog #1144 · the goal tree page is built with an older git too
