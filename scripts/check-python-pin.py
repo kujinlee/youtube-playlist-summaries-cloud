@@ -549,8 +549,8 @@ def _jobs_lines(text: str) -> list[tuple[int, str]]:
     """PURE. (index, line) for each line under the top-level `jobs:`, which ends at the next top-level key.
 
     The one rule for where `jobs:` ends: the scan that finds the jobs, the one that counts the unreadable ones and the
-    end of the last job's block all ask here (backlog #1043). A line with nothing at its first column ends nothing,
-    and neither does a line of white space only, a comment, or a second `jobs:`.
+    end of the last job's block all ask here (backlog #1043). An indented line, a line
+    of white space only, a comment and a second `jobs:` end nothing.
     """
     out: list[tuple[int, str]] = []
     in_jobs = False
