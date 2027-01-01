@@ -2768,5 +2768,83 @@
     "expect": [
       "backlog #1145: an entry with no thread is stored without asking for the thread's parser"
     ]
+  },
+  {
+    "name": "backlog #1145: --add says nothing of a goal with no heading",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "return f\"note: the goal tree page leaves this entry off until {heading}\"",
+        "return None"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page leaves it off"
+    ]
+  },
+  {
+    "name": "backlog #1145: any heading in the threads file passes for the goal's own",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "if goal in cf.requests_by_goal(cf.read_threads_text(threads)):",
+        "if cf.requests_by_goal(cf.read_threads_text(threads)):"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page leaves it off"
+    ]
+  },
+  {
+    "name": "backlog #1145: a project with no threads file is told of the heading",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if not os.path.lexists(threads):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add says nothing of the heading where no threads file is kept"
+    ]
+  },
+  {
+    "name": "backlog #1145: a threads file that cannot be read is passed over in silence",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "return f\"note: NOT CHECKED whether {heading}, without which the goal tree page leaves this entry off: the file {exc}\"",
+        "return None"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a threads file that cannot be read does not stop --add, which says that the check was not made"
+    ]
+  },
+  {
+    "name": "backlog #1145: an exit while check-features.py is loaded ends --add with that exit's code",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "except (Exception, SystemExit) as exc:",
+        "except Exception as exc:"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add is CANNOT RUN and stores nothing when check-features.py exits or fails as it is loaded"
+    ]
+  },
+  {
+    "name": "backlog #1145: the cause of a failed load is left out",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "cannot be loaded ({type(exc).__name__}: {clean(exc)})",
+        "cannot be loaded ()"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add names the cause when check-features.py cannot be loaded"
+    ]
   }
 ]

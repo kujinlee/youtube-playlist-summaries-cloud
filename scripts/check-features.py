@@ -1796,10 +1796,10 @@ expected-because: standard for a hosted multi-tenant service.
                       f"in goal `{goal}`"])
              for key, goal in (("fix · PR #1", "row-the-boats"), ("side · PR #3", "find-a-port"))], (0, [_SUM2], [])])
     check("backlog #1145: `--goal-tree` names the line of a reference number that is too long, and reads one of 640 digits",
-          [_drive_world(*_one, _THREADS + f"- side · PR #{'9' * n} · y\n- bad\n", _ANSWERS, "--goal-tree") for n in (640, 641, 4301)],
+          [_drive_world(*_one, _THREADS + f"- side · backlog #7, PR #{'9' * n} · y\n- bad\n", _ANSWERS, "--goal-tree") for n in (640, 641, 4301)],
           [(1, [], ["FAILED — 1 feature-map problem(s):", f"  ✗ goal-threads.md line 4: {_NOT_ONE}"]),
            *[(1, [], ["FAILED — 2 feature-map problem(s):", f"  ✗ goal-threads.md line 3: a reference number of {n} digits is "
-                      "too long to be one: '- side · PR #99999999999'…", f"  ✗ goal-threads.md line 4: {_NOT_ONE}"])
+                      "too long to be one: '- side · backlog #7, PR '…", f"  ✗ goal-threads.md line 4: {_NOT_ONE}"])
              for n in (641, 4301)]])
     check("backlog #1145: a threads file with no goal yet still passes, empty or prose alone",
           [_drive_world(*_one, text, _ANSWERS, "--goal-tree") for text in ("", "# Goals\n- a list item of the preamble\n")],

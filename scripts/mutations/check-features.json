@@ -1467,5 +1467,18 @@
     "expect": [
       "backlog #1145: a `waits on` that is only spaces is refused, with an `also` before it or none"
     ]
+  },
+  {
+    "name": "backlog #1145: a reference number too long for int() is read",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if longest > MAX_REF_DIGITS:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: `--goal-tree` names the line of a reference number that is too long, and reads one of 640 digits"
+    ]
   }
 ]
