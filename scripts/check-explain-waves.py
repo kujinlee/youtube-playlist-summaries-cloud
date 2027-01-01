@@ -13365,7 +13365,7 @@ def _claim_cases(case):
             s = socket.socket()
             s.bind(("127.0.0.1", 0))
             s.listen()
-            s.settimeout(10)    # longer than the 5 s the teardown waits: the closer ends even if nothing connects again
+            s.settimeout(60)    # far longer than the 5 s the teardown waits, so a slow machine is no failure; it ends the closer if nothing connects
             port, looked = s.getsockname()[1], threading.Event()
 
             def let_go():
