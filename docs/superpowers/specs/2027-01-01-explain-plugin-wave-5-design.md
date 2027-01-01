@@ -3,8 +3,8 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** draft, reviewed once, not approved. The owner has not seen it. Nothing is implemented. Round 1 (two
-reviews, 26 findings, all to fix) is folded in. The open decisions are the two questions of §7.
+**Status:** draft, reviewed twice, not approved. The owner has not seen it. Nothing is implemented. Round 1 (two
+reviews, 26 findings, all to fix) and round 2 (one review, four findings) are folded in. The open decisions are the two questions of §7.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of the appendix, cited as `[T4]`.
 A row marked RUN gives a command and what it printed, run on 2027-01-01 at commit `3f940a85e` with Python 3.14.4 and
@@ -107,7 +107,9 @@ for another [T12]. The worlds differ in every value §1 says the goals page show
 amendments; the pair's state, once from a plan and once from a spec alone; each milestone's state and the document
 they are read from; the pull request number; "touched code" against "docs only"; the N of "on N documents"; the
 `depends` relation; the topic page link; the request.
-FAILS IF a listed value is not on the card of its own node in its own world; or is on the other node's card;
+FAILS IF a card's record, document names, pairs (with "no spec" or "no plan" where a side is missing) and milestones are
+not exactly those of the world's documents for its node; or a listed value is not on the card of its own node in its
+own world; or is on the other node's card;
 or the two worlds' cards do not differ in each listed place; or a node with documents shows "a name only".
 
 **G4. The page holds none of our words.**
@@ -146,7 +148,7 @@ FAILS IF, with the world served on a free port:
 | R10 | an `Anchor:` line that is nearly right (no backticks, or no `ADR:` part) | exit 0, builds; the document is on no card, and only a count in the footer rises | exit 0, and the build output and the page name the document and say its header was not read |
 | R11 | a status line with a word the page does not know (`**Status:** Draft`) | exit 0, "no status declared" | exit 0, and the card says the line was found and not understood |
 | R12 | a project with no commit | exit 0, builds; the page says "derived from git at unknown" | exit 0, and the page says there is no commit yet |
-| R13 | `EXPLAINER_SERVE_ROOT` names a folder that is absent | exit 1, "EXPLAINER_SERVE_ROOT names no directory" and the folder | as today |
+| R13 | `EXPLAINER_SERVE_ROOT` names an absent folder other than the project's own `docs/explainers` (that one is made: G2) | exit 1, "EXPLAINER_SERVE_ROOT names no directory" and the folder | as today |
 
 FAILS IF a row's run differs from its last column; or a row that exits other than 0 changes a byte of an
 earlier `goals.html` or `goals.fragment.html`, or leaves either file where there was none. Each refusing row is
@@ -154,12 +156,13 @@ observed both ways. Today that already holds for every such row [T16]; the item 
 
 **G7. The suite answers in the world.** Today `python3 scripts/gen-goals-page.py --self-test` there exits 1: with no
 data file it stops on a Python error, with one it fails one or two cases that read our data file [T17].
-FAILS IF, in the world with no data file or with the smallest one, the suite: exits other than 4; or a case
-fails; or the cases it reports NOT RUN are other than the two named in [T17]. Exit 4 is wave 3's rule for a suite with
-a case not run.
+FAILS IF, in the world with no data file or with the smallest one, the suite exits other than 0 with
+every case run, or 4 with no case NOT RUN but one or both of the two named in [T17]; or a case fails. Exit 4 is wave
+3's rule for a suite with a case not run.
 
 **G8. Nothing changes for this repository.** Two goals pages are built fresh from one commit of this repository, one
-by the generator before the wave and one by the generator after it.
+by the generator before the wave and one by the generator after it, into one page root that holds the features page and
+the goal tree, so that no link is left out.
 FAILS IF: the two differ in a line that is not of these kinds: the sentences G4 rewords; the pull request
 line §5 rewords; a note of G6 rows R7, R10 or R11 where our documents have such a state; the line that names the
 commit and the build time; or the suite here exits other than 0, passes fewer than 118 cases or reports one NOT RUN
