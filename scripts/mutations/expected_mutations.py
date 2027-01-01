@@ -2210,7 +2210,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 54 -> 48, #1037 retreat (that review, section 4): the comparison went too, and its six with it. Two plain "is this
     # text in ci.yml" cases replace it, and the script has no line of its own behind them to mutate.
     "scripts/sweep-red-alert.py": 52,  # backlog #1071: 48 -> 52 (the records against the PLANNED count)
-    "scripts/session-skill-report.py": 4,  # backlog #1042: which tool calls are sub-agents
+    "scripts/session-skill-report.py": 9,  # backlog #1042: which tool calls are counted, and from which record and file
     "scripts/start-full-sweep.py": 27,  # backlog #1070: the full sweep's starter, pinned in the series that creates it
     # backlog #588 (2026-11-14): the sweep's cost-table generator, pinned in the commit that creates it — the
     # log parse (the 0-based index, fractional seconds, an unfinished, selected or mismatched shard), the exact

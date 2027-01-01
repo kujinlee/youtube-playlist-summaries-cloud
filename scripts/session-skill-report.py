@@ -2,7 +2,7 @@
 """Render a readable skill-usage report from a Claude Code session transcript.
 
   python3 scripts/session-skill-report.py --transcript <file.jsonl>
-  python3 scripts/session-skill-report.py --self-test  # 8 cases
+  python3 scripts/session-skill-report.py --self-test  # 14 cases
 """
 
 from __future__ import annotations
@@ -196,12 +196,15 @@ def parse_transcript(path: Path) -> Report:
                                 )
                             )
 
-            for block in iter_message_blocks(record):
+            # Only the assistant's own records start a tool; another record can hold a copy of the call.
+            for block in iter_message_blocks(record) if record.get("type") == "assistant" else ():
                 block_type = block.get("type")
+                tool_input = block.get("input")
+                if not isinstance(tool_input, dict):
+                    tool_input = {}
                 if block_type == "tool_use" and block.get("name") == "Skill":
-                    skill_input = block.get("input") or {}
-                    skill_name = str(skill_input.get("skill") or "unknown")
-                    args = skill_input.get("args")
+                    skill_name = str(tool_input.get("skill") or "unknown")
+                    args = tool_input.get("args")
                     detail = truncate(str(args)) if args else ""
                     event_index += 1
                     report.events.append(
@@ -214,9 +217,8 @@ def parse_transcript(path: Path) -> Report:
                         )
                     )
                 elif block_type == "tool_use" and block.get("name") in SUBAGENT_TOOLS:
-                    task_input = block.get("input") or {}
-                    subagent = str(task_input.get("subagent_type") or "subagent")
-                    description = truncate(str(task_input.get("description") or ""))
+                    subagent = str(tool_input.get("subagent_type") or "subagent")
+                    description = truncate(str(tool_input.get("description") or ""))
                     event_index += 1
                     report.events.append(
                         Event(
@@ -335,19 +337,30 @@ def _self_test_body() -> int:
     def record(second: int, kind: str, **fields: Any) -> dict[str, Any]:
         return {"type": kind, "sessionId": "s1", "timestamp": f"2026-12-31T10:00:{second:02d}Z", **fields}
 
+    def raw(second: int, tool: str, tool_input: Any) -> dict[str, Any]:
+        return record(second, "assistant", message={"content": [{"type": "tool_use", "name": tool, "input": tool_input}]})
+
     def call(second: int, tool: str, **tool_input: Any) -> dict[str, Any]:
-        block = {"type": "tool_use", "name": tool, "input": tool_input}
-        return record(second, "assistant", message={"content": [block]})
+        return raw(second, tool, tool_input)
+
+    def blob(tool: str, **tool_input: Any) -> dict[str, Any]:
+        copy = {"role": "assistant", "content": [{"type": "tool_use", "name": tool, "input": tool_input}]}
+        return {"type": "api-request-blob", "sessionId": "s1", "hash": "h", "message": copy}
 
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "s1.jsonl"
-
-        def write(*records: dict[str, Any]) -> Path:
+        def write(*records: dict[str, Any], name: str = "s1.jsonl") -> Path:
+            path = Path(tmp) / name
             path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
             return path
 
+        def read(path: Path) -> list[tuple[str, str, str]]:
+            try:
+                return [(e.kind, e.name, e.detail) for e in parse_transcript(path).events]
+            except Exception as exc:  # a parser that raises is a red case, not the end of the suite
+                return [("raised", type(exc).__name__, str(exc))]
+
         def events(*records: dict[str, Any]) -> list[tuple[str, str, str]]:
-            return [(e.kind, e.name, e.detail) for e in parse_transcript(write(*records)).events]
+            return read(write(*records))
 
         case("a sub-agent started with the tool's current name, Agent, is counted, at two types",
              events(call(1, "Agent", subagent_type="reviewer", description="Read it"),
@@ -382,6 +395,27 @@ def _self_test_body() -> int:
                render_markdown(parse_transcript(write(call(1, "Edit")))))],
              [["No skill or slash-command activity found.", False],
               ["_No skill or slash-command activity found in this transcript._", False]])
+
+        case("a copy of a call in an api-request-blob record adds nothing, for a skill and for a sub-agent",
+             events(call(1, "Skill", skill="tdd"), call(2, "Agent", subagent_type="builder"),
+                    blob("Skill", skill="tdd"), blob("Agent", subagent_type="builder")),
+             [("skill-tool", "tdd", ""), ("subagent", "builder", "")])
+        case("a tool block in a user record adds nothing, for a skill and for a sub-agent",
+             events(*({**call(n, tool, skill="x", subagent_type="x"), "type": "user"}
+                      for n, tool in enumerate(("Skill", "Agent", "Task"), start=1))), [])
+        unnamed = [("skill-tool", "unknown", ""), ("subagent", "subagent", ""), ("subagent", "subagent", "")]
+        case("an input that is a string is read as an empty one, for Skill, Agent and Task",
+             events(raw(1, "Skill", "x"), raw(2, "Agent", "x"), raw(3, "Task", "x")), unnamed)
+        case("an input that is a non-empty list is read as an empty one, for Skill, Agent and Task",
+             events(raw(1, "Skill", ["x"]), raw(2, "Agent", ["x"]), raw(3, "Task", ["x"])), unnamed)
+        case("a skill named in a SessionStart attachment is counted, in a record that is not the assistant's",
+             events(record(1, "attachment", attachment={"hookName": "SessionStart", "content": "the 'a:b' skill"})),
+             [("hook-injected", "a:b", "SessionStart")])
+        pair = (write(call(1, "Skill", skill="first"), name="s1.jsonl"),
+                write(call(1, "Skill", skill="second"), name="s2.jsonl"))
+        case("the transcript that is read is the one given, at two files in one folder",
+             [read(path) for path in pair],
+             [[("skill-tool", "first", "")], [("skill-tool", "second", "")]])
 
     failed = 0
     for name, got, want in cases:
