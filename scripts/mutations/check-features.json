@@ -1441,5 +1441,31 @@
     "expect": [
       "backlog #1145: a thread line gives each of its refs as a pair, its text, its `also` and what it waits on"
     ]
+  },
+  {
+    "name": "backlog #1145: a thread whose text is only spaces is read",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if not what.strip():\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a thread whose text is only spaces is refused, alone and before its other fields"
+    ]
+  },
+  {
+    "name": "backlog #1145: a `waits on` that is only spaces is read",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if waits and not waits.strip():\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a `waits on` that is only spaces is refused, with an `also` before it or none"
+    ]
   }
 ]

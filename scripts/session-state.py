@@ -67,12 +67,13 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 229 cases
+    python3 scripts/session-state.py --self-test  # 231 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
-text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
-node, an `--also` repeating `--goal`; `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger
-command that cannot write.
+text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
+the thread's own `· also` that is no current node, or one of the last two repeating `--goal`;
+`--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger command that cannot
+write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date.
 """
 
 from __future__ import annotations
@@ -398,7 +399,9 @@ class TreeUnreadable(Exception):
 
 def _check_features():
     """check-features.py, loaded by path at CALL time — only the `--add` path reads the tree, so a read-only
-    invocation never needs it (goal node tree Task 15)."""
+    invocation never needs it (goal node tree Task 15). Where it cannot be loaded, `--add` stores nothing: no goal can
+    be checked. Nor does it without goal-tree.py when `--after` or `--done-when` holds a ref, which `parse_after` reads
+    there; with `none` in both, `--add` does not load that script."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("_check_features_for_add", Path(__file__).with_name("check-features.py"))
     mod = importlib.util.module_from_spec(spec)
@@ -540,31 +543,28 @@ def declared_worktree(worktree: str, ledger: "Path | None" = None) -> str:
     return path
 
 
-def thread_unread(thread: str) -> str | None:
-    """backlog #1145: `thread` read by goal-tree.py's own parser before it is stored, since a stored line that parser
-    refuses stops every build of the goal tree page. ValueError with the parser's reason when it refuses; None when it
-    reads. Where goal-tree.py cannot be loaded, a sentence that the thread was NOT CHECKED and why: the entry is still
-    stored, because a record of work in flight is worth more than its grammar."""
-    try:
-        read = _goal_tree().parse_thread_line
-    except Exception as exc:  # noqa: BLE001 - whatever stops the load is said, as the reason nothing was checked
-        return (f"thread NOT CHECKED — goal-tree.py, which holds its grammar, could not be loaded "
-                f"({type(exc).__name__}: {clean(str(exc), 120)}); a thread it cannot read stops the goal tree page")
-    _thread, why = read("- " + thread.removeprefix("- "))
+def read_thread(thread: str) -> tuple:
+    """`thread`, with or without its dash, read by the one parser, in check-features.py: (the thread, None) or (None, why)."""
+    return _check_features().parse_thread_line("- " + thread.removeprefix("- "))
+
+
+def refuse_unread_thread(thread: str) -> None:
+    """backlog #1145: ValueError, with the parser's reason, when `thread` does not read. The goal tree page is still built
+    with such a thread in the ledger, but names it as a problem and does not hang it under its goal; once the line is
+    copied into docs/goal-threads.md it stops the build."""
+    _thread, why = read_thread(thread)
     if why:
         raise ValueError(f"the goal tree cannot read --thread: {why}. A right one: --thread '{THREAD_EXAMPLE}'; nothing was added")
-    return None
 
 
 def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: str | None = None,
                goal: str | None = None, thread: str | None = None, waits: str | None = None,
                after: list | None = None, worktree: str | None = None, until: str | None = None,
-               today: "dt.date | None" = None, also: list | None = None, done_when: list | None = None) -> str | None:
+               today: "dt.date | None" = None, also: list | None = None, done_when: list | None = None) -> None:
     """`kind` is DECLARED by the caller. Left out, it is `guess_kind` of the entry — the WIDE reading, so an owner entry
     written without `--kind` is stored as the owner entry it looks like and never as `routine` (r3 R3-1: storing the
     strict-prefix answer made every R2-1 phrasing routine again, and the declared field then bypassed the fallback).
-    A kind that is not one of KINDS is refused, never guessed.
-    Returns what the writer has to be told about the stored entry (`thread_unread`), or None."""
+    A kind that is not one of KINDS is refused, never guessed."""
     if not id_.strip():
         raise ValueError("an empty id could never be shown or removed")
     if kind is not None and kind not in KINDS:
@@ -575,7 +575,8 @@ def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: st
     # tree would only flag it after the fact
     if goal is not None and (not goal.strip() or goal != goal.strip()):
         raise ValueError(f"goal {goal!r} is blank or carries surrounding whitespace: name a `## GOAL` slug")
-    note = thread_unread(thread) if thread else None   # backlog #1145: also refused BEFORE the lock
+    if thread:   # backlog #1145: also refused BEFORE the lock
+        refuse_unread_thread(thread)
     what = normalise_what(what)
     if kind is None:
         kind = guess_kind({"what": what, "on_done": on_done})
@@ -600,7 +601,6 @@ def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: st
                        | ({"until": until} if until else {})
                        | ({"done_when": finish} if finish is not None else {}))
         _write(path, entries, raw)
-    return note
 
 
 def ledger_set_after(path: Path, id_: str, after: list) -> bool:
@@ -1335,8 +1335,10 @@ def _self_test_run() -> int:
     import functools
     from unittest import mock
     asked: list = []
-    # backlog #1140: goal-tree.py is loaded once in this suite; no case writes to it, and compiling it takes most of a second
-    with _self_test_watched(asked), mock.patch.dict(globals(), {"_goal_tree": functools.cache(_goal_tree)}):
+    # backlog #1140: goal-tree.py is loaded once in this suite; no case writes to it, and compiling it takes most of a second.
+    # check-features.py too: every entry with a thread reads it (backlog #1145)
+    with _self_test_watched(asked), mock.patch.dict(globals(), {"_goal_tree": functools.cache(_goal_tree),
+                                                                "_check_features": functools.cache(_check_features)}):
         return _self_test_body(asked)
 
 
@@ -1877,7 +1879,7 @@ def _self_test_body(asked: list) -> int:
                  ("--goal" in _msg, "propose" in _msg and "objective" in _msg and "owner picks" in _msg), (True, True))
         finally:
             shutil.rmtree(_r514, ignore_errors=True)
-        # ── backlog #1145: a thread is read by goal-tree's own parser before it is stored ─────────────────────────────
+        # ── backlog #1145: a thread is read by the one parser before it is stored ─────────────────────────────
         _r1145 = Path(tempfile.mkdtemp(prefix="ss-1145-"))
         _tree_world(_r1145)
         try:
@@ -1909,24 +1911,21 @@ def _self_test_body(asked: list) -> int:
                   (_add1145("a", "fix · backlog #7 · one"), _add1145("a", "- blocker · PR #8 · two"))],
                  [(0, False, [("a", "fix · backlog #7 · one")]), (0, False, [("a", "- blocker · PR #8 · two")])])
 
-            def _no_reader(exc):
-                """`_goal_tree` where goal-tree.py cannot be loaded: it raises `exc`."""
-                def load():
-                    raise exc
+            def _asks1145(name, asked):
+                """`name`, a loader of this script, still loads, and each call of it is put on `asked`."""
                 from unittest import mock
-                return mock.patch.dict(globals(), {"_goal_tree": load})
-            _lost1145 = []
-            for _id, _exc in (("b", FileNotFoundError(2, "No such file or directory", "goal-tree.py")),
-                              ("c", ImportError("no module named ask_answerer"))):
-                with _no_reader(_exc):
-                    _rc, _said, _held = _add1145(_id, "side · later · tidy the page")
-                _lost1145.append((_rc, _id in [i for i, _t in _held], "thread NOT CHECKED" in _said, str(_exc) in _said))
-            case("backlog #1145: where goal-tree.py cannot be loaded the entry is stored, and the thread is said NOT CHECKED "
-                 "with the cause", _lost1145, [(0, True, True, True)] * 2)
-            with _no_reader(ImportError("asked for")):
-                case("backlog #1145: an entry with no thread is stored without asking for goal-tree.py",
-                     [ledger_add(_l1145, i_, "w", "d", "T") for i_ in ("n1", "n2")]
-                     + [[e["id"] for e in read_ledger(_l1145)[0]][-2:]], [None, None, ["n1", "n2"]])
+                _real = globals()[name]
+                return mock.patch.dict(globals(), {name: lambda: (asked.append(name), _real())[1]})
+            _tree1145, _cf1145 = [], []
+            with _asks1145("_goal_tree", _tree1145):
+                _rcs1145 = [_add1145(i_, t_)[0] for i_, t_ in (("b", "side · PR #5 · three"), ("c", "side · later · four"))]
+            case("backlog #1145: --add stores a right thread and refuses a wrong one without asking for goal-tree.py",
+                 (_rcs1145, _tree1145), ([0, 2], []))
+            with _asks1145("_check_features", _cf1145):
+                for _i in ("n1", "n2"):
+                    ledger_add(_l1145, _i, "w", "d", "T")
+            case("backlog #1145: an entry with no thread is stored without asking for the thread's parser",
+                 ([e["id"] for e in read_ledger(_l1145)[0]][-2:], _cf1145), (["n1", "n2"], []))
         finally:
             shutil.rmtree(_r1145, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",
@@ -1968,6 +1967,17 @@ def _self_test_body(asked: list) -> int:
                  ([1, 1], [False, True], ["cur", "prop", "two"]))
             _rep = _add15("rep", "picked", "--also", "token-usage", "--also", "picked")
             case("also: may not repeat the goal", (_rep[0], "repeats --goal" in _rep[1], "rep" in _ids15()), (1, True, False))
+            _own15 = [_add15("own", "token-usage", "--thread", f"side · PR #4 · x · also {s}")
+                      for s in ("picked, nope", "dev-speed-first", "token-usage")]
+            case("backlog #1145: the `· also` of --thread is checked as --also is: no node, a former slug and the goal itself",
+                 ([r for r, _ in _own15], [w in e for (_, e), w in zip(_own15, (
+                     "--thread `· also` `nope` names no node", "--thread `· also` `dev-speed-first` is a former slug",
+                     "--thread `· also` `token-usage` repeats --goal"))], "own" in _ids15()), ([1] * 3, [True] * 3, False))
+            case("backlog #1145: a thread whose `· also` names other current nodes is stored as it was written",
+                 [(_add15("own", "token-usage", "--thread", t)[0], read_ledger(_l15)[0][-1]["thread"])
+                  for t in ("side · PR #4 · x · also picked, dev-speed", "fix · PR #5 · y · also picked")],
+                 [(0, "side · PR #4 · x · also picked, dev-speed"), (0, "fix · PR #5 · y · also picked")])
+            ledger_take(_l15, "own")
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
                 _stray15 = stray(["--also", "token-usage"], _r15)
             case("also: outside --add is a stray flag", _stray15, 2)
@@ -3071,19 +3081,20 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             except TreeUnreadable as exc:
                 print(f"CANNOT RUN — {exc}, so the goal cannot be checked; nothing was added", file=sys.stderr)
                 return 2
+            # backlog #1145: the thread's own `· also` too; a thread that does not read is refused by `ledger_add`
+            own = (read_thread(args.thread)[0] or {}).get("also", []) if args.thread else []
+            others = [("--also", s) for s in args.also] + [("--thread `· also`", s) for s in own]
             why = [w for w in ([goal_refusal(args.goal, nodes)] if args.goal is not None else []) +
-                   [goal_refusal(s, nodes, "--also") for s in args.also] if w]
-            if args.goal is not None and args.goal in args.also:
-                why.append(f"--also `{args.goal}` repeats --goal: `also` lists the OTHER nodes the work serves")
+                   [goal_refusal(s, nodes, flag) for flag, s in others] if w]
+            why += [f"{flag} `{s}` repeats --goal: `also` lists the OTHER nodes the work serves"
+                    for flag, s in dict.fromkeys(others) if s == args.goal]
             if why:
                 print(f"REFUSED — {'; '.join(why)}; nothing was added", file=sys.stderr)
                 return 1
-            note = ledger_add(led, args.add[0], args.add[1], args.add[2], time.strftime("%m-%d %H:%M"), args.kind,
-                              args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
-                              also=args.also, done_when=parse_done_when(args.done_when))
+            ledger_add(led, args.add[0], args.add[1], args.add[2], time.strftime("%m-%d %H:%M"), args.kind,
+                       args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
+                       also=args.also, done_when=parse_done_when(args.done_when))
             print(f"ledger: added {args.add[0]}")
-            if note:
-                print(f"⚠ {note}", file=sys.stderr)
             return 0
         if args.set_after:
             if not ledger_set_after(led, args.set_after[0], parse_after(args.set_after[1])):

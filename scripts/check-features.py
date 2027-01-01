@@ -3,7 +3,7 @@
 
     python3 scripts/check-features.py             # validate the living tree
     python3 scripts/check-features.py --goal-tree # the same, and refuse if a goal-tree file is missing
-    python3 scripts/check-features.py --self-test # 164 cases against synthetic trees
+    python3 scripts/check-features.py --self-test # 166 cases against synthetic trees
 
 A project may keep no goal tree. With neither `docs/goal-threads.md` nor `docs/goal-tree-answers.json` there, their
 names are not checked and the run says so. With one of the two, the missing one is refused.
@@ -612,8 +612,8 @@ def thread_name_problems(text: str, nodes) -> list[str]:
 
 
 # ── the thread line, and the threads file as a whole (backlog #1145) ──
-# ⛔ ONE OWNER, as for the heading, the request and the `also` field: `goal-tree.py` and, through it, `session-state.py`
-# read a thread by these names. They live here because this script ships without `goal-tree.py`, and never loads it.
+# ⛔ ONE OWNER, as for the heading, the request and the `also` field: `goal-tree.py` and `session-state.py` read a
+# thread by these names. They live here because this script ships without `goal-tree.py`, and never loads it.
 RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 REFS_RE = re.compile(r"(?:backlog|PR) #\d+(?:, (?:backlog|PR) #\d+)*")
 # The `also` field sits before ` · waits on `; `parse_thread_line` refuses the other order.
@@ -636,6 +636,10 @@ def parse_thread_line(line: str):
     if not REFS_RE.fullmatch(refs_text):
         return None, (f"refs {refs_text!r} must be `backlog #N` / `PR #N`, "
                       f"joined by `, ` — a thread names a backlog row or a PR")
+    if not what.strip():
+        return None, f"the text of a thread is only spaces: {line!r}"
+    if waits and not waits.strip():
+        return None, f"a `· waits on` names nothing: {line!r}"
     thread = {"key": f"{rel} · {refs_text}", "relation": rel,
               "refs": [[k, int(n)] for k, n in (ref.split(" #") for ref in refs_text.split(", "))],
               "what": what.strip(), "waits": waits.strip() if waits else None}
@@ -1742,6 +1746,15 @@ expected-because: standard for a hosted multi-tenant service.
            (None, "the `· also` field comes BEFORE `· waits on`: '- fix · PR #5 · x · waits on y · also sail'"),
            (None, "an `· also` field lists slugs joined by `, `: '- side · PR #6 · x · also · y'"),
            (None, "a thread must be `- <relation> · <refs> · <what>`: '- just words'")])
+    check("backlog #1145: a thread whose text is only spaces is refused, alone and before its other fields",
+          [parse_thread_line(f"- {t}") for t in ("fix · PR #5 ·   ", "side · PR #6 ·   · waits on y", "side · PR #6 · \u00a0 · also sail")],
+          [(None, "the text of a thread is only spaces: '- fix · PR #5 ·   '"),
+           (None, "the text of a thread is only spaces: '- side · PR #6 ·   · waits on y'"),
+           (None, "the text of a thread is only spaces: '- side · PR #6 · \\xa0 · also sail'")])
+    check("backlog #1145: a `waits on` that is only spaces is refused, with an `also` before it or none",
+          [parse_thread_line(f"- {t}") for t in ("fix · PR #5 · x · waits on   ", "side · PR #6 · x · also sail · waits on  ")],
+          [(None, "a `· waits on` names nothing: '- fix · PR #5 · x · waits on   '"),
+           (None, "a `· waits on` names nothing: '- side · PR #6 · x · also sail · waits on  '")])
     check("backlog #1145: every other bad line of a threads file is named, and the good lines beside it are read",
           [parse_goals("- prose\n## GOAL a\n## GAOL b\n- not read\n## GOAL a\n- fix · PR #1 · x\n"),
            parse_goals('## GOAL b\n> 2026-11-01 "q"\n> 2026-11-01 09:00 "r"\nstray\n')],

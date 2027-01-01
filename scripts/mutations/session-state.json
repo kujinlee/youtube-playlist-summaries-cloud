@@ -160,8 +160,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "_write(path, entries, raw)\n    return note\n\n\ndef ledger_set_after",
-        "_write(path, entries, [])\n    return note\n\n\ndef ledger_set_after"
+        "_write(path, entries, raw)\n\n\ndef ledger_set_after",
+        "_write(path, entries, [])\n\n\ndef ledger_set_after"
       ]
     ],
     "expect": [
@@ -2293,7 +2293,7 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "[goal_refusal(s, nodes, \"--also\") for s in args.also]",
+        "[(\"--also\", s) for s in args.also]",
         "[]"
       ]
     ],
@@ -2306,8 +2306,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "            if args.goal is not None and args.goal in args.also:",
-        "            if False:"
+        "in dict.fromkeys(others) if s == args.goal]",
+        "in dict.fromkeys(others) if False]"
       ]
     ],
     "expect": [
@@ -2722,8 +2722,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "read(\"- \" + thread.removeprefix(\"- \"))\n    if why",
-        "read(\"- \" + thread)\n    if why"
+        "thread.removeprefix(\"- \"))\n\n\ndef refuse_unread",
+        "thread)\n\n\ndef refuse_unread"
       ]
     ],
     "expect": [
@@ -2731,42 +2731,42 @@
     ]
   },
   {
-    "name": "backlog #1145: an entry is lost where goal-tree.py cannot be loaded",
+    "name": "backlog #1145: --add reads the thread through goal-tree.py",
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "except Exception as exc:  # noqa: BLE001 - whatever stops the load",
-        "except KeyError as exc:  # noqa: BLE001 - whatever stops the load"
+        "return _check_features().parse_thread_line(",
+        "return _goal_tree().parse_thread_line("
       ]
     ],
     "expect": [
-      "backlog #1145: where goal-tree.py cannot be loaded the entry is stored, and the thread is said NOT CHECKED with the cause"
+      "backlog #1145: --add stores a right thread and refuses a wrong one without asking for goal-tree.py"
     ]
   },
   {
-    "name": "backlog #1145: a thread that was not checked is stored without a word",
+    "name": "backlog #1145: the names in the thread's own `· also` are not checked",
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "            if note:\n                print(f\"⚠ {note}\"",
-        "            if False:\n                print(f\"⚠ {note}\""
+        "[(\"--thread `· also`\", s) for s in own]",
+        "[]"
       ]
     ],
     "expect": [
-      "backlog #1145: where goal-tree.py cannot be loaded the entry is stored, and the thread is said NOT CHECKED with the cause"
+      "backlog #1145: the `· also` of --thread is checked as --also is: no node, a former slug and the goal itself"
     ]
   },
   {
-    "name": "backlog #1145: an entry with no thread asks for goal-tree.py",
+    "name": "backlog #1145: an entry with no thread asks for the thread's parser",
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "thread_unread(thread) if thread else None",
-        "thread_unread(thread or \"fix · PR #1 · x\")"
+        "    if thread:   # backlog #1145: also refused BEFORE the lock\n        refuse_unread_thread(thread)",
+        "    refuse_unread_thread(thread or \"fix · PR #1 · x\")"
       ]
     ],
     "expect": [
-      "backlog #1145: an entry with no thread is stored without asking for goal-tree.py"
+      "backlog #1145: an entry with no thread is stored without asking for the thread's parser"
     ]
   }
 ]
