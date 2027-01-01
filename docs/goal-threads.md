@@ -239,6 +239,8 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #1143 · a mutation whose expected case name no text spells is reported before the push
 - fix · backlog #1145 · a goal thread that no page can read is refused when it is written
 - fix · backlog #1060 · a title pass that cannot save its cache says why
+- fix · backlog #1142 · the explain wave checker passes in a temp folder whose path holds a space
+- fix · backlog #1146 · three page suites pass in a temp folder whose path holds a space
 
 ## GOAL product
 > 2026-11-02 09:05 "Our main thrust was comprehensibility suite and publishing them as public tool (as plugin) and development speed enhancement. After these, original youtube playlist product at 3rd priority"
