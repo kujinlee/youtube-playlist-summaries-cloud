@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 517 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 518 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -379,19 +379,21 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     return rc, text
 
 
-def _still_answers(port, wait_s=5.0) -> bool:
-    """Whether `port` is still held once a server judged gone by `ps` has had `wait_s` to let go of it. On Linux a
+def _still_answers(port, wait_s=5.0, connect=socket.create_connection, clock=time.monotonic) -> bool:
+    """Whether `port` is still held once a server judged gone by `ps` has had `wait_s` to let go of it. A
     dying process can lose its argv, which reads as "gone", before its sockets close (backlog #1064). Only a REFUSED
-    connection says the port is free: a live listener that never accepts times out once its queue is full."""
-    deadline = time.monotonic() + wait_s
+    connection says the port is free: a live listener that never accepts times out once its queue is full. Only a try that
+    began after the wait says it is held: an earlier one can time out on a port let go meanwhile (backlog #1112)."""
+    deadline = clock() + wait_s
     while True:
+        last = clock() >= deadline
         try:
-            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+            connect(("127.0.0.1", port), timeout=0.5).close()
         except ConnectionRefusedError:
             return False
         except OSError:
             pass
-        if time.monotonic() >= deadline:
+        if last:
             return True
         time.sleep(0.05)
 
@@ -13354,8 +13356,8 @@ def _claim_cases(case):
              ("", True, True, ("", True)))
 
         def let_go_late():
-            """A claim whose server is gone, and its port let go only once it has been looked at: the first look is
-            what closes it, so no clock decides. (It was looked at while held, what the teardown says.)"""
+            """A claim whose server is gone, and its port let go at the fifth look, so the teardown has to wait for more
+            than four of its pauses, 0.2 s. (It was looked at five times while held, what the teardown says.)"""
             claim = d / "gone.claim"
             p = subprocess.Popen([sys.executable, "-c", ""])
             p.wait()
@@ -13366,7 +13368,8 @@ def _claim_cases(case):
             port, looked = s.getsockname()[1], threading.Event()
 
             def let_go():
-                s.accept()[0].close()       # returns once a look has connected: the port answered it
+                for _ in range(5):
+                    s.accept()[0].close()   # returns once a look has connected: the port answered it
                 looked.set()
                 s.close()
             closer = threading.Thread(target=let_go)
@@ -13375,8 +13378,9 @@ def _claim_cases(case):
                 said = end_claimed(claim, port)
                 return looked.is_set(), said
             finally:
-                socket_answers(port)        # a teardown that never looked: let the closer go
-                closer.join()
+                while closer.is_alive():    # a teardown that looked fewer times: let the closer go
+                    socket_answers(port)
+                    closer.join(0.05)
         case("step 6 / backlog #1064: a port that a claimed server lets go of a moment "
              "after it is gone is not said",
              let_go_late, (True, ""))
@@ -13395,6 +13399,23 @@ def _claim_cases(case):
         case("step 6 / backlog #1107: a port held by a listener that never accepts "
              "is still held when its queue is full",
              never_accepts, (True, False))
+
+        def slow_tries(wait_s, held):
+            """What the teardown says of a port whose every try times out after 0.5 s, by a stand-in clock. The port is let
+            go at second `held`, so a try that begins then or later is refused. And how many tries began after the wait."""
+            now, began = [0.0], []
+
+            def connect(_where, timeout):
+                began.append(now[0])
+                if now[0] >= held:
+                    raise ConnectionRefusedError
+                now[0] += timeout
+                raise TimeoutError
+            return _still_answers(1, wait_s, connect, lambda: now[0]), sum(t >= wait_s for t in began)
+        case("step 6 / backlog #1112: a port let go while the last try inside the wait was timing out is free, and one "
+             "that is held at a last try after the wait is still held",
+             lambda: [slow_tries(0.75, 0.9), slow_tries(1.25, 1.3), slow_tries(0.75, 99), slow_tries(1.25, 99)],
+             [(False, 1), (False, 1), (True, 1), (True, 1)])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
