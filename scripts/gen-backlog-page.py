@@ -2992,7 +2992,8 @@ def _self_test_body() -> int:
 
     def _wrote_path(out: str) -> "str | None":
         """The path of a run's `wrote` line, whole: only the count of rows that ends the line is not part of it, so a
-        path may hold a space, or two and a bracket (backlog #1146)."""
+        path may hold a space, or two and a bracket (backlog #1146). BOUND: a path that itself ends in such a count, or
+        that holds a line break, is cut there."""
         m = re.search(r"^wrote (.+?)(?:  \(\d+ rows, [^()]*\))?$", out, re.M)
         return None if m is None else m.group(1)
 
