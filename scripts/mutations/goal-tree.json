@@ -8525,8 +8525,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if rc != 0:\n        problems.append(f\"a ref git cannot parse",
-        "    if False:\n        problems.append(f\"a ref git cannot parse"
+        "    if broken:\n        problems.append(broken)",
+        "    if False:\n        problems.append(broken)"
       ]
     ],
     "expect": "⭐ backlog #862: a ref git cannot parse is NOT READ, naming it — never 'nothing waits on you'"
@@ -15937,5 +15937,104 @@
     "expect": [
       "backlog #1131: the home folder's page is that page under every spelling the disk takes for it, there or not yet, and no other page is"
     ]
+  },
+  {
+    "name": "backlog #1144: git 2.46 is taken for one that has `git refs verify`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "REFS_VERIFY_SINCE = (2, 47)",
+        "REFS_VERIFY_SINCE = (2, 46)"
+      ]
+    ],
+    "expect": "backlog #1144: a git before 2.47 names a ref it cannot parse, garbage, empty or badly named, and no other"
+  },
+  {
+    "name": "backlog #1144: git 2.47 itself is taken for one without `git refs verify`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        ">= REFS_VERIFY_SINCE",
+        "> REFS_VERIFY_SINCE"
+      ]
+    ],
+    "expect": "backlog #1144: from 2.47 on `git refs verify` has the last word, and its words are unchanged"
+  },
+  {
+    "name": "backlog #1144: git's warnings of a ref it skips are thrown away",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "git for-each-ref 2>&1 >/dev/null",
+        "git for-each-ref >/dev/null"
+      ]
+    ],
+    "expect": "backlog #1144: a git before 2.47 names a ref it cannot parse, garbage, empty or badly named, and no other"
+  },
+  {
+    "name": "backlog #1144: an old git's warnings of a ref it skips are heard and ignored",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not out.strip():\n        return None\n    return (f\"a ref git",
+        ":\n        return None\n    return (f\"a ref git"
+      ]
+    ],
+    "expect": "backlog #1144: a git before 2.47 names a ref it cannot parse, garbage, empty or badly named, and no other"
+  },
+  {
+    "name": "backlog #1144: an old git's listing of the refs that fails without a word is taken for a clean one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc == 0 and not out.strip():\n        return None\n",
+        "    if not out.strip():\n        return None\n"
+      ]
+    ],
+    "expect": "backlog #1144: a listing of the refs that fails without a word is not taken for a clean one"
+  },
+  {
+    "name": "backlog #1144: a clean `git refs verify` is followed by one more question",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc == 0:\n        return None\n    told = ",
+        "    if rc == 0:\n        run([\"git\", \"version\"], cwd, given())\n        return None\n    told = "
+      ]
+    ],
+    "expect": "backlog #1144: where `git refs verify` finds nothing, no version is asked and nothing else is listed"
+  },
+  {
+    "name": "backlog #1144: the version printed by a `git version` that failed is believed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "said) if rc == 0 else None\n    if version",
+        "said)\n    if version"
+      ]
+    ],
+    "expect": "backlog #1144: a git whose version cannot be read is not taken for an old one, and the message says so"
+  },
+  {
+    "name": "backlog #1144: a git whose version cannot be read is taken for an old one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if version is None:\n        return f\"{told};",
+        "    if version is None:\n        version = (0, 2, 0)\n    if False:\n        return f\"{told};"
+      ]
+    ],
+    "expect": "backlog #1144: a git whose version cannot be read is not taken for an old one, and the message says so"
+  },
+  {
+    "name": "backlog #1144: a `git version` that failed is not said to have failed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " if rc == 0 else f'git version exited {rc}'}\"",
+        "}\""
+      ]
+    ],
+    "expect": "backlog #1144: a git whose version cannot be read is not taken for an old one, and the message says so"
   }
 ]
