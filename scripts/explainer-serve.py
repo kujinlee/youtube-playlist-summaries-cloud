@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 577 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 578 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -4685,13 +4685,18 @@ def _copy_mechanism_cases(case) -> None:
     case("⛔ a second rebuild while the first holds the lock waits, then says CANNOT RUN, naming `lsof`",
          lambda: _lock_held() == ("CANNOT RUN", True, True, ("ok", "entered")))
 
+    case("backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one",
+         lambda: (" " in os.path.basename(os.path.dirname(_tf.gettempdir())), os.environ["TMPDIR"] == _tf.gettempdir())
+         == (True, True))
+
     # ⛔ review r3 R3-F3: a stop signal arriving mid-git (a SIGALRM whose handler raises, as the runner's
     # `_on_signal` raises SystemExit) takes the timeout's path. A fake `git` on PATH stands in for a fetch; the
     # signal is sent only once it says it is ready. The grace and drain set are THIS module's: `_stop_git` reads
     # them here. ⛔ Each case gives its own `grace`: a git that cleans up gets a LONG one, spent only when the case
     # fails, since a short one races the trap on a busy machine; a git that ignores SIGTERM always spends it all, so
     # it gets a short one. No case reads a clock: each asserts what is alive when `_git` returns, and the bound each
-    # wait on git was given (backlog #906).
+    # wait on git was given (backlog #906). The fake git runs in the world's folder and names its files there by name
+    # alone: in a shell line, a whole path that holds a space is cut at it (backlog #1146).
     class _Stop(BaseException):
         pass
 
@@ -4700,13 +4705,15 @@ def _copy_mechanism_cases(case) -> None:
         fbin, ready = t / "fakegit-bin", t / "fakegit-ready"
         fbin.mkdir(exist_ok=True)
         ready.unlink(missing_ok=True)
-        (fbin / "git").write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {ready}"))
+        (fbin / "git").write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {ready.name}"))
         (fbin / "git").chmod(0o755)
 
         def send_when_ready():
             deadline = time.monotonic() + 30
             while not (ready.exists() and waits) and time.monotonic() < deadline:
                 time.sleep(0.02)
+            if not ready.exists():
+                waits.append(("the fake git never said it was ready", 30))
             os.kill(os.getpid(), signal.SIGALRM)
         saved_path, saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
         saved_k, waits = {k: globals()[k] for k in ("GIT_GRACE", "GIT_DRAIN", "subprocess")}, []
@@ -4734,7 +4741,7 @@ def _copy_mechanism_cases(case) -> None:
     def _stop_term():
         mark = world()["t"] / "fakegit-cleaned"
         mark.unlink(missing_ok=True)
-        got = _stopped_git(f"trap 'echo cleaned > {mark}; exit 143' TERM\nREADY\nwhile :; do sleep 0.05; done\n", 30)
+        got = _stopped_git(f"trap 'echo cleaned > {mark.name}; exit 143' TERM\nREADY\nwhile :; do sleep 0.05; done\n", 30)
         return *got, mark.read_text().strip() if mark.exists() else "MISSING"
     case("⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) "
          "runs — and the signal is still re-raised",
@@ -4742,7 +4749,7 @@ def _copy_mechanism_cases(case) -> None:
 
     def _stop_kill():
         pids = world()["t"] / "fakegit-pids"       # git's own pid, then its child's, which holds git's pipes for 15 s
-        got = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {pids}\nREADY\nwhile :; do sleep 0.05; done\n",
+        got = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {pids.name}\nREADY\nwhile :; do sleep 0.05; done\n",
                            0.5)
         git, holder = (int(n) for n in pids.read_text().split())
         alive = pid_alive(git), pid_alive(holder)
@@ -6744,9 +6751,13 @@ def _transcript_cases(case) -> None:
 def _self_test(shard: "str | None" = None) -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382). ⟳ backlog #822:
     `--self-test` runs it as SELF_TEST_SHARDS child processes (`_run_shards`), each `--suite-shard I/K@PID` its own
-    isolated suite running its share (`shard`, through `_self_test_shard`); at SELF_TEST_SHARDS 1, in this process."""
+    isolated suite running its share (`shard`, through `_self_test_shard`); at SELF_TEST_SHARDS 1, in this process.
+    `isolated` makes its folder inside one whose name holds spaces, so a path that is cut at one is a red case on every
+    machine (backlog #1146)."""
     import fixture_git
-    with fixture_git.isolated():
+    from unittest import mock
+    with tempfile.TemporaryDirectory(prefix="serve suite with a space-", ignore_cleanup_errors=True) as spaced, \
+            mock.patch.object(tempfile, "tempdir", spaced), fixture_git.isolated():
         return _self_test_body(shard) if shard or SELF_TEST_SHARDS == 1 else _run_shards()
 
 

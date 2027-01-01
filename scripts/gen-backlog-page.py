@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 356 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 357 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -2852,9 +2852,12 @@ def link_rule_drift(page: str) -> list[str]:
 
 
 def self_test() -> int:
-    """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373)."""
+    """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373). It makes its
+    folder inside one whose name holds spaces, so a path that is cut at one is a red case on every machine (backlog #1146)."""
     import fixture_git
-    with fixture_git.isolated():
+    from unittest import mock
+    with tempfile.TemporaryDirectory(prefix="backlog page with a space-", ignore_cleanup_errors=True) as spaced, \
+            mock.patch.object(tempfile, "tempdir", spaced), fixture_git.isolated():
         return _self_test_body()
 
 
@@ -2973,6 +2976,9 @@ def _self_test_body() -> int:
     rows = parse(lines)
     by = {r["num"]: r for r in rows}
 
+    case("backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one",
+         lambda: (" " in os.path.basename(os.path.dirname(tempfile.gettempdir())), os.environ["TMPDIR"] == tempfile.gettempdir())
+         == (True, True))
     case("reads both tables, six-column and three-column", lambda: len(rows) == 4)
 
     def _published(text):
@@ -5333,7 +5339,7 @@ def _self_test_body() -> int:
                                capture_output=True, text=True, cwd=root, env=env, timeout=120)
             made = sorted(str(q.relative_to(root)) for q in set(root.rglob("*")) - before
                           if "__pycache__" not in q.parts)
-            wrote = re.search(r"^wrote (\S+)", r.stdout, re.M)
+            wrote = re.search(r"^wrote (.+?)(?:  \(|$)", r.stdout, re.M)     # the path may hold a space (backlog #1146)
             page = None if wrote is None else pathlib.Path(wrote.group(1))
             return {"rc": r.returncode, "out": r.stdout.replace(str(root), "<w>"),
                     "err": r.stderr.replace(str(root), "<w>"), "made": made,
