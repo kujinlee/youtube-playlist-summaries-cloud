@@ -14,7 +14,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1236 cases
+    python3 scripts/goal-tree.py --self-test                 # 1242 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2732,6 +2732,34 @@ def _status_paths(text: str) -> set:
     return {rec[3:] for rec in text.split("\0") if len(rec) > 3}
 
 
+REFS_VERIFY_SINCE = (2, 47)
+# A call of `run` gives stderr only for a command that fails, and this one warns on stderr and exits 0.
+LIST_REFS_WARNINGS = ["/bin/sh", "-c", "git for-each-ref 2>&1 >/dev/null"]
+
+
+def refs_problem(run, cwd, given) -> str | None:
+    """backlog #1144. What is wrong with the refs of `cwd`, or None: `git refs verify`, and for a git that is too old to have
+    it, what `git for-each-ref` warns of as it skips a ref. The version decides which one is believed, never git's words,
+    and it is asked only when `refs verify` fails. A version that cannot be read is not taken for an old one.
+    ⚠ BOUND: `for-each-ref` is silent on a symbolic ref that points to a name git refuses. Such a ref has no commit of its
+    own, and a ref that does exist under the refused name is warned of."""
+    rc, out = run(["git", "refs", "verify"], cwd, given())
+    if rc == 0:
+        return None
+    told = f"a ref git cannot parse is NOT READ (git refs verify exited {rc}: {_SS.clean(out, 200)})"
+    rc, said = run(["git", "version"], cwd, given())
+    version = re.match(r"git version (\d+)\.(\d+)", said) if rc == 0 else None
+    if version is None:
+        return f"{told}; the version of git could not be read either: {_SS.clean(said, 80) if rc == 0 else f'git version exited {rc}'}"
+    if (int(version[1]), int(version[2])) >= REFS_VERIFY_SINCE:
+        return told
+    rc, out = run(LIST_REFS_WARNINGS, cwd, given())
+    if rc == 0 and not out.strip():
+        return None
+    return (f"a ref git cannot parse is NOT READ (git for-each-ref exited {rc}: {_SS.clean(out, 200)}); asked of "
+            f"{_SS.clean(said, 80)}, which has no `git refs verify`")
+
+
 # What the ask pass decides (backlog #862 Phase 6, architecture-review-2026-12-07-asks-reader, its items 1, 3, 4 and 5;
 # item 2 is above the pass in `collect`) — written here because a later reader finds this first:
 # 1. WHAT THE 30 s MEANS: the pass adds at most ASKS_BUDGET_S to a run. Its clock starts when the pass starts, and it
@@ -2848,9 +2876,9 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
 
     # ── the refs: their TIP trees, then every blob in ONE batch
     sources: list[tuple[str, str, tuple]] = []      # (commit, where, order)
-    rc, out = run(["git", "refs", "verify"], cwd, max(left(), 0.01))
-    if rc != 0:
-        problems.append(f"a ref git cannot parse is NOT READ (git refs verify exited {rc}: {_SS.clean(out, 200)})")
+    broken = refs_problem(run, cwd, lambda: max(left(), 0.01))
+    if broken:
+        problems.append(broken)
     tip = None
     if left() <= 0:
         problems.append(late("the branches' asks"))
@@ -11989,6 +12017,99 @@ def _cases_1115_c5(case) -> None:
           f"a1 ({t1})", no_merge("master", "main")])
 
 
+def _cases_1144(case) -> None:
+    """backlog #1144: a git older than 2.47 has no `git refs verify`. A stand-in `git` refuses `refs` with git 2.43's own
+    words and exit code, answers `git version`, and hands every other command to the real git over a repository of its own.
+    FAILS IF: such a git builds no page, or a ref it cannot parse is passed over in silence."""
+    import shutil
+    import subprocess as sp
+    import tempfile
+    from unittest import mock
+    refuses = ("printf \"git: 'refs' is not a git command. See 'git --help'.\\n\\nThe most similar commands are\\n"
+               "\\trebase\\n\\treflog\\n\" >&2; exit 1")
+
+    def git(where, *args):
+        p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], cwd=where,
+                   capture_output=True, text=True, timeout=60, stdin=sp.DEVNULL)
+        if p.returncode:
+            raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:200]}")
+
+    @_self_test_real_git
+    def real(cmd, cwd, timeout):
+        if cmd[:1] == ["gh"]:
+            return (0, '{"nameWithOwner": "o/r"}') if cmd[:2] == ["gh", "repo"] else (0, "[]")
+        return _SS._run(cmd, cwd, timeout)
+
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        origin, m, bins, log = base / "origin", base / "clone", base / "bin", base / "asked"
+        origin.mkdir()
+        git(origin, "init", "-q", "-b", "master")
+        git(origin, "commit", "-q", "--allow-empty", "-m", "base (#1)")
+        git(base, "clone", "-q", str(origin), str(m))
+        (m / ".claude").mkdir()
+        (m / ".claude" / "inflight.jsonl").write_text("")
+        (m / ASKS_REL).mkdir(parents=True)
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        _write_world(m, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+        bins.mkdir()
+
+        def under(version, refs, act):
+            """(what `act` gives with that `git` first on PATH, the questions about the refs as a whole it was asked)."""
+            (bins / "git").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(log))}\ncase "$1" in\n'
+                                      f"refs) {refs};;\nversion) {version};;\nesac\n"
+                                      f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
+            (bins / "git").chmod(0o755)
+            log.write_text("")
+            with mock.patch.dict(os.environ, {"PATH": f"{bins}{os.pathsep}{os.environ['PATH']}"}):
+                got = act()
+            return got, [x for x in log.read_text().splitlines() if x in ("refs verify", "version", "for-each-ref")]
+
+        def page(name):
+            out = base / name
+            rc, _said = _t8_main(["--snapshot", "--out", str(out)], m, real)
+            return rc, out.is_file()
+        says = lambda v: f"echo {shlex.quote(v)}; exit 0"
+        problems = lambda: ask_copies(m, m, [], None, real, "master")[1]
+        old, whole = says("git version 2.43.0"), ["refs verify", "version", "for-each-ref"]
+        case("backlog #1144: a git of 2.43 builds the page", under(old, refuses, lambda: page("old.html")), ((0, True), whole))
+
+        broken = {"garbled": "not a commit id\n", "empty": "", "bad..name": "1234567890" * 4 + "\n"}
+        got = []
+        for version in ("git version 2.43.0", "git version 2.46.2", "git version 2.39.5 (Apple Git-154)"):
+            named = []
+            for name, text in broken.items():
+                ref = m / ".git" / "refs" / "heads" / name
+                ref.write_text(text)
+                said = under(says(version), refuses, problems)[0]
+                named.append((len(said), all(w in " ".join(said) for w in ("NOT READ", f"refs/heads/{name}", version))))
+                ref.unlink()
+            got.append((named, under(says(version), refuses, problems)[0]))
+        case("backlog #1144: a git before 2.47 names a ref it cannot parse, garbage, empty or badly named, and no other",
+             got, [([(1, True)] * 3, [])] * 3)
+        packed = m / ".git" / "packed-refs"
+        held = packed.read_text() if packed.is_file() else None
+        packed.write_text((held or "# pack-refs with: peeled fully-peeled sorted \n") + "junk\n")
+        said = under(old, refuses, problems)[0]
+        packed.unlink() if held is None else packed.write_text(held)
+        case("backlog #1144: a git before 2.47 that cannot list the refs at all says so, with its exit code",
+             [s.startswith("a ref git cannot parse is NOT READ (git for-each-ref exited 128: fatal: ") for s in said][:1], [True])
+
+        fault = "echo 'error: refs/heads/x: badRefContent: y' >&2; exit 255"
+        verdict = "a ref git cannot parse is NOT READ (git refs verify exited 255: error: refs/heads/x: badRefContent: y)"
+        case("backlog #1144: from 2.47 on `git refs verify` has the last word, and its words are unchanged",
+             [under(says(f"git version {v}"), fault, problems) for v in ("2.47.0", "2.47.0.rc1", "2.56.1", "3.0.0")],
+             [([verdict], ["refs verify", "version"])] * 4)
+        case("backlog #1144: where `git refs verify` finds nothing, no version is asked and nothing else is listed",
+             under(old, "exit 0", problems), ([], ["refs verify"]))
+        case("backlog #1144: a git whose version cannot be read is not taken for an old one, and the message says so",
+             [under(v, refuses, problems) for v in (says("git version unknown"), "echo 'git version 2.43.0'; exit 3")],
+             [(["a ref git cannot parse is NOT READ (git refs verify exited 1: git: 'refs' is not a git command. See 'git "
+                "--help'. The most similar commands are rebase reflog); the version of git could not be read either: "
+                f"{why}"], ["refs verify", "version"])
+              for why in ("git version unknown", "git version exited 3")])
+
+
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
     """A self-test world: `root`'s threads file holds `threads_text`, and its `docs/features.md` declares one node per
     `## GOAL` heading in it — the ONE helper every fixture root goes through, so no check is loosened for a world
@@ -19243,6 +19364,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _self_test_cases_1131(case)      # backlog #1131: the home folder's page is one project's
     _self_test_cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
     _cases_1115_c5(case)   # backlog #1115 cut 5: the project's branch is read, never assumed
+    _cases_1144(case)   # backlog #1144: a git that has no `git refs verify`
 
 
 if __name__ == "__main__":
