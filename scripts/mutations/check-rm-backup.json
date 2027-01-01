@@ -2219,7 +2219,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "return name in NOT_RUNNERS",
+        "return name in NEVER_RUN",
         "return True"
       ]
     ],
@@ -2232,7 +2232,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "name = os.path.basename(run[0])",
+        "name = re.sub(r\"^(/usr|/usr/local|/opt/homebrew)?/bin/\", \"\", run[0])",
         "name = run[0]"
       ]
     ],
@@ -2245,8 +2245,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "w not in REDIRECTS and not re.search",
-        "not re.search"
+        "return word in REDIRECTS or bool(",
+        "return bool("
       ]
     ],
     "expect": [
@@ -2258,8 +2258,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "re.search(r\"[$*?]\", w)",
-        "re.search(r\"[*?]\", w)"
+        "re.search(r\"[$`*?\\[]\", word)",
+        "re.search(r\"[`*?\\[]\", word)"
       ]
     ],
     "expect": [
@@ -2271,8 +2271,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "r\"[$*?]\"",
-        "r\"[$]\""
+        "[$`*?\\[]\", word)",
+        "[$`\\[]\", word)"
       ]
     ],
     "expect": [
@@ -2284,8 +2284,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "            return False\n        run = list(",
-        "            run = run[2:]\n        run = list("
+        "            return False\n        if name == \"xargs\":",
+        "            opts, run = [], run[2:]\n        if name == \"xargs\":"
       ]
     ],
     "expect": [
@@ -2297,8 +2297,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "run[name == \"timeout\":]",
-        "run"
+        "            run = run[1:]     # its duration",
+        "            pass"
       ]
     ],
     "expect": [
@@ -2310,8 +2310,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "itertools.dropwhile(ASSIGN.match, ",
-        "itertools.dropwhile(lambda w: False, "
+        "itertools.dropwhile(ASSIGN.match, run)",
+        "run"
       ]
     ],
     "expect": [
@@ -2445,7 +2445,7 @@
       ]
     ],
     "expect": [
-      "a `find` that runs such a program and then a shell on text holding an `rm` is refused (backlog #1068)"
+      "a `find` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)"
     ]
   },
   {
@@ -2458,7 +2458,7 @@
       ]
     ],
     "expect": [
-      "a `find` that runs such a program and then a shell on text holding an `rm` is refused (backlog #1068)"
+      "a `find` that runs a program which never runs its arguments is allowed, a shell's name among them or not (backlog #1068)"
     ]
   },
   {
@@ -2498,6 +2498,201 @@
     ],
     "expect": [
       "the refusal of a relative target names each cause, not a `cd` alone (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the program is looked for past a backquote",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "bool(re.search(r\"[$`",
+        "bool(re.search(r\"[$"
+      ]
+    ],
+    "expect": [
+      "a brace list, a bracket glob or a backquote before the program leaves it unknown (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the program is looked for past a bracket glob",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "*?\\[]\", word))",
+        "*?]\", word))"
+      ]
+    ],
+    "expect": [
+      "a brace list, a bracket glob or a backquote before the program leaves it unknown (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the program is looked for past a brace list",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        " or \"{\" in word and word not in (\"{}\", \"-I{}\")",
+        ""
+      ]
+    ],
+    "expect": [
+      "a brace list, a bracket glob or a backquote before the program leaves it unknown (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `{}` is a brace list",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "not in (\"{}\", ",
+        "not in ("
+      ]
+    ],
+    "expect": [
+      "`{}` for `xargs -I` is no doubt, and neither is what follows the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `-I{}` is a brace list",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        ", \"-I{}\")",
+        ",)"
+      ]
+    ],
+    "expect": [
+      "`{}` for `xargs -I` is no doubt, and neither is what follows the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a program that can run its arguments never does",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "name in NEVER_RUN",
+        "name in NOT_RUNNERS"
+      ]
+    ],
+    "expect": [
+      "a `find` or an `xargs` that runs a program which can run its arguments is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a program from any folder is the system's",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "^(/usr|/usr/local|/opt/homebrew)?/bin/",
+        "^.*/"
+      ]
+    ],
+    "expect": [
+      "a `find` or an `xargs` that runs a program which can run its arguments is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `xargs -I` puts no text in the program",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if o in (\"-I\", \"-J\")",
+        "if o == \"-J\""
+      ]
+    ],
+    "expect": [
+      "the program is unknown where `xargs -I` or `find` puts other text in a word up to it (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `xargs -J` puts no text in the program",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "in (\"-I\", \"-J\")]",
+        "in (\"-I\",)]"
+      ]
+    ],
+    "expect": [
+      "the program is unknown where `xargs -I` or `find` puts other text in a word up to it (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `find` puts no text in the words before the program",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "marks = [\"{}\"]",
+        "marks = []"
+      ]
+    ],
+    "expect": [
+      "the program is unknown where `xargs -I` or `find` puts other text in a word up to it (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `A=b` is left out after every wrapper",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "elif name in (\"env\", \"sudo\"):",
+        "else:"
+      ]
+    ],
+    "expect": [
+      "an `A=b` after a wrapper other than `env` and `sudo` is the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `-exec` with no end is left unread",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if end == len(rest) or any(",
+        "if any("
+      ]
+    ],
+    "expect": [
+      "no `-exec` is left unread where its end is not certain (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `-exec` is left unread past a word the shell may expand",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "any(_unsure(w) or w in FIND_EXEC ",
+        "any(w in FIND_EXEC "
+      ]
+    ],
+    "expect": [
+      "no `-exec` is left unread where its end is not certain (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `-exec` is left unread past another `-exec`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "_unsure(w) or w in FIND_EXEC for",
+        "_unsure(w) for"
+      ]
+    ],
+    "expect": [
+      "no `-exec` is left unread where its end is not certain (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a word the shell may expand between two `-exec` is left unread",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "elif _unsure(rest[0]):",
+        "elif False:"
+      ]
+    ],
+    "expect": [
+      "the words after an `-exec` are read from the first one the shell may expand (backlog #1068)"
     ]
   }
 ]
