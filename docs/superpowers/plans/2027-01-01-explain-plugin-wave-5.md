@@ -57,7 +57,8 @@ Run on 2027-01-01 on commit `265aef0df` of branch `explain-w5-spec` (the spec br
 `small-defects-1152` merged in; merge-base with `origin/master` is `715073fac`), Python 3.14.4, git 2.49.0, macOS, a
 stand-in for `gh`, a scratch home and a scratch `EXPLAINER_SERVE_ROOT`. Worlds were built from the files of subset
 `explain-wave-4` plus `scripts/gen-goals-page.py` (31 files). **RUN** = run for this plan. **CARRIED** = the spec's
-row, run at `3f940a85e` and not again. **READ** = read in the file, not run.
+row, run at `3f940a85e` and not again. **READ** = read in the file, not run. M22 (as it stands) and M26 to M30
+were run at `9614bdc73`, whose scripts are the same.
 
 | # | What | How | Result |
 |---|---|---|---|
@@ -82,10 +83,15 @@ row, run at `3f940a85e` and not again. **READ** = read in the file, not run.
 | M19 | `written_by_run` under `fetch_under_root` (Task 1), in a scratch copy | RUN | `w2-page-under-project-root`, `w4-missing-input-R1` and `w4-main-page` are MET before and after. An old page with a generator that writes nothing: MET before, NOT MET after |
 | M20 | git 2.43.0 (Ubuntu 24.04, Python 3.12.3, in a container) against git 2.49.0: a world with the smallest data file, a spec, a plan and a record for one node, and commits with numbers | RUN | the backlog, features and goals pages exit 0 in both. The goals page is the same but for the line with the build time. The suite gives the same answer in both, 116/118 (two cases read our data file, M10). This is today's generator; no task adds a git command it does not already run |
 | M21 | `thread_prs`: two commits of one day with one number, the newer on the plan only; and the change of Task 3, in a scratch copy | RUN | today the card gets the older commit when the spec is read first; with the change, the newer one in either order. Over this repository: 264 pull request numbers on cards, and no pair holds one number with two commits, so nothing changes here |
-| M22 | `sweep-costs.py`'s own fit, with the entries of *Prices* added task by task | RUN | the tighter line, of 4080 s: 4042 after Task 1, 4048, 4051, 4051, 4051, and 4054 after Task 6. The schedule's line ends at 8047 of 8280 s. It fits; entries that other branches add are not in it |
+| M22 | `sweep-costs.py`'s own fit, with the entries of *Prices* added task by task | RUN | the tighter line, of 4080 s: 4045 after Task 1, 4051 after Tasks 2 to 5, and 4059 after Task 6. The schedule's line ends at 8059 of 8280 s. Seven entries fewer give the same six numbers. An earlier simulation ended at 4054: how the entries fall into shards moves the line by a few seconds. It fits; entries that other branches add are not in it |
 | M23 | `/goals` served here, before and after `goals` joins `SERVED_ROOT_PAGES`, the variable unset | RUN by the plan's review (round 1, Claude half), not again | 200 both times, the same 133,135 characters |
 | M24 | the two data-file cases in a scratch generator, mended as Task 6 says | RUN | here: 118/118. A used world made by hand, with a root and two `depends` rows of its own: 118/118. Bare, and the smallest data file: both NOT RUN by name (the suite then still ends at M10's `ValueError`). Roots but no `depends`: only the relation's case NOT RUN. With the backlog line not rendered the relation's case is red, here and in the used world; with the relation not collected, red in the used world (not tried here). The other case names no node of ours; it is red when roots are not read |
 | M25 | `SHARD_CEILING` at 156, in a scratch copy | RUN | the suite of `ci-capacity.py` 1176/1182 until the table and the suite's row 9 cases say 158 (and 157 and 159 beside it), then 1182/1182; then `check-plan-code.py --anchors .` refuses until the list's case name follows; then exit 0. `sweep-costs.py --fit` and its suite pass, and so do the 117 steps of `pre-ci-gates.py` that could be judged in the copy. Not judged: the suite of `check-plan-code.py` whole (808/811, its three red cases want `node_modules`), and the steps only CI runs |
+| M26 | Task 5's link rule with the topic pages in its list, in a scratch copy with one topic page whose subject is a node | RUN | the topic page in the page root: its link stays, and W8 names the three generated pages only. Not in the page root: its name without a link, and W8 names it too. `subject_pages` called inside `only_pages` adds the false note "its file name is not one an explain-page link takes"; called before it, no note. The suite is 118/118 |
+| M27 | Task 5's chip for a backlog row that exists while the backlog page is absent, in a scratch copy | RUN | plain text, no title; a missing row keeps "no such backlog row" with the backlog page present and absent |
+| M28 | `status_line` (Task 3) in a scratch `page_markup.py`, with `parse_status` using it | RUN | the suite 340/340, `check-goal-status.py`'s 35/35, every mutation anchor still resolves. For `**Status:** Draft` it gives that whole line; for no status line, nothing |
+| M29 | the old page of `w5-here-unchanged` | RUN | `scripts/` unpacked alone elsewhere: exit 2, it looks for `docs/` beside itself. A clone at today's commit whose `scripts/` is replaced by the whole folder of an older commit (`71b7b3274`): exit 0, and the page differs from today's in the line with the build time only |
+| M30 | this repository's page with one more spec whose header has no backticks; and a project with no commit | RUN | the count of documents that "declare no anchor" goes from 140 to 141, which W6 forbids. `unknown` stands twice in the top line and once on each card; the bar every page shares says `commit UNKNOWN (git exited 128)` |
 
 **Not run, and what rests on it.** (a) Used worlds: spec rows T10, T11, T12, T16 (R4, R5, R7, R10, R11), T19 and T24
 are CARRIED. (b) No mutation was run for this plan, and the only served run is M23's.
@@ -158,18 +164,19 @@ task's case table lists those clauses; it does not list the MET case again.
 
 The one place for every new or changed text. `<…>` is filled in at run time. A task that must change a word changes
 it here first, in the same commit. Rows W1 and W3 are lines of the build output, ending the run with the exit code
-given; the others are on the page, and W6 is on both.
+given; W8 and W9 are build output too; the others are on the page, and W6 is on both.
 
 | Row | When | Words |
 |---|---|---|
 | W1 | `docs/features.md`, `docs/goal-threads.md` or `scripts/gen-backlog-page.py` is missing (R1, R2) | exit 2: `CANNOT RUN — <each missing path, comma separated> is missing. Treat this as NOT RUN.` The data file is never named: absent, it means empty |
-| W2 | a project with no commit (R12) | the page says `no commit yet` where it said `unknown`, in both places |
+| W2 | a project with no commit (R12) | the page says `no commit yet`, whole, where it said `unknown`, in three places: the commit and the day in the top line, and the commit on each card, which cuts a commit to eight characters but not these words. The bar every page shares is not one of them (M30) |
 | W3 | `git` is not on the path (R9) | exit 2: `CANNOT RUN — git is not on the path. Treat this as NOT RUN.` No traceback |
 | W4 | a node's `adrs:` names a record with no file (R7) | on the card: `ADR-<number> · no such record in docs/adr` |
-| W5 | a status line the page cannot read (R11) | on the card, in place of "no status declared": `status line not understood: <the line's text>` |
-| W6 | a header `anchor_claims` finds and `parse_header` does not read (R10) | build output, one line for each: `header not read: <path>`. On the page, under the cards: a list headed `Header not read`, one path a line |
+| W5 | a status line the page cannot read (R11) | on the card, in place of "no status declared": `status line not understood: <the line's text>`, the whole line as `status_line` (Task 3) gives it |
+| W6 | a header `anchor_claims` finds and `parse_header` does not read (R10) | build output, one line for each: `header not read: <path>`. On the page, under the cards: a list headed `Header not read`, one path a line. Such a spec or plan is not in the page's count of documents that declare no anchor |
 | W7 | a pair with no commit subject ending in `(#N)` | `no commit subject ends in (#N)` where the card said `no pull requests` |
-| W8 | a page named in a link is not in the page root | build output: `not linked, no such page in <page root>: <names>`, the line the features page prints; the link is left out |
+| W8 | a page named in a link is not in the page root | build output: `not linked, no such page in <page root>: <names>`, the line the features page prints; the link is left out. A topic page is such a page too: then the card shows its name without a link |
+| W11 | a backlog number that is not a link | the title `no such backlog row` only when `missing_row` finds the row missing; else the number is plain text, as `key_html` does it |
 | W9 | the features page or the goal tree is in the page root and holds no link to `/goals#` | build output: `built before this page, build again to link to it: <names>` |
 | W10 | the footer and the standfirst (cut F) | no "716", no ADR number, no path of a decision record, no "Enforced by". What stays: the counts the run made, and the names of the standard places spec G4 lists |
 
@@ -187,7 +194,7 @@ given; the others are on the page, and W6 is on both.
 |---|---|---|---|
 | 1 | nothing | the instrument | no other: every later task builds on its world |
 | 2 | 1, merged | the goals generator, the server, the runner, the instrument | 3 |
-| 3 | 2, built and reviewed | the goals generator, `check-anchors.py`, `check-goal-status.py`, the instrument | 2 |
+| 3 | 2, built and reviewed | the goals generator, `page_markup.py`, `check-anchors.py`, `check-goal-status.py`, the instrument | 2 |
 | 4 | 3, merged | the instrument (and the new text page) | no other: its review reads two worlds and the page |
 | 5 | 4, merged | the goals generator, the instrument | 6 |
 | 6 | 5, built and reviewed | the goals generator, the instrument | 5 |
@@ -214,7 +221,7 @@ and no review is joined here.
 | `scripts/check-explain-waves.py`, `scripts/mutations/check-explain-waves.json` | 1 to 6 |
 | `scripts/gen-goals-page.py`, `scripts/mutations/gen-goals-page.json` | 2, 3, 5, 6 |
 | `scripts/explainer-serve.py`, `scripts/regen-pages.py`, and their lists | 2 |
-| `scripts/check-anchors.py` and its list, `scripts/check-goal-status.py` (and its list, if an anchor moves) | 3 |
+| `scripts/check-anchors.py` and its list, `scripts/check-goal-status.py` and `scripts/page_markup.py` (and their lists, if an anchor moves) | 3 |
 | `scripts/goals-page-conventions.md` (new) | 4 |
 | `scripts/mutations/expected_mutations.py`, `scripts/sweep-growth.jsonl` | every task that adds an entry |
 | `docs/backlog.md` | 1 (row 1150 closed, one row filed), 7 (row 1147) |
@@ -237,12 +244,12 @@ split would be invented. Each build task is priced 163 minutes; Task 7, 18.
 |---|---|---|---|
 | 1 | 163 | instrument 8 | 216 |
 | 2 | 163 | generator 8, server 2, runner 1, instrument 12 | 505 |
-| 3 | 163 | generator 9, instrument 6, `check-anchors` 2 | 165 |
+| 3 | 163 | generator 11, instrument 6, `check-anchors` 2 | 166 |
 | 4 | 163 | instrument 10 | 270 |
-| 5 | 163 | generator 8, instrument 15 | 408 |
+| 5 | 163 | generator 11, instrument 17 | 463 |
 | 6 | 163 | generator 5, instrument 11 | 299 |
 | 7 | 18 | none | 0 |
-| | **996** (16.6 hours) | **97**: instrument 62, generator 30, server 2, runner 1, `check-anchors` 2 | **1863** |
+| | **996** (16.6 hours) | **104**: instrument 64, generator 35, server 2, runner 1, `check-anchors` 2 | **1919** |
 
 The entries are one for each check a task's code makes; one check can answer several of a table's NOT MET cases. The
 seconds are entries × the prices of M13 (`check-anchors`: 0.09 s). The exact numbers are the ones each task writes. CI hours are not agent hours and are in *Slice map*.
@@ -306,7 +313,8 @@ the instrument and its list; `ci.yml`; the bookkeeping files.
   constant `DEFAULT_OUT`; an absent data file read as empty; the words of row W1; `goals` in `SERVED_ROOT_PAGES`;
   `w5_page_run(project, argv)`, which runs the generator in a world and returns the exit code, the output, the
   cards (`w5_cards(html)`: a list, one entry for each card in the page's order, with the fields of spec §1's goals
-  column, so a second card of one node is seen), the new files under the home folder and the count of question
+  column, so a second card of one node is seen; the topic page's field is the address its link goes to, and empty
+  when the name has no link), the new files under the home folder and the count of question
   boxes; the targets `w5-plain-builds`, `w5-smallest-data-file`, `w5-print-out`.
 
 | Case | Input | Expected |
@@ -338,7 +346,8 @@ changes a file; or `/goals` served here stops answering 200 (M23).
 Cuts F and H's page half, and the notes of G6 rows R7, R10, R11 and R12 (the behaviour; their targets are Task 5's).
 
 **Files:** `scripts/gen-goals-page.py` and its list; `scripts/check-anchors.py` and its list (`ANCHOR_CLAIM`,
-`anchor_claims`, one suite case, the docstring that describes the pattern); `scripts/check-goal-status.py`
+`anchor_claims`, one suite case, the docstring that describes the pattern); `scripts/page_markup.py`
+(`status_line`, one suite case) and its list, where the entries on the moved lines are re-bound; `scripts/check-goal-status.py`
 (`_MASTER_CLAIM` and `_master_slug`, its independent copy of the pattern, and the comment there) and its list if an
 anchor moves; the instrument (`W3_SUITE_LISTS`: the new case's name and the count) and its list; `ci.yml`; the
 bookkeeping files.
@@ -354,19 +363,22 @@ bookkeeping files.
   ``\*\*Anchor:\*\*(?:\s*`([^`]+)`|[ \t]*([a-z0-9-]+)(?=[ \t]*—[ \t]*\*\*ADR:\*\*))``; `anchor_claims` takes the
   group that matched. `thread_prs` keeps, for one number, the record of the **newest commit over all
   documents of the pair**; today it keeps the first document's. `%as` is a day, so the log line gains the commit time
-  (`%ct`), and the suite's log lines and records written by hand gain that field.
+  (`%ct`), and the suite's log lines and records written by hand gain that field. `%ct` is in whole seconds, so every
+  world with a history sets `GIT_COMMITTER_DATE` (`scripts/fixture_git.py` allows it), each commit at least one second
+  after the one before. `status_line(text)` in `page_markup.py` is the one read of a document's status line:
+  `parse_status` takes its value from it and W5 its text (M28).
 
 | Case | Input | Expected |
 |---|---|---|
-| `w5-page-words` | the bare page | no ADR number or record path the world has no file for, no "Enforced by"; every count of nodes, documents or files on the page equals the one the instrument counts in the world |
+| `w5-page-words` | the bare page | no ADR number or record path the world has no file for, no "Enforced by"; every count of nodes, documents or files on the page equals the one the instrument counts in the world, where a spec or plan under "Header not read" is not one that declares no anchor |
 | … NOT MET, each alone | a page with "716 files"; with another fixed count ("12 files"); with one of its own counts off by one; with none of its counts readable; with `ADR-0016` and no such file; with the record's path; with "Enforced by" | NOT MET, naming the word or the count |
 | … still MET | a page that names a record the world does hold; the standard places of spec G4 | MET |
-| `check-anchors` suite | the two forms of R10; a right header; five prose lines: `**Anchor:** the — page explains the design.`, `**Anchor:** none`, `**Anchor:** the page`, `**Anchor:** none.`, and `**Anchor:** word` at a line end with text on the next line | a claim, not armed, for the first two; an armed one; none for each prose line |
+| `check-anchors` suite | the two forms of R10; a right header; five prose lines: `**Anchor:** the — page explains the design.`, `**Anchor:** none`, `**Anchor:** the page`, `**Anchor:** none.`, and `**Anchor:** word` at a line end with text on the next line | for the first two a claim that is not well formed; for the third one that is well formed; none for each prose line |
 | generator suite, W4 | `adrs:` names one record with a file and one without | the second says the words of W4; the first as today |
-| generator suite, W5 | `**Status:** Draft`; no status line; a status line the parser reads | W5 with the line's text; "no status declared"; the state, as today |
-| generator suite, W6 | a header with no backticks; one with no `ADR:` part; a right one; a document with no header | the first two in the build output and the page's list; the other two in neither |
+| generator suite, W5 | `**Status:** Draft`; no status line; a status line the parser reads | W5 with the whole line; "no status declared"; the state, as today |
+| generator suite, W6 | a header with no backticks; one with no `ADR:` part; a right one; a document with no header | the first two in the build output and the page's list; the other two in neither; only the last is in the count of documents that declare no anchor |
 | generator suite, W7 | a pair with no numbered commit; one where two commits of one day have one number, the older on spec and plan, the newer on the plan only | W7; the number once, with the newer commit's words (spec §9, CX4-4) |
-| generator suite, W2 | no commit | `no commit yet` in both places, and no "unknown" |
+| generator suite, W2 | no commit | in the page's visible text, each of the three places says the whole words and none says "unknown" (not read over the HTML: the style sheet holds `.tag.unknown`) |
 
 - [ ] First widen the pattern in its owner and move `check-goal-status.py`'s copy with it. Run `anchor_claims` on both nearly right headers of R10 in a scratch file, and the checks and suites of M17. If **either** form is not found, or a verdict of M17 differs, stop and report: no second reader is written.
 - [ ] Write the cases, watch them fail, build each row of *The words*. A note needs a style rule only if the page has none that fits; spec G8 allows those rules.
@@ -389,7 +401,9 @@ list; `ci.yml`; the bookkeeping files. No generator is edited: a card that diffe
   rows W4 to W7, now built.
 - Produces: the conventions page, a file of component `gen-goals-page`; `w5_examples(text)`, which reads the page's
   examples (each a fenced block under a comment line that names its world, its path and the subject of its
-  commit); `w5_used_world(ctx, n)`, which builds used 1 or used 2 from `w5_examples` and from nothing else;
+  commit, or that it is not committed); `w5_used_world(ctx, n)`, which builds used 1 or used 2 from `w5_examples` and from nothing else:
+  commits are made in the order their subjects first stand in the page, files with one subject are one commit, and the
+  topic page is committed while the data file is not (as the smallest one in Task 1);
   `W5_CARDS`, a literal that holds, for each node of each used world, what spec §1's goals column says its
   documents give; the targets `w5-conventions`, `w5-cards-used-1`, `w5-cards-used-2`, `w5-coverage`; used 1 added
   to `w5-page-words`.
@@ -399,7 +413,7 @@ list; `ci.yml`; the bookkeeping files. No generator is edited: a card that diffe
 | `w5-conventions` | the shipped page, in the world | it is there; every row of the goals column but the last has an example; it quotes the words of W5, W6 and W7 as the run prints them; it says what the pull request line counts, and that of several commits with one number the newest counts (spec §9, CX4-4); each used world holds the shipped files, the templates and its examples, and no other file |
 | … NOT MET, each alone | the file absent; a row with no example; the words of W5, of W6 and of W7 changed in the page only; each of the two sentences on the pull request line removed; a used world with a file that is no example | NOT MET, naming the row or the file |
 | `w5-cards-used-1`, `-2` | each world, page root full | each card equals `W5_CARDS` in every row; a missing side says "no spec" or "no plan"; the shared pull request is on both cards with the N that counts both |
-| … NOT MET, each alone | each row of the column with another value; "no spec" and "no plan" left out; the shared pull request on one card only; its N one lower; a value its own node's inputs do not give (spec §9, CX4-1); a node with documents shown as "a name only"; a milestone with another class (CX4-3) | NOT MET, naming the node and the row |
+| … NOT MET, each alone | each row of the column with another value; "no spec" and "no plan" left out; the shared pull request on one card only; its N one lower; a value its own node's inputs do not give (spec §9, CX4-1); the topic page named without its link; a node with documents shown as "a name only"; a milestone with another class (CX4-3) | NOT MET, naming the node and the row |
 | `w5-coverage` | `W5_CARDS` | every value and state of the column is on a card of one world; the worlds differ in every row but the last |
 | … NOT MET, each alone | a `W5_CARDS` whose two worlds agree in one row; one with a state no card shows | NOT MET, naming the row or the state |
 | `w5-page-words`, used 1 | the page of used 1 | MET: its records have files |
@@ -421,9 +435,10 @@ Cuts H and I. Done items G5 (first and second clause) and G6.
 
 **Interfaces:**
 - Consumes: `w5_used_world`, `wave5_world`, `written_by_run`, `w5_page_run`, `WAVE5_REQUIRED`; `only_pages`,
-  `page_absent` and `key_link` of `scripts/page_markup.py`; `pages_beside` of `scripts/gen-features-page.py`; the
+  `page_absent` and `key_link` of `scripts/page_markup.py`; `pages_beside` of `scripts/gen-features-page.py`;
+  `missing_row` and `subject_pages` of `scripts/page_markup.py` (the second finds the topic pages); the
   trial server of wave 4's served target, with `free_port`.
-- Produces: the words of rows W3, W8 and W9; `W5_ROWS`, one entry for each row R1 to R13 of spec G6 (the world it
+- Produces: the words of rows W3, W8, W9 and W11; `W5_ROWS`, one entry for each row R1 to R13 of spec G6 (the world it
   starts from, what is broken, the exit code, the words by their row of *The words* or the text spec G6 gives "as
   today"); `w5_row_rule`; the targets `w5-missing-input-R1` to `w5-missing-input-R13`, `w5-served-alone`,
   `w5-links-full`.
@@ -434,12 +449,14 @@ Cuts H and I. Done items G5 (first and second clause) and G6.
 | … NOT MET, per row, each alone | another exit code; the words absent (R10: in one form only, or in one place only); R9 with a traceback; for a row that builds, a page not of this run; for a refusing row, a byte of an earlier `goals.html` or fragment changed, or either file left where there was none | NOT MET, naming the row and the clause |
 | start states | a refusing row | observed from both; R13 once, its earlier page in the project's own `docs/explainers` staying as it was (spec §9, CX4-2). NOT MET when one start state was not observed, and when R13's earlier page changed |
 | generator suite, W3 | a path with no `git` | exit 2, the words of W3, no traceback, nothing written |
-| `w5-served-alone` | used 1, page root holding only its topic page, then the goals page; served | `/goals` 200; no link to a page not in the page root; the build prints W8 with all those names |
-| … NOT MET, each alone | 404; one link to `/features#…` left in, one to `/goal-tree#…`, one to `/backlog-table`; W8 absent; W8 missing one name | NOT MET, naming the page |
+| generator suite, W8 | a topic page in the page root; one that is not there | its link stays, and W8 does not name it; its name without a link, and W8 names it. No note on its file name, both times |
+| generator suite, W11 | no backlog page in the page root: a row that exists, a row that does not | plain text with no title; the title |
+| `w5-served-alone` | used 1, page root holding only its topic page, then the goals page; served | `/goals` 200; no link to a page not in the page root (a `/src/` link is to a file, which the server answers, and is not counted); the topic page's link stays and answers 200; no title "no such backlog row" on a row that exists; the build prints W8 with all those names |
+| … NOT MET, each alone | 404; one link to `/features#…` left in, one to `/goal-tree#…`, one to `/backlog-table`; W8 absent; W8 missing one name; the topic page named without its link; the title on a row that exists | NOT MET, naming the page or the row |
 | `w5-links-full` | used 1, page root full, then goals, then the features page and the goal tree again; served | the goals build prints W9 naming both; after the rebuild each node's card on each of the three pages links to `/<other page>#goal-<slug>`; each `depends` row links to `/backlog-table`; every such link answers 200 and its target holds the id |
 | … NOT MET, each alone | W9 absent; W9 with one of the two names; one card without its link, on each of the three pages; a `depends` row without its link; a link that answers 404; a target page without the id | NOT MET, naming the page and the node |
 
-- [ ] Write the generator's cases, watch them fail, build W3 (one guarded place for the two git calls of `main`), then the link rule by calling `pages_beside` and `only_pages` as `pages_here` of `scripts/goal-tree.py` does, then W9.
+- [ ] Write the generator's cases, watch them fail, build W3 (one guarded place for the two git calls of `main`), then the link rule by calling `pages_beside` and `only_pages` as `pages_here` of `scripts/goal-tree.py` does, but with the topic pages in the list beside the generated ones, then W9 and W11. `subject_pages` is called before `only_pages` is entered, for it asks the same link rule (M26); `pages_beside` takes names without `.html`, the list takes a topic page's name with it.
 - [ ] Run the closure: the generator now loads `scripts/gen-features-page.py`, a member of the subset.
 - [ ] Write `W5_ROWS` from spec G6's table, one entry a row, and the rule's cases; add the fifteen targets, the list, W5-2.
 - [ ] Build this repository's page before and after into a full page root: no link may be lost.
@@ -470,8 +487,8 @@ Done items G7 and G8.
 | … NOT MET, each alone | exit 1; a traceback; exit 4 with a failed case; a third case NOT RUN; a case NOT RUN in used 1; exit 4 that names no case; one of the three worlds left out | NOT MET, naming the world |
 | `w5-suites-here` | the suites of the generator, the server and the runner, in a copy of this tree | each exits 0; the generator's passes at least `W5_SUITE_FLOOR` cases and reports none NOT RUN |
 | … NOT MET, each alone | exit 1, of each of the three suites; 117 cases; one NOT RUN here; exit 4 | NOT MET, naming the suite |
-| `w5-here-unchanged` | this repository at one commit; the generator of `WAVE5_BASE` (with `--out`) and today's, each into one full page root; then served | every differing line is of a kind spec G8 lists; `/goals` answers 200 |
-| … NOT MET, each alone | a card's state differs; a link is lost; a line of no listed kind differs; a page root that is not full; both pages by one generator; 404 | NOT MET, quoting the line |
+| `w5-here-unchanged` | this repository at one commit; the generator of `WAVE5_BASE` (with `--out`) and today's, each into one full page root; the old one runs in a clone at today's commit whose `scripts/` is the whole folder of `WAVE5_BASE`, so its helpers are old too (M29); then served | every differing line is of a kind spec G8 lists; `/goals` answers 200 |
+| … NOT MET, each alone | a card's state differs; a link is lost; a line of no listed kind differs; a page root that is not full; both pages by one generator; the old generator beside a helper of today; 404 | NOT MET, quoting the line |
 
 - [ ] Write the three suite runs as cases of the instrument and watch them fail as M10 says. Then mend the suite: a world of its own for the case that needs a spec or plan on disk; `not_run` for the two data-file cases, and the relation's case by the file (M24); no raise outside a case. With the card's backlog line taken out of the generator, that case must be red here and in used 1.
 - [ ] Add the three targets, their rule cases, the list, W5-2. The kinds of spec G8 are one literal of patterns, each with the done item that allows it.
@@ -532,18 +549,18 @@ spend log or the spec owns where a pointer would do; or this pull request change
 | where G6's rows are observed | one target a row, all in Task 5 | used 1 exists only after Task 4; one rule, `w5_row_rule`, as wave 4's |
 | backlog #1150 | Task 1, `written_by_run` | the row says one helper can serve it and G2 |
 | the port 7391 line | a backlog row, filed by Task 1 | spec §5, row 4 |
-| the example format of the conventions page | a fenced block under a comment line naming world, path and commit | a program must build the worlds from the page alone |
+| the example format of the conventions page | a fenced block under a comment line naming world, path and commit (Task 4, *Produces*) | a program must build the worlds from the page alone |
 | no target for "the mutations grew" | left out | the spec has no such done item; `check-sweep-growth.py` and the counts guard each pull request |
 
 ## Points reported
 
-1. **The sweep fits, with little room.** With this plan's 97 entries the tighter line ends at 4054 of 4080 s (M22);
+1. **The sweep fits, with little room.** With this plan's 104 entries the tighter line ends at 4059 of 4080 s (M22);
    entries that other branches add come on top. If a task's fit says it no longer fits, the task does what this
    repository has done twice (backlog #1094, 120 to 132; backlog #1134, 132 to 144): it raises `SHARD_CEILING` in
    `scripts/check-plan-code.py` by one wave of 12 jobs, in its own commit, and with it the three places that go red
    (M25): `heavy_jobs_per_heavy_run` in `scripts/ci-capacity.json`, the "row 9" cases of `scripts/ci-capacity.py`, and
    the case name in `scripts/mutations/ci-capacity.json`. Two notes that no check reads move too: the "Why 144"
-   comment at the constant, and the two lines of history in `ci.yml`. At 156 shards the line is 3859 s (RUN in the same simulation). It raises no time
+   comment at the constant, and the two lines of history in `ci.yml`. At 156 shards the line is 3860 s (RUN in the same simulation). It raises no time
    limit and retires no entry. It costs runner time, so the pull request names it.
 2. **The plan's hours pass the spec's**, 16.6 against about 14, for the reason in *Prices*. Neither figure holds
    review rounds joined across tasks or the coordinator's work (spec §6).
@@ -570,6 +587,6 @@ The checklist's steps (`docs/process-checklists.md` → *Post-Plan Gate Checklis
 2. No task consumes a name a later task produces (`python3 scripts/check-plan-task-order.py <this file>`).
 3. No fact is stated in two places with two values (*How to read this plan*).
 4. No world or start state of spec §3 is missing from the target that the done-item table names for it.
-5. The minutes sum to 996 by rows (16.6 hours), the entries to 97 and the seconds to 1863, in every place that states them.
+5. The minutes sum to 996 by rows (16.6 hours), the entries to 104 and the seconds to 1919, in every place that states them.
 6. No task adds a mutation target, a second NOT RUN mechanism, or a second rule for the page root, the first page
    or the links.
