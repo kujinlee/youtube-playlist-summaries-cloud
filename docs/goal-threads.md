@@ -238,6 +238,7 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1107 · the slowest self-test runs in four parts at once
 - fix · backlog #1143 · a mutation whose expected case name no text spells is reported before the push
 - fix · backlog #1145 · a goal thread that no page can read is refused when it is written
+- fix · backlog #1060 · a title pass that cannot save its cache says why
 
 ## GOAL product
 > 2026-11-02 09:05 "Our main thrust was comprehensibility suite and publishing them as public tool (as plugin) and development speed enhancement. After these, original youtube playlist product at 3rd priority"
