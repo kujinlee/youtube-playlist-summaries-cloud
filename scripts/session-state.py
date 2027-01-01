@@ -1791,6 +1791,13 @@ def _self_test_body(asked: list) -> int:
                 return "refused"
             except Exception as exc:  # noqa: BLE001 — the point is to report every raise as a named failure
                 return f"raised {exc.__class__.__name__}"
+        def stray(argv, at):
+            """`main`'s exit code, or the error it raised as text: a flag that is let through goes on to the report, which
+            asks NO_GIT for the open pull requests, and that stand-in raises. A FAIL of the case, not the suite's end."""
+            try:
+                return main(argv, root=at, run=NO_GIT)
+            except Exception as exc:  # noqa: BLE001 - reported as the case's value
+                return f"raised {type(exc).__name__}: {exc}"
         ledger_add(led, "job1", "Codex r4 on PR #9", "record r4; merge on READY", "T1")
         ledger_add(led, "job2", "CI watch PR #9", "read gh pr checks", "T2")
         ledger_add(led, "job1", "Codex r4 on PR #9 (re-run)", "same", "T3")
@@ -1840,8 +1847,8 @@ def _self_test_body(asked: list) -> int:
         finally:
             shutil.rmtree(_r514, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",
-             main(["--waits", "x"], root=root, run=NO_GIT), 2)
-        case("backlog #505: --goal outside --add is a stray flag, CANNOT RUN", main(["--goal", "g"], root=root, run=NO_GIT), 2)
+             stray(["--waits", "x"], root), 2)
+        case("backlog #505: --goal outside --add is a stray flag, CANNOT RUN", stray(["--goal", "g"], root), 2)
         # ── goal node tree Task 15: G5 at the moment of writing — the goal and every `--also` are CURRENT nodes ──────
         _r15 = Path(tempfile.mkdtemp(prefix="ss-g5-"))
         try:
@@ -1879,7 +1886,7 @@ def _self_test_body(asked: list) -> int:
             _rep = _add15("rep", "picked", "--also", "token-usage", "--also", "picked")
             case("also: may not repeat the goal", (_rep[0], "repeats --goal" in _rep[1], "rep" in _ids15()), (1, True, False))
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
-                _stray15 = main(["--also", "token-usage"], root=_r15, run=NO_GIT)
+                _stray15 = stray(["--also", "token-usage"], _r15)
             case("also: outside --add is a stray flag", _stray15, 2)
             _dup = _add15("dup", "token-usage", "--also", "picked", "--also", "dev-speed", "--also", "picked")
             case("also: a repeated --also is stored once, in first-written order",
@@ -1967,7 +1974,7 @@ def _self_test_body(asked: list) -> int:
         finally:
             shutil.rmtree(_r650, ignore_errors=True)
         case("backlog #650: --after outside --add is a stray flag, CANNOT RUN",
-             main(["--after", "none"], root=root, run=NO_GIT), 2)
+             stray(["--after", "none"], root), 2)
         # ── backlog #996 (goal-tree true status, Task 1): a FINISH LINE is DECLARED at --add, never inferred ──
         _r996 = Path(tempfile.mkdtemp(prefix="ss-996-"))
         _tree_world(_r996)
@@ -2156,7 +2163,7 @@ def _self_test_body(asked: list) -> int:
         finally:
             shutil.rmtree(_r652, ignore_errors=True)
         case("backlog #652: --until outside --add is a stray flag, CANNOT RUN",
-             main(["--until", "11-06"], root=root, run=NO_GIT), 2)
+             stray(["--until", "11-06"], root), 2)
         # ── backlog #672: a ledger entry may DECLARE the worktree its agent builds in; the goal tree reads it ──
         _r672 = Path(tempfile.mkdtemp(prefix="ss-672-"))
         try:
@@ -2232,7 +2239,7 @@ def _self_test_body(asked: list) -> int:
             shutil.rmtree(_r672, ignore_errors=True)
         with _rs514(io.StringIO()):
             case("backlog #672: --worktree outside --add is a stray flag, CANNOT RUN",
-                 main(["--worktree", str(root)], root=root, run=NO_GIT), 2)
+                 stray(["--worktree", str(root)], root), 2)
         ledger_done(led, "job5")   # the cases below count this ledger's entries
         refused = []
         for fn, args in ((ledger_add, (led, " ", "w", "d", "T")), (ledger_done, (led, ""))):

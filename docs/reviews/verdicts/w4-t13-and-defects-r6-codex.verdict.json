@@ -1,0 +1,39 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5904 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2027-01-01T00:52:40Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "42375976591167d9485547a499c0e325291905c8",
+  "intrusions": [],
+  "loosening_answers": {
+    "0189b5001933": "not a loosening",
+    "0ff40191ae0c": "not a loosening",
+    "25db9dcba3da": "not a loosening",
+    "56307464ce03": "not a loosening",
+    "59983d7296a9": "not a loosening",
+    "60f457d88103": "not a loosening",
+    "62abfec5391e": "not a loosening",
+    "6f0087c46370": "not a loosening",
+    "a7809b5647fd": "not a loosening",
+    "b5160df08ed9": "not a loosening",
+    "dedac9108258": "not a loosening",
+    "df9ca71512cc": "not a loosening",
+    "e01a1154f948": "not a loosening",
+    "e08d974c27d1": "not a loosening",
+    "e6fc7bae28d2": "not a loosening",
+    "fa985d7ded5f": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w4-t13-and-defects-r6-codex.txt",
+  "reason": "5904 chars",
+  "refused": false,
+  "review": "w4-t13-and-defects-r6-codex.md",
+  "schema": 3,
+  "started_at": "2027-01-01T00:43:26Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/w4-t13-and-defects"
+}
