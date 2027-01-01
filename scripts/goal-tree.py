@@ -2741,8 +2741,9 @@ def refs_problem(run, cwd, given) -> str | None:
     """backlog #1144. What is wrong with the refs of `cwd`, or None: `git refs verify`, and for a git that is too old to have
     it, what `git for-each-ref` warns of as it skips a ref. The version decides which one is believed, never git's words,
     and it is asked only when `refs verify` fails. A version that cannot be read is not taken for an old one.
-    ⚠ BOUND: `for-each-ref` is silent on a symbolic ref that points to a name git refuses. Such a ref has no commit of its
-    own, and a ref that does exist under the refused name is warned of."""
+    ⚠ BOUND: `git refs verify` names three things that `for-each-ref` passes over in silence: a symbolic ref that points to a
+    name git refuses (it has no commit of its own), a ref file whose own name begins with a dot, and the private refs of
+    another worktree. Git makes none of them. And any word on stderr counts as a warning, `GIT_TRACE`'s too."""
     rc, out = run(["git", "refs", "verify"], cwd, given())
     if rc == 0:
         return None
@@ -12093,7 +12094,7 @@ def _cases_1144(case) -> None:
         said = under(old, refuses, problems)[0]
         packed.unlink() if held is None else packed.write_text(held)
         case("backlog #1144: a git before 2.47 that cannot list the refs at all says so, with its exit code",
-             [s.startswith("a ref git cannot parse is NOT READ (git for-each-ref exited 128: fatal: ") for s in said][:1], [True])
+             [s.startswith("a ref git cannot parse is NOT READ (git for-each-ref exited 128: ") for s in said][:1], [True])
         mute = {"refs": (1, "no such command"), "version": (0, "git version 2.43.0")}
         case("backlog #1144: a listing of the refs that fails without a word is not taken for a clean one",
              [refs_problem(lambda cmd, cwd, timeout: mute.get(cmd[1], (124, "")), m, lambda: 5),
