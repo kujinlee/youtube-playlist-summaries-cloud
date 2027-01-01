@@ -3,8 +3,8 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, count and home paths, no suite run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 788 cases
+    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, count, home paths and case names, no suite run (#790)
+    python3 scripts/check-plan-code.py --self-test          # 805 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -344,7 +344,7 @@ def seed_outcome(runs: list, wants=None) -> "tuple[int, str, str | None]":
                        "or stopped early) but completed under "
                        + ", ".join(f"PYTHONHASHSEED={x}" for x, ok in done.items() if ok)
                        + ", so its red cases there are a truncated list. NOT CHECKED."), None
-        named = [wants] if isinstance(wants, str) else list(wants or [])
+        named = expect_names(wants)
         reds = {seed: sorted(f for f in parse_fail_names(out) if not named or f in named) for seed, _, out in runs}
         if len({tuple(v) for v in reds.values()}) > 1:
             return first_rc, first_out, (
@@ -2093,6 +2093,11 @@ def entry_shape_problem(entry) -> "str | None":
     return None
 
 
+def expect_names(expect) -> list:
+    """PURE. The case names an entry's `expect` gives: none, one, or several."""
+    return [expect] if isinstance(expect, str) else list(expect or [])
+
+
 def load_manifests(root: pathlib.Path) -> tuple[list[dict], list[str]]:
     """Read every `scripts/mutations/<stem>.json` under `root`.
 
@@ -2939,6 +2944,123 @@ def home_escape_problems(muts: list[dict], read) -> list[str]:
     return out
 
 
+# ── backlog #1143: the case names a manifest expects, compared with the texts of its script ──
+BUILT_PART = "\uffff"   # stands in a text for the part that is only known when the suite runs
+_PERCENT_PART = re.compile(r"%(%)|%(?:\([^)]*\))?[-#0 +]*[\d*]*(?:\.[\d*]+)?[a-zA-Z]")
+_BRACE_PART = re.compile(r"(\{)\{|(\})\}|\{[^{}]*\}")
+_RESULT_MARK = re.compile(r"\s*\[[^\]]*\] ")
+# The least share of a name that a built text must account for. Without it a text that is `{...}: {...}` fits any name
+# that holds a colon. Measured 2026-12-31 over 127 manifests: the built names have 0.36 or more; of 8,993 spelled names
+# without their last word 159 have a built text that says 0.25 or more of them, and are listed, not refused.
+KNOWN_SHARE = 0.25
+
+
+def _text_of(node, rest: list) -> str:
+    """The text an expression makes, each part known only at the run written as BUILT_PART. What stands inside such a
+    part is put on `rest`, to be read on its own."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_text_of(v, rest) for v in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _text_of(node.left, rest) + _text_of(node.right, rest)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        rest.append(node.right)
+        return _PERCENT_PART.sub(lambda m: m[1] or BUILT_PART, _text_of(node.left, rest))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+        rest += node.args + node.keywords
+        return _BRACE_PART.sub(lambda m: m[1] or m[2] or BUILT_PART, _text_of(node.func.value, rest))
+    rest.extend(ast.iter_child_nodes(node))
+    return BUILT_PART
+
+
+def script_texts(src: str) -> "tuple[frozenset, frozenset]":
+    """PURE. `(spelled, built)`: every text of `src`, adjacent literals joined. A built one is the tuple of
+    its fixed parts, split once at each BUILT_PART.
+    A text that is a whole result line (`[FAIL] <case>: got ...`) gives its case name too, cut by `parse_fail_names`."""
+    todo, found = [ast.parse(src)], set()
+    while todo:
+        text = _text_of(todo.pop(), todo)
+        found.add(text)
+        if ": got " in text:
+            found.update(parse_fail_names("[FAIL] " + _RESULT_MARK.sub("", text, count=1)))
+    spelled = frozenset(t for t in found if BUILT_PART not in t)
+    return spelled, frozenset(tuple(t.split(BUILT_PART)) for t in found - spelled)
+
+
+def known_length(name: str, spelled: frozenset, built: frozenset, inner: bool = True) -> int:
+    """PURE. How many characters of `name` the script accounts for, by the one text that accounts for the most: all of
+    them when it is spelled; for a built text, its fixed parts and what is known in the places between them, where
+    `inner` allows one more built text. 0 when nothing fits."""
+    if name in spelled:
+        return len(name)
+    best = 0
+    for first, *middle, last in built:
+        at, end, between = len(first), len(name) - len(last), []
+        if at > end or not (name.startswith(first) and name.endswith(last)):
+            continue
+        for part in middle:   # each part at its first place: no regular expression, which could try very many
+            found = name.find(part, at, end)
+            if found < 0:
+                break
+            between.append(name[at:found])
+            at = found + len(part)
+        else:
+            between.append(name[at:end])
+            best = max(best, len(name) - sum(map(len, between)) + sum(
+                known_length(g, spelled, built, False) if inner or g in spelled else 0 for g in between))
+    return best
+
+
+def nearest_text(name: str, texts) -> str:
+    """PURE. The text that shares the most with `name`, counted from its two ends."""
+    def shared(text: str) -> tuple:
+        return (len(os.path.commonprefix([name, text])) + len(os.path.commonprefix([name[::-1], text[::-1]])),
+                -abs(len(text) - len(name)))
+    return max(sorted(texts), key=shared, default="").replace(BUILT_PART, "{...}")
+
+
+def expect_problems(muts: list[dict], read) -> "tuple[list[str], list[str]]":
+    """PURE over `read(target) -> text | None`. `(problems, not checked)`, one line per case name that an `expect`
+    gives and its script does not spell.
+
+    A name is right when `known_length` accounts for all of it. It is NOT CHECKED, and never refused, when a name the
+    script builds accounts for KNOWN_SHARE of it: the rest is only known at the run. Otherwise it is a problem.
+
+    Bound: a built name that lost its last word is refused only when a fixed part was cut; when the cut is in a part
+    known only at the run, it is listed as NOT CHECKED, or passes if what is left there is a text of the script.
+    A text that fits need not be the name of a case, and a name built by other means than `+`, `%`, `format` and an
+    f-string is refused unless a text of the script spells it.
+    A target `read` returns None for is SKIPPED here, so each caller must refuse an unreadable one itself.
+    """
+    texts: dict = {}
+    bad, unchecked = [], []
+    for m in muts:
+        target = m["file"]
+        if target not in texts:
+            src = read(target)
+            try:
+                texts[target] = None if src is None else script_texts(src)
+            except (SyntaxError, RecursionError) as exc:
+                texts[target] = None
+                bad.append(f"{target}: it cannot be parsed ({type(exc).__name__}: {exc}), so the case names its "
+                           f"manifest expects were NOT CHECKED")
+        if texts[target] is None:
+            continue
+        spelled, built = texts[target]
+        for name in expect_names(m.get("expect")):
+            known = known_length(name, spelled, built)
+            line = f"{pathlib.Path(target).stem}.json: mutation {m['name']!r}: "
+            if known == len(name):
+                continue
+            if known >= KNOWN_SHARE * len(name):
+                unchecked.append(f"NOT CHECKED — {line}its case {name!r} is built while the suite runs")
+            else:
+                bad.append(f"{line}no text of {target} spells its case {name!r}, and no name built there fits it "
+                           f"(backlog #1143). The nearest text is {nearest_text(name, spelled | set(map(BUILT_PART.join, built)))!r}")
+    return bad, unchecked
+
+
 def anchors_main(root: pathlib.Path) -> int:
     """`--anchors [ROOT]` (backlog #790): `anchor_problems` over EVERY manifest under ROOT, then the sweep's
     home-path rule, `home_escape_problems`, over the same targets and replacement texts (backlog #1065), and its
@@ -2948,14 +3070,16 @@ def anchors_main(root: pathlib.Path) -> int:
     gate list and in `.githooks/pre-push`, where `--mutate` (which reaches the same pass only after staging a
     tree) cannot. One line per unresolved anchor, prefixed by its manifest, and one per home path, naming its
     target or its mutation, and one per count that differs from its pin; rc 0 every anchor resolves exactly once, no
-    home path is hardcoded and every count equals its pin, rc 1 otherwise (or a manifest `load_manifests` refuses, or
+    home path is hardcoded, every count equals its pin and every case name fits, rc 1 otherwise (or a manifest `load_manifests` refuses, or
     a target cannot be read or decoded), rc 2 CANNOT RUN: no manifest directory, no manifest in it, or one that cannot
     be read, or pins that cannot be read. A resolve over nothing is never a pass.
 
     The counts are compared only when `load_manifests` refuses nothing, as in the sweep: a refused manifest would
     count as an empty one. Then a line says that they were not compared.
 
-    What it does NOT check: that `expect` names a real case — the per-script sweep does.
+    Then `expect_problems` (backlog #1143): a case name that no text of its script spells, and no name built there fits,
+    is a problem; each name known only in part is printed as NOT CHECKED. That a name is a real case, and that the
+    mutation turns it red, only the per-script sweep shows.
     """
     d = root / MANIFEST_DIR
     if not d.is_dir():
@@ -3001,6 +3125,10 @@ def anchors_main(root: pathlib.Path) -> int:
             f"its home paths were NOT CHECKED — the mutation harness refuses it too" for t, why in sorted(unreadable.items())]
     if not problems:
         bad += pin_drift(manifest_counts(muts), pins)
+    misnamed, unchecked = expect_problems(muts, _read)
+    bad += misnamed
+    for line in unchecked:
+        print(line)
     if bad:
         print("\n".join(bad))
         if problems:
@@ -3008,7 +3136,8 @@ def anchors_main(root: pathlib.Path) -> int:
         print(f"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)")
         return 1
     print(f"anchors: every mutation anchor resolves exactly once, no home path is hardcoded, and every manifest's count "
-          f"equals its pin — {len(files)} manifests, {len(muts)} entries read under {root}")
+          f"equals its pin — {len(files)} manifests, {len(muts)} entries read under {root}. Every case name fits its "
+          f"script, {len(unchecked)} of them NOT CHECKED whole")
     return 0
 
 
@@ -4448,7 +4577,7 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
             report.append(f"mutation {name!r}: `expect` is an EMPTY list. Name the "
                           f"case(s) that must go red, or omit `expect` entirely")
             continue
-        wants = [want] if isinstance(want, str) else list(want or [])
+        wants = expect_names(want)
         # ONE branch for both failure shapes. Zero matches means the mutation was
         # caught by something else; two or more means the expect cannot say which
         # case is the guard. Reporting them separately left the zero-match message
@@ -11436,13 +11565,14 @@ def _self_test_body() -> int:
         return _rc, _o.getvalue() + _e.getvalue()
 
     def _anchors_world(_td, _scripts, _manifests, _pins=None):
-        """A root with these scripts and manifests, and the pins `_pins`, or pins that match the manifests."""
+        """A root with these scripts and manifests, and the pins `_pins`, or pins that match the manifests. Each script
+        spells "x" too, the case name that the entries here expect."""
         _r = pathlib.Path(_td) / "r"
         (_r / MANIFEST_DIR).mkdir(parents=True)
         _pins = manifest_counts(sum(_manifests.values(), [])) if _pins is None else _pins
         (_r / PINS_FILE).write_text(f"{PINS_NAME} = {_pins!r}\n", encoding="utf-8")
         for _stem, _text in _scripts.items():
-            (_r / "scripts" / f"{_stem}.py").write_text(_text, encoding="utf-8")
+            (_r / "scripts" / f"{_stem}.py").write_text(f'{_text}\nX = "x"\n', encoding="utf-8")
         for _stem, _entries in _manifests.items():
             (_r / MANIFEST_DIR / f"{_stem}.json").write_text(json.dumps(_entries), encoding="utf-8")
         return _r
@@ -11633,6 +11763,98 @@ def _self_test_body() -> int:
     _rc, _out = _pins_run(None)
     case("#1041: --anchors passes counts that equal their pins, and its all-clear line says they were compared",
          (_rc, "every manifest's count equals its pin" in _out, "NOT COMPARED" in _out), (0, True, False))
+
+    # ── backlog #1143: a case name that the script neither spells nor builds is refused before the push ──
+    def _names(_src, *_expects):
+        """The verdict on each of these `expect` values over a script of this text: ok, part (NOT CHECKED) or refused."""
+        _got = []
+        for _x in _expects:
+            _bad, _part = expect_problems([{"name": "m", "file": "scripts/am.py", "expect": _x}], lambda _t: _src)
+            _got.append("refused" if _bad else "part" if _part else "ok")
+        return _got
+
+    def _names_run(_src, *_expects):
+        """`--anchors` over one manifest with an entry per `expect` value: the exit code, the lines on case names, all."""
+        with tempfile.TemporaryDirectory() as _td:
+            _r = _anchors_world(
+                _td, {"am": "".join(f"A{_n} = 1\n" for _n in range(len(_expects))) + _src},
+                {"am": [{"name": f"entry {_n}", "file": "scripts/am.py", "edits": [[f"A{_n} = 1", "A = 2"]], "expect": _x}
+                        for _n, _x in enumerate(_expects)]})
+            _rc, _out = _anchors_run(lambda: main(["--anchors", str(_r)]))
+            return _rc, [_l for _l in _out.splitlines() if "its case" in _l], _out
+    _plain = "case('a late source is refused', 1)\ncase('an early source is kept', 2)\n"
+    _rc, _lines, _ = _names_run(_plain, "a late source is", "an early source is kept", "an early source is")
+    case("⭐ #1143: --anchors refuses a spelled case name cut by its last word, naming the manifest, the entry and the "
+         "nearest text",
+         (_rc, [(_l.split(": ")[0], "'entry 0'" in _l, "'entry 2'" in _l, _l.rsplit("nearest text is ", 1)[-1])
+                for _l in _lines]),
+         (1, [("am.json", True, False, "'a late source is refused'"), ("am.json", False, True, "'an early source is kept'")]))
+    case("⭐ #1143: a spelled case name passes whole, and is refused with a word less at its end, its start or its middle",
+         _names(_plain, "a late source is refused", "a late source is", "late source is refused", "a source is refused"),
+         ["ok"] + ["refused"] * 3)
+    _open = ("for n in range(9):\n    case(f'row number {n} of the table is read', n)\n"
+             "    case(f'the table ends at row {n}', n)\n")
+    _rc, _lines, _out = _names_run(_open, "row number 7 of the table is read", "the table ends at row 8")
+    case("⭐ #1143: --anchors lists a case name whose open part no text spells as NOT CHECKED, with its entry, and passes",
+         (_rc, [(_l.split(" — ")[0], f"'entry {_n}'" in _l) for _n, _l in enumerate(_lines)],
+          "2 of them NOT CHECKED" in _out), (0, [("NOT CHECKED", True)] * 2, True))
+    case("⭐ #1143: a built case name cut in a fixed part is refused, and cut in its open part it is only NOT CHECKED",
+         _names(_open + "case(f'the source is {late!r} or so', 1)\ncase(f'the answer given is {n}', 1)\n",
+                "row number 7 of the table is", "the source is 'very late' or", "the answer given is 'very late'",
+                "the answer given is 'very"),
+         ["refused", "refused", "part", "part"])
+    _loop = "for n, t in ((1, 'late'), (2, 'early')):\n    case(%s, n)\n"
+    case("⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part",
+         [_names(_loop % _x, "50% of late rows", "50% of early rows", "50% of some rows") for _x in (
+             "f'50% of {t} rows'", "'50% of ' + t + ' rows'", "'50%% of %s rows' % t", "'50% of {} rows'.format(t)")],
+         [["ok", "ok", "part"]] * 4)
+    case("#1143: a doubled brace in a text given to format is one brace, and %(key)s and %-5.2f are open parts",
+         [_names("f('a {{b}} c {}'.format(t), 'late')", "a {b} c late", "a {{b}} c late"),
+          _names("f('%(key)s is the key' % d, 'late')", "late is the key", "%(key)s is the key"),
+          _names("f('the cost is %-5.2f here' % d, '1.00 ')", "the cost is 1.00  here", "the cost is %-5.2f here")],
+         [["ok", "refused"], ["ok", "part"], ["ok", "part"]])
+    case("⭐ #1143: adjacent literals are one text, and a piece of it, of a built one or of a comment spells no name",
+         _names("case('the first half '\n     'and the second', 1)\ncase('of ' f'{n}' ' rows are read', 1)\n# in a comment\n",
+                "the first half and the second", "the first half", "and the second", " rows are read", "in a comment"),
+         ["ok"] + ["refused"] * 4)
+    case("#1143: a text inside an open part, or among the values given to % or to format, can spell a name",
+         [_names("f(f'{g(\"the inner name\")} x')", "the inner name"),
+          _names("f('%s x' % g('the value name'))", "the value name"),
+          _names("f('{} x'.format(g('the given name')))", "the given name"),
+          _names("f('{k} x'.format(k=g('the keyed name')))", "the keyed name")], [["ok"]] * 4)
+    case("⭐ #1143: a built text that is little more than a colon says nothing about a name that holds one",
+         _names("case(f'{a}: {b}', 1)\ncase('load: a side record never counts', 1)\n",
+                "load: a side record never counts", "load: a side record never"), ["ok", "refused"])
+    case("#1143: a built text must account for a quarter of the name, and a quarter is enough",
+         _names("case(f'abcd{n}', 1)", "abcd" + "9" * 12, "abcd" + "9" * 13), ["part", "refused"])
+    case("⭐ #1143: every name of an `expect` list is read, and an entry with no `expect` has none",
+         _names(_plain, ["a late source is refused", "an early source is kept"], ["a late source is refused", "an early one"],
+                ["a late one", "an early source is kept"], None), ["ok", "refused", "refused", "ok"])
+    case("#1143: a text that is a whole result line spells the case name in it, with its mark or without",
+         _names("print(f'  [{s}] a missing file: got {c} want 2')\nadd(f'the count: of cases: got {c} want {t}')\n",
+                "a missing file", "the count: of cases", "the count", "a missing"), ["ok", "ok", "refused", "refused"])
+    case("#1143: an open part may hold one more built text, and not two",
+         _names("m = f'the {n} hook runs'\ncase(f'mutant {m} dies', 1)\nf('late')\n",
+                "mutant the late hook runs dies", "mutant the the late hook runs hook runs dies"), ["ok", "part"])
+    case("#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place",
+         _names("case(f'from {a} then {b} until {c} end', 1)\ncase(f'a red row{n}row on top', 1)\n",
+                "from x then y until z end", "from x until y then z end", "from x then y and z end", "with x then y until z end",
+                "a red row and row on top", "a red row on top"), ["part", "refused", "refused", "refused", "part", "refused"])
+    case("#1143: of the built texts that fit a name, the one that accounts for the most of it counts",
+         _names("case(f'{a} rows', 1)\ncase(f'all the late {b}', 1)\ncase(f'all {c} rows', 1)\nf('the late', 'the new')\n",
+                "all the late rows", "all the new rows", "all the old rows"), ["ok", "ok", "part"])
+    _srcs = {"scripts/am.py": "def f(:\n", "scripts/an.py": "f('late')", "scripts/ao.py": "x = a" + " + a" * 3000}
+    _bad, _part = expect_problems([{"name": "m", "file": _f, "expect": "late"} for _f in (
+        "scripts/am.py", "scripts/am.py", "scripts/an.py", "scripts/ao.py", "scripts/gone.py")], _srcs.get)
+    case("#1143: a target that cannot be parsed, or is too deep to read, is one problem, its names NOT CHECKED, and one "
+         "that was not read is none",
+         ([_b.split(" (")[0] for _b in _bad], ["NOT CHECKED" in _b for _b in _bad], _part),
+         (["scripts/am.py: it cannot be parsed", "scripts/ao.py: it cannot be parsed"], [True] * 2, []))
+    case("#1143: the nearest text is counted from both ends, the closest in length of two equal ones, open parts as {...}",
+         [nearest_text("a cold source is kept", ["a late source is kept", "a cold one", "b"]),
+          nearest_text("a late source", ["a late source is at last refused", "a late source is kept"]),
+          nearest_text("row 7 of the", [f"row {BUILT_PART} of the table", "rows"]), nearest_text("a", [])],
+         ["a late source is kept", "a late source is kept", "row {...} of the table", ""])
 
     # backlog #1098: an entry the loader refuses is one problem LINE, and a later entry's home path is still printed.
     def _odd(_edits):
@@ -12100,7 +12322,7 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
     ap.add_argument("--anchors", metavar="ROOT", nargs="?", const=".",
                     help="Resolve every mutation anchor in ROOT/scripts/mutations (default ROOT: .), look for a "
                          "hardcoded home path in every target and replacement text, compare every manifest's count "
-                         "with its pin, and run no suite: rc 0 all three hold, 1 otherwise, 2 CANNOT RUN "
+                         "with its pin and its case names with its script's texts, and run no suite: rc 0 all four hold, 1 otherwise, 2 CANNOT RUN "
                          "(backlog #790, backlog #1065, backlog #1041).")
     ap.add_argument("--only", metavar="SCRIPT", action="append",
                     help="With --mutate: run only the mutations targeting SCRIPT, written as the "
