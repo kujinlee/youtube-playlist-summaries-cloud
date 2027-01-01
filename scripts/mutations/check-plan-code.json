@@ -6174,7 +6174,7 @@
   {
     "name": "backlog #1143: a fixed part that is not in the name does not count against it",
     "file": "scripts/check-plan-code.py",
-    "edits": [["            if found < 0:\n                break", "            if found < 0:\n                continue"]],
+    "edits": [["        if stop < 0:\n            return\n", ""]],
     "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
   },
   {
@@ -6266,5 +6266,53 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["{len(unchecked)} of them NOT CHECKED whole", "0 of them NOT CHECKED whole"]],
     "expect": "⭐ #1143: --anchors lists a case name whose open part no text spells as NOT CHECKED, with its entry, and passes"
+  },
+  {
+    "name": "backlog #1143: a built text is laid over a name in one way only",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        while places:\n            n = ", "        while False:\n            n = "]],
+    "expect": "⭐ #1143: a fixed part of one space is found at each place, so the open parts beside it may hold spaces"
+  },
+  {
+    "name": "backlog #1143: when the last fixed part has no other place, the one before it is not moved",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["                places.append(at)\n                break\n        else:\n            return\n", "                places.append(at)\n                break\n            return\n        else:\n            return\n"]],
+    "expect": "#1143: when a later fixed part has no other place, the one before it moves to its next place"
+  },
+  {
+    "name": "backlog #1143: a fixed part may be taken from the last one of the text",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["at <= latest[n]:", "at:"]],
+    "expect": "#1143: a fixed part is not taken from the last fixed part of the text"
+  },
+  {
+    "name": "backlog #1143: a fixed part that has no other place is placed again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if 0 <= at <=", "if at <="]],
+    "expect": "⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts"
+  },
+  {
+    "name": "backlog #1143: the ways to lay a built text are not bounded",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["MAX_SPLITS if inner", "None if inner"]],
+    "expect": "#1143: 200 ways to lay a built text over a name are tried, and then the best one found so far counts"
+  },
+  {
+    "name": "backlog #1143: a built text in an open part is laid in every way",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(name, middle, at, end), MAX_SPLITS if inner else 1)", "(name, middle, at, end), MAX_SPLITS)"]],
+    "expect": "⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts"
+  },
+  {
+    "name": "backlog #1143: every way reads the built texts in its open parts",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if inner and not way or", "if inner or"]],
+    "expect": "⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts"
+  },
+  {
+    "name": "backlog #1143: a byte order mark is read as a part of the script",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["src.removeprefix(\"\\ufeff\")", "src"]],
+    "expect": "#1143: one byte order mark before a script is no part of it, and a second one is, as in Python"
   }
 ]

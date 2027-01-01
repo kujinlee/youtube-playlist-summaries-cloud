@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, count, home paths and case names, no suite run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 805 cases
+    python3 scripts/check-plan-code.py --self-test          # 811 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -89,6 +89,7 @@ import contextlib
 import functools
 import hashlib
 import io
+import itertools
 import json
 import keyword
 import math
@@ -2950,9 +2951,11 @@ _PERCENT_PART = re.compile(r"%(%)|%(?:\([^)]*\))?[-#0 +]*[\d*]*(?:\.[\d*]+)?[a-z
 _BRACE_PART = re.compile(r"(\{)\{|(\})\}|\{[^{}]*\}")
 _RESULT_MARK = re.compile(r"\s*\[[^\]]*\] ")
 # The least share of a name that a built text must account for. Without it a text that is `{...}: {...}` fits any name
-# that holds a colon. Measured 2026-12-31 over 127 manifests: the built names have 0.36 or more; of 8,993 spelled names
-# without their last word 159 have a built text that says 0.25 or more of them, and are listed, not refused.
+# that holds a colon. Measured 2027-01-01 over 127 manifests: the built names have 0.36 or more; of 8,999 spelled names
+# without their last word 318 have a built text that says 0.25 or more of them, and are listed, not refused.
 KNOWN_SHARE = 0.25
+# How many ways to lay one built text over a name are tried. Enough for each place of one space in a name of 200 words.
+MAX_SPLITS = 200
 
 
 def _text_of(node, rest: list) -> str:
@@ -2976,9 +2979,9 @@ def _text_of(node, rest: list) -> str:
 
 def script_texts(src: str) -> "tuple[frozenset, frozenset]":
     """PURE. `(spelled, built)`: every text of `src`, adjacent literals joined. A built one is the tuple of
-    its fixed parts, split once at each BUILT_PART.
+    its fixed parts, split once at each BUILT_PART. One leading byte order mark is dropped, as Python does.
     A text that is a whole result line (`[FAIL] <case>: got ...`) gives its case name too, cut by `parse_fail_names`."""
-    todo, found = [ast.parse(src)], set()
+    todo, found = [ast.parse(src.removeprefix("\ufeff"))], set()
     while todo:
         text = _text_of(todo.pop(), todo)
         found.add(text)
@@ -2988,27 +2991,52 @@ def script_texts(src: str) -> "tuple[frozenset, frozenset]":
     return spelled, frozenset(tuple(t.split(BUILT_PART)) for t in found - spelled)
 
 
+def _splits(name: str, parts: list, start: int, end: int):
+    """PURE. Each way to find `parts` in their order in `name[start:end]`, as the list of what stands before, between
+    and after them. The first way has each part at its first place; then the last parts move first."""
+    latest, stop = [], end
+    for part in reversed(parts):
+        stop = name.rfind(part, start, stop)
+        if stop < 0:
+            return
+        latest.insert(0, stop)
+    places: list = []
+    while True:
+        at = places[-1] + len(parts[len(places) - 1]) if places else start
+        for part in parts[len(places):]:   # always found: no part before it stands later than its latest place
+            places.append(name.find(part, at))
+            at = places[-1] + len(part)
+        ends = [start] + [p + len(part) for p, part in zip(places, parts)]
+        yield [name[a:b] for a, b in zip(ends, places + [end])]
+        while places:
+            n = len(places) - 1
+            at = name.find(parts[n], places.pop() + 1)
+            if 0 <= at <= latest[n]:
+                places.append(at)
+                break
+        else:
+            return
+
+
 def known_length(name: str, spelled: frozenset, built: frozenset, inner: bool = True) -> int:
     """PURE. How many characters of `name` the script accounts for, by the one text that accounts for the most: all of
     them when it is spelled; for a built text, its fixed parts and what is known in the places between them, where
-    `inner` allows one more built text. 0 when nothing fits."""
+    `inner` allows one more built text. 0 when nothing fits.
+
+    A fixed part can stand at more than one place, so the best of the first MAX_SPLITS ways to lay a built text over the
+    name counts. Bound: when there are more ways, the name is judged by the best one found so far, so a right name can
+    then be listed or refused. The same holds for one more built text in an open part: it is looked for in the first way
+    only, and laid there in its own first way only."""
     if name in spelled:
         return len(name)
     best = 0
     for first, *middle, last in built:
-        at, end, between = len(first), len(name) - len(last), []
+        at, end = len(first), len(name) - len(last)
         if at > end or not (name.startswith(first) and name.endswith(last)):
             continue
-        for part in middle:   # each part at its first place: no regular expression, which could try very many
-            found = name.find(part, at, end)
-            if found < 0:
-                break
-            between.append(name[at:found])
-            at = found + len(part)
-        else:
-            between.append(name[at:end])
+        for way, between in enumerate(itertools.islice(_splits(name, middle, at, end), MAX_SPLITS if inner else 1)):
             best = max(best, len(name) - sum(map(len, between)) + sum(
-                known_length(g, spelled, built, False) if inner or g in spelled else 0 for g in between))
+                known_length(g, spelled, built, False) if inner and not way or g in spelled else 0 for g in between))
     return best
 
 
@@ -11843,6 +11871,44 @@ def _self_test_body() -> int:
     case("#1143: of the built texts that fit a name, the one that accounts for the most of it counts",
          _names("case(f'{a} rows', 1)\ncase(f'all the late {b}', 1)\ncase(f'all {c} rows', 1)\nf('the late', 'the new')\n",
                 "all the late rows", "all the new rows", "all the old rows"), ["ok", "ok", "part"])
+    _run = ("for n, t in (('a builder with no test', 1), ('an entry that never runs', 0)):\n"
+            "    case(f\"...and run, {n} {'writes the victim' if t else 'stops with no error'}\", t)\n")
+    case("⭐ #1143: a fixed part of one space is found at each place, so the open parts beside it may hold spaces",
+         [_names(_run, f"{_head} a builder with no test writes the victim", f"{_head} an entry that never runs stops with no error")
+          for _head in ("...and run,", "...and ran,")], [["ok"] * 2, ["refused"] * 2])
+    case("#1143: when a later fixed part has no other place, the one before it moves to its next place",
+         _names("case(f'{a} {b} {c}', 1)\nf('the late rows', 'of it', 'are read', 'the old')\n",
+                "the late rows of it are read", "the old of it are read", "the late rows of them are read"), ["ok", "ok", "part"])
+    case("#1143: a fixed part is not taken from the last fixed part of the text",
+         _names("case(f'{a} {b} late', 1)\nf('one two', 'three')\n", "one two late", "one two three late"), ["part", "ok"])
+    _many = [" ".join("x" * _n) for _n in (200, 201)]
+    case("#1143: 200 ways to lay a built text over a name are tried, and then the best one found so far counts",
+         _names(f"case(f'{'h' * 400}{{a}} {{b}}', 1)\nf({_many}, 'late')\n", *("h" * 400 + _x + " late" for _x in _many)),
+         ["ok", "part"])
+    _ways, _all_ways = [], _splits
+
+    def _counted(*_a):
+        """`_splits`, counting the ways each call gives. It stops at 1000, so a missing bound cannot hang the suite."""
+        _n = len(_ways)
+        _ways.append(0)
+        for _way in itertools.islice(_all_ways(*_a), 1000):
+            _ways[_n] += 1
+            yield _way
+    _got = []
+    globals()["_splits"] = _counted
+    try:
+        for _x in (4, 300):
+            _ways.clear()
+            _verdict = _names("case(f'{a} {b} {c}', 1)\n", " ".join("x" * _x))
+            _got.append((_verdict, sorted((_n for _n in _ways if _n), reverse=True)))
+    finally:
+        globals()["_splits"] = _all_ways
+    case("⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts",
+         # the ones: the text of each open part alone, which is laid in one way, and the built texts in an open part
+         _got, [(["part"], [3] + [1] * 6), (["refused"], [200] + [1] * 7)])
+    case("#1143: one byte order mark before a script is no part of it, and a second one is, as in Python",
+         [_names(_mark + _plain, "a late source is refused", "a late source is") for _mark in ("\ufeff", "\ufeff" * 2)],
+         [["ok", "refused"], ["refused"] * 2])
     _srcs = {"scripts/am.py": "def f(:\n", "scripts/an.py": "f('late')", "scripts/ao.py": "x = a" + " + a" * 3000}
     _bad, _part = expect_problems([{"name": "m", "file": _f, "expect": "late"} for _f in (
         "scripts/am.py", "scripts/am.py", "scripts/an.py", "scripts/ao.py", "scripts/gone.py")], _srcs.get)
