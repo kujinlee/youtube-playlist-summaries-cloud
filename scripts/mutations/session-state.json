@@ -2102,7 +2102,6 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #652: --add --until STORES a valid `mm-dd` as a full `YYYY-MM-DD` on or after today (02-29 within four years); a short, impossible or full date and `none` are CANNOT RUN with nothing written; none given stores no key — eight inputs, ONE case",
       "⭐ backlog #652 r1 F1/F2/F3: the YEAR is settled at WRITE time — the first `mm-dd` on or after the day it is written: a passed 11-06 is next year's, 11-06 on 11-06 is that day, a December date set in November is this December, 01-02 on 12-31 is next January, 02-29 is the next leap day (on 02-29 itself, that day), and a June date read in November is next June — never already passed"
     ]
   },
