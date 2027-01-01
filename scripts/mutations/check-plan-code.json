@@ -6162,7 +6162,7 @@
   {
     "name": "backlog #1143: the built text that accounts for the least counts",
     "file": "scripts/check-plan-code.py",
-    "edits": [["best = max(best, sum(", "best = min(best or len(name), sum("]],
+    "edits": [["best = max(best, len(name) - sum(", "best = min(best or len(name), len(name) - sum("]],
     "expect": "#1143: of the built texts that fit a name, the one that accounts for the most of it counts"
   },
   {
@@ -6170,6 +6170,30 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["inner: bool = True) -> int", "inner: bool = False) -> int"]],
     "expect": "#1143: an open part may hold one more built text, and not two"
+  },
+  {
+    "name": "backlog #1143: a fixed part that is not in the name does not count against it",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["            if found < 0:\n", "            if False:\n"]],
+    "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
+  },
+  {
+    "name": "backlog #1143: the last fixed part may stand on the one before it",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if at > end or not (", "        if not ("]],
+    "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
+  },
+  {
+    "name": "backlog #1143: a built text may begin anywhere in the name",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(name.startswith(first) and ", "("]],
+    "expect": "⭐ #1143: adjacent literals are one text, and a piece of it, of a built one or of a comment spells no name"
+  },
+  {
+    "name": "backlog #1143: a built text may end before the name does",
+    "file": "scripts/check-plan-code.py",
+    "edits": [[" and name.endswith(last))", ")"]],
+    "expect": "⭐ #1143: a built case name cut in a fixed part is refused, and cut in its open part it is only NOT CHECKED"
   },
   {
     "name": "backlog #1143: the nearest text is not counted from its start",

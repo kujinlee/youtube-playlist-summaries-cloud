@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, count, home paths and case names, no suite run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 804 cases
+    python3 scripts/check-plan-code.py --self-test          # 805 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2950,8 +2950,8 @@ _PERCENT_PART = re.compile(r"%(%)|%(?:\([^)]*\))?[-#0 +]*[\d*]*(?:\.[\d*]+)?[a-z
 _BRACE_PART = re.compile(r"(\{)\{|(\})\}|\{[^{}]*\}")
 _RESULT_MARK = re.compile(r"\s*\[[^\]]*\] ")
 # The least share of a name that a built text must account for. Without it a text that is `{...}: {...}` fits any name
-# that holds a colon. Measured 2026-12-31 over 127 manifests: the built names have 0.36 or more; of 8,976 spelled names
-# without their last word 158 have 0.25 or more.
+# that holds a colon. Measured 2026-12-31 over 127 manifests: the built names have 0.36 or more; of 8,993 spelled names
+# without their last word 159 have a built text that says 0.25 or more of them, and are listed, not refused.
 KNOWN_SHARE = 0.25
 
 
@@ -2975,7 +2975,8 @@ def _text_of(node, rest: list) -> str:
 
 
 def script_texts(src: str) -> "tuple[frozenset, frozenset]":
-    """PURE. `(spelled, built)`: every text of `src`, adjacent literals joined. A built one holds a BUILT_PART.
+    """PURE. `(spelled, built)`: every text of `src`, adjacent literals joined. A built one is the tuple of
+    its fixed parts, split once at each BUILT_PART.
     A text that is a whole result line (`[FAIL] <case>: got ...`) gives its case name too, cut by `parse_fail_names`."""
     todo, found = [ast.parse(src)], set()
     while todo:
@@ -2984,7 +2985,7 @@ def script_texts(src: str) -> "tuple[frozenset, frozenset]":
         if ": got " in text:
             found.update(parse_fail_names("[FAIL] " + _RESULT_MARK.sub("", text, count=1)))
     spelled = frozenset(t for t in found if BUILT_PART not in t)
-    return spelled, frozenset(found - spelled)
+    return spelled, frozenset(tuple(t.split(BUILT_PART)) for t in found - spelled)
 
 
 def known_length(name: str, spelled: frozenset, built: frozenset, inner: bool = True) -> int:
@@ -2994,14 +2995,20 @@ def known_length(name: str, spelled: frozenset, built: frozenset, inner: bool = 
     if name in spelled:
         return len(name)
     best = 0
-    for text in built:
-        parts = text.split(BUILT_PART)
-        if not all(p in name for p in parts):   # quick, and most texts end here
+    for first, *middle, last in built:
+        at, end, between = len(first), len(name) - len(last), []
+        if at > end or not (name.startswith(first) and name.endswith(last)):
             continue
-        m = re.fullmatch("(.*?)".join(map(re.escape, parts)), name)
-        if m is not None:
-            best = max(best, sum(map(len, parts)) + sum(
-                known_length(g, spelled, built, False) if inner or g in spelled else 0 for g in m.groups()))
+        for part in middle:   # each part at its first place: no regular expression, which could try very many
+            found = name.find(part, at, end)
+            if found < 0:
+                break
+            between.append(name[at:found])
+            at = found + len(part)
+        else:
+            between.append(name[at:end])
+            best = max(best, len(name) - sum(map(len, between)) + sum(
+                known_length(g, spelled, built, False) if inner or g in spelled else 0 for g in between))
     return best
 
 
@@ -3050,7 +3057,7 @@ def expect_problems(muts: list[dict], read) -> "tuple[list[str], list[str]]":
                 unchecked.append(f"NOT CHECKED — {line}its case {name!r} is built while the suite runs")
             else:
                 bad.append(f"{line}no text of {target} spells its case {name!r}, and no name built there fits it "
-                           f"(backlog #1143). The nearest text is {nearest_text(name, spelled | built)!r}")
+                           f"(backlog #1143). The nearest text is {nearest_text(name, spelled | set(map(BUILT_PART.join, built)))!r}")
     return bad, unchecked
 
 
@@ -11829,6 +11836,10 @@ def _self_test_body() -> int:
     case("#1143: an open part may hold one more built text, and not two",
          _names("m = f'the {n} hook runs'\ncase(f'mutant {m} dies', 1)\nf('late')\n",
                 "mutant the late hook runs dies", "mutant the the late hook runs hook runs dies"), ["ok", "part"])
+    case("#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place",
+         _names("case(f'from {a} then {b} until {c} end', 1)\ncase(f'a red row{n}row on top', 1)\n",
+                "from x then y until z end", "from x until y then z end", "from x then y and z end", "a red row and row on top",
+                "a red row on top"), ["part", "refused", "refused", "part", "refused"])
     case("#1143: of the built texts that fit a name, the one that accounts for the most of it counts",
          _names("case(f'{a} rows', 1)\ncase(f'all the late {b}', 1)\ncase(f'all {c} rows', 1)\nf('the late', 'the new')\n",
                 "all the late rows", "all the new rows", "all the old rows"), ["ok", "ok", "part"])
