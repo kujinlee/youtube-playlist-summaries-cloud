@@ -352,7 +352,7 @@ commits "(#3)", "(#4)", and "(#5)" on three documents of both nodes; a data file
 | T23 | RUN-D | `ls .claude/commands` | `clean_gone.md`, `goal-tree.md`, `session-skills.md` |
 | T24 | RUN in review round 3 (CL3-4) | world C2 with `done: 2026-12-31 09:00 "it is finished"` and `was: old-welcome` on a node; goals, features, goal tree | the goals card says "old-welcome Done 2026-12-31 09:00 it is finished"; the features page and the goal tree show neither |
 
-**Not checked:** a project whose branch is `main`; git older than 2.47; Linux; `--fragment-only`; the real `gh`; the
+**Not checked** (the branch `main` and git older than 2.47 were run later, for the plan: section 5): Linux; `--fragment-only`; the real `gh`; the
 served pages in the two-node world (T20 is the first draft's run, with one node); G3's two example worlds, which do
 not exist until the conventions page does; whether the first draft's rows still print the same at this commit, where
 they were not run again.
