@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 221 cases
+    python3 scripts/session-state.py --self-test  # 222 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -1175,10 +1175,12 @@ def fetch_green_markers(root: Path, run=_run) -> tuple[list[dict] | None, str | 
         page = json.loads(out)
         if not isinstance(page, dict) or not isinstance(page.get("t"), int) or not isinstance(page.get("a"), list):
             raise ValueError("not one {t, a} page of markers")
-        if len(page["a"]) != page["t"]:
+        if len(page["a"]) > page["t"]:
             raise ValueError(f"listed {len(page['a'])} of {page['t']} markers")
     except ValueError as exc:
         return None, f"gh output unparseable ({clean(exc, 80)})"
+    if len(page["a"]) < page["t"]:   # well formed, but not every marker is on the page (backlog #1057)
+        return None, f"the marker list is incomplete (gh listed {len(page['a'])} of {page['t']} markers)"
     return page["a"], None
 
 
@@ -1732,13 +1734,22 @@ def _self_test_body(asked: list) -> int:
             Path("/r4"), SWEEP_MARKER_TIMEOUT)]))
     case("⭐ #651 redesign: a page SHORT of total_count, a gh failure, output that is no JSON and a page that is not "
          "{t, a} are each (None, why), never a partial list",
-         ((fetch_green_markers(Path("."), lambda c, w, timeout=TIMEOUT: (0, _pgm([_m15], 3)))[1] or "")
-          .endswith("listed 1 of 3 markers)"),
+         (fetch_green_markers(Path("."), lambda c, w, timeout=TIMEOUT: (0, _pgm([_m15], 3)))[0],
           fetch_green_markers(Path("."), lambda c, w, timeout=TIMEOUT: (1, "HTTP 502\n")),
           fetch_green_markers(Path("."), lambda c, w, timeout=TIMEOUT: (0, "not json"))[0],
           fetch_green_markers(Path("."), lambda c, w, timeout=TIMEOUT: (0, '{"t": 1, "a": {}}'))[0],
           fetch_green_markers(Path("."), lambda c, w, timeout=TIMEOUT: (0, '[]'))[0]),
-         (True, (None, "gh exited 1: HTTP 502"), None, None, None))
+         (None, (None, "gh exited 1: HTTP 502"), None, None, None))
+
+    def _read(text):
+        return fetch_green_markers(Path("."), lambda c, w, timeout=TIMEOUT: (0, text))
+    case("backlog #1057: a page shorter than its total count is an INCOMPLETE list, with both numbers, never called "
+         "unparseable; a page cut off in the middle, or longer than its count, still is",
+         (_read(_pgm([_m15], 3)), _read(_pgm([_m15, _m14], 150)),
+          [(m, (why or "").startswith("gh output unparseable ("))
+           for m, why in (_read(_pgm([_m15, _m14])[:-9]), _read(_pgm([_m15, _m14], 1)))]),
+         ((None, "the marker list is incomplete (gh listed 1 of 3 markers)"),
+          (None, "the marker list is incomplete (gh listed 2 of 150 markers)"), [(None, True)] * 2))
     out = render([], None, [], [], "T", mark=" <M>", full_sweep=("cannot", "CANNOT VERIFY — x."))
     case("⭐ #651 r1: the block prints the FULL SWEEP line, MARKED when it could not be verified and only then; a "
          "caller that did not read the runs prints none",
