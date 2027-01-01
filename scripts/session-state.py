@@ -389,6 +389,7 @@ ADD_NEEDS_GOAL = ("--add needs --goal <slug> and --thread <line>: name the node 
                   "(ADR-0016: a goal is a node). When no goal fits, propose a new goal named for its objective — a node "
                   "carrying a `proposed:` line (the owner picks the name or counter-proposes) — and add it under that slug")
 FEATURES_REL = "docs/features.md"
+THREAD_EXAMPLE = "fix · backlog #12 · the first page opens without an error"
 
 
 class TreeUnreadable(Exception):
@@ -1857,6 +1858,57 @@ def _self_test_body(asked: list) -> int:
                  ("--goal" in _msg, "propose" in _msg and "objective" in _msg and "owner picks" in _msg), (True, True))
         finally:
             shutil.rmtree(_r514, ignore_errors=True)
+        # ── backlog #1145: a thread is read by goal-tree's own parser before it is stored ─────────────────────────────
+        _r1145 = Path(tempfile.mkdtemp(prefix="ss-1145-"))
+        _tree_world(_r1145)
+        try:
+            _l1145 = _r1145 / LEDGER_REL
+
+            def _add1145(id_, thread):
+                """`--add` of `id_` with `thread`: (exit code, what it said on stderr, the ids and threads stored after it)."""
+                _e = io.StringIO()
+                with redirect_stdout(io.StringIO()), _rs514(_e):
+                    _rc = main(["--add", id_, "w", "d", "--goal", "g", "--thread", thread, "--after", "none",
+                                "--done-when", "none"], root=_r1145, run=NO_GIT)
+                return _rc, _e.getvalue(), [(e["id"], e["thread"]) for e in read_ledger(_l1145)[0]] if _l1145.exists() else []
+            _refs1145 = _add1145("a", "side · no row yet · tidy the page")
+            _rel1145 = _add1145("a", "chore · PR #4 · tidy the page")
+            case("backlog #1145: --add refuses a thread the goal tree cannot read, and no ledger is written",
+                 [(rc, held) for rc, _said, held in (_refs1145, _rel1145)], [(2, []), (2, [])])
+            case("backlog #1145: the refusal gives the parser's own reason for that thread",
+                 ["refs 'no row yet' must be `backlog #N` / `PR #N`" in _refs1145[1],
+                  "relation 'chore' is not one of fix, blocker, bookkeeping, side" in _rel1145[1]], [True, True])
+            case("backlog #1145: the refusal shows one right thread, and the goal tree reads it",
+                 [f"--thread '{THREAD_EXAMPLE}'" in said for _rc, said, _held in (_refs1145, _rel1145)]
+                 + [_goal_tree().parse_thread_line("- " + THREAD_EXAMPLE)[1]], [True, True, None])
+            _add1145("a", "side · PR #4 · tidy the page")
+            case("backlog #1145: a second --add of an id with a refused thread leaves the stored thread as it was",
+                 _add1145("a", "side · later · tidy the page")[::2], (2, [("a", "side · PR #4 · tidy the page")]))
+            case("backlog #1145: a right thread is stored, with or without its dash, and no word is said of it",
+                 [(rc, "thread" in said, held) for rc, said, held in
+                  (_add1145("a", "fix · backlog #7 · one"), _add1145("a", "- blocker · PR #8 · two"))],
+                 [(0, False, [("a", "fix · backlog #7 · one")]), (0, False, [("a", "- blocker · PR #8 · two")])])
+
+            def _no_reader(exc):
+                """`_goal_tree` where goal-tree.py cannot be loaded: it raises `exc`."""
+                def load():
+                    raise exc
+                from unittest import mock
+                return mock.patch.dict(globals(), {"_goal_tree": load})
+            _lost1145 = []
+            for _id, _exc in (("b", FileNotFoundError(2, "No such file or directory", "goal-tree.py")),
+                              ("c", ImportError("no module named ask_answerer"))):
+                with _no_reader(_exc):
+                    _rc, _said, _held = _add1145(_id, "side · later · tidy the page")
+                _lost1145.append((_rc, _id in [i for i, _t in _held], "thread NOT CHECKED" in _said, str(_exc) in _said))
+            case("backlog #1145: where goal-tree.py cannot be loaded the entry is stored, and the thread is said NOT CHECKED "
+                 "with the cause", _lost1145, [(0, True, True, True)] * 2)
+            with _no_reader(ImportError("asked for")):
+                case("backlog #1145: an entry with no thread is stored without asking for goal-tree.py",
+                     [ledger_add(_l1145, i_, "w", "d", "T") for i_ in ("n1", "n2")]
+                     + [[e["id"] for e in read_ledger(_l1145)[0]][-2:]], [None, None, ["n1", "n2"]])
+        finally:
+            shutil.rmtree(_r1145, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",
              stray(["--waits", "x"], root), 2)
         case("backlog #505: --goal outside --add is a stray flag, CANNOT RUN", stray(["--goal", "g"], root), 2)
