@@ -121,12 +121,195 @@
     "file": "scripts/check-plan-task-order.py",
     "edits": [
       [
-        "_TASK_HEAD = _work_lines().TASK_HEAD",
+        "_TASK_HEAD = _WORK_LINES.TASK_HEAD",
         "_TASK_HEAD = re.compile(r\"^### Task (\\d+)():\", re.M)"
       ]
     ],
     "expect": [
       "a lettered task is its own task: Task 5b consuming what only Task 6 produces is refused"
+    ]
+  },
+  {
+    "name": "two headings with one task key are no fault, so their interfaces merge and a forward reference between them is lost (backlog #1006)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "where in at.items() if len(where) > 1]",
+        "where in at.items() if len(where) > 2]"
+      ]
+    ],
+    "expect": [
+      "backlog #1006: a repeated task key is a fault that names both headings and their lines"
+    ]
+  },
+  {
+    "name": "the heading check drops the letter of a task, so Task 5 and Task 5b are refused as one repeated key (backlog #1006)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "at.setdefault(task_key(head.group(1), head.group(2)), [])",
+        "at.setdefault(task_key(head.group(1)), [])"
+      ]
+    ],
+    "expect": [
+      "backlog #1006: a number and its lettered task are two keys, not a repeat"
+    ]
+  },
+  {
+    "name": "the check no longer stops on a heading fault, so a plan with a repeated task key passes (backlog #1006)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "        if faults:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1006: a plan with a repeated task key is CANNOT RUN, and nothing says it has no forward reference"
+    ]
+  },
+  {
+    "name": "a task heading the parser cannot read is passed over in silence, and its interfaces are lost (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "            unreadable.append(n)",
+        "            pass"
+      ]
+    ],
+    "expect": [
+      "backlog #1007: a task heading in a spelling the parser cannot read is a fault when interfaces stand under it"
+    ]
+  },
+  {
+    "name": "only a capital `Task` names a task, so `### task 5b:` is passed over (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "*\\d\", re.I)",
+        "*\\d\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1007: a task heading in a spelling the parser cannot read is a fault when interfaces stand under it"
+    ]
+  },
+  {
+    "name": "any heading that begins with Task is a task heading, so the prose heading `## Task ordering` is refused (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "task[^\\w\\n]*\\d\"",
+        "task\""
+      ]
+    ],
+    "expect": [
+      "backlog #1007: a prose heading that begins with Task is no task heading"
+    ]
+  },
+  {
+    "name": "a comment inside a code fence is read as a task heading, and the plan is refused (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "_TASK_LIKE.match(prose[n])",
+        "_TASK_LIKE.match(line)"
+      ]
+    ],
+    "expect": [
+      "backlog #1007: a line inside a code fence is no unreadable heading, and the same line outside one is"
+    ]
+  },
+  {
+    "name": "a Consumes or Produces bullet with no Interfaces line no longer counts as interfaces (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "|^- (?:Consumes|Produces)\"",
+        "\""
+      ]
+    ],
+    "expect": [
+      "backlog #1007: a Consumes or Produces bullet with no Interfaces line counts as interfaces"
+    ]
+  },
+  {
+    "name": "a part of a task is refused although it has no interfaces of its own (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "if _INTERFACES.search(",
+        "if True or _INTERFACES.search("
+      ]
+    ],
+    "expect": [
+      "backlog #1007: a part of a task with no interfaces of its own is no fault"
+    ]
+  },
+  {
+    "name": "the text under an unreadable heading runs to the end of the plan, so the next task's interfaces are charged to it (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "end = min((s for s in starts if s > n), default=len(lines))",
+        "end = len(lines)"
+      ]
+    ],
+    "expect": [
+      "backlog #1007: the interfaces of the next task are not those of the part above it"
+    ]
+  },
+  {
+    "name": "a task heading quoted in a code fence ends the text of the unreadable heading above it, so the interfaces after the fence are missed and the plan passes (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "enumerate(prose) if",
+        "enumerate(lines) if"
+      ]
+    ],
+    "expect": [
+      "backlog #1007: a task heading quoted in a code fence does not end the text of the unreadable heading above it"
+    ]
+  },
+  {
+    "name": "interfaces quoted in a code fence are charged to the part of a task above them, and a sound plan is refused (backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "join(prose[n:end])",
+        "join(lines[n:end])"
+      ]
+    ],
+    "expect": [
+      "backlog #1007: interfaces quoted in a code fence are not those of the part above it, and the same text outside one is"
+    ]
+  },
+  {
+    "name": "a plan with no interfaces is stopped before its headings are looked at, so the refusal names none of them (backlog #1006, backlog #1007)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "faults = heading_faults(text)",
+        "faults = heading_faults(text) if produces or consumes else []"
+      ]
+    ],
+    "expect": [
+      "backlog #1006: a repeated task key is named with its lines in a plan that has no interfaces",
+      "backlog #1007: a plan in which no task heading can be read is refused with each heading and its line"
+    ]
+  },
+  {
+    "name": "a plan with no interfaces and no heading fault is passed as one with no forward references",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "if not produces and not consumes:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a plan with no interfaces and no heading fault is CANNOT RUN, in the general sentence"
     ]
   }
 ]

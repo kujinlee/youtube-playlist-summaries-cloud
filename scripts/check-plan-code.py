@@ -715,6 +715,7 @@ DOCS_HOLDERS = frozenset({
     "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py", "scripts/page_markup.py",
     "scripts/peer-sites.py", "scripts/pre-ci-gates.py", "scripts/prune-merged-worktrees.py",
     "scripts/push-command.py", "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py",
+    "scripts/session-skill-report.py",
     "scripts/session-state.py", "scripts/start-full-sweep.py", "scripts/strace_reads.py", "scripts/suite_parts.py",
     "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
     "scripts/with-db.py"})
@@ -813,7 +814,8 @@ DATA_PATHS = {
     **{f"docs/marketplace/{name}": (frozenset({"scripts/check-canonical-source.py"}), DOCS_HOLDERS) for name in (
         "README.md", "experiment-tier-a.md", "experiment-tier-b.md", "isolation-baseline.md", "spike-record.md",
         "wave-1-acceptance.md", "wave-2-acceptance.md", "wave-3-acceptance.md",
-        "spend-log-wave-1-check.txt", "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt")},
+        "spend-log-wave-1-check.txt", "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt",
+        "wave-4-acceptance.md")},  # the record of backlog #1115's Task 14, read as its three elders are
     "docs/roadmap-to-launch.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py"}),
         DOCS_HOLDERS,
@@ -8136,6 +8138,7 @@ def _self_test_body() -> int:
                                       # ⟳ 2026-10-31, the review-round cap: a Claude half's verdict.
                                       "scripts/record-review-verdict.py",
                                       "scripts/regen-pages.py",
+                                      "scripts/session-skill-report.py",
                                       "scripts/session-state.py",
                                       # ⟳ 2026-11-12, backlog #586 slice 2: the strace-log path resolver.
                                       # backlog #1070: the full sweep's starter, with its manifest.
@@ -10837,7 +10840,7 @@ def _self_test_body() -> int:
     _r1097 = [f"docs/marketplace/{n}" for n in (
         "README.md", "experiment-tier-a.md", "experiment-tier-b.md", "isolation-baseline.md", "spike-record.md",
         "wave-1-acceptance.md", "wave-2-acceptance.md", "wave-3-acceptance.md", "spend-log-wave-1-check.txt",
-        "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt")]
+        "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt", "wave-4-acceptance.md")]
     case("⭐ #1097 on the real tree: each record file of docs/marketplace/ selects EXACTLY the one measured reader, "
          "check-canonical-source — wave-3-acceptance.md selected 77 manifests before",
          [(p, sorted(_rsel(p) or ["FULL"])) for p in _r1097], [(p, ["scripts/check-canonical-source.py"]) for p in _r1097])
@@ -10863,7 +10866,7 @@ def _self_test_body() -> int:
          "selected; without it each key is current",
          (sorted({k for k in DATA_PATHS if not k.endswith(("/", "/**"))} ^ set(_rf)), [[(any(l.startswith("stale:") for l in log), sel is None or "scripts/check-zz.py" in sel)
                       for sel, log in pair] for pair in _rws]),
-         ([], [[(False, False), (True, True)]] * 15))
+         ([], [[(False, False), (True, True)]] * 16))
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",

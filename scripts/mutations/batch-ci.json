@@ -2501,5 +2501,49 @@
     "file": "scripts/batch-ci.py",
     "edits": [["not QUOTED_LINE.match(l)", "\"  > \" not in l"]],
     "expect": "⭐ #1090 r1 CL-3: a mutation whose NAME holds `> ` is still read as a failure, in both forms"
+  },
+  {
+    "name": "a tree line is cut before its user part goes (backlog #1062)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "_tree_map(_no_users(text), parse)[1] or [",
+        "_tree_map(text, parse)[1] or ["
+      ]
+    ],
+    "expect": "backlog #1062: a tree line that does not parse is shown without its user part, though the parser cuts it"
+  },
+  {
+    "name": "a tree that parses without a user part passes (backlog #1062)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        " or [\n                \"a line that holds the user part of an address, not shown\"]",
+        ""
+      ]
+    ],
+    "expect": "backlog #1062: a tree that parses only once a user part is gone still ejects, and the line is not shown"
+  },
+  {
+    "name": "the caller's own terminal setting wins (backlog #1062)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "env={**os.environ, \"GIT_TERMINAL_PROMPT\": \"0\"}",
+        "env={\"GIT_TERMINAL_PROMPT\": \"0\", **os.environ}"
+      ]
+    ],
+    "expect": "backlog #1062: a child may not ask on the terminal, whatever the caller's setting, and keeps the rest of its environment"
+  },
+  {
+    "name": "a child loses the caller's environment (backlog #1062)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "timeout=timeout,\n                              env={**os.environ, ",
+        "timeout=timeout,\n                              env={"
+      ]
+    ],
+    "expect": "backlog #1062: a child may not ask on the terminal, whatever the caller's setting, and keeps the rest of its environment"
   }
 ]

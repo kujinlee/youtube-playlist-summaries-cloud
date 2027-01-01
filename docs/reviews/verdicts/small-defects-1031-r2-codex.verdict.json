@@ -1,0 +1,35 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4265 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2027-01-01T05:50:07Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "76baf728ac43cf2649748c162b985e0446fffa01",
+  "intrusions": [],
+  "loosening_answers": {
+    "14d44e4c6dfc": "not a loosening",
+    "2b2328349bd1": "not a loosening",
+    "2e09a20ae366": "not a loosening",
+    "339cff510ed9": "not a loosening",
+    "3e5a30bba213": "not a loosening",
+    "580e3de4af87": "not a loosening",
+    "7fecaf926958": "not a loosening",
+    "998d005f01fb": "not a loosening",
+    "b5b7eec2b60d": "not a loosening",
+    "c9601067c4d3": "not a loosening",
+    "e559b3f3448c": "not a loosening",
+    "f87c6e435367": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-small-defects-1031-r2-codex.txt",
+  "reason": "4265 chars",
+  "refused": false,
+  "review": "small-defects-1031-r2-codex.md",
+  "schema": 3,
+  "started_at": "2027-01-01T05:46:08Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/small-defects-1031"
+}

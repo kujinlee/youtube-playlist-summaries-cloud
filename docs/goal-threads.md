@@ -282,3 +282,11 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - side · backlog #1110, backlog #1111, backlog #1061 · the local gate run, the split self-tests and the listing record
 - side · backlog #1139, backlog #1141, backlog #1104 · the override of a command that cannot be read, and a timing case
 - side · backlog #1115, PR #832 · explain plugin wave 4, Tasks 3 to 12: a new project builds the goal tree page from the shipped scripts alone
+- fix · backlog #1040, backlog #1042, backlog #1043, backlog #1062, backlog #1063 · five scripts that passed, lost or showed what they should not
+- fix · backlog #1068, backlog #1059 · deletes outside the scratch folder that pass with no backup
+- fix · backlog #1056 · the plan gate: a case that was missing, and a match that is too wide
+- fix · backlog #1112, backlog #1018, backlog #1113 · a port check, a long temp folder, a damaged capture file
+- fix · backlog #1042 · a report that misses sub-agents
+- fix · backlog #1006, backlog #1007 · headings of a plan that the order check misreads
+- fix · backlog #1031, backlog #1057 · advice from a re-run, a short list of markers
+- fix · backlog #1144 · the goal tree page is built with an older git too

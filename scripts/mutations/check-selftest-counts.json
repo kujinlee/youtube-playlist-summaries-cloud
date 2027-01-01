@@ -1542,5 +1542,38 @@
     "expect": [
       "backlog #1095: a suite is given the time limit that was asked for, no more and no less"
     ]
+  },
+  {
+    "name": "#1040: an empty base is read as HEAD, so the scope is empty",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "\"--verify\", base))",
+        "\"--verify\", base or \"HEAD\"))"
+      ]
+    ],
+    "expect": "#1040: an empty base, or one that git reads as an option, is CANNOT RUN and writes no file"
+  },
+  {
+    "name": "#1040: the base is asked for as a commit in one call, so a commit named by its words is not found",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    base = \"\".join(git_lines(root, \"rev-parse\", \"--verify\", base))\n",
+        ""
+      ]
+    ],
+    "expect": "#1040: ...and so are a tag with a message, a short sha and a commit's words"
+  },
+  {
+    "name": "#1040: what the base names is not asked to be a commit",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "f\"{base}^{{commit}}\"",
+        "base"
+      ]
+    ],
+    "expect": "#1040: a base that is a tree, a range or an excluded commit is CANNOT RUN: it is not one commit"
   }
 ]

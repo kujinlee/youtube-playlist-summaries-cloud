@@ -3718,7 +3718,9 @@ def _self_test_body() -> int:
         # (the plain command asks its `register_pages` whether a page runner is registered here). Lost: 0.
         # 2026-12-30 backlog #1115 (wave 4 Tasks 3 to 11): 494 + 1 = 495. Gained: `check-explain-waves.py` -> `goal-tree.py` (its wave 4
         # targets run it in the new project's world). Lost: 0.
-        pinned = (495, "11878b3ec48a0386")
+        # 2026-12-31 backlog #1042 (small-defects-1042): 495 + 2 = 497. Gained: `check-selftest-counts.py` ->
+        # `session-skill-report.py` (its POPULATION row) and `session-skill-report.py` -> `fixture_git.py` (its suite's isolation). Lost: 0.
+        pinned = (497, "6c80142d15cfcb1a")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
