@@ -15994,12 +15994,12 @@
     "expect": "backlog #1144: a listing of the refs that fails without a word is not taken for a clean one"
   },
   {
-    "name": "backlog #1144: a clean `git refs verify` is followed by more questions",
+    "name": "backlog #1144: a clean `git refs verify` is followed by one more question",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
         "    if rc == 0:\n        return None\n    told = ",
-        "    if False:\n        return None\n    told = "
+        "    if rc == 0:\n        run([\"git\", \"version\"], cwd, given())\n        return None\n    told = "
       ]
     ],
     "expect": "backlog #1144: where `git refs verify` finds nothing, no version is asked and nothing else is listed"
