@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 84 cases
+    python3 scripts/fixture_git.py --self-test  # 86 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -335,6 +335,20 @@ def raised(exc: BaseException, prefix: str = "RAISED", limit: "int | None" = 200
     got-delimiter broken up — in the message AND across the `": "` that joins it."""
     msg = str(exc) if limit is None else str(exc)[:limit]
     return f"{prefix} {type(exc).__name__}" + f": {msg}".replace(": got", ":got")
+
+
+def python_stub(path, body: str, python: "str | None" = None) -> None:
+    """Write a stand-in program at `path` that runs the Python `body` under `python` (None: the interpreter running now).
+    A first line `#!<interpreter>` cannot name one whose path holds a space (backlog #908, backlog #1053), so `sh` starts
+    it, quoted, on `<path>.py`, where the body is. `sys.argv[1:]` is what the stand-in was given; `__file__` is that `.py`.
+    Every suite that needs such a stand-in writes it here."""
+    import shlex
+    path, python = os.fspath(path), python or sys.executable
+    with open(path + ".py", "w", encoding="utf-8") as f:
+        f.write(body)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(f'#!/bin/sh\nexec {shlex.quote(python)} "$0.py" "$@"\n')
+    os.chmod(path, 0o755)
 
 
 def runner_attributes_raise(drive) -> bool:
@@ -911,6 +925,25 @@ def _self_test_body() -> int:
          "the named ended-early line, non-zero, and no pass for the case that returned it",
          (_rcc != 0, _parsed_fails(_outc), any("returns the stand-in" in l for l in _outc)),
          (True, ["setup: a loader", _ended], False))
+
+    with tempfile.TemporaryDirectory() as td:
+        def _stub_says(folder: str) -> str:
+            """What a stand-in prints when its interpreter is reached through a link in a folder of this name."""
+            d = Path(td) / folder
+            d.mkdir()
+            (d / "python3").symlink_to(sys.executable)
+            python_stub(d / "tool", "import sys\nprint(sys.argv[1:])\n", str(d / "python3"))
+            try:
+                r = subprocess.run([str(d / "tool"), folder, "-o", "a b"], capture_output=True, text=True)
+            except OSError as exc:
+                return f"did not start: {type(exc).__name__}"
+            return r.stdout.strip()
+        folders = ("plain", "with space", "it's quoted")
+        case("backlog #908, backlog #1053: a python stand-in starts under an interpreter whose path holds a space or a quote",
+             [_stub_says(f) for f in folders], [str([f, "-o", "a b"]) for f in folders])
+        python_stub(Path(td) / "unnamed", "import sys\nprint(sys.executable)\n")
+        case("backlog #1053: a stand-in written without naming an interpreter runs under the one running now",
+             subprocess.run([str(Path(td) / "unnamed")], capture_output=True, text=True).stdout.strip(), sys.executable)
 
     failures = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failures}/{len(cases)} self-test cases passed")

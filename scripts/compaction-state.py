@@ -1722,10 +1722,12 @@ def _place_scripts(light: Path, names, folder: Path) -> None:
 def _self_test_body(script: Path, light: Path) -> int:
     """The cases. `script` is this file; `light` is the folder whose copies the children and the test projects run."""
     import io
+    import shlex
     import shutil
     import subprocess
     from contextlib import redirect_stderr, redirect_stdout
     from types import SimpleNamespace
+    import fixture_git
 
     failures = 0
     ran = 0
@@ -2848,15 +2850,14 @@ def _self_test_body(script: Path, light: Path) -> int:
         esc_bin = root / "escbin"
         esc_bin.mkdir()
         escaped = root / "setpgid.pid"
-        (esc_bin / "gh").write_text(
-            f"#!{sys.executable}\nimport os, sys, time\n"
+        fixture_git.python_stub(
+            esc_bin / "gh", "import os, sys, time\n"
             "if os.fork() == 0:\n"
             "    if os.fork() == 0:\n"
             f"        os.setpgid(0, 0); open({str(escaped)!r}, 'w').write(str(os.getpid()))\n"
             "        os.close(1); os.close(2); time.sleep(90)\n"
             "    os._exit(0)\n"
             "os.wait(); time.sleep(0.3); print('[]')\n")
-        os.chmod(esc_bin / "gh", 0o755)
         (root / "esc").mkdir()
         os.environ["PATH"] = f"{esc_bin}:{saved_path}"
         try:
@@ -3588,7 +3589,9 @@ def _self_test_body(script: Path, light: Path) -> int:
         # The shell half: with no mark, no Python. `python3` on PATH is a recorder that then runs the real one.
         rec, rec_bin = root / "python-started", root / "recbin"
         rec_bin.mkdir()
-        (rec_bin / "python3").write_text(f"#!/bin/sh\necho x >> {rec}\ncat > {rec}.stdin\nexec {sys.executable} \"$@\" < {rec}.stdin\n")
+        q_rec, q_in = shlex.quote(str(rec)), shlex.quote(f"{rec}.stdin")
+        (rec_bin / "python3").write_text(f"#!/bin/sh\necho x >> {q_rec}\ncat > {q_in}\n"
+                                         f"exec {shlex.quote(sys.executable)} \"$@\" < {q_in}\n")
         os.chmod(rec_bin / "python3", 0o755)
         for w in (one, wa):
             for sub in ("scripts", ".claude/hooks"):

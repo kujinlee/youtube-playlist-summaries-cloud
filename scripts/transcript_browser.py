@@ -1689,6 +1689,8 @@ def _self_test() -> int:
 
 
 def _self_test_body() -> int:
+    import fixture_git
+
     cases: list[tuple[str, bool]] = []
 
     def case(name: str, got: object, want: object) -> None:
@@ -2109,8 +2111,7 @@ def _self_test_body() -> int:
             # ── titles: the one call, driven with a FAKE executable — never the real one ──
             def fake_claude(body: str) -> str:
                 f = td / f"claude-{len(list(td.iterdir()))}"
-                f.write_text("#!" + sys.executable + "\nimport sys, json, os, time\n" + body, encoding="utf-8")
-                f.chmod(0o755)
+                fixture_git.python_stub(f, "import sys, json, os, time\n" + body)
                 return str(f)
             rec = td / "seen.json"
             good = fake_claude(
@@ -2172,8 +2173,7 @@ def _self_test_body() -> int:
             with tempfile.TemporaryDirectory() as other:
                 odir, hit = pathlib.Path(other), pathlib.Path(other) / "hit"
                 outside = odir / "claude"
-                outside.write_text("#!" + sys.executable + f"\nopen({str(hit)!r}, 'a').write('x')\n", encoding="utf-8")
-                outside.chmod(0o755)
+                fixture_git.python_stub(outside, f"open({str(hit)!r}, 'a').write('x')\n")
                 keep_cwd, keep_path = os.getcwd(), os.environ.get("PATH", "")
                 try:
                     os.chdir(td)
@@ -2574,7 +2574,6 @@ def _self_test_body() -> int:
                           for e in ("UnicodeDecodeError", "KeyError")])
             name35 = ("4.35 cache (backlog #1063): a title cache without read permission is not changed by a pass, which "
                       "calls nothing and is told as failed; the page says only that the cache could not be read")
-            import fixture_git
             if os.geteuid() == 0:
                 fixture_git.not_run(name35, "root reads a file whatever its mode")
             else:
@@ -3496,7 +3495,6 @@ def _self_test_body() -> int:
             STATE.clear(); STATE.update(saved[1])
             globals()["now"], globals()["MARKED"] = saved[2], saved[3]
 
-    import fixture_git
     failed = sum(1 for _, ok in cases if not ok)
     not_run = fixture_git.report_not_run()
     print(f"\n{len(cases) - failed}/{len(cases)} self-test cases passed")

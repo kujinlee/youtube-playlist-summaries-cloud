@@ -6725,8 +6725,7 @@ def _rows_44_45() -> dict:
 
 
 
-_FAKE_GH = '''#!{py}
-import json, os, sys, time
+_FAKE_GH = '''import json, os, sys, time
 time.sleep(0.2)                                                  # widens the race window (plan Task 4)
 a = sys.argv[1:]
 if a[:2] == ["pr", "list"]:
@@ -6751,6 +6750,7 @@ def _task4_cases(case, part: str = "all") -> None:
     import shutil
     import tempfile
     import threading
+    import fixture_git
 
     def own(name):                                                  # the cases of `part` (t4a..t4e); "all" runs all
         return part in ("all", name)
@@ -6801,8 +6801,7 @@ def _task4_cases(case, part: str = "all") -> None:
     bindir = T / "bin"
     bindir.mkdir()
     fake_gh = bindir / "gh"
-    fake_gh.write_text(_FAKE_GH.replace("{py}", sys.executable))
-    fake_gh.chmod(0o755)
+    fixture_git.python_stub(fake_gh, _FAKE_GH)
     gitdir = os.path.dirname(shutil.which("git") or "/usr/bin/git")
     PATH = f"{bindir}{os.pathsep}{gitdir}"
     if own("t4a"):
@@ -7498,8 +7497,7 @@ def _task4_cases(case, part: str = "all") -> None:
     shutil.rmtree(T, ignore_errors=True)
 
 
-_FAKE_GH5 = '''#!{py}
-import json, os, sys
+_FAKE_GH5 = '''import json, os, sys
 log = os.environ.get("CI_CAP_CWDLOG")
 if log:
     with open(log, "a") as f:
@@ -7528,6 +7526,7 @@ def _task5_cases(case, part: str = "all") -> None:
     executable, and holds the carry-overs (the hook's cwd reaches `gh`; the self-test's process-group cleanup)."""
     import shutil
     import tempfile
+    import fixture_git
 
     def own(name):
         return part in ("all", name)
@@ -8791,8 +8790,7 @@ def _task5_cases(case, part: str = "all") -> None:
         # ---- processes: the REAL wrapper, the REAL script, a fake gh executable on the case's own PATH ----
         bindir = T / "bin"
         bindir.mkdir()
-        (bindir / "gh").write_text(_FAKE_GH5.replace("{py}", sys.executable))
-        (bindir / "gh").chmod(0o755)
+        fixture_git.python_stub(bindir / "gh", _FAKE_GH5)
         os.symlink(sys.executable, bindir / "python3")
         gitdir = os.path.dirname(shutil.which("git") or "/usr/bin/git")
         PATH = os.pathsep.join([str(bindir), gitdir, "/usr/bin", "/bin"])

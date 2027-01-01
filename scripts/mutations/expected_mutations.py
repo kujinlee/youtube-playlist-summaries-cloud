@@ -1678,7 +1678,7 @@ EXPECTED_MUTATIONS = {
     #   ⟳ 2026-12-24 backlog #1052: 105 -> 111 — no reasoning effort passed; the default passed whatever was asked;
     #   the verdict, then the first line, naming the default instead; an effort on a refusal; --effort taking any words.
     #   ⟳ 2026-12-24 build-review-lows r2 fold: 111 -> 112 — a codex not on the PATH counted as started. 5 re-anchored.
-    "scripts/codex-review.py": 119,  # 112 -> 119 (backlog #1062)
+    "scripts/codex-review.py": 118,  # 112 -> 119 (backlog #1062) -> 118 (backlog #1053: the stand-in writer and its entry moved to fixture_git.py)
     # ⟳ new (review-round cap, 2026-10-31): a Claude half's verdict — one entry per refusal, plus the
     # three fields a consumer reads (gate_ran, the full head, the clean overlay). ⟳ PR #457 r2: 19 -> 21,
     # the fixed-position reads (the `\n` split, the unstripped first line); seven retargeted.
@@ -2430,7 +2430,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-07, backlog #512: 13 -> 19, the block's own temp directory (TMPDIR, tempfile.tempdir set and given
     # back, removed on every exit, the fresh HOME inside it). r1 fold: 19 -> 23, the restore of TMPDIR and the
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
-    "scripts/fixture_git.py": 54,  # 50 -> 54 (backlog #991, where the raise is placed: an unnamed body not looked for, the block's generators not skipped, a library's line printed, the block's own line dropped); 39 -> 47 (backlog #977 r1: SystemExit reported, KeyboardInterrupt exempt, the report always one line) -> 50 (r2: any BaseException from formatting, GeneratorExit exempt, the stand-in raises on ==, != and hash)
+    "scripts/fixture_git.py": 56,  # 54 -> 56 (backlog #1053: a stand-in program whose interpreter is not quoted, or is not the one running now); 50 -> 54 (backlog #991, where the raise is placed: an unnamed body not looked for, the block's generators not skipped, a library's line printed, the block's own line dropped); 39 -> 47 (backlog #977 r1: SystemExit reported, KeyboardInterrupt exempt, the report always one line) -> 50 (r2: any BaseException from formatting, GeneratorExit exempt, the stand-in raises on ==, != and hash)
     # backlog #823 (2026-12-25): the one runner of a self-test split into parallel parts, pinned in the branch that
     # creates it.
     # r1 fold, 42 -> 60: +12 for the rules the fold added or bound (a line with no end, a negative number, a red case after
