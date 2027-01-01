@@ -433,7 +433,7 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "if r.why and r.said and (not mine or Path(rel).name in \"\\n\".join(r.said))",
+        "if r.why and r.said and (not mine or {rel, None} & set(map(named_plan, r.said)))",
         "if r.why and r.said and not mine"
       ]
     ],
@@ -446,12 +446,90 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        " and (not mine or Path(rel).name in \"\\n\".join(r.said))]",
+        " and (not mine or {rel, None} & set(map(named_plan, r.said)))]",
         "]"
       ]
     ],
     "expect": [
       "a malformed record of another plan does not touch a recorded one"
+    ]
+  },
+  {
+    "name": "a malformed record is matched by the plan's file name",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "{rel, None} & set(map(named_plan, r.said))",
+        "Path(rel).name in \"\\n\".join(r.said)"
+      ]
+    ],
+    "expect": [
+      "a malformed record with another plan's path does not touch a recorded one of the same name"
+    ]
+  },
+  {
+    "name": "a malformed record whose path cannot be read refuses no recorded plan",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "{rel, None} &",
+        "{rel} &"
+      ]
+    ],
+    "expect": [
+      "a malformed record whose path cannot be read refuses every recorded plan"
+    ]
+  },
+  {
+    "name": "a malformed record with two files in it is read as about one",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if line.count(\".md\") == 1 else None",
+        "if line else None"
+      ]
+    ],
+    "expect": [
+      "a malformed record refuses the plan itself beside a good one, in each spelling of its path"
+    ]
+  },
+  {
+    "name": "a malformed record is read from its first plans folder",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "rf\".*{PLANS}(",
+        "rf\".*?{PLANS}("
+      ]
+    ],
+    "expect": [
+      "a malformed record refuses the plan itself beside a good one, in each spelling of its path"
+    ]
+  },
+  {
+    "name": "a path that climbs is read as another plan's",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "PART = r\"\\w[\\w.-]*\"",
+        "PART = r\"[\\w.-]+\""
+      ]
+    ],
+    "expect": [
+      "a malformed record refuses the plan itself beside a good one, in each spelling of its path"
+    ]
+  },
+  {
+    "name": "a path with a blank in it is read as another plan's",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "r\"\\w[\\w.-]*\"\nONE_PATH",
+        "r\"\\w[^/]*\"\nONE_PATH"
+      ]
+    ],
+    "expect": [
+      "a malformed record refuses the plan itself beside a good one, in each spelling of its path"
     ]
   },
   {

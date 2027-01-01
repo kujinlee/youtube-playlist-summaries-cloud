@@ -2,7 +2,7 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 119 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 123 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
@@ -21,7 +21,9 @@ origin/master records it, and
       that is not named as a round, and whose header names the subject, is one that cannot be placed.
 Of several records in one subject the newest counts. When several subjects record the plan, (b) and (c) hold for each.
 A record that is malformed, repeated, or in a round whose header does not read counts for nothing. It refuses the plan
-it names, and it is shown for any plan without a record.
+whose whole path it gives, and not one of the same name in another folder. When it gives no path, more than one, or one
+with a blank or another odd character in it, it may be about any plan, and refuses every one. It is shown for any plan
+without a record.
 
 ⚠ NOT RETROACTIVE. A plan that converged before this rule has no record, so it is not finished. A note written into a
 plan later gives it another id, so it is unfinished until a coordinator round records the new one. A plan that went ahead
@@ -71,6 +73,9 @@ GIT_SECONDS = 10
 RECORD = re.compile(rf"converged_plan: ({PLANS}.+\.md) ([0-9a-f]{{40}}|[0-9a-f]{{64}})")
 # A header line that means to be a record, whatever is wrong with it. A summary that mentions the key is not one.
 RECORD_LIKE = re.compile(r"""[\s"'-]*converged_plan""")
+# One folder or file name that can be read in one way only. It starts with a letter or a digit, so `..` is none.
+PART = r"\w[\w.-]*"
+ONE_PATH = re.compile(rf".*{PLANS}((?:{PART}/)*{PART}\.md)")
 
 _spec = importlib.util.spec_from_file_location("check_review_decision",
                                                Path(__file__).resolve().parent / "check-review-decision.py")
@@ -160,6 +165,12 @@ def read_round(name: str, text: "str | None") -> Round:
         return Round(name, subjects, number, str(exc), said)
 
 
+def named_plan(line: str) -> "str | None":
+    """PURE. The plan that a bad record line is about, when it gives one whole path and no other file, else None."""
+    found = ONE_PATH.match(line) if line.count(".md") == 1 else None
+    return PLANS + found[1] if found else None
+
+
 def lacks(rel: str, disk: str, master: "str | None", rounds: "list[Round]") -> "list[str]":
     """PURE. THE RULE: every reason this plan is not finished. `disk`, `master`: its ids; `rounds`: origin/master's."""
     out, mine = [], sorted((r for r in rounds if r.plan == rel), key=lambda r: r.number)
@@ -170,7 +181,7 @@ def lacks(rel: str, disk: str, master: "str | None", rounds: "list[Round]") -> "
     if not mine:
         out.append("no coordinator round on origin/master records it as converged")
     out += [f"{ROUNDS}{r.name} has a converged_plan line that does not count: {r.why}" for r in rounds
-            if r.why and r.said and (not mine or Path(rel).name in "\n".join(r.said))]
+            if r.why and r.said and (not mine or {rel, None} & set(map(named_plan, r.said)))]
     newest = {r.subjects[0]: r for r in mine}
     if mine and master is not None and master not in [r.blob for r in newest.values()]:
         out.append(f"it changed after it was recorded: its id is {master}, and "
@@ -482,6 +493,28 @@ def _self_test_body() -> int:
                        f"{_coord(1)} has a converged_plan {MALFORMED}"))
     check("a malformed record of another plan does not touch a recorded one",
           lambda: why({_coord(1, "b"): _round(1, " " + _rec(rel=_OTHER), subject="b"), _coord(2): _round(2, _rec())}), [])
+    name, below = Path(_REL).name, f"{PLANS}old/{Path(_REL).name}"
+    def beside_bad(line: str, rel: str = _REL) -> object:
+        """`why` for `rel`, which round 2 records, beside another subject's round with this bad line: True when it refuses
+        for that line alone, [] when it does not refuse, else what was found."""
+        found = why({rel: _PLAN, _coord(2): _round(2, _rec(rel=rel)),
+                     _coord(1, "b"): _round(1, subject="b").replace("findings:", f"{line}\nfindings:")}, rel)
+        return found and says(found, f"{_coord(1, 'b')} has a converged_plan {MALFORMED}")
+    check("a malformed record with another plan's path does not touch a recorded one of the same name",
+          lambda: [beside_bad(f"converged_plan: {p} x", rel) for p, rel in (
+              (below, _REL), (f"/r/{below}", _REL), (f"{PLANS}my-{name}", _REL), (_REL, below), (f"/r/{_REL}", below))], [[]] * 5)
+    spellings = (_REL, f"/r/{_REL}", f"./{_REL}", f"/r/.claude/worktrees/w/{_REL}", f'"{_REL}"', f"<{_REL}>", f"{_REL}{'0' * 40}",
+                 name, f"plans/{name}", f"{PLANS}./{name}", f"{PLANS}old/../{name}", f"{PLANS}old//{name}", f"{PLANS} {name}",
+                 f"{PLANS}a {name}", f"{PLANS}{_REL}", f"{_REL} {_OTHER}", f"{_OTHER} {_REL}", f"{_OTHER} {name}", f"{name} {_OTHER}")
+    check("a malformed record refuses the plan itself beside a good one, in each spelling of its path",
+          lambda: [p for p in spellings if beside_bad(f"converged_plan: {p} x") is not True], [])
+    check("a malformed record whose path cannot be read refuses every recorded plan",
+          lambda: [(line, rel) for line in ("converged_plan:", f"converged_plan: {'0' * 40}", f"converged_plan: {_OTHER[:-3]} x",
+                                            f"converged_plan: {PLANS} x", "converged_plan: other.md x")
+                   for rel in (_REL, below) if beside_bad(line, rel) is not True], [])
+    check("the plan a malformed record is about is the one whole path in it, or cannot be told", lambda: (
+        named_plan("converged_plan: /r/docs/superpowers/plans/old/a.md x"), named_plan("- converged_plan: docs/superpowers/plans/b.v2.md"),
+        named_plan("converged_plan: docs/superpowers/plans/a.md b.md")), (PLANS + "old/a.md", PLANS + "b.v2.md", None))
     check("a summary that mentions the key is no record",
           lambda: why({_coord(2): _round(2, _rec() + 'note: "the converged_plan line"\n')}), [])
     check("a record in a file not named as a round does not count",
