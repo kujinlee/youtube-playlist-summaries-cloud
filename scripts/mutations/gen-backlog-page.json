@@ -1876,10 +1876,21 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "r\"^wrote (.+?)(?:  \\(|$)\", r.stdout",
-        "r\"^wrote (\\S+)\", r.stdout"
+        "^wrote (.+?)(?:  \\(\\d+ rows",
+        "^wrote (\\S+)(?:.*  \\(\\d+ rows"
       ]
     ],
     "expect": "explain wave 2 Task 11 behaviour 1: EXPLAINER_SERVE_ROOT set — the page is written under it and nothing under <HOME>/explainers"
+  },
+  {
+    "name": "backlog #1146: the path of a `wrote` line is cut at two spaces and a bracket inside it",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "r\"^wrote (.+?)(?:  \\(\\d+ rows, [^()]*\\))?$\"",
+        "r\"^wrote (.+?)(?:  \\(|$)\""
+      ]
+    ],
+    "expect": "backlog #1146: the path of a `wrote` line is read whole, with two spaces and a bracket inside it, with the count of rows behind it and without"
   }
 ]

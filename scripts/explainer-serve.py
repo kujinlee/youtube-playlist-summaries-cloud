@@ -4685,9 +4685,12 @@ def _copy_mechanism_cases(case) -> None:
     case("⛔ a second rebuild while the first holds the lock waits, then says CANNOT RUN, naming `lsof`",
          lambda: _lock_held() == ("CANNOT RUN", True, True, ("ok", "entered")))
 
+    # A shard is a whole suite: it makes its own such folder, inside that of the suite which started it.
     case("backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one",
-         lambda: (" " in os.path.basename(os.path.dirname(_tf.gettempdir())), os.environ["TMPDIR"] == _tf.gettempdir())
-         == (True, True))
+         lambda: (" " in os.path.basename(os.path.dirname(_tf.gettempdir())), subprocess.run(
+             [sys.executable, "-c", "import tempfile; print(tempfile.gettempdir())"],
+             capture_output=True, text=True, timeout=60).stdout)
+         == (True, _tf.gettempdir() + "\n"))
 
     # ⛔ review r3 R3-F3: a stop signal arriving mid-git (a SIGALRM whose handler raises, as the runner's
     # `_on_signal` raises SystemExit) takes the timeout's path. A fake `git` on PATH stands in for a fetch; the
@@ -4713,7 +4716,7 @@ def _copy_mechanism_cases(case) -> None:
             while not (ready.exists() and waits) and time.monotonic() < deadline:
                 time.sleep(0.02)
             if not ready.exists():
-                waits.append(("the fake git never said it was ready", 30))
+                waits.append(("the fake git was not ready in time", 30))
             os.kill(os.getpid(), signal.SIGALRM)
         saved_path, saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
         saved_k, waits = {k: globals()[k] for k in ("GIT_GRACE", "GIT_DRAIN", "subprocess")}, []
@@ -6759,7 +6762,8 @@ def _self_test(shard: "str | None" = None) -> int:
 
 def _self_test_spaced(shard: "str | None") -> int:
     """The suite in a second isolated folder, made inside one whose name holds spaces: a path that is cut at one is a red
-    case on every machine (backlog #1146). The first block removes both."""
+    case on every machine (backlog #1146). The first block removes both; a signal that ends Python without its clean-up
+    (a plain SIGTERM) leaves them, as it did before."""
     import fixture_git
     from unittest import mock
     spaced = tempfile.mkdtemp(prefix="serve suite with a space-")

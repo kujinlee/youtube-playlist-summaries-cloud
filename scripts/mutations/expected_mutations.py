@@ -725,7 +725,7 @@ EXPECTED_MUTATIONS = {
     # after a missing answer for the object asked for.
     # 2026-12-26, explain wave 3 Task 3 (cut K): 156 -> 157. The first-page retry made for any failure (+1).
     # 2026-12-27, backlog #1085: 157 -> 158. A ~ in --out left unexpanded (+1).
-    "scripts/gen-backlog-page.py": 161,  # 2027-01-01 backlog #1146: 159 -> 161 - the suite's folder with a space; the path read whole. 2026-12-31 158 -> 159 (backlog #1115, explain wave 4 Task 13 round 1: +1, a refused status word's remedy).
+    "scripts/gen-backlog-page.py": 162,  # 2027-01-01 backlog #1146: 159 -> 162 - the suite's folder with a space; the path read whole, at a space and at a bracket. 2026-12-31 158 -> 159 (backlog #1115, explain wave 4 Task 13 round 1: +1, a refused status word's remedy).
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and

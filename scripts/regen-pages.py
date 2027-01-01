@@ -828,7 +828,8 @@ def _self_test() -> int:
 
 def _self_test_spaced() -> int:
     """The suite in a second isolated folder, made inside one whose name holds spaces: a path that is cut at one is a red
-    case on every machine (backlog #1146). The first block removes both."""
+    case on every machine (backlog #1146). The first block removes both; a signal that ends Python without its clean-up
+    (a plain SIGTERM) leaves them, as it did before."""
     import fixture_git
     from unittest import mock
     spaced = tempfile.mkdtemp(prefix="regen suite with a space-")
@@ -1982,8 +1983,10 @@ def _self_test_cases() -> int:
          ("GIT_DIR" in _e, "GIT_WORK_TREE" in _e, _e.get("GIT_CONFIG_NOSYSTEM")), (False, False, "1"))
 
     case("backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one",
-         (" " in os.path.basename(os.path.dirname(tempfile.gettempdir())), os.environ["TMPDIR"] == tempfile.gettempdir()),
-         (True, True))
+         (" " in os.path.basename(os.path.dirname(tempfile.gettempdir())), subprocess.run(
+             [sys.executable, "-c", "import tempfile; print(tempfile.gettempdir())"],
+             capture_output=True, text=True, timeout=60).stdout),
+         (True, tempfile.gettempdir() + "\n"))
 
     # ⛔ review r3 R3-F3: a stop signal arriving mid-git (here a SIGALRM whose handler raises, as `_on_signal`
     # raises SystemExit) takes the timeout's path: SIGTERM first, so git can remove its lock, and a BOUNDED
@@ -2012,7 +2015,7 @@ def _self_test_cases() -> int:
             while not (_ready.exists() and waits) and time.monotonic() < deadline:
                 time.sleep(0.02)
             if not _ready.exists():
-                waits.append(("the fake git never said it was ready", 30))
+                waits.append(("the fake git was not ready in time", 30))
             os.kill(os.getpid(), signal.SIGALRM)
         _saved_path, _saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
         srv, waits = _server(), []                              # `_stop_git` reads the SERVER's globals

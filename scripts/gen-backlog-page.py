@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 357 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 358 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -2860,7 +2860,8 @@ def self_test() -> int:
 
 def _self_test_spaced() -> int:
     """The suite in a second isolated folder, made inside one whose name holds spaces: a path that is cut at one is a red
-    case on every machine (backlog #1146). The first block removes both."""
+    case on every machine (backlog #1146). The first block removes both; a signal that ends Python without its clean-up
+    (a plain SIGTERM) leaves them, as it did before."""
     import fixture_git
     from unittest import mock
     spaced = tempfile.mkdtemp(prefix="backlog page with a space-")
@@ -2984,8 +2985,22 @@ def _self_test_body() -> int:
     by = {r["num"]: r for r in rows}
 
     case("backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one",
-         lambda: (" " in os.path.basename(os.path.dirname(tempfile.gettempdir())), os.environ["TMPDIR"] == tempfile.gettempdir())
-         == (True, True))
+         lambda: (" " in os.path.basename(os.path.dirname(tempfile.gettempdir())), subprocess.run(
+             [sys.executable, "-c", "import tempfile; print(tempfile.gettempdir())"],
+             capture_output=True, text=True, timeout=60).stdout)
+         == (True, tempfile.gettempdir() + "\n"))
+
+    def _wrote_path(out: str) -> "str | None":
+        """The path of a run's `wrote` line, whole: only the count of rows that ends the line is not part of it, so a
+        path may hold a space, or two and a bracket (backlog #1146)."""
+        m = re.search(r"^wrote (.+?)(?:  \(\d+ rows, [^()]*\))?$", out, re.M)
+        return None if m is None else m.group(1)
+
+    case("backlog #1146: the path of a `wrote` line is read whole, with two spaces and a bracket inside it, with the count "
+         "of rows behind it and without",
+         lambda: [_wrote_path(s) for s in ("x\nwrote /a/b  (c)/p.html  (3 rows, 2 open)\ny", "wrote /a/b  (c/p q.html",
+                                           "wrote /a/p.html  (1 rows, 0 open, Ask tray lifted)", "nothing")]
+         == ["/a/b  (c)/p.html", "/a/b  (c/p q.html", "/a/p.html", None])
     case("reads both tables, six-column and three-column", lambda: len(rows) == 4)
 
     def _published(text):
@@ -5346,11 +5361,11 @@ def _self_test_body() -> int:
                                capture_output=True, text=True, cwd=root, env=env, timeout=120)
             made = sorted(str(q.relative_to(root)) for q in set(root.rglob("*")) - before
                           if "__pycache__" not in q.parts)
-            wrote = re.search(r"^wrote (.+?)(?:  \(|$)", r.stdout, re.M)     # the path may hold a space (backlog #1146)
-            page = None if wrote is None else pathlib.Path(wrote.group(1))
+            wrote = _wrote_path(r.stdout)
+            page = None if wrote is None else pathlib.Path(wrote)
             return {"rc": r.returncode, "out": r.stdout.replace(str(root), "<w>"),
                     "err": r.stderr.replace(str(root), "<w>"), "made": made,
-                    "wrote": None if wrote is None else wrote.group(1).replace(str(root), "<w>"),
+                    "wrote": None if wrote is None else wrote.replace(str(root), "<w>"),
                     # explain wave 2 Task 12: the page the run wrote, read before the world is removed.
                     "page": page.read_text(encoding="utf-8") if page is not None and page.is_file() else None}
 
