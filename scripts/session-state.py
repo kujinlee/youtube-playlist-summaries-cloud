@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 237 cases
+    python3 scripts/session-state.py --self-test  # 238 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
@@ -813,11 +813,15 @@ THREADS_REL = "docs/goal-threads.md"
 
 
 def _goal_tree():
-    """goal-tree.py, loaded by path at CALL time (it imports this file at load time, so not at ours)."""
+    """goal-tree.py, loaded by path at CALL time (it imports this file at load time, so not at ours). An exit while it
+    loads is an ImportError (backlog #1145): passed on, an exit with 0 would read as a command that did its work."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("_goal_tree_for_handoff", Path(__file__).with_name("goal-tree.py"))
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    try:
+        spec.loader.exec_module(mod)
+    except SystemExit as exc:
+        raise ImportError(f"scripts/goal-tree.py exits while it is loaded (SystemExit: {clean(exc)})") from exc
     return mod
 
 
@@ -1997,6 +2001,22 @@ def _self_test_body(asked: list) -> int:
                      "(SystemExit: 0)", "(SystemExit: bye)", "(SyntaxError: ", "(RuntimeError: no tree)"))], [True] * 4)
             case("backlog #1145: an interrupt while check-features.py is loaded is not taken for a failure",
                  _damaged1145("raise KeyboardInterrupt\n")[::2], ("raised KeyboardInterrupt", False))
+
+            def _exits1145(after, done_when):
+                """`--add` of `gone` where goal-tree.py exits with 0 as it is loaded: (the exit code, or what ended it,
+                whether `gone` is stored)."""
+                from unittest import mock
+                (_r1145 / "scripts" / "goal-tree.py").write_text("raise SystemExit(0)\n")
+                with redirect_stdout(io.StringIO()), _rs514(io.StringIO()), mock.patch.dict(globals(), {
+                        "__file__": str(_r1145 / "scripts" / "session-state.py"), "_goal_tree": _goal_tree.__wrapped__}):
+                    try:
+                        _rc = main(["--add", "gone", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", after,
+                                    "--done-when", done_when], root=_r1145, run=NO_GIT)
+                    except BaseException as exc:  # noqa: BLE001 - also an exit at load: reported as the case's value
+                        _rc = f"raised {type(exc).__name__}"
+                return _rc, "gone" in [e["id"] for e in read_ledger(_l1145)[0]]
+            case("backlog #1145: an exit while goal-tree.py is loaded for the refs of --after or --done-when is a failure, never a silent exit 0",
+                 [_exits1145("PR #5", "none"), _exits1145("none", "PR #5")], [("raised ImportError", False)] * 2)
         finally:
             shutil.rmtree(_r1145, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",

@@ -2846,5 +2846,18 @@
     "expect": [
       "backlog #1145: --add names the cause when check-features.py cannot be loaded"
     ]
+  },
+  {
+    "name": "backlog #1145: an exit while goal-tree.py is loaded ends the command with that exit's code",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "raise ImportError(f\"scripts/goal-tree.py exits while it is loaded (SystemExit: {clean(exc)})\") from exc",
+        "raise"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: an exit while goal-tree.py is loaded for the refs of --after or --done-when is a failure, never a silent exit 0"
+    ]
   }
 ]
