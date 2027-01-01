@@ -463,7 +463,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "(risky or not os.path.isdir(here))",
+        "(risky or not os.path.isdir(dest))",
         "(risky)"
       ]
     ],
@@ -1399,12 +1399,12 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "targets[0] == FIND and in_scratch(p, scratch)",
-        "False"
+        "or in_scratch(p, scratch) for p in ends",
+        "or False for p in ends"
       ]
     ],
     "expect": [
-      "`find -delete` in another session's scratch, or from the parent of this one's, is refused (backlog #1051)"
+      "a `find` in the scratch folder may delete with `-delete` or `-exec rm [options] {}` (backlog #1051)"
     ]
   },
   {
@@ -1555,12 +1555,13 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "targets[0] == FIND and in_scratch(",
-        "in_scratch("
+        "targets[0] == FIND_ODD or None in starts",
+        "None in starts"
       ]
     ],
     "expect": [
-      "a scratch `find` whose `-exec rm` names an outside path is refused, each exec form (backlog #1051)"
+      "a scratch `find` whose `-exec rm` names an outside path is refused, each exec form (backlog #1051)",
+      "a `find` in the backup root that is not plain is refused, as in the scratch folder (backlog #1068)"
     ]
   },
   {
@@ -1568,12 +1569,12 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "_inside(p, root) or targets",
-        "False or targets"
+        "not all(_inside(p, root) or",
+        "not all(False or"
       ]
     ],
     "expect": [
-      "a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)"
+      "a plain `find` in the backup root is allowed; with one start outside it is refused (backlog #1051)"
     ]
   },
   {
@@ -1690,7 +1691,7 @@
       ]
     ],
     "expect": [
-      "a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)"
+      "a plain `find` in the backup root is allowed; with one start outside it is refused (backlog #1051)"
     ]
   },
   {
@@ -1795,6 +1796,357 @@
     ],
     "expect": [
       "a scratch `find` whose output file is INSIDE the scratch folder is refused too: a name there can be a link out, which `>` follows and `rm` does not (backlog #1051, Phase 6)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `find` that runs a shell is not read",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "elif base == \"find\" and _shell_deletes(",
+        "elif False and _shell_deletes("
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `rm` in a shell's text is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "any(mentions_rm(t) or ",
+        "any(False or "
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `-delete` in a shell's text is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "any(mentions_rm(t) or \"-delete\" in re.sub(r\"[\\\\'\\\"]\", \"\", t) for t in run[shell + 1:])",
+        "any(mentions_rm(t) for t in run[shell + 1:])"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a quoted `-delete` in a shell's text is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "in re.sub(r\"[\\\\'\\\"]\", \"\", t) for t in run[shell + 1:]",
+        "in t for t in run[shell + 1:]"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a shell with a path is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if os.path.basename(w) in SHELLS",
+        "if w in SHELLS"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `zsh` is not a shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"ksh\", \"zsh\"}",
+        "\"ksh\"}"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `find` is read for a shell from its first word",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "_shell_deletes(list(itertools.dropwhile(lambda w: w not in FIND_EXEC, args)))",
+        "_shell_deletes(args)"
+      ]
+    ],
+    "expect": [
+      "a `find` that runs a shell on text holding neither is allowed (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `~-` is a name in the working directory",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "elif word.startswith(\"~\"):",
+        "elif False:"
+      ]
+    ],
+    "expect": [
+      "a `~` form other than `~` and `~/` is refused, `cd` to one is not followed (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `cd` is judged by its collapsed path",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if here is not None and (risky or not os.path.isdir(dest))",
+        "if here is not None and (risky or not os.path.isdir(here))"
+      ]
+    ],
+    "expect": [
+      "a `cd` through a missing directory and back fails, so the shell may still be where it was (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `rm` after `env -C` keeps the working directory",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "None if moved else here",
+        "here"
+      ]
+    ],
+    "expect": [
+      "a relative target of an `rm` that `env` or `sudo` runs in another directory is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `rm` after any word loses the working directory",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "return any(re.match(r\"-[A-Za-z]*[CDR]|--c\", w) for w in before)",
+        "return len(before) > 1"
+      ]
+    ],
+    "expect": [
+      "an absolute target after `env -C`, and a relative one after another `env` option, are backed up (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `env --chdir` is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "[CDR]|--c",
+        "[CDR]"
+      ]
+    ],
+    "expect": [
+      "a relative target of an `rm` that `env` or `sudo` runs in another directory is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `sudo -D` is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "-[A-Za-z]*[CDR]",
+        "-[A-Za-z]*[CR]"
+      ]
+    ],
+    "expect": [
+      "a relative target of an `rm` that `env` or `sudo` runs in another directory is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `env -iC` is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "re.match(r\"-[A-Za-z]*",
+        "re.match(r\"-"
+      ]
+    ],
+    "expect": [
+      "a relative target of an `rm` that `env` or `sudo` runs in another directory is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `CDPATH` in the environment is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "bool(environ.get(\"CDPATH\")) or ",
+        ""
+      ]
+    ],
+    "expect": [
+      "a relative `cd` is not followed when the command or the environment sets `CDPATH` (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `CDPATH` in the command is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        " or any(\"CDPATH\" in t for t in toks)",
+        ""
+      ]
+    ],
+    "expect": [
+      "a relative `cd` is not followed when the command or the environment sets `CDPATH` (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `CDPATH` hides every `cd`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if cdpath and not re.match(r\"/|\\.\\.?(/|$)\", dest)",
+        "if cdpath"
+      ]
+    ],
+    "expect": [
+      "`CDPATH` changes no `cd` that is absolute or begins with `.` or `..`, and an empty one none (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` that runs a shell is not read",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "(_shell_deletes(args)\n",
+        "(False\n"
+      ]
+    ],
+    "expect": [
+      "an `xargs` that runs a `find -delete`, or a shell on text holding an `rm`, is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` that runs a `find -delete` is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "or \"-delete\" in args and any(",
+        "or False and any("
+      ]
+    ],
+    "expect": [
+      "an `xargs` that runs a `find -delete`, or a shell on text holding an `rm`, is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` with the word `-delete` is refused, `find` or not",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "any(os.path.basename(w) == \"find\" for w in args)",
+        "True"
+      ]
+    ],
+    "expect": [
+      "an `xargs` that runs a `find` with no `-delete`, or only looks for the word, is allowed (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` that runs `/usr/bin/find` is not seen",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "os.path.basename(w) == \"find\"",
+        "w == \"find\""
+      ]
+    ],
+    "expect": [
+      "an `xargs` that runs a `find -delete`, or a shell on text holding an `rm`, is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a `find` ends at an unquoted substitution",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "cut = sep_after == \"(\"",
+        "cut = False"
+      ]
+    ],
+    "expect": [
+      "a `find` is read past an unquoted `$(…)`, backquotes or `<(…)` among its words (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` ends at an unquoted substitution",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "base in (\"find\", \"xargs\")",
+        "base == \"find\""
+      ]
+    ],
+    "expect": [
+      "an `xargs` is read past an unquoted `$(…)` among its options (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a start path cut by a substitution is taken as written",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if cut:\n                raise",
+        "if False:\n                raise"
+      ]
+    ],
+    "expect": [
+      "a `find` is read past an unquoted `$(…)`, backquotes or `<(…)` among its words (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a nested bracket ends the substitution",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "            depth += 1\n        elif depth == 0:",
+        "            depth = 1\n        elif depth == 0:"
+      ]
+    ],
+    "expect": [
+      "a `find` is read past an unquoted `$(…)`, backquotes or `<(…)` among its words (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the next command's words are the `find`'s",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "            if t in SEPARATORS:\n                break\n            rest",
+        "            rest"
+      ]
+    ],
+    "expect": [
+      "a `find` with a `$(…)` that deletes nothing is allowed, whatever the next command says (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the substitution's words are the `find`'s",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "        elif depth == 0:\n            if t",
+        "        elif t != \")\":\n            if t"
+      ]
+    ],
+    "expect": [
+      "a `find` with a `$(…)` that deletes nothing is allowed, whatever the next command says (backlog #1068)"
     ]
   }
 ]
