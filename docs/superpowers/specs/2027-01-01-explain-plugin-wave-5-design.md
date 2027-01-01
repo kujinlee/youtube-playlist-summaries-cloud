@@ -216,7 +216,7 @@ which stays unshipped but must agree here; the conventions page; and the wave's 
 | The last line the command prints, which names port 7391. | The backlog page and the features page print the same line in the world [T10]. One fix for all pages is a row for the plan to file, not a cut of one page. |
 | `check-anchors.py` and `check-goal-status.py` both fail in the world [T22]. | Question 2, and backlog #1148. No approved spec owns either: see question 2. |
 | A `/goals` command file. | None exists in this repository either [T23]. `/goals` is an address, not a command. |
-| A branch named `main`, and git older than 2.47. | NOT RUN. The plan runs both before it builds. |
+| A branch named `main`, and git older than 2.47. | Run for the plan on 2027-01-01 with today's generator (its rows M9 and M20): on `main`, and with git 2.43.0, the page is built, exit 0; with git 2.43.0 it is the same page as with git 2.49.0. Nothing to change. |
 
 ## 6. Hours, and what wave 4 taught
 
