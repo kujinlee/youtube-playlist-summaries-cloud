@@ -1032,8 +1032,8 @@ def changed_paths(root: Path, base: str) -> set[str]:
     # `base` becomes a commit's sha first: as part of `git diff`'s arguments an empty one means HEAD, one with a dash
     # is an option (`--output=` writes a file) and one with a glob is a path pattern: each an empty scope (backlog #1040).
     # Two calls: a base such as `:/words` takes all that follows it for words.
-    base = git_lines(root, "rev-parse", "--verify", base)[0]
-    base = git_lines(root, "rev-parse", "--verify", f"{base}^{{commit}}")[0]
+    base = "".join(git_lines(root, "rev-parse", "--verify", base))
+    base = "".join(git_lines(root, "rev-parse", "--verify", f"{base}^{{commit}}"))
     return (set(git_lines(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD"))
             | set(git_lines(root, "diff", "--name-only", "--no-renames", "HEAD"))
             | set(git_lines(root, "ls-files", "--others", "--exclude-standard")))

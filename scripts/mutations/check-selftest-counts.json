@@ -1548,8 +1548,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "\"--verify\", base)[0]",
-        "\"--verify\", base or \"HEAD\")[0]"
+        "\"--verify\", base))",
+        "\"--verify\", base or \"HEAD\"))"
       ]
     ],
     "expect": "#1040: an empty base, or one that git reads as an option, is CANNOT RUN and writes no file"
@@ -1559,7 +1559,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    base = git_lines(root, \"rev-parse\", \"--verify\", base)[0]\n",
+        "    base = \"\".join(git_lines(root, \"rev-parse\", \"--verify\", base))\n",
         ""
       ]
     ],

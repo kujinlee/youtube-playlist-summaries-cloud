@@ -1691,7 +1691,7 @@ def main() -> int:
             print(f"[codex-review] CANNOT RUN: {what} {exc}. Codex was not started: do NOT fall back to another "
                   f"reviewer, correct the prompt and run again.", file=sys.stderr)
             span["started_at"] = None      # no review was begun
-            return emit(2, gate_ran=False, refused=True, reason=f"cannot run: {what} {exc}")
+            return emit(2, refused=True, gate_ran=False, reason=f"cannot run: {what} {exc}")
         span["ended_at"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves
         if started:
             span["effort"] = args.effort
