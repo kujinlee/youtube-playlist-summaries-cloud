@@ -433,7 +433,7 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "if r.why and r.said and (not mine or {rel, None} & set(map(named_plan, r.said)))",
+        "if r.why and r.said and (not mine or any(Path(rel).name in l and not names_another(l, rel, ids) for l in r.said))",
         "if r.why and r.said and not mine"
       ]
     ],
@@ -446,7 +446,7 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        " and (not mine or {rel, None} & set(map(named_plan, r.said)))]",
+        " and (not mine or any(Path(rel).name in l and not names_another(l, rel, ids) for l in r.said))]",
         "]"
       ]
     ],
@@ -455,12 +455,12 @@
     ]
   },
   {
-    "name": "a malformed record is matched by the plan's file name",
+    "name": "a malformed record refuses a plan of the same name as the one it names",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "{rel, None} & set(map(named_plan, r.said))",
-        "Path(rel).name in \"\\n\".join(r.said)"
+        "l and not names_another(l, rel, ids) for",
+        "l for"
       ]
     ],
     "expect": [
@@ -468,25 +468,51 @@
     ]
   },
   {
-    "name": "a malformed record whose path cannot be read refuses no recorded plan",
+    "name": "a malformed record refuses a plan whose file name it does not hold",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "{rel, None} &",
-        "{rel} &"
+        "any(Path(rel).name in l and not names",
+        "any(not names"
       ]
     ],
     "expect": [
-      "a malformed record whose path cannot be read refuses every recorded plan"
+      "a malformed record without the plan's file name refuses no recorded plan"
     ]
   },
   {
-    "name": "a malformed record with two files in it is read as about one",
+    "name": "a malformed record with two paths in it is excused",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "if line.count(\".md\") == 1 else None",
-        "if line else None"
+        "return len(paths) == 1 and",
+        "return len(paths) > 0 and"
+      ]
+    ],
+    "expect": [
+      "a malformed record with a second path in it refuses a plan whose file name it holds"
+    ]
+  },
+  {
+    "name": "a malformed record is excused by a path that is no plan on origin/master",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        " and paths[0] in ids and",
+        " and"
+      ]
+    ],
+    "expect": [
+      "a malformed record with a path that is no plan on origin/master, byte for byte, refuses a plan of that file name"
+    ]
+  },
+  {
+    "name": "a malformed record is excused by the plan's own path",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        " and paths[0] != rel",
+        ""
       ]
     ],
     "expect": [
@@ -494,42 +520,68 @@
     ]
   },
   {
-    "name": "a malformed record is read from its first plans folder",
+    "name": "a malformed record is excused by a path with the plans folder in it twice",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "rf\".*{PLANS}(",
-        "rf\".*?{PLANS}("
+        " and paths[0].count(PLANS) == 1",
+        ""
       ]
     ],
     "expect": [
-      "a malformed record refuses the plan itself beside a good one, in each spelling of its path"
+      "a malformed record with the plans folder twice in its path refuses a plan of that file name"
     ]
   },
   {
-    "name": "a path that climbs is read as another plan's",
+    "name": "a second path with a slash and no .md is not seen",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "PART = r\"\\w[\\w.-]*\"",
-        "PART = r\"[\\w.-]+\""
+        "r\"/|",
+        "r\""
       ]
     ],
     "expect": [
-      "a malformed record refuses the plan itself beside a good one, in each spelling of its path"
+      "a malformed record with a second path in it refuses a plan whose file name it holds"
     ]
   },
   {
-    "name": "a path with a blank in it is read as another plan's",
+    "name": "a second path with a backslash and no .md is not seen",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "r\"\\w[\\w.-]*\"\nONE_PATH",
-        "r\"\\w[^/]*\"\nONE_PATH"
+        "|\\\\|",
+        "|"
       ]
     ],
     "expect": [
-      "a malformed record refuses the plan itself beside a good one, in each spelling of its path"
+      "a malformed record with a second path in it refuses a plan whose file name it holds"
+    ]
+  },
+  {
+    "name": "a second path that is a file name alone is not seen",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "|\\.md\", re",
+        "\", re"
+      ]
+    ],
+    "expect": [
+      "a malformed record with a second path in it refuses a plan whose file name it holds"
+    ]
+  },
+  {
+    "name": "a second path that ends in .MD is not seen",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "\\.md\", re.IGNORECASE)",
+        "\\.md\")"
+      ]
+    ],
+    "expect": [
+      "a malformed record with a second path in it refuses a plan whose file name it holds"
     ]
   },
   {

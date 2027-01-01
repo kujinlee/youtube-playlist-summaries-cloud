@@ -2,7 +2,7 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 123 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 126 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
@@ -20,10 +20,10 @@ origin/master records it, and
   (c) no other coordinator round of the same subject on origin/master is as new or newer, or cannot be placed. A file
       that is not named as a round, and whose header names the subject, is one that cannot be placed.
 Of several records in one subject the newest counts. When several subjects record the plan, (b) and (c) hold for each.
-A record that is malformed, repeated, or in a round whose header does not read counts for nothing. It refuses the plan
-whose whole path it gives, and not one of the same name in another folder. When it gives no path, more than one, or one
-with a blank or another odd character in it, it may be about any plan, and refuses every one. It is shown for any plan
-without a record.
+A record that is malformed, repeated, or in a round whose header does not read counts for nothing. It refuses a
+recorded plan whose file name is in its line, in any folder. The one exception is a line that holds exactly one path, a
+comment included, when that path is, byte for byte, another plan on origin/master. It is shown for any plan without a
+record.
 
 ⚠ NOT RETROACTIVE. A plan that converged before this rule has no record, so it is not finished. A note written into a
 plan later gives it another id, so it is unfinished until a coordinator round records the new one. A plan that went ahead
@@ -74,9 +74,8 @@ GIT_SECONDS = 10
 RECORD = re.compile(rf"converged_plan: ({PLANS}.+\.md) ([0-9a-f]{{40}}|[0-9a-f]{{64}})")
 # A header line that means to be a record, whatever is wrong with it. A summary that mentions the key is not one.
 RECORD_LIKE = re.compile(r"""[\s"'-]*converged_plan""")
-# One folder or file name that can be read in one way only. It starts with a letter or a digit, so `..` is none.
-PART = r"\w[\w.-]*"
-ONE_PATH = re.compile(rf".*{PLANS}((?:{PART}/)*{PART}\.md)")
+# A word that may be a path: it holds a slash of either kind, or `.md` in any case of letters.
+PATH_LIKE = re.compile(r"/|\\|\.md", re.IGNORECASE)
 
 _spec = importlib.util.spec_from_file_location("check_review_decision",
                                                Path(__file__).resolve().parent / "check-review-decision.py")
@@ -166,14 +165,16 @@ def read_round(name: str, text: "str | None") -> Round:
         return Round(name, subjects, number, str(exc), said)
 
 
-def named_plan(line: str) -> "str | None":
-    """PURE. The plan that a bad record line is about, when it gives one whole path and no other file, else None."""
-    found = ONE_PATH.match(line) if line.count(".md") == 1 else None
-    return PLANS + found[1] if found else None
+def names_another(line: str, rel: str, ids: "dict[str, str]") -> bool:
+    """PURE. Whether a bad record line holds one path only, and that is a plan on origin/master other than `rel`. A path with
+    the plans folder in it twice does not count, because `plan_rel` reads it as a plan of the outer folder."""
+    paths = [word for word in line.split() if PATH_LIKE.search(word)]
+    return len(paths) == 1 and paths[0] in ids and paths[0] != rel and paths[0].count(PLANS) == 1
 
 
-def lacks(rel: str, disk: str, master: "str | None", rounds: "list[Round]") -> "list[str]":
-    """PURE. THE RULE: every reason this plan is not finished. `disk`, `master`: its ids; `rounds`: origin/master's."""
+def lacks(rel: str, disk: str, ids: "dict[str, str]", rounds: "list[Round]") -> "list[str]":
+    """PURE. THE RULE: every reason this plan is not finished. `disk`: its id there; `ids`, `rounds`: what `on_master` read."""
+    master = ids.get(rel)
     out, mine = [], sorted((r for r in rounds if r.plan == rel), key=lambda r: r.number)
     if master is None:
         out.append("it is not on origin/master")
@@ -182,7 +183,7 @@ def lacks(rel: str, disk: str, master: "str | None", rounds: "list[Round]") -> "
     if not mine:
         out.append("no coordinator round on origin/master records it as converged")
     out += [f"{ROUNDS}{r.name} has a converged_plan line that does not count: {r.why}" for r in rounds
-            if r.why and r.said and (not mine or {rel, None} & set(map(named_plan, r.said)))]
+            if r.why and r.said and (not mine or any(Path(rel).name in l and not names_another(l, rel, ids) for l in r.said))]
     newest = {r.subjects[0]: r for r in mine}
     if mine and master is not None and master not in [r.blob for r in newest.values()]:
         out.append(f"it changed after it was recorded: its id is {master}, and "
@@ -265,7 +266,7 @@ def report(marker: Path, root: Path) -> "tuple[int, str]":
     for path in plans:
         rel = plan_rel(path)
         try:
-            why = lacks(rel, disk_id(root, path), ids.get(rel), rounds) if rel else [
+            why = lacks(rel, disk_id(root, path), ids, rounds) if rel else [
                 f"it is not a printable, absolute path to a file under {PLANS}"]
         except Unknown as exc:
             why = [f"could not determine: {exc}"]
@@ -447,7 +448,7 @@ def _self_test_body() -> int:
     def why(files: dict, rel: str = _REL, disk: "str | None" = None) -> "list[str]":
         """`lacks` over files as origin/master holds them; `disk` is the plan's text on disk where it differs."""
         files = {_REL: _PLAN, **files}
-        return lacks(rel, _id(files.get(rel, "") if disk is None else disk), _id(files[rel]) if rel in files else None,
+        return lacks(rel, _id(files.get(rel, "") if disk is None else disk), {p: _id(t) for p, t in files.items() if p.startswith(PLANS)},
                      [read_round(p[len(ROUNDS):], t) for p, t in files.items() if p.startswith(ROUNDS)])
     NONE, MALFORMED = "no coordinator round on origin/master records it", "line that does not count: it needs one line"
     NEWER, UNPLACED, OPEN = "is as new as the record in ", "cannot be placed beside the record in ", "leaves work open: "
@@ -494,28 +495,32 @@ def _self_test_body() -> int:
                        f"{_coord(1)} has a converged_plan {MALFORMED}"))
     check("a malformed record of another plan does not touch a recorded one",
           lambda: why({_coord(1, "b"): _round(1, " " + _rec(rel=_OTHER), subject="b"), _coord(2): _round(2, _rec())}), [])
-    name, below = Path(_REL).name, f"{PLANS}old/{Path(_REL).name}"
-    def beside_bad(line: str, rel: str = _REL) -> object:
+    name, below, twice = Path(_REL).name, f"{PLANS}old/{Path(_REL).name}", PLANS + _REL
+    composed, apart = f"{PLANS}caf\u00e9/{name}", f"{PLANS}cafe\u0301/{name}"
+    def beside_bad(value: str, rel: str = _REL) -> object:
         """`why` for `rel`, which round 2 records, beside another subject's round with this bad line: True when it refuses
-        for that line alone, [] when it does not refuse, else what was found."""
-        found = why({rel: _PLAN, _coord(2): _round(2, _rec(rel=rel)),
-                     _coord(1, "b"): _round(1, subject="b").replace("findings:", f"{line}\nfindings:")}, rel)
+        for that line alone, [] when it does not refuse, else what was found. Origin/master has six plans."""
+        found = why({**dict.fromkeys((_OTHER, below, twice, f"{PLANS}my-{name}", apart), _PLAN), _coord(2): _round(2, _rec(rel=rel)),
+                     _coord(1, "b"): _round(1, subject="b").replace("findings:", f"converged_plan:{value}\nfindings:")}, rel)
         return found and says(found, f"{_coord(1, 'b')} has a converged_plan {MALFORMED}")
     check("a malformed record with another plan's path does not touch a recorded one of the same name",
-          lambda: [beside_bad(f"converged_plan: {p} x", rel) for p, rel in (
-              (below, _REL), (f"/r/{below}", _REL), (f"{PLANS}my-{name}", _REL), (_REL, below), (f"/r/{_REL}", below))], [[]] * 5)
-    spellings = (_REL, f"/r/{_REL}", f"./{_REL}", f"/r/.claude/worktrees/w/{_REL}", f'"{_REL}"', f"<{_REL}>", f"{_REL}{'0' * 40}",
-                 name, f"plans/{name}", f"{PLANS}./{name}", f"{PLANS}old/../{name}", f"{PLANS}old//{name}", f"{PLANS} {name}",
-                 f"{PLANS}a {name}", f"{PLANS}{_REL}", f"{_REL} {_OTHER}", f"{_OTHER} {_REL}", f"{_OTHER} {name}", f"{name} {_OTHER}")
+          lambda: [beside_bad(f" {p} x", rel) for p, rel in (
+              (below, _REL), (f"{PLANS}my-{name}", _REL), (_REL, below), (apart, below))], [[]] * 4)
+    itself = (_REL, f"/r/{_REL}", f"./{_REL}", f'"{_REL}"', f"<{_REL}>", f"{_REL}{'0' * 40}", name, f"plans/{name}",
+              f"{PLANS}./{name}", f"{PLANS}old/../{name}", f"{PLANS}old//{name}", f"{PLANS} {name}", f"{PLANS}a {name}")
     check("a malformed record refuses the plan itself beside a good one, in each spelling of its path",
-          lambda: [p for p in spellings if beside_bad(f"converged_plan: {p} x") is not True], [])
-    check("a malformed record whose path cannot be read refuses every recorded plan",
-          lambda: [(line, rel) for line in ("converged_plan:", f"converged_plan: {'0' * 40}", f"converged_plan: {_OTHER[:-3]} x",
-                                            f"converged_plan: {PLANS} x", "converged_plan: other.md x")
-                   for rel in (_REL, below) if beside_bad(line, rel) is not True], [])
-    check("the plan a malformed record is about is the one whole path in it, or cannot be told", lambda: (
-        named_plan("converged_plan: /r/docs/superpowers/plans/old/a.md x"), named_plan("- converged_plan: docs/superpowers/plans/b.v2.md"),
-        named_plan("converged_plan: docs/superpowers/plans/a.md b.md")), (PLANS + "old/a.md", PLANS + "b.v2.md", None))
+          lambda: [p for p in itself if beside_bad(f" {p} x") is not True], [])
+    no_plan = [PLANS + d + name for d in ("Old/", "link/", "plans/", "superpowers/plans/", "x", "0" * 40, "0" * 40 + "/")]
+    check("a malformed record with a path that is no plan on origin/master, byte for byte, refuses a plan of that file name",
+          lambda: [p for p in (*no_plan, composed, f"/r/{below}", f'"{below}"') if beside_bad(f" {p} x") is not True], [])
+    check("a malformed record with the plans folder twice in its path refuses a plan of that file name",
+          lambda: beside_bad(f" {twice} x"))
+    second = (_REL, name, name.upper(), name[:-3] + ".Md", f"{PLANS}{name[:-3]}", f"plans\\{name[:-3]}", f"x # see {name}", "x # see README.md")
+    check("a malformed record with a second path in it refuses a plan whose file name it holds",
+          lambda: [t for p in second for t in (f"{below} {p}", f"{p.replace('x # ', '')} {below}") if beside_bad(" " + t) is not True], [])
+    check("a malformed record without the plan's file name refuses no recorded plan",
+          lambda: [v for v in ("", " none", " n/a", f" {PLANS}<file>.md <id>", f" {_OTHER[:-3]} x", f" {_OTHER} {'0' * 40} # see README.md")
+                   for rel in (_REL, below) if beside_bad(v, rel) != []], [])
     check("a summary that mentions the key is no record",
           lambda: why({_coord(2): _round(2, _rec() + 'note: "the converged_plan line"\n')}), [])
     check("a record in a file not named as a round does not count",
@@ -571,7 +576,7 @@ def _self_test_body() -> int:
     # (c) nothing newer
     def beside(name: str, text: "str | None") -> "list[str]":
         ids = _id(_PLAN)
-        return lacks(_REL, ids, ids, [read_round("demo-plan-r9-coordinator.md", _round(9, _rec())), read_round(name, text)])
+        return lacks(_REL, ids, {_REL: ids}, [read_round("demo-plan-r9-coordinator.md", _round(9, _rec())), read_round(name, text)])
     check("a newer round is not missed, by its number and not by its name's order",
           lambda: says(beside("demo-plan-r10-coordinator.md", _round(10)), NEWER))
     check("an older round costs nothing, readable or not",
@@ -605,7 +610,7 @@ def _self_test_body() -> int:
     def asked(text: "str | None", subject: str) -> "list[str]":
         """`lacks` for a record in round 9 of `subject`, beside a file whose name could be of three subjects."""
         ids = _id(_PLAN)
-        return lacks(_REL, ids, ids, [read_round(f"{subject}-r9-coordinator.md", _round(9, _rec(), subject=subject)),
+        return lacks(_REL, ids, {_REL: ids}, [read_round(f"{subject}-r9-coordinator.md", _round(9, _rec(), subject=subject)),
                                       read_round("demo-r4-plan-r5-more-r3-coordinator.md", text)])
     three = ("demo", "demo-r4-plan", "demo-r4-plan-r5-more")
     check("a round that could be of several subjects cannot be placed in any of them, and costs another nothing",
@@ -736,6 +741,9 @@ def _self_test_body() -> int:
               lambda: (through({}, _REL)[0], w.marker.exists()), (0, True))
         check("a plan edited in the squash commit that holds its round is refused",
               lambda: refused(through({_REL: _EDITED}, _REL), "NOT FINISHED", "it changed after it was recorded"))
+        stray = {_coord(1, "b"): _round(1, subject="b").replace("findings:", f"converged_plan: {below} x\nfindings:")}
+        check("a dispatch beside a bad record line of a plan of the same name goes through only when origin/master has that plan",
+              lambda: [through({**stray, **more}, _REL)[0] for more in ({below: _PLAN}, {})], [0, 2])
         check("a newer round in a folder below is not missed",
               lambda: refused(through({f"{ROUNDS}old/demo-plan-r10-coordinator.md": "# no header\n"}, _REL),
                               "NOT FINISHED", "old/demo-plan-r10-coordinator.md " + NEWER))
