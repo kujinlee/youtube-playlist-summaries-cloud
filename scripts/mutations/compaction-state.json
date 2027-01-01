@@ -498,7 +498,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    elif sk.get(\"nonce\") != r[\"nonce\"]:",
+        "    elif sk[\"nonce\"] != r[\"nonce\"]:",
         "    elif False:"
       ]
     ],
@@ -1551,8 +1551,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        " or k.get(\"session\") != session_id or not isinstance(at, (int, float)):",
-        " or not isinstance(at, (int, float)):"
+        " or k.get(\"session\") != session_id:",
+        ":"
       ]
     ],
     "expect": [
@@ -2832,6 +2832,214 @@
     ],
     "expect": [
       "⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; the harness's own command, whose record does not, reads as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1113: a transcript line nested too deeply stops the capture",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        except RecursionError:\n            deep += 1\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1113: a transcript line nested too deeply to read is passed over, and the line after it is read"
+    ]
+  },
+  {
+    "name": "backlog #1113: a keys line nested too deeply stops the next capture",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "                return k if isinstance(k, dict) else None\n            except (ValueError, RecursionError):\n",
+        "                return k if isinstance(k, dict) else None\n            except ValueError:\n"
+      ]
+    ],
+    "expect": [
+      "#1113: a snapshot whose keys line is nested too deeply to read stops neither the agent's next capture nor the restore that shows it"
+    ]
+  },
+  {
+    "name": "backlog #1113: a receipt nested too deeply stops the restore",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    except (ValueError, RecursionError):\n        return None, \"receipt.json is not JSON\"",
+        "    except ValueError:\n        return None, \"receipt.json is not JSON\""
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt nested too deeply to read is said to be no JSON by the restore, as a torn one is"
+    ]
+  },
+  {
+    "name": "backlog #1113: a receipt's time is any number",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "([] if is_time(r.get(\"epoch\")) else [\"time\"])",
+        "([] if isinstance(r.get(\"epoch\"), (int, float)) else [\"time\"])"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: an earlier whole capture's time is any number",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if not is_time(at):",
+        "    if not isinstance(at, (int, float)):"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: a time too large to show raises",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    except (OverflowError, ValueError, OSError):\n        return False",
+        "    except (ValueError, OSError):\n        return False"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: a time that is NaN raises",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return isinstance(value, (int, float)) and bool(time.localtime(value))\n    except (OverflowError, ValueError, OSError):",
+        "        return isinstance(value, (int, float)) and bool(time.localtime(value))\n    except (OverflowError, OSError):"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: a time that is no number is read as now",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return isinstance(value, (int, float)) and bool(time.localtime(value))\n",
+        "        return bool(time.localtime(value))\n"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: the lines passed over are not counted",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    return out, None, len(data), deep\n",
+        "    return out, None, len(data), 0\n"
+      ]
+    ],
+    "expect": [
+      "#1113 r1: a capture and its restore say how many transcript lines were nested too deeply to read; a torn line, as the last one is while it is written, is not counted"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: a torn transcript line is counted as nested too deeply",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        except ValueError:\n            continue\n        except RecursionError:",
+        "        except ValueError:\n            deep += 1\n        except RecursionError:"
+      ]
+    ],
+    "expect": [
+      "#1113 r1: a capture and its restore say how many transcript lines were nested too deeply to read; a torn line, as the last one is while it is written, is not counted"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: the section does not say that lines were passed over",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"an answer\"] if deep else []",
+        "\"an answer\"] if False else []"
+      ]
+    ],
+    "expect": [
+      "#1113 r1: a capture and its restore say how many transcript lines were nested too deeply to read; a torn line, as the last one is while it is written, is not counted"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: the line about the lines passed over is over the budget",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "sum(map(len, lost + over))",
+        "sum(map(len, lost))"
+      ]
+    ],
+    "expect": [
+      "#1113 r1: the line that says how many transcript lines were passed over is part of the owner section's budget"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: half a character stops the capture",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "fh.write(re.sub(\"[\\ud800-\\udfff]\", \"\\ufffd\", text))",
+        "fh.write(text)"
+      ]
+    ],
+    "expect": [
+      "#1113 r1: half a character in a prompt or in the /compact instructions is written as U+FFFD; the capture and its restore hold that text and every other"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: a receipt's session is any value",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "for name in (\"session\", ",
+        "for name in ("
+      ]
+    ],
+    "expect": [
+      "#1113 r1: the restore refuses a receipt by the name of each field it cannot use: a session or a nonce that is no text, a time that is none; half a character in its nonce is no reason"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: a receipt's nonce is any value",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "\"nonce\") if not isinstance(r.get(name), str)]",
+        ") if not isinstance(r.get(name), str)]"
+      ]
+    ],
+    "expect": [
+      "#1113 r1: the restore refuses a receipt by the name of each field it cannot use: a session or a nonce that is no text, a time that is none; half a character in its nonce is no reason"
+    ]
+  },
+  {
+    "name": "backlog #1113 r1: a keys line's nonce is any value",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    elif not isinstance(sk.get(\"nonce\"), str):",
+        "    elif False:"
+      ]
+    ],
+    "expect": [
+      "#1113 r1: a snapshot whose keys line has a nonce that is no text (a list, a number) is refused with the reason, and the restore still prints; one that is half a character differs from the receipt's"
     ]
   }
 ]

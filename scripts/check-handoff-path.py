@@ -130,6 +130,8 @@ def self_test() -> int:
 
 
 def _self_test_body() -> int:
+    import shlex
+
     failures = 0
     # ⛔ `[FAIL] {name}: got {got} want {want}` IS A CONTRACT, and this file was the
     # NEAR-MISS of the class — which makes it the dangerous one, not the mild one.
@@ -273,12 +275,12 @@ def _self_test_body() -> int:
 
     _HANDOFF = b'{"tool_name": "Skill", "tool_input": {"skill": "handoff"}}'
     _OTHER = b'{"tool_name": "Skill", "tool_input": {"skill": "brief"}}'
-    _CHATTY = "#!/bin/sh\necho 'pyenv: shim banner'\nexec %s \"$@\"\n" % sys.executable
+    _CHATTY = "#!/bin/sh\necho 'pyenv: shim banner'\nexec %s \"$@\"\n" % shlex.quote(sys.executable)
     _BROKEN = "#!/bin/sh\nexit 1\n"
     # r1 Codex M3: the detector runs (`python3 - <file>`), but the CHECKER invocation fails — that is not a bad path.
-    _CHECKER_DIES = '#!/bin/sh\nif [ "$1" = "-" ]; then exec %s "$@"; fi\nexit 1\n' % sys.executable
+    _CHECKER_DIES = '#!/bin/sh\nif [ "$1" = "-" ]; then exec %s "$@"; fi\nexit 1\n' % shlex.quote(sys.executable)
     # r2 Codex: a wrapper that exits 0 WITHOUT running the checker — no verdict was produced at all.
-    _CHECKER_FAKES_OK = '#!/bin/sh\nif [ "$1" = "-" ]; then exec %s "$@"; fi\nexit 0\n' % sys.executable
+    _CHECKER_FAKES_OK = '#!/bin/sh\nif [ "$1" = "-" ]; then exec %s "$@"; fi\nexit 0\n' % shlex.quote(sys.executable)
     # r2 Codex M: the checker's FINDING reworded — detection, label and exit code untouched.
     _REWORDED = lambda s: s.replace("SKILL.md does not name", "SKILL.md omits")
 

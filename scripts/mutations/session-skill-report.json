@@ -1,0 +1,101 @@
+[
+  {
+    "name": "backlog #1042: the tool's current name is not counted, so a recent session shows no sub-agent",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "(\"Agent\", \"Task\")",
+        "(\"Task\",)"
+      ]
+    ],
+    "expect": "a sub-agent started with the tool's current name, Agent, is counted, at two types"
+  },
+  {
+    "name": "backlog #1042: the tool's old name is not counted, so an older session shows no sub-agent",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "\"Agent\", \"Task\")",
+        "\"Agent\",)"
+      ]
+    ],
+    "expect": "a sub-agent started with the tool's old name, Task, is counted, at two types"
+  },
+  {
+    "name": "backlog #1042: any tool call is counted as a sub-agent",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "elif block_type == \"tool_use\" and block.get(\"name\") in SUBAGENT_TOOLS:",
+        "elif block_type == \"tool_use\":"
+      ]
+    ],
+    "expect": "a tool whose name only begins with Task or Agent, and any other tool, is no sub-agent"
+  },
+  {
+    "name": "backlog #1042: a sub-agent started with no type is not named",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "or \"subagent\")",
+        "or \"\")"
+      ]
+    ],
+    "expect": "a sub-agent started with no type is counted under the word subagent"
+  },
+  {
+    "name": "backlog #1042: the copy of a call in an api-request-blob record is counted again",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "record.get(\"type\") == \"assistant\"",
+        "record.get(\"type\") != \"user\""
+      ]
+    ],
+    "expect": "a copy of a call in an api-request-blob record adds nothing, for a skill and for a sub-agent"
+  },
+  {
+    "name": "backlog #1042: a tool block in a user record is counted as a call",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "if record.get(\"type\") == \"assistant\" else ()",
+        "if record.get(\"type\") != \"api-request-blob\" else ()"
+      ]
+    ],
+    "expect": "a tool block in a user record adds nothing, for a skill and for a sub-agent"
+  },
+  {
+    "name": "backlog #1042: an input that is no object ends the report in a traceback",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "if not isinstance(tool_input, dict):",
+        "if not tool_input:"
+      ]
+    ],
+    "expect": "an input that is a string is read as an empty one, for Skill, Agent and Task"
+  },
+  {
+    "name": "backlog #1042: a list is taken for an object, so it ends the report in a traceback",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "isinstance(tool_input, dict)",
+        "isinstance(tool_input, (dict, list))"
+      ]
+    ],
+    "expect": "an input that is a non-empty list is read as an empty one, for Skill, Agent and Task"
+  },
+  {
+    "name": "backlog #1042: the parser opens another transcript than the one it was given",
+    "file": "scripts/session-skill-report.py",
+    "edits": [
+      [
+        "with path.open(",
+        "with (path.parent / \"s1.jsonl\").open("
+      ]
+    ],
+    "expect": "the transcript that is read is the one given, at two files in one folder"
+  }
+]

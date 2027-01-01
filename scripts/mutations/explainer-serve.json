@@ -1321,5 +1321,49 @@
       ]
     ],
     "expect": "backlog #906: the detector finds each shape planted, at two spellings, and leaves its fair neighbour alone"
+  },
+  {
+    "name": "backlog #1146: the suite's temp folder has no space in its path",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "prefix=\"serve suite with a space-\"",
+        "prefix=\"serve-suite-\""
+      ]
+    ],
+    "expect": "backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one"
+  },
+  {
+    "name": "backlog #1146: the fake git names its clean-up mark by a whole path, unquoted",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "cleaned > {mark.name}",
+        "cleaned > {mark}"
+      ]
+    ],
+    "expect": "⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) runs — and the signal is still re-raised"
+  },
+  {
+    "name": "backlog #1146: the fake git names its pid file by a whole path, unquoted",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "$! > {pids.name}",
+        "$! > {pids}"
+      ]
+    ],
+    "expect": "⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a child of git — are drained for a BOUNDED time, not until that child exits"
+  },
+  {
+    "name": "backlog #1146: the fake git names its ready file by a whole path, unquoted: it is never seen ready, and the signal goes out after 30 s",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "echo > {ready.name}",
+        "echo > {ready}"
+      ]
+    ],
+    "expect": "⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) runs — and the signal is still re-raised"
   }
 ]

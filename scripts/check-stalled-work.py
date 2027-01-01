@@ -170,7 +170,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 393 cases
+    python3 scripts/check-stalled-work.py --self-test  # 394 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -1930,6 +1930,12 @@ def _raised(exc: BaseException) -> str:
     return fixture_git.raised(exc)
 
 
+def _without_folder(text: str, folder: Path) -> str:
+    """PURE. The report `text` with the suite's own temp folder taken out of its paths (backlog #1152): that folder's
+    random name can hold any short word, so a case that says a word is NOT in the report must not search the name."""
+    return text.replace(str(folder), "<tmp>")
+
+
 def _self_test_body() -> int:
     import shutil
     import tempfile
@@ -2855,7 +2861,12 @@ def _self_test_body() -> int:
                 _row(8, "away", "e" * 40, date=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 10 * 3600))),
                 _row(9, "nowhere", "f" * 40)]
         RCX, LX = run(["--repo", str(main_), "--scratch", str(scratch)], runs=_no_runs, prs=lambda repo, b=None: fake, now=NOW)
-        text = "\n".join(LX)
+        text = _without_folder("\n".join(LX), tmp)
+        check("backlog #1152: a word searched for in the report is not found in the temp folder's own random name, "
+              "and is still found in a line of the report",
+              lambda: ("loose" in _without_folder("wt: /t/x-zloose1/wt-a", Path("/t/x-zloose1")),
+                       "loose" in _without_folder("loose @ wt: /t/x-zloose1/wt-a", Path("/t/x-zloose1"))),
+              (False, True))
         check("collect: the unpushed worktree is STALLED, aged by its OLDEST commit",
               lambda: [ln for ln in LX if ln.startswith("STALLED ") and "feat @" in ln],
               [f"STALLED       unpushed feat @ wt-a: 2 commits on no remote, oldest 5h00m old — "
@@ -4328,8 +4339,8 @@ def _self_test_body() -> int:
         R849 = run(["--repo", str(m849)], "", lambda repo, b=None: [], now849, _no_runs)
         H849 = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], now849, runs=_no_runs) or ""
         check("⭐ #849 end to end: the ledger's dirty, quiet builder is a STRANDED line in the CLI and the hook block",
-              lambda: (R849[0], [ln.split(" ", 1)[0] for ln in R849[1] if "b849" in ln and "uncommitted" in ln],
-                       "STRANDED" in H849 and "b849" in H849), (STALLED_RC, ["STRANDED"], True))
+              lambda: (R849[0], [ln.split(" ", 1)[0] for ln in R849[1] if "builder b849 left uncommitted" in ln],
+                       "STRANDED" in H849 and "builder b849 left" in H849), (STALLED_RC, ["STRANDED"], True))
         (w849 / "g.txt").write_text("the builder is still writing")
         R849b = run(["--repo", str(m849)], "", lambda repo, b=None: [], time.time(), _no_runs)
         check("#849 end to end: the same builder writing a file again is not stranded",
@@ -4341,7 +4352,7 @@ def _self_test_body() -> int:
         H849u = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], time.time(),
                             runs=_no_runs) or ""
         check("⭐ #849 end to end: a ledger worktree git cannot read is printed by the hook as NOT READ, never clear",
-              lambda: (BUILDER_UNREAD in H849u, "bad849" in H849u), (True, True))
+              lambda: (BUILDER_UNREAD in H849u, "bad849 at " in H849u), (True, True))
 
         # ── backlog #849 r1: one fresh, dirty, 3 h quiet worktree per finding
         def wt849(name, age_s=3 * 3600):
@@ -4433,7 +4444,7 @@ def _self_test_body() -> int:
         RC849 = cli849(prs=gh_down849)
         check("⭐ #849 r1 R1-CL-M2: a gh CANNOT RUN keeps the builder pass — the hook prints the CANNOT RUN line AND "
               "the STRANDED line, and so does the CLI",
-              lambda: ("CANNOT RUN" in HC849, "STRANDED" in HC849 and "cr849" in HC849, RC849[0],
+              lambda: ("CANNOT RUN" in HC849, "STRANDED" in HC849 and "builder cr849 left" in HC849, RC849[0],
                        [ln.split(" ", 1)[0] for ln in RC849[1] if "ledger builder cr849" in ln]),
               (True, True, CANNOT_RUN, ["STRANDED"]))
 

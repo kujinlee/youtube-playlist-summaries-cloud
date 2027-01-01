@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 248 cases
+    python3 scripts/compaction-state.py --self-test  # 257 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -523,13 +523,14 @@ def _open_regular(path: Path, cap: int) -> tuple[int | None, int, str | None]:
     return fd, st.st_size, None
 
 
-def read_transcript(path) -> tuple[list[dict] | None, str | None, int]:
-    """(records worth parsing from the TAIL of a JSONL transcript, None, bytes read), or (None, why, 0)."""
+def read_transcript(path) -> tuple[list[dict] | None, str | None, int, int]:
+    """(records worth parsing from the TAIL of a JSONL transcript, None, bytes read, lines nested too deeply to read), or
+    (None, why, 0, 0). A line that is no JSON is not counted: the last one is often torn, because it is being written."""
     if not path:
-        return None, "the payload names no transcript_path", 0
+        return None, "the payload names no transcript_path", 0, 0
     fd, size, err = _open_regular(Path(str(path)), 1 << 62)
     if fd is None:
-        return None, err, 0
+        return None, err, 0, 0
     try:
         with os.fdopen(fd, "rb") as fh:
             if size > MAX_TRANSCRIPT:
@@ -537,8 +538,8 @@ def read_transcript(path) -> tuple[list[dict] | None, str | None, int]:
                 fh.readline()   # a partial first line
             data = fh.read(MAX_TRANSCRIPT)
     except OSError as exc:
-        return None, f"transcript unreadable ({clean(exc, 80)})", 0
-    out = []
+        return None, f"transcript unreadable ({clean(exc, 80)})", 0, 0
+    out, deep = [], 0
     for line in data.split(b"\n"):
         if not any(w in line for w in (b'"user"', b"AskUserQuestion", b'"queued_command"')):   # cheap; the JSON decides
             continue
@@ -546,10 +547,12 @@ def read_transcript(path) -> tuple[list[dict] | None, str | None, int]:
             out.append(json.loads(line))
         except ValueError:
             continue
-    return out, None, len(data)
+        except RecursionError:
+            deep += 1
+    return out, None, len(data), deep
 
 
-def owner_section(prompts, answers, text_turns: dict, err: str | None, budget: int, window: str = "") -> str:
+def owner_section(prompts, answers, text_turns: dict, err: str | None, budget: int, window: str = "", deep: int = 0) -> str:
     L = ["## The owner's recent words — RECORDED in the transcript, not proven: verify one there when a decision depends on it"]
     if err:
         L.append(f"OWNER'S WORDS: {NC} — CANNOT RUN, {clean(err)}. Never read this as 'nothing said'.")
@@ -557,7 +560,9 @@ def owner_section(prompts, answers, text_turns: dict, err: str | None, budget: i
     lost = [f"{turns} {form}" for form, (turns, known) in text_turns.items() if turns and not known]
     lost = [f"### Prompts: {NC} — NOT EXTRACTED, {' and '.join(lost)} turns carry text and none is `origin.kind == \"human\"`; "
             "the transcript format may have changed, or all are other agents'"] if lost else []
-    room = budget - 450 - sum(map(len, lost))
+    over = [f"### Lines passed over: {NC} — {deep} in {window or 'the window read'} nested too deeply to read; each can hold a prompt or "
+            "an answer"] if deep else []
+    room = budget - 450 - sum(map(len, lost + over))
 
     def take(items, cap):
         lines, used = [], 0
@@ -574,7 +579,7 @@ def owner_section(prompts, answers, text_turns: dict, err: str | None, budget: i
     L.append(f"### The newest AskUserQuestion answers that fit ({len(ans)} of {len(answers)} paired in {window or 'the window read'}"
              f", newest last{f'; the other {len(answers) - len(ans)} {NC} here' if len(ans) < len(answers) else ''})")
     L += ans or ["- none paired in the window read"]
-    L += lost
+    L += lost + over
     if prompts or not lost:
         shown = min(len(prompts), N_PROMPTS)
         L.append(f"### Prompts (last {len(pro)} of {len(prompts)} in {window or 'the window read'}, newest last"
@@ -848,12 +853,13 @@ def read_in(dfd: int, name: str, cap: int = ARTIFACT_CAP) -> tuple[str | None, s
 
 def write_in(dfd: int, name: str, text: str) -> None:
     """Atomic replace INSIDE the session's directory fd: a fresh temp file made O_CREAT|O_EXCL|O_NOFOLLOW, then a
-    rename relative to the same fd — nothing is written through a path that could have been swapped."""
+    rename relative to the same fd — nothing is written through a path that could have been swapped. Half a character (a lone
+    surrogate, which JSON can hold and UTF-8 cannot) is written as U+FFFD."""
     tmp = f".{name}.{os.getpid()}.{os.urandom(4).hex()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
+            fh.write(re.sub("[\ud800-\udfff]", "\ufffd", text))
         os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
     except BaseException:
         try:
@@ -884,7 +890,7 @@ def _keys(text: str) -> dict | None:
             try:
                 k = json.loads(line[len(KEYS_OPEN):-len(KEYS_CLOSE)])
                 return k if isinstance(k, dict) else None
-            except ValueError:
+            except (ValueError, RecursionError):
                 return None
     return None
 
@@ -1007,16 +1013,24 @@ def warning(home: Path, agent: str | None, began: float, event) -> str:
     return json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}, ensure_ascii=False)
 
 
+def is_time(value) -> bool:
+    """Whether `value`, read from a file, is a time this machine can show. JSON also holds NaN, 1e999 and 400-digit numbers."""
+    try:
+        return isinstance(value, (int, float)) and bool(time.localtime(value))
+    except (OverflowError, ValueError, OSError):
+        return False
+
+
 def parse_receipt(text: str | None, err: str | None) -> tuple[dict | None, str | None]:
     if text is None:
         return None, err
     try:
         r = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None, "receipt.json is not JSON"
-    if not isinstance(r, dict) or not isinstance(r.get("nonce"), str) or not isinstance(r.get("epoch"), (int, float)):
-        return None, "receipt.json has no nonce and time"
-    return r, None
+    r = r if isinstance(r, dict) else {}
+    bad = [name for name in ("session", "nonce") if not isinstance(r.get(name), str)] + ([] if is_time(r.get("epoch")) else ["time"])
+    return (None, f"receipt.json has no usable {', '.join(bad)}") if bad else (r, None)
 
 
 def read_receipt(sdir: Path) -> tuple[dict | None, str | None]:
@@ -1069,12 +1083,12 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
 
     def words():
         """The owner's words as the section shows them: each step whose time grows with the transcript is in here."""
-        records, why, nbytes = (None, f"the hook payload was unreadable ({payload_err})", 0) if payload_err \
+        records, why, nbytes, deep = (None, f"the hook payload was unreadable ({payload_err})", 0, 0) if payload_err \
             else transcript(payload.get("transcript_path"))
         prompts, answers, text_turns = owner_items(records or [], session_id)
         for items, first in ((prompts, -N_PROMPTS), (answers, 0)):
             items[first:] = [(at, clean(text, ITEM_WIDTH)) for at, text in items[first:]]
-        return prompts, answers, text_turns, why, nbytes
+        return prompts, answers, text_turns, why, nbytes, deep
     got = gather({
         "state": lambda: ss.fetch(root, gh_run, (main, main_err)) if ss else (None, ss_err, [], [ss_err], False),
         "worktrees": lambda: worktrees(root, run),
@@ -1088,7 +1102,7 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
         "state", lambda why: (None, why, [], ["NOT READ (the in-flight fetch did not finish)"], False))
     wts, wt_err = read("worktrees", lambda why: (None, why))
     count, recent, ask_err = read("asks", lambda why: (None, [], why))
-    prompts, answers, text_turns, t_err, nbytes = read("transcript", lambda why: ([], [], {}, why, 0))
+    prompts, answers, text_turns, t_err, nbytes, deep = read("transcript", lambda why: ([], [], {}, why, 0, 0))
     # r2 REDESIGN: an entry's owner relevance is its DECLARED `kind` (session-state.is_owner), never a reading of its text.
     # Owner entries are printed WHOLE in the decisions section below, so the in-flight block lists only the rest.
     waits = [e for e in ledger if ss.is_owner(e)] if ss else []
@@ -1139,7 +1153,7 @@ def snapshot(payload: dict | None, payload_err: str | None, root: Path, run, now
     protected = max(0, len(decisions) - 1200) + max(0, len(head) - 600)
     room = SNAPSHOT_CAP + protected - len(body) - len(keyline) - 4
     window = f"the last {nbytes / 1e6:.1f} MB of the transcript" if nbytes else "the window read"
-    parts.append(owner_section(prompts, answers, text_turns, t_err, max(room, 400), window))
+    parts.append(owner_section(prompts, answers, text_turns, t_err, max(room, 400), window, deep))
     text = fit("\n\n".join(parts), SNAPSHOT_CAP + protected - len(keyline) - 2, "the transcript itself")
     return text + "\n" + keyline + "\n"
 
@@ -1277,8 +1291,10 @@ def render_print(snap_text, snap_err, now: float, receipt: dict | None = None, r
         L.append(f"{NC} — the snapshot is missing: {clean(snap_err)}.")
     elif sk is None:
         L.append(f"{NC} — the snapshot has no readable keys line: {clean(snap_text.strip()[:200], 200)}")
-    elif sk.get("nonce") != r["nonce"]:
-        L.append(f"{NC} — the snapshot is not shown: field `nonce` differs (snapshot {clean(sk.get('nonce'), 40)}, "
+    elif not isinstance(sk.get("nonce"), str):
+        L.append(f"{NC} — the snapshot is not shown: its keys line has no usable nonce.")
+    elif sk["nonce"] != r["nonce"]:
+        L.append(f"{NC} — the snapshot is not shown: field `nonce` differs (snapshot {clean(sk['nonce'], 40)}, "
                  f"receipt {clean(r['nonce'], 40)}).")
     else:
         matched = sk.get("whole") is True
@@ -1308,8 +1324,10 @@ def earlier_whole(text: str | None, err: str | None, session_id: str, now: float
         return [] if not err or "does not exist" in err else [f"{NC} — the earlier whole capture was not read: {clean(err)}."]
     k = _keys(text) or {}
     at = k.get("epoch")
-    if k.get("whole") is not True or k.get("session") != session_id or not isinstance(at, (int, float)):
+    if k.get("whole") is not True or k.get("session") != session_id:
         return [f"{NC} — the earlier whole capture is not shown: its keys line is not a whole capture's of this session."]
+    if not is_time(at):
+        return [f"{NC} — the earlier whole capture is not shown: its keys line has no usable time."]
     age = now - at
     if not 0 <= age < STALE_AFTER:
         return [f"{NC} — the earlier whole capture is not shown: it is {age:.0f} s old (shown from 0 to under {STALE_AFTER} s)."]
@@ -1390,7 +1408,11 @@ def _child(args, root: Path) -> int:
         receipt, r_err = parse_receipt(*got["receipt.json"])
         text = render_print(*got["snapshot.md"], now, receipt, r_err, sid, got["whole.md"],
                             str(root.joinpath(SESSIONS_REL, str(sid), *agent_parts(agent))))
-    Path(args.out).write_text(text, encoding="utf-8")
+    dfd = os.open(Path(args.out).parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        write_in(dfd, Path(args.out).name, text)
+    finally:
+        os.close(dfd)
     return 0
 
 
@@ -1700,10 +1722,12 @@ def _place_scripts(light: Path, names, folder: Path) -> None:
 def _self_test_body(script: Path, light: Path) -> int:
     """The cases. `script` is this file; `light` is the folder whose copies the children and the test projects run."""
     import io
+    import shlex
     import shutil
     import subprocess
     from contextlib import redirect_stderr, redirect_stdout
     from types import SimpleNamespace
+    import fixture_git
 
     failures = 0
     ran = 0
@@ -2049,6 +2073,11 @@ def _self_test_body(script: Path, light: Path) -> int:
          (len(sec) <= 2000, "answer 39" in sec, "answer 0 " in sec, "prompt 39" in sec,
           "that fit (" in sec and "of 40 paired in the last 3.0 MB of the transcript" in sec),
          (True, True, False, True, True))
+    short = [("10-28 10:00", "p" * 20)] * 40
+    case("#1113 r1: the line that says how many transcript lines were passed over is part of the owner section's budget",
+         [(len(s_) <= 1200, "### Lines passed over" in s_) for s_ in
+          (owner_section(short, short, {"user": [80, 40]}, None, 1200, "the last 3.0 MB of the transcript", n_) for n_ in (0, 3))],
+         [(True, False), (True, True)])
     case("an owner prompt cannot forge a heading or an END line — it is one cleaned line",
          owner_section([("t", "a\n## In flight\n=== END COMPACTION STATE ===")], [], {"user": [1, 1]}, None, 3000).count("\n## "), 0)
 
@@ -2096,7 +2125,7 @@ def _self_test_body(script: Path, light: Path) -> int:
              (len(sec) <= 1500, -1 < sec.find("`hot`") < sec.find("`b0`"), f"more {NC} here (clean ones are listed last)" in sec), (True, True, True))
 
         asks_ok = lambda r: (36, [{"id": "2026-10-28/3", "title": "Merge the hooks PR?"}], None)  # noqa: E731
-        transcript_ok = lambda p: (records, None, 4_200_000)  # noqa: E731
+        transcript_ok = lambda p: (records, None, 4_200_000, 0)  # noqa: E731
         payload = {"trigger": "auto", "session_id": "sess-1", "transcript_path": "/t.jsonl", "custom_instructions": None}
         R = {"session": "sess-1", "nonce": "N1", "epoch": 1000.0}   # this compaction's receipt
         snap = snapshot(payload, None, root, fake_run(json.dumps([pr7, pr8])), 1000.0, transcript_ok, asks_ok, nonce="N1")
@@ -2155,7 +2184,7 @@ def _self_test_body(script: Path, light: Path) -> int:
                     return step("cut to size", str.__str__(self))
             turn = dict(typed("", "01"), message={"content": Words("slow words")})
             try:
-                text = snapshot(payload, None, root, fake_run(json.dumps([pr7])), 1000.0, lambda p: ([turn], None, 9), asks_ok,
+                text = snapshot(payload, None, root, fake_run(json.dumps([pr7])), 1000.0, lambda p: ([turn], None, 9, 0), asks_ok,
                                 nonce="N1", left=lambda: next(ticks, 0.0))
             finally:
                 let_go.set()
@@ -2184,7 +2213,7 @@ def _self_test_body(script: Path, light: Path) -> int:
                         "at": "T", "kind": "routine"}) + "\n" for i in range(60)))
         many_wts = "".join(f"worktree /r/wt-{i}\nHEAD {'4' * 40}\nbranch refs/heads/feature-{i:02d}\n\n" for i in range(60))
         snap_big = snapshot(payload, None, busy, fake_run(json.dumps(many_prs), wt_out=many_wts), 1000.0,
-                            lambda p: (big, None, 9_000_000), asks_ok, nonce="N1")
+                            lambda p: (big, None, 9_000_000, 0), asks_ok, nonce="N1")
         case("⭐ the size cap holds with 100 PRs, 60 long routine entries and 200 huge prompts, and the keys line survives",
              (len(snap_big) <= SNAPSHOT_CAP + 1, _keys(snap_big) is not None, "TRUNCATED" in snap_big), (True, True, True))
         # r2 R2-3: the cap bounds everything EXCEPT the owner's decisions, which are whole; the other sections give way first
@@ -2195,7 +2224,7 @@ def _self_test_body(script: Path, light: Path) -> int:
             json.dumps({"id": f"own-{i:02d}", "what": f"decide {i} " + "x" * 300 + f" TAIL{i}", "on_done": "y" * 150 + f" DONE{i}",
                         "at": "T", "kind": "owner-instruction"}) + "\n" for i in range(15)))
         snap_own = snapshot(dict(payload, custom_instructions="c" * 400 + " CUSTOM-END"), None, ownerful,
-                            fake_run(json.dumps(many_prs), wt_out=many_wts), 1000.0, lambda p: (big, None, 9_000_000), asks_ok, nonce="N1")
+                            fake_run(json.dumps(many_prs), wt_out=many_wts), 1000.0, lambda p: (big, None, 9_000_000, 0), asks_ok, nonce="N1")
         dsec = snap_own.split("## Pending OWNER")[1].split("\n\n## Worktrees")[0]
         case("⭐ r2 R2-3: 15 owner-instruction entries of 450 characters are ALL whole in the snapshot, and so are the /compact "
              "instructions (400+ characters); the keys line survives and the OTHER sections give way",
@@ -2246,7 +2275,7 @@ def _self_test_body(script: Path, light: Path) -> int:
         (packed / ".claude" / "inflight.jsonl").write_text("".join(
             json.dumps({"id": f"pk-{i:02d}", "what": f"OWNER 10:{i:02d}: " + "i" * 420 + f" PKEND{i:02d}", "on_done": "d", "at": "T",
                         "kind": "owner-instruction"}) + "\n" for i in range(30)))
-        snap_pk = snapshot(payload, None, packed, fake_run(), 1000.0, lambda p: ([], None, 0), asks_ok, nonce="N1")
+        snap_pk = snapshot(payload, None, packed, fake_run(), 1000.0, lambda p: ([], None, 0, 0), asks_ok, nonce="N1")
         out_pk = render_print(snap_pk, None, 1002.0, {"session": SID, "nonce": "N1", "epoch": 1000.0}, None, SID)
         pk_ids = [f"pk-{i:02d}" for i in range(30)]
         pk_shown = [i for i in pk_ids if f"ledger [{i}]" in out_pk.split("NOT SHOWN")[0]]
@@ -2571,7 +2600,7 @@ def _self_test_body(script: Path, light: Path) -> int:
             os.close(pfd)
         tpath = root / "t.jsonl"
         tpath.write_text("\n".join(json.dumps(r) for r in records if isinstance(r, dict)) + "\n{torn line\n")
-        got_records, terr, tbytes = read_transcript(tpath)
+        got_records, terr, tbytes, _ = read_transcript(tpath)
         case("read_transcript parses a real JSONL file, skipping a torn line, and the owner rule applies to it",
              (terr, tbytes == tpath.stat().st_size, [t for _, t in owner_items(got_records, SID)[0]][-1]),
              (None, True, "(accepted a suggested reply) ok, go ahead"))
@@ -2821,15 +2850,14 @@ def _self_test_body(script: Path, light: Path) -> int:
         esc_bin = root / "escbin"
         esc_bin.mkdir()
         escaped = root / "setpgid.pid"
-        (esc_bin / "gh").write_text(
-            f"#!{sys.executable}\nimport os, sys, time\n"
+        fixture_git.python_stub(
+            esc_bin / "gh", "import os, sys, time\n"
             "if os.fork() == 0:\n"
             "    if os.fork() == 0:\n"
             f"        os.setpgid(0, 0); open({str(escaped)!r}, 'w').write(str(os.getpid()))\n"
             "        os.close(1); os.close(2); time.sleep(90)\n"
             "    os._exit(0)\n"
             "os.wait(); time.sleep(0.3); print('[]')\n")
-        os.chmod(esc_bin / "gh", 0o755)
         (root / "esc").mkdir()
         os.environ["PATH"] = f"{esc_bin}:{saved_path}"
         try:
@@ -3473,13 +3501,97 @@ def _self_test_body(script: Path, light: Path) -> int:
              "points at the reason above it",
              ("field `nonce` differs" in unfailed, "EARLIER WHOLE CAPTURE, taken at" in unfailed, "FAILED" in unfailed,
               "is not shown whole, for the reason above" in unfailed), (True, True, False, True))
+        # ─── backlog #1113: a damaged file of one agent stops neither its next capture nor its restore ────────────────────
+        nested = "[" * 200000
+
+        def damaged(sid_, name, text_):
+            """What the restore shows of a session whose file `name` was damaged after a whole capture."""
+            hook("--snapshot", one, sid_, 20000.0, trigger="manual")
+            (one / SESSIONS_REL / sid_ / name).write_text(text_)
+            return hook("--print", one, sid_, 20010.0)
+        damaged("S-nest1", "snapshot.md", f"{KEYS_OPEN}{nested}{KEYS_CLOSE}\n")
+        hook("--snapshot", one, "S-nest1", 20100.0, trigger="auto")
+        after_nested = hook("--print", one, "S-nest1", 20110.0)
+        case("#1113: a snapshot whose keys line is nested too deeply to read stops neither the agent's next capture nor the restore "
+             "that shows it", ("trigger auto" in after_nested, "raised" in after_nested), (True, False))
+        case("#1113: a receipt nested too deeply to read is said to be no JSON by the restore, as a torn one is",
+             ["the receipt: receipt.json is not JSON" in damaged(s_, "receipt.json", t_) for s_, t_ in (("S-nest2", nested), ("S-torn", "{"))],
+             [True, True])
+        ndir = root / "nested-transcript"
+        ndir.mkdir()
+        (ndir / "t.jsonl").write_text('{"type": "user", "x": ' + nested + '\n{"type": "user", "n": 1}\n')
+        case("#1113: a transcript line nested too deeply to read is passed over, and the line after it is read",
+             safe(lambda: read_transcript(ndir / "t.jsonl")[0]), [{"type": "user", "n": 1}])
+
+        def prompt_line(sid_, text_):
+            return json.dumps({"type": "user", "sessionId": sid_, "origin": {"kind": "human"}, "timestamp": "2026-10-28T11:00:00Z",
+                               "message": {"content": text_}})
+
+        def passed_over(sid_, *lines):
+            """The lines of a capture and of its restore that say how many lines of this transcript were passed over."""
+            (ndir / "n.jsonl").write_text("\n".join([prompt_line(sid_, "a good prompt"), *lines]))
+            hook("--snapshot", one, sid_, 20000.0, trigger="manual", transcript_path=str(ndir / "n.jsonl"))
+            texts = (one / SESSIONS_REL / sid_ / "snapshot.md").read_text(), hook("--print", one, sid_, 20010.0)
+            return [[l_ for l_ in t_.splitlines() if "nested too deeply" in l_] for t_ in texts]
+        deep_line, torn_line = '{"type": "user", "x": ' + nested, '{"type": "user", "x": "torn'
+        case("#1113 r1: a capture and its restore say how many transcript lines were nested too deeply to read; a torn line, as the "
+             "last one is while it is written, is not counted",
+             [passed_over(f"S-deep{i}", *lines_) for i, lines_ in enumerate(((deep_line, deep_line, torn_line), (deep_line,), (torn_line,)))],
+             [[[f"### Lines passed over: {NC} — {n_} in the last {mb_} MB of the transcript nested too deeply to read; each can hold a "
+                "prompt or an answer"]] * 2 for n_, mb_ in ((2, "0.4"), (1, "0.2"))] + [[[], []]])
+        half = json.loads('"\\ud83d"')   # the first half of an emoji, as a program that cuts text by UTF-16 units leaves it
+        (ndir / "h.jsonl").write_text("\n".join(prompt_line("S-half", t_) for t_ in ("a good prompt", "cut " + half)))
+        hook("--snapshot", one, "S-half", 20000.0, trigger="manual", transcript_path=str(ndir / "h.jsonl"), custom_instructions="keep " + half)
+        halves = (one / SESSIONS_REL / "S-half" / "snapshot.md").read_text(), hook("--print", one, "S-half", 20010.0)
+        case("#1113 r1: half a character in a prompt or in the /compact instructions is written as U+FFFD; the capture and its restore "
+             "hold that text and every other",
+             [[t_ in text_ for t_ in ("a good prompt", "] cut \ufffd\n", "/compact instructions: keep \ufffd\n")] for text_ in halves],
+             [[True] * 3] * 2)
+
+        def receipt_with(i, **fields):
+            """What the restore says of a receipt with these fields changed."""
+            text_ = json.dumps({"session": f"S-field{i}", "nonce": "n", "epoch": 20000.0, **fields})
+            return damaged(f"S-field{i}", "receipt.json", text_).partition("the receipt: ")[2].partition(" (the PreCompact")[0]
+        case("#1113 r1: the restore refuses a receipt by the name of each field it cannot use: a session or a nonce that is no text, a "
+             "time that is none; half a character in its nonce is no reason",
+             [receipt_with(i, **f_) for i, f_ in enumerate(({"session": [[]]}, {"nonce": 7}, {"epoch": None}, {"session": None, "epoch": "x"},
+                                                           {"nonce": half}))],
+             ["receipt.json has no usable session", "receipt.json has no usable nonce", "receipt.json has no usable time",
+              "receipt.json has no usable session, time", ""])
+
+        def nonce_shown(i, nonce_):
+            """What the restore says of a whole snapshot whose keys line holds `nonce_`."""
+            text_ = f'{KEYS_OPEN}{{"whole": true, "session": "S-key{i}", "nonce": {nonce_}}}{KEYS_CLOSE}\n'
+            return [x in damaged(f"S-key{i}", "snapshot.md", text_)
+                    for x in ("its keys line has no usable nonce", "field `nonce` differs (snapshot \ufffd,", "NEWEST CAPTURE")]
+        case("#1113 r1: a snapshot whose keys line has a nonce that is no text (a list, a number) is refused with the reason, and "
+             "the restore still prints; one that is half a character differs from the receipt's",
+             [nonce_shown(i, n_) for i, n_ in enumerate(("[[]]", "7", '"\\ud800"'))],
+             [[True, False, True]] * 2 + [[False, True, True]])
+
+        def dated(sid_, epoch):
+            """The restore with the receipt dated `epoch`, then with the earlier whole capture dated so, each written as JSON."""
+            keys_ = f'{{"whole": true, "session": "{sid_}", "epoch": {epoch}}}'
+            shown_ = damaged(sid_, "receipt.json", f'{{"session": "{sid_}", "nonce": "n", "epoch": {epoch}}}')
+            (one / SESSIONS_REL / sid_ / "snapshot.md").write_text("torn")
+            (one / SESSIONS_REL / sid_ / "receipt.json").write_text(f'{{"session": "{sid_}", "nonce": "n", "epoch": 20000.0}}')
+            (one / SESSIONS_REL / sid_ / "whole.md").write_text(f"{KEYS_OPEN}{keys_}{KEYS_CLOSE}\n")
+            older = hook("--print", one, sid_, 20010.0)
+            return ("receipt.json has no usable time" in shown_, "NEWEST CAPTURE" in shown_,
+                    "the earlier whole capture is not shown: its keys line has no usable time" in older, "EARLIER WHOLE CAPTURE" in older)
+        case("#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, "
+             "400 digits) is refused with the reason, and the restore still prints; a real time is shown",
+             [dated(f"S-date{i}", e) for i, e in enumerate(("1e999", "NaN", "1" + "0" * 400, "null", "20000.0", "19990"))],
+             [(True, False, True, False)] * 4 + [(False, True, False, True)] * 2)
         shutil.rmtree(marks, ignore_errors=True)
 
         globals()["run_capture"], os.environ["PATH"] = real_run_capture, saved_path
         # The shell half: with no mark, no Python. `python3` on PATH is a recorder that then runs the real one.
         rec, rec_bin = root / "python-started", root / "recbin"
         rec_bin.mkdir()
-        (rec_bin / "python3").write_text(f"#!/bin/sh\necho x >> {rec}\ncat > {rec}.stdin\nexec {sys.executable} \"$@\" < {rec}.stdin\n")
+        q_rec, q_in = shlex.quote(str(rec)), shlex.quote(f"{rec}.stdin")
+        (rec_bin / "python3").write_text(f"#!/bin/sh\necho x >> {q_rec}\ncat > {q_in}\n"
+                                         f"exec {shlex.quote(sys.executable)} \"$@\" < {q_in}\n")
         os.chmod(rec_bin / "python3", 0o755)
         for w in (one, wa):
             for sub in ("scripts", ".claude/hooks"):

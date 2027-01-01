@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/git-too-old-1144-r1-claude.md": "100644 a9917791596ed64accea3739358f7334d024f94c",
+    "docs/reviews/codex/git-too-old-1144-r1-codex.md": "100644 2a4f51629c9df7af3cede4e60dc07e31321d8edd",
+    "docs/reviews/coordinator/git-too-old-1144-r1-coordinator.md": "100644 65eedf73d95b7bb4e677f907c97fedae9ba322bf",
+    "docs/reviews/verdicts/git-too-old-1144-r1-codex.verdict.json": "100644 e40953adc9af3651fcde49bd9270026e0887634b"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "bf2bd3b2921d4834e37a2b33f89000b8cc9aa6af",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/929248238034/scratchpad/brief-rev-git-too-old-1144-r1.txt",
+  "reason": "claude half filed: 8671 chars, names bf2bd3b2921d",
+  "refused": false,
+  "review": "git-too-old-1144-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/git-too-old-1144",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

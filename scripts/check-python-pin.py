@@ -2,7 +2,7 @@
 """Every CI job pins the Python interpreter, the pins agree, and the pin actually took effect.
 
     python3 scripts/check-python-pin.py              # in CI: asserts. locally: advises.
-    python3 scripts/check-python-pin.py --self-test  # 114 cases
+    python3 scripts/check-python-pin.py --self-test  # 119 cases
 
     exit 0 = pinned, agreeing, and (in CI) in effect   exit 1 = a real disagreement
     exit 2 = CANNOT RUN — no workflow or no pin found, which is never a pass
@@ -545,32 +545,49 @@ def declared_pins(text: str) -> list[str]:
     return pins
 
 
-def job_names(text: str) -> list[str]:
-    """PURE. The job keys of a workflow, in file order.
+def _jobs_lines(text: str) -> list[tuple[int, str]]:
+    """PURE. (index, line) for each line under the top-level `jobs:`, which ends at the next top-level key.
+
+    The one rule for where `jobs:` ends: the scan that finds the jobs, the one that counts the unreadable ones and the
+    end of the last job's block all ask here (backlog #1043). An indented line, a line
+    of white space only, a comment and a second `jobs:` end nothing.
+    """
+    out: list[tuple[int, str]] = []
+    in_jobs = False
+    for i, line in enumerate(text.split("\n")):
+        # ⚠ a trailing comment on `jobs:` used to make EVERY job invisible — r1 High 2.
+        if re.match(r"^jobs:\s*(#.*)?$", line):
+            in_jobs = True
+        elif in_jobs and line[:1] not in ("", " ", "\t", "#"):
+            break
+        elif in_jobs:
+            out.append((i, line))
+    return out
+
+
+def _job_starts(text: str) -> list[tuple[str, int]]:
+    """PURE. (job key, the index of its line) for each job of a workflow, in file order, repeats kept.
 
     Jobs are the two-space-indented keys under a top-level `jobs:`. Anything more clever needs a
     YAML parser; anything less cannot tell a job from a step key.
     """
-    out: list[str] = []
-    in_jobs = False
-    for line in text.split("\n"):
-        # ⚠ a trailing comment on `jobs:` used to make EVERY job invisible — r1 High 2.
-        if re.match(r"^jobs:\s*(#.*)?$", line):
-            in_jobs = True
-            continue
-        if in_jobs:
-            if line and not line.startswith(" ") and not line.startswith("#"):
-                break                      # a new top-level key ends the jobs block
-            # ⛔ THE TAIL IS LOOSE, THE INDENT IS NOT — r1 High 2 (claude), measured both ways.
-            # Requiring nothing after the colon made a job key with a trailing comment, or a YAML
-            # anchor (`deploy: &d`), INVISIBLE — and an invisible job is a PASSING job. The
-            # reviewer mutated the tail loose and the suite stayed green (nothing depended on the
-            # strictness), then mutated the INDENT loose and three cases killed it. So the tail
-            # opens and the two spaces stay.
-            m = re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", line)
-            if m:
-                out.append(m.group(1))
+    out: list[tuple[str, int]] = []
+    for i, line in _jobs_lines(text):
+        # ⛔ THE TAIL IS LOOSE, THE INDENT IS NOT — r1 High 2 (claude), measured both ways.
+        # Requiring nothing after the colon made a job key with a trailing comment, or a YAML
+        # anchor (`deploy: &d`), INVISIBLE — and an invisible job is a PASSING job. The
+        # reviewer mutated the tail loose and the suite stayed green (nothing depended on the
+        # strictness), then mutated the INDENT loose and three cases killed it. So the tail
+        # opens and the two spaces stay.
+        m = re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", line)
+        if m:
+            out.append((m.group(1), i))
     return out
+
+
+def job_names(text: str) -> list[str]:
+    """PURE. The job keys of a workflow, in file order."""
+    return [name for name, _ in _job_starts(text)]
 
 
 def unreadable_scalar_openers(text: str) -> list[str]:
@@ -625,15 +642,8 @@ def unreadable_jobs(text: str) -> int:
     key (`"prod-drift":`), which GitHub accepts and the regex rejects: rc=0, `python pin OK`, over a
     job with no `setup-python` at all. That is both r1 Highs at once, restored.
     """
-    n, in_jobs = 0, False
-    for line in text.split("\n"):
-        if re.match(r"^jobs:\s*(#.*)?$", line):
-            in_jobs = True
-            continue
-        if not in_jobs:
-            continue
-        if line and not line.startswith(" ") and not line.startswith("#"):
-            break
+    n = 0
+    for _, line in _jobs_lines(text):
         if re.match(r"^  \S", line) and ":" in line \
                 and not re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", line):
             n += 1
@@ -648,17 +658,14 @@ def job_blocks(text: str) -> dict[str, str]:
     A file-level rule would have called that file pinned while the `schema-gates` job, which runs
     the fifteen gates, had no pin at all.
     """
-    names = job_names(text)
     blocks: dict[str, str] = {}
     lines = text.split("\n")
-    starts = {}
-    for i, line in enumerate(lines):
-        m = re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", line)
-        if m and m.group(1) in names and m.group(1) not in starts:
-            starts[m.group(1)] = i
-    ordered = sorted(starts.items(), key=lambda kv: kv[1])
+    starts: dict[str, int] = {}
+    for name, i in _job_starts(text):    # backlog #1043: only under `jobs:`, never a key of that name before it
+        starts.setdefault(name, i)
+    ordered = list(starts.items())
     for idx, (name, start) in enumerate(ordered):
-        end = ordered[idx + 1][1] if idx + 1 < len(ordered) else len(lines)
+        end = ordered[idx + 1][1] if idx + 1 < len(ordered) else _jobs_lines(text)[-1][0] + 1
         # ⟳ r6 (codex) High, second half — THE BLOCK IS THE JOB'S BODY, NOT ITS KEY LINE. It used
         # to start AT the key, and `declared_pins` is called on both whole files and blocks. So a
         # job literally named `steps` shipped its own key line into the block, where — with no
@@ -1322,6 +1329,27 @@ def _self_test_body() -> int:
     # the guard catching its own author, one day after backlog #137 closed for the same defect.
     case("...and a single-job workflow yields that job's block whole",
          "python-version" in job_blocks(PINNED)["verify"], True)
+    # backlog #1043: the blocks are looked for where the jobs are, not at the first line of the same name.
+    case("#1043: a key before `jobs:` that has a job's name does not open the job's block, for one job and for the second of two",
+         (job_blocks("other:\n  a:\n    x: 2\njobs:\n  a:\n    x: 1\n"),
+          job_blocks("env:\n  b:\n    y: 9\njobs:\n  a:\n    x: 3\n  b:\n    y: 4")),
+         ({"a": "    x: 1\n"}, {"a": "    x: 3", "b": "    y: 4"}))
+    case("#1043: ...so a pin under such a key does not pin the job",
+         unpinned_jobs({"w.yml": "other:\n" + PINNED.split("\n", 1)[1] + "jobs:\n  verify:\n    steps:\n      - run: x\n"}, {}),
+         ["w.yml:verify"])
+    _AFTER = "".join(PINNED.split("\n", 2)[2:])
+    _RUNS = "    steps:\n      - run: x\n"
+    case("#1043: ...and the last job's block ends at the next top-level key, so a pin after that key does not pin the job",
+         ([job_blocks(f"jobs:\n  a:\n    x: 1\n# a note\n{key}:\n  z:\n    y: 2")["a"] for key in ("other", '"env"')],
+          unpinned_jobs({"w.yml": "jobs:\n  a:\n" + _RUNS + "other:\n" + _AFTER}, {})),
+         (["    x: 1\n# a note"] * 2, ["w.yml:a"]))
+    case("#1043: a line of white space only, or a comment after a tab, does not end `jobs:`: the jobs after it are found",
+         [(job_names(t), unpinned_jobs({"w.yml": t}, {}))
+          for t in (f"jobs:\n  a:\n{_AFTER}{gap}\n  b:\n{_RUNS}" for gap in ("\t", " \t ", "\t# a note"))],
+         [(["a", "b"], ["w.yml:b"])] * 3)
+    case("#1043: ...and a job after such a line whose key cannot be read is counted, while one under the next top-level key is not",
+         [unreadable_jobs(f"jobs:\n  a:\n    x: 1\n{line}\n  'b':\n    x: 1\n") for line in ("\t", "\t# a note", "other:")],
+         [1, 1, 0])
     case("the running version is major.minor", running_version((3, 12)), "3.12")
     case("...and a two-digit minor is not truncated", running_version((3, 14)), "3.14")
 

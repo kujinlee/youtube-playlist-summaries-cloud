@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 517 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 522 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -185,11 +185,23 @@ def free_port(bind=None, answers=None) -> int:
 port_finder = free_port
 
 
-def _commit(tree: Path) -> Path:
+# A repository with these settings starts no maintenance of its own. Without them `git commit` leaves one running behind it,
+# whose lock file comes and goes while the files of the tree are listed (backlog #1154), and which can outlive the run.
+GIT_QUIET = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
+
+
+def _commit(tree: Path, trace: "Path | None" = None) -> Path:
+    """`tree`, made a repository that starts no maintenance, with all its files in one commit more. Git's own trace of the
+    programs it starts goes to the file `trace`, when one is given."""
     fg = _fixture_git()
     env = fg.env(GIT_AUTHOR_NAME="wave1", GIT_AUTHOR_EMAIL="wave1@example.invalid",
                  GIT_COMMITTER_NAME="wave1", GIT_COMMITTER_EMAIL="wave1@example.invalid")
+    if trace is not None:
+        env["GIT_TRACE"] = str(trace)
     for argv in (["git", "init", "-q"], ["git", "add", "-A"], ["git", "commit", "-qm", "tree", "--allow-empty"]):
+        if argv[1] == "add":
+            with (tree / ".git/config").open("a") as f:
+                f.write(GIT_QUIET)
         r = subprocess.run(argv, cwd=tree, env=env, capture_output=True, text=True)
         if r.returncode:
             raise NotRun(f"`{' '.join(argv)}` failed in the built tree: {r.stderr.strip()[:200]}")
@@ -379,19 +391,21 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     return rc, text
 
 
-def _still_answers(port, wait_s=5.0) -> bool:
-    """Whether `port` is still held once a server judged gone by `ps` has had `wait_s` to let go of it. On Linux a
+def _still_answers(port, wait_s=5.0, connect=socket.create_connection, clock=time.monotonic) -> bool:
+    """Whether `port` is still held once a server judged gone by `ps` has had `wait_s` to let go of it. A
     dying process can lose its argv, which reads as "gone", before its sockets close (backlog #1064). Only a REFUSED
-    connection says the port is free: a live listener that never accepts times out once its queue is full."""
-    deadline = time.monotonic() + wait_s
+    connection says the port is free: a live listener that never accepts times out once its queue is full. Only a try that
+    began after the wait says it is held: an earlier one can time out on a port let go meanwhile (backlog #1112)."""
+    deadline = clock() + wait_s
     while True:
+        last = clock() >= deadline
         try:
-            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+            connect(("127.0.0.1", port), timeout=0.5).close()
         except ConnectionRefusedError:
             return False
         except OSError:
             pass
-        if time.monotonic() >= deadline:
+        if last:
             return True
         time.sleep(0.05)
 
@@ -1975,7 +1989,15 @@ def world_child(world, tree, argv, timeout=120, port=None):
     return _child(world.bindir / "python3", argv, tree, env, timeout, " in the wave-2 world")
 
 
-WROTE = re.compile(r"^wrote (\S+)", re.M)
+def wrote_path(out: str) -> "str | None":
+    """The path that the first `wrote` line of a generator's output names, or None when no line does. The path may hold
+    spaces and brackets. The generators put their note after it, two spaces and then brackets to the line's end: so the path
+    ends at the LAST two spaces and a `(` of a line that ends with `)`, and any other line is the path to its end.
+    BOUND: a path that itself ends in such a part, with no note after it, is cut there; the two page generators always
+    print a note for a page. `wrote fragment <path>`, a line of `--fragment-only`, is not one of a page: do not read it here."""
+    m = re.search(r"^wrote (.+)$", out, re.M)
+    line = m and m.group(1)
+    return line.rpartition("  (")[0] or line if line and line.endswith(")") else line
 
 
 def fetch_closure2(ctx):
@@ -1993,8 +2015,8 @@ def fetch_no_backlog(ctx):
 def fetch_under_root(ctx):
     world, tree = wave2_world(ctx, "under", files={BACKLOG: fixture_backlog(*FOREIGN_SETS[0])})
     rc, out = world_child(world, tree, [GENERATOR])
-    m = WROTE.search(out)
-    page = None if m is None else str((tree / m.group(1)) if not Path(m.group(1)).is_absolute() else m.group(1))
+    at = wrote_path(out)
+    page = None if at is None else str(tree / at)       # an absolute page stays itself: `tree / "/x"` is "/x"
     return {"rc": rc, "out": out, "page": page, "root": str(tree / PAGE_ROOT),
             "made": page is not None and Path(page).is_file(),
             "home_page": (world.home / "explainers" / "backlog-table.html").exists()}
@@ -2821,7 +2843,7 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     # a scratch that could not be made items 1, 4, 5 and 6 (r2 CX-4) — each named, never a traceback.
     ran = attempt(lambda: (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree),
                   "the generator could not be run: ")
-    page = attempt(lambda: (lambda m: None if m is None else str(tree / m.group(1)))(WROTE.search(need(ran)[1])))
+    page = attempt(lambda: (lambda at: None if at is None else str(tree / at))(wrote_path(need(ran)[1])))
     item(2, lambda: under_root_rule({      # an absolute page stays itself: `tree / "/x"` is "/x"
         "rc": need(ran)[0], "out": need(ran)[1], "page": need(page), "root": str(tree / PAGE_ROOT),
         "made": need(page) is not None and Path(need(page)).is_file(),
@@ -3250,8 +3272,7 @@ def fetch_nine(ctx, printing: bool):
             before = _paths(box)
             rc, out = w3_child(world, tree, [str(tree / gen), *(["--print-out"] if printing else [])], root=root,
                                home=box / "home", cwd=cwd)
-            m = WROTE.search(out)
-            said = out if printing or rc or not m else m.group(1)
+            said = out if printing or rc else wrote_path(out) or out
             runs[name][slug] = {"rc": rc, "said": _as_page(said, slug).strip(),
                                 "made": sorted(_as_page(p, slug) for p in _paths(box) - before)}
     return {"runs": runs}
@@ -3291,23 +3312,13 @@ def nine_rule(printing: bool):
 
 
 # --- P2 (a)-(c), (e) and P3: the first page, the two output options, the missing tree
-def wrote_path(out: str, want: str) -> "str | None":
-    """The path the first `wrote` line names: `want` when the line is `wrote <want>` and then a space or its end (a path may hold
-    a space, so it is compared whole), else its first word. None: no such line."""
-    line = next((ln for ln in out.split("\n") if ln.startswith("wrote ")), "")
-    if f"{line} ".startswith(f"wrote {want} "):
-        return want
-    m = WROTE.search(line)
-    return m and m.group(1)
-
-
 def first_page(world, tree, run=w3_child) -> dict:
     """One build by the generator's own default, and what P2 (a)-(c) and P6 read of it. `run`, here and in the
     functions below, runs the world's generators: `w3_child`, or a case's stand-in."""
     rc, out = run(world, tree, [FEATURES_GEN])
     root = tree / PAGE_ROOT
     want = str(root / f"{FEATURES_SLUG}.html")
-    return {"rc": rc, "out": out, "said": wrote_path(out, want), "want": want,
+    return {"rc": rc, "out": out, "said": wrote_path(out), "want": want,
             "html": _read(root / f"{FEATURES_SLUG}.html"), "nodes": tree_nodes(_read(tree / FEATURES)),
             "home": _files_under(world.home / "explainers")}
 
@@ -6119,12 +6130,10 @@ def wave4_clone(ctx) -> Project:
             world = iso.build_world(base / "world", list(WAVE3_ALLOW))
         except iso.CannotRun as e:
             raise NotRun(f"the clone's world cannot be built: {e}") from e
-        # Git starts no maintenance of its own in either repository: it could outlive the run.
-        quiet = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
-        (world.home / ".gitconfig").write_text(quiet)
+        (world.home / ".gitconfig").write_text(GIT_QUIET)
         _w4_git(base, "init", "-q", "--bare", str(bare))
         with (bare / "config").open("a") as f:
-            f.write(quiet)
+            f.write(GIT_QUIET)
         _w4_git(bare, "fetch", "-q", "--no-tags", str(Path(ctx.src).resolve()), "HEAD:refs/heads/master")
         _w4_git(bare, "symbolic-ref", "HEAD", "refs/heads/master")
         _w4_git(base, "clone", "-q", str(bare), str(tree))
@@ -6663,7 +6672,7 @@ def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_
     that is not `declared` (the docstring's, whether or not the parts gave a total of their own). Then the exit is 2, or 1
     when a case was red. The last line counts each such problem, and each case NOT RUN, as a case that did not pass, so
     it never reads as a full pass. The parts' temp folders are all inside one, `run`, which this removes when they have
-    ended.
+    ended. Its name holds spaces, so a case that cuts a path of its own at one is red on every machine (backlog #1142).
 
     BOUND: no process is looked for. One that a killed part had started in a session of its own can outlive it when it
     holds no lifeline: which do is said at `Lifeline`. A whole run that is itself SIGKILLed removes nothing."""
@@ -6686,7 +6695,7 @@ def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_
             problem(f"two cases have the name {name!r}, so one may stand in the place of another")
         names.add(name)
 
-    run = Path(tempfile.mkdtemp(prefix="waves-")).resolve()
+    run = Path(tempfile.mkdtemp(prefix="waves with a space-")).resolve()
     try:
         outcome = suite_parts.run_parts(tuple(parts or _suite_parts()), argv_for, record, deadline_s=deadline_s,
                                         env={**os.environ, "TMPDIR": str(run)})
@@ -6814,6 +6823,30 @@ def _wave2_cases(case):
                                    "page": "/w/t/docs/explainers/backlog-table.html"}) for made in (False, True)],
          [(False, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root, and no file is at it"),
           (True, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root")])
+
+    def under_root_fetched(*ends):
+        """The verdict on the target's own fetch. With no `ends`, this repository's generator runs in a folder whose name
+        holds single spaces, and two spaces and a bracket. Each pair of `ends` is a run of a stand-in that leaves an old
+        page where the page belongs, writes its own at that path with the first text added, and adds the second to its line."""
+        with tempfile.TemporaryDirectory(prefix="w2-under-") as td:
+            at = Path(td) / ("plain" if ends else "one two  (b) x")
+            src = _commit(_map_files(at / "src"))
+            if not ends:
+                return under_root_rule(fetch_under_root(Ctx(src, at)))[0]
+            met = []
+            for more, note in ends:
+                (src / GENERATOR).write_text(
+                    "import os, pathlib\nold = pathlib.Path(os.environ['EXPLAINER_SERVE_ROOT'], 'backlog-table.html')\n"
+                    f"new = pathlib.Path(str(old) + {more!r})\nfor p in (old, new):\n    os.makedirs(p.parent, exist_ok=True)\n"
+                    f"    p.write_text('a page')\nprint('wrote ' + str(new) + {note!r})\n", encoding="utf-8")
+                met.append(under_root_rule(fetch_under_root(Ctx(src, Path(tempfile.mkdtemp(dir=at)))))[0])
+            return met
+    case("backlog #1142: the fetch of w2-page-under-project-root reads the page's path whole: MET for our own generator in a "
+         "folder whose name holds spaces and a bracket", under_root_fetched, True)
+    case("backlog #1142: a page written outside the page root is NOT MET when its path goes on, after two spaces and a bracket, "
+         "from that of an old page inside it, with a note on the line and without one",
+         lambda: under_root_fetched(("", "  (40 rows)"), ("  (b/../../out.html", "  (40 rows)"), ("  (b/../../out.html", "")),
+         [True, False, False])
 
     def page(rows, extra=""):
         return "".join(f'<tr id="i{n}"><td>Kestrel item {n}</td></tr>' for n in rows) + extra
@@ -10453,13 +10486,17 @@ def _self_test_wave3(case):
              "unasked": {**first, "nodes": ["site"]}, "no nodes": {**first, "nodes": [], "html": _self_test_w3_page(nodes=("x",))},
              "twice": {**first, "html": _self_test_w3_page(nodes=("site", "alpha-node", "alpha-node"))},
              "home": {**first, "home": ["features.html"]}}), READS)
-    case("explain wave 3 P2: the `wrote` line is read as the whole path asked for, a space in it included, and another path, a "
-         "longer one or a later line is not that path",
-         lambda: [wrote_path("⚠ x\nwrote /t/my pages/f.html  (3 nodes)\n", "/t/my pages/f.html"),
-                  wrote_path("wrote /t/f.html", "/t/f.html"), wrote_path("wrote /h/f.html  (3 nodes)", "/t/f.html"),
-                  wrote_path("wrote /t/f.html.bak", "/t/f.html"), wrote_path("wrote /h/f.html\nwrote /t/f.html", "/t/f.html"),
-                  wrote_path("done", "/t/f.html")],
-         ["/t/my pages/f.html", "/t/f.html", "/h/f.html", "/t/f.html.bak", "/h/f.html", None])
+    case("explain wave 3 P2, backlog #1142: the first `wrote` line is read as the whole path it names, spaces in it included, "
+         "without the note after it; a later line is not read, and with no such line there is no path",
+         lambda: [wrote_path("⚠ x\nwrote /t/my pages/f.html  (3 nodes)\n"), wrote_path("wrote /t/a (b) c/f.html"),
+                  wrote_path("wrote /h/f.html  (3 nodes)\nnote"), wrote_path("wrote /t/f.html.bak\n"),
+                  wrote_path("wrote /h/f.html\nwrote /t/f.html"), wrote_path("done")],
+         ["/t/my pages/f.html", "/t/a (b) c/f.html", "/h/f.html", "/t/f.html.bak", "/h/f.html", None])
+    case("backlog #1142, backlog #1083: a path ends at the last two spaces and a bracket, and only in a line that ends with the "
+         "closing one, so one that holds such a part, or goes on after the page asked for, is read whole",
+         lambda: [wrote_path(f"wrote {at}{note}") for at in ("/t/two  (b) x/f.html", "/t/f.html  (elsewhere", "/t/f.html backup")
+                  for note in ("  (3 nodes)", "")],
+         [at for at in ("/t/two  (b) x/f.html", "/t/f.html  (elsewhere", "/t/f.html backup") for _ in range(2)])
     one = {"rc": 0, "out": "", "html": _self_test_w3_page(), "at": "/s/x.html", "root": [], "home": []}
     outs = {"nodes": ["site", "alpha-node"], "--out": one, "--fragment-only": one}
     case("explain wave 3 P2: w3-out-flags is MET when both options write where told and nowhere else, and NOT MET when either "
@@ -10859,7 +10896,7 @@ def _self_test_wave3(case):
         with tempfile.TemporaryDirectory(prefix="w3-child-") as d:
             tree = Path(d).resolve()
             exe = tree / "python3"
-            exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+            exe.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
             exe.chmod(0o755)
             world = types.SimpleNamespace(env=_env(tree), bindir=tree)
             argv = ["-c", code, str(tree / "pid")]
@@ -11015,10 +11052,10 @@ def _self_test_w4_world_cases(case):
                                   files={f"{ASKS}/2026-12-29-x.md": "# x?\n", THREADS: "## GOAL site-pages\n"})
                 same.append(beside(d, d / "two") == before and list((d / "two").iterdir()) == [two.tree.parent])
                 t0 = time.time()
-                rc, out, at = w4_child(one, ["-c", "import os; print(os.environ['HOME'], os.environ['EXPLAINER_SERVE_ROOT'])"])
+                rc, out, at = w4_child(one, ["-c", "import os; print(os.environ['HOME'], os.environ['EXPLAINER_SERVE_ROOT'], sep=chr(10))"])
                 asked = w4_child(two, ["-c", "import os; print(os.getcwd()); raise SystemExit(3)"], cwd=two.world.tmpdir)
-                child = [(rc, out.split() == [str(one.world.home), str(one.tree / PAGE_ROOT)], t0 <= at <= time.time()),
-                         (asked[0], asked[1].split() == [str(two.world.tmpdir)])]
+                child = [(rc, out.splitlines() == [str(one.world.home), str(one.tree / PAGE_ROOT)], t0 <= at <= time.time()),
+                         (asked[0], asked[1].splitlines() == [str(two.world.tmpdir)])]
                 return same, child, holds(one, "master"), holds(two, "trunk")
             finally:
                 os.environ.pop("HOME") if home is None else os.environ.update(HOME=home)
@@ -12641,6 +12678,29 @@ def _w3_checker_cases(case):
           (0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept", "world/left/page.html"]),
           (1, checker, ["tree/gone"], [])))
 
+    def maintenance_started():
+        """Whether git starts maintenance after a commit: (the one `_commit` makes, the next one in that repository, one in
+        a repository without `GIT_QUIET`), by git's own trace."""
+        with tempfile.TemporaryDirectory(prefix="w3-maint-") as td:
+            d, fg = Path(td).resolve(), _fixture_git()
+
+            def traced(name, tree):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty",
+                                "-m", "x"], cwd=tree, env=fg.env() | {"GIT_TRACE": str(d / name)}, check=True, capture_output=True)
+                return told(name)
+
+            def told(name):
+                said = _read(d / name)
+                return ("git commit" in said, "maintenance run" in said)
+            tree, plain = _map_files(d / "tree"), d / "plain"
+            plain.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=plain, env=fg.env(), check=True, capture_output=True)
+            _commit(tree, d / "first")
+            return told("first"), traced("next", tree), traced("other", plain)
+    case("explain wave 3 C3: git starts no maintenance in a built tree, neither after the commit that makes it nor after a later "
+         "one, as it does in any other repository: its lock would come and go in the list of the tree's files",
+         maintenance_started, ((True, False), (True, False), (True, True)))
+
     def copied_to_a_new_folder():
         """(exit code, output, whether the file is there) of the command a refusal prints for a project with no docs folder,
         run through the `sh` of a wave-3 world."""
@@ -13354,8 +13414,8 @@ def _claim_cases(case):
              ("", True, True, ("", True)))
 
         def let_go_late():
-            """A claim whose server is gone, and its port let go only once it has been looked at: the first look is
-            what closes it, so no clock decides. (It was looked at while held, what the teardown says.)"""
+            """A claim whose server is gone, and its port let go at the fifth look, so the teardown has to wait for more
+            than four of its pauses, 0.2 s. (It was looked at five times while held, what the teardown says.)"""
             claim = d / "gone.claim"
             p = subprocess.Popen([sys.executable, "-c", ""])
             p.wait()
@@ -13363,20 +13423,23 @@ def _claim_cases(case):
             s = socket.socket()
             s.bind(("127.0.0.1", 0))
             s.listen()
+            s.settimeout(60)    # far longer than the 5 s the teardown waits, so a slow machine is no failure; it ends the closer if nothing connects
             port, looked = s.getsockname()[1], threading.Event()
 
             def let_go():
-                s.accept()[0].close()       # returns once a look has connected: the port answered it
-                looked.set()
-                s.close()
+                with s, contextlib.suppress(TimeoutError):
+                    for _ in range(5):
+                        s.accept()[0].close()   # returns once a look has connected: the port answered it
+                    looked.set()
             closer = threading.Thread(target=let_go)
             closer.start()
             try:
                 said = end_claimed(claim, port)
                 return looked.is_set(), said
             finally:
-                socket_answers(port)        # a teardown that never looked: let the closer go
-                closer.join()
+                while closer.is_alive():    # a teardown that looked fewer times: let the closer go
+                    socket_answers(port)
+                    closer.join(0.05)
         case("step 6 / backlog #1064: a port that a claimed server lets go of a moment "
              "after it is gone is not said",
              let_go_late, (True, ""))
@@ -13395,6 +13458,23 @@ def _claim_cases(case):
         case("step 6 / backlog #1107: a port held by a listener that never accepts "
              "is still held when its queue is full",
              never_accepts, (True, False))
+
+        def slow_tries(wait_s, held):
+            """What the teardown says of a port whose every try times out after 0.5 s, by a stand-in clock. The port is let
+            go at second `held`, so a try that begins then or later is refused. And how many tries began after the wait."""
+            now, began = [0.0], []
+
+            def connect(_where, timeout):
+                began.append(now[0])
+                if now[0] >= held:
+                    raise ConnectionRefusedError
+                now[0] += timeout
+                raise TimeoutError
+            return _still_answers(1, wait_s, connect, lambda: now[0]), sum(t >= wait_s for t in began)
+        case("step 6 / backlog #1112: a port let go while the last try inside the wait was timing out is free, and one "
+             "that is held at a last try after the wait is still held",
+             lambda: [slow_tries(0.75, 0.9), slow_tries(1.25, 1.3), slow_tries(0.75, 99), slow_tries(1.25, 99)],
+             [(False, 1), (False, 1), (True, 1), (True, 1)])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -13506,15 +13586,16 @@ def _harness_cases(case):
 
         def left_behind():
             """A part that makes a temp folder and ends without a word: (the exit status, the folder was made in the run's
-            own, and is gone)."""
+            own, whose name holds a space, and is gone)."""
             told = d / "left"
             rc, _ = whole(a=f"pathlib.Path({str(told)!r}).write_text(tempfile.mkdtemp())\nos._exit(0)\n")
             folder = Path(told.read_text())
             try:
-                return rc, folder.parent.name.startswith("waves-"), folder.exists()
+                return rc, folder.parent.name.startswith("waves with a space-"), folder.exists()
             finally:
                 shutil.rmtree(folder, ignore_errors=True)
-        case("backlog #1107: a part that ends early is exit 2, and its temp folder is removed", left_behind, (2, True, False))
+        case("backlog #1107, backlog #1142: a part that ends early is exit 2, and its temp folder, in a folder whose name holds a "
+             "space, is removed", left_behind, (2, True, False))
 
         def two(case):
             case("fine case", lambda: 1, 1)
@@ -13610,12 +13691,12 @@ def _harness_cases(case):
             then whether the second child is gone by itself."""
             program, code, seen = d / "program.py", d / "program.code", []
             for line in (Lifeline(), None):
-                program.write_text("import os, sys, time\npid = os.fork()\nif pid:\n    print(pid, __name__, __file__, *sys.argv[1:])"
+                program.write_text("import os, sys, time\npid = os.fork()\nif pid:\n    print(pid, __name__, __file__, *sys.argv[1:], sep=chr(10))"
                                    "\n    sys.exit(3)\nos.close(1)\ntime.sleep(60)\n")
                 precompiled(program, code, line.port if line else _closed_port())
                 p = subprocess.run([sys.executable, str(program), "an-argument"], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30)
-                pid, *saw = p.stdout.split()
+                pid, *saw = p.stdout.splitlines()
                 try:
                     if line:
                         seen += [(p.returncode, saw), not _gone_soon(int(pid), 0.3), line.end() and _gone_soon(int(pid))]

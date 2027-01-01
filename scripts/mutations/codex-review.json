@@ -606,7 +606,7 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "args.effort,\n                                                              cwd=tree_at_dispatch)",
+        "args.effort,\n                                                                  cwd=tree_at_dispatch)",
         "args.effort)"
       ]
     ],
@@ -1186,8 +1186,12 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "        code, stdout, message, timed_out, started = run_codex(slug, prompt, args.timeout, args.effort,\n                                                              cwd=tree_at_dispatch)\n        span[\"ended_at\"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves\n",
-        "        span[\"ended_at\"] = utc_stamp()\n        code, stdout, message, timed_out, started = run_codex(slug, prompt, args.timeout, args.effort,\n                                                              cwd=tree_at_dispatch)\n"
+        "        try:\n            code, stdout, message, timed_out, started = run_codex(",
+        "        span[\"ended_at\"] = utc_stamp()\n        try:\n            code, stdout, message, timed_out, started = run_codex("
+      ],
+      [
+        "span[\"ended_at\"] = utc_stamp()   # after each call",
+        "pass   # after each call"
       ]
     ],
     "expect": "⭐ P-T the span covers every candidate model: started before the first run_codex call, ended after the second"
@@ -1213,17 +1217,6 @@
       ]
     ],
     "expect": "P-T verdict_record writes each passed value under its own key, unchanged"
-  },
-  {
-    "name": "backlog #908: the self-test's python stub names its interpreter unquoted, so a path with a space cannot start it",
-    "file": "scripts/codex-review.py",
-    "edits": [
-      [
-        "exec {shlex.quote(python)} ",
-        "exec {python} "
-      ]
-    ],
-    "expect": "backlog #908: a python stub starts under an interpreter whose path holds a space or a quote"
   },
   {
     "name": "backlog #1052: no reasoning effort is passed to codex exec",
@@ -1302,6 +1295,97 @@
     ],
     "expect": [
       "r2 CX-3: the verdict names an effort only when the codex program was started: one that fails or hangs was"
+    ]
+  },
+  {
+    "name": "a `codex` that the system will not start is raised (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "            print(f\"[codex-review] the `codex` on the PATH",
+        "            raise\n            print(f\"[codex-review] the `codex` on the PATH"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a `codex` the system will not start (no execute bit, no program, a link to itself) is Codex unavailable: rc 1 and a verdict, as when it is missing"
+    ]
+  },
+  {
+    "name": "a prompt too long for a command line reads as Codex unavailable (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "exc.errno == errno.E2BIG",
+        "False"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
+    ]
+  },
+  {
+    "name": "a NUL character in the prompt is not looked for (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "if \"\\0\" in prompt:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: ...and so is one that holds a NUL character"
+    ]
+  },
+  {
+    "name": "the message about a prompt does not name the prompt file (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "f\"the prompt file {args.prompt_file}\" if args.prompt_file else ",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
+    ]
+  },
+  {
+    "name": "the verdict about a prompt takes the name of a review's own verdict (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "refused=True, gate_ran=False",
+        "refused=False, gate_ran=False"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
+    ]
+  },
+  {
+    "name": "the verdict about a prompt says a review was begun (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "            span[\"started_at\"] = None      # no review was begun\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict of its own beside the review's"
+    ]
+  },
+  {
+    "name": "a `codex` that cannot be started counts as started (backlog #1062)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "return 126, \"[wrapper] `codex` cannot be started\", None, False, False",
+        "return 126, \"[wrapper] `codex` cannot be started\", None, False, True"
+      ]
+    ],
+    "expect": [
+      "backlog #1062: a `codex` the system will not start (no execute bit, no program, a link to itself) is Codex unavailable: rc 1 and a verdict, as when it is missing"
     ]
   }
 ]

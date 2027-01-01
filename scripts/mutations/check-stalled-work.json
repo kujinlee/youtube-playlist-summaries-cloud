@@ -4010,5 +4010,31 @@
     "expect": [
       "R2-2: 64 branches, git log 1 s a call, gh hung — the hook starts no more calls past its 3 s deadline, and returns soon after it, a framed CANNOT RUN"
     ]
+  },
+  {
+    "name": "backlog #1152: the suite's temp folder is not taken out of the report, so a word in its random name is a hit",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    return text.replace(str(folder), \"<tmp>\")",
+        "    return text"
+      ]
+    ],
+    "expect": [
+      "backlog #1152: a word searched for in the report is not found in the temp folder's own random name, and is still found in a line of the report"
+    ]
+  },
+  {
+    "name": "backlog #1152: a branch with nothing unpushed gets a line all the same",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if not times:\n        return None\n    return {\"kind\": \"tip\"",
+        "    times = times or [0]\n    return {\"kind\": \"tip\""
+      ]
+    ],
+    "expect": [
+      "F5: a local branch on the remote's tip has nothing unpushed and no line"
+    ]
   }
 ]

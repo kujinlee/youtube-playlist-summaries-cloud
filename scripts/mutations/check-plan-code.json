@@ -6044,5 +6044,281 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["        if target not in counts:   # asked", "        if not counts.get(target):   # asked"]],
     "expect": "#1041: a pin of 0 without a manifest is a drift, and a pin of 0 beside a manifest that holds nothing is not"
+  },
+  {
+    "name": "backlog #1143: an `expect` that is one text is read letter by letter",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    return [expect] if isinstance(expect, str) else", "    return"]],
+    "expect": "⭐ #1143: a spelled case name passes whole, and is refused with a word less at its end, its start or its middle"
+  },
+  {
+    "name": "backlog #1143: only the first name of an `expect` list is read",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["else list(expect or [])\n\n\ndef load_manifests", "else list(expect or [])[:1]\n\n\ndef load_manifests"]],
+    "expect": "⭐ #1143: every name of an `expect` list is read, and an entry with no `expect` has none"
+  },
+  {
+    "name": "backlog #1143: a doubled percent sign is an open part",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["re.compile(r\"%(%)|%(?:\\([^)]*", "re.compile(r\"(%%%)|%(?:\\([^)]*"]],
+    "expect": "⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part"
+  },
+  {
+    "name": "backlog #1143: a percent part with a key is not open",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["r\"%(%)|%(?:\\([^)]*\\))?[", "r\"%(%)|%["]],
+    "expect": "#1143: a doubled brace in a text given to format is one brace, and %(key)s and %-5.2f are open parts"
+  },
+  {
+    "name": "backlog #1143: a percent part with a width is not open",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["[-#0 +]*[\\d*]*(?:\\.[\\d*]+)?[a-zA-Z]\"", "[a-zA-Z]\""]],
+    "expect": "#1143: a doubled brace in a text given to format is one brace, and %(key)s and %-5.2f are open parts"
+  },
+  {
+    "name": "backlog #1143: a doubled opening brace is not one brace",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["r\"(\\{)\\{|(", "r\"(\\{)\\{\\{\\{|("]],
+    "expect": "#1143: a doubled brace in a text given to format is one brace, and %(key)s and %-5.2f are open parts"
+  },
+  {
+    "name": "backlog #1143: a doubled closing brace is not one brace",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["|(\\})\\}|", "|(\\})\\}\\}\\}|"]],
+    "expect": "#1143: a doubled brace in a text given to format is one brace, and %(key)s and %-5.2f are open parts"
+  },
+  {
+    "name": "backlog #1143: the mark of a result line stays in the case name",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["_RESULT_MARK.sub(\"\", text, count=1)", "text"]],
+    "expect": "#1143: a text that is a whole result line spells the case name in it, with its mark or without"
+  },
+  {
+    "name": "backlog #1143: a built text that fits is enough, however little it says",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["KNOWN_SHARE = 0.25", "KNOWN_SHARE = 0"]],
+    "expect": "⭐ #1143: a built text that is little more than a colon says nothing about a name that holds one"
+  },
+  {
+    "name": "backlog #1143: a built text with exactly the least share is refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if known >= KNOWN_SHARE", "if known > KNOWN_SHARE"]],
+    "expect": "#1143: a built text must account for a quarter of the name, and a quarter is enough"
+  },
+  {
+    "name": "backlog #1143: an f-string is not one text",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if isinstance(node, ast.JoinedStr):\n        return", "if False:\n        return"]],
+    "expect": ["⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part", "⭐ #1143: adjacent literals are one text, and a piece of it, of a built one or of a comment spells no name"]
+  },
+  {
+    "name": "backlog #1143: texts joined by + are not one text",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["isinstance(node.op, ast.Add):\n        return _text_of", "False:\n        return _text_of"]],
+    "expect": "⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part"
+  },
+  {
+    "name": "backlog #1143: a text with % parts is not a built one",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["isinstance(node.op, ast.Mod):\n        rest", "False:\n        rest"]],
+    "expect": "⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part"
+  },
+  {
+    "name": "backlog #1143: a text given to format is not a built one",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["and node.func.attr == \"format\":\n        rest", "and False:\n        rest"]],
+    "expect": "⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part"
+  },
+  {
+    "name": "backlog #1143: the values given to % are not read",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        rest.append(node.right)\n", ""]],
+    "expect": "#1143: a text inside an open part, or among the values given to % or to format, can spell a name"
+  },
+  {
+    "name": "backlog #1143: the plain values given to format are not read",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["rest += node.args + node.keywords", "rest += node.keywords"]],
+    "expect": "#1143: a text inside an open part, or among the values given to % or to format, can spell a name"
+  },
+  {
+    "name": "backlog #1143: the keyed values given to format are not read",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["rest += node.args + node.keywords\n ", "rest += node.args\n "]],
+    "expect": "#1143: a text inside an open part, or among the values given to % or to format, can spell a name"
+  },
+  {
+    "name": "backlog #1143: a whole result line gives no case name",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if \": got \" in text:\n            found", "        if False:\n            found"]],
+    "expect": "#1143: a text that is a whole result line spells the case name in it, with its mark or without"
+  },
+  {
+    "name": "backlog #1143: a spelled name is not known by itself",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if name in spelled:\n        return len(name)\n    best", "    if name in spelled:\n        return 0\n    best"]],
+    "expect": "⭐ #1143: a spelled case name passes whole, and is refused with a word less at its end, its start or its middle"
+  },
+  {
+    "name": "backlog #1143: the built text that accounts for the least counts",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["best = max(best, known)", "best = min(best or len(name), known)"]],
+    "expect": "#1143: of the built texts that fit a name, the one that accounts for the most of it counts"
+  },
+  {
+    "name": "backlog #1143: an open part may not hold a built text",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["inner: bool = True) -> int", "inner: bool = False) -> int"]],
+    "expect": "#1143: an open part may hold one more built text, and not two"
+  },
+  {
+    "name": "backlog #1143: a fixed part that is not in the name does not count against it",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if stop < 0:\n            return\n", ""]],
+    "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
+  },
+  {
+    "name": "backlog #1143: the last fixed part may stand on the one before it",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if at > end or not (", "        if not ("]],
+    "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
+  },
+  {
+    "name": "backlog #1143: a built text may begin anywhere in the name",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(name.startswith(first) and ", "("]],
+    "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
+  },
+  {
+    "name": "backlog #1143: a built text may end before the name does",
+    "file": "scripts/check-plan-code.py",
+    "edits": [[" and name.endswith(last))", ")"]],
+    "expect": "⭐ #1143: a built case name cut in a fixed part is refused, and cut in its open part it is only NOT CHECKED"
+  },
+  {
+    "name": "backlog #1143: the nearest text is not counted from its start",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["return (len(os.path.commonprefix([name, text])) + ", "return ("]],
+    "expect": "⭐ #1143: --anchors refuses a spelled case name cut by its last word, naming the manifest, the entry and the nearest text"
+  },
+  {
+    "name": "backlog #1143: the nearest text is not counted from its end",
+    "file": "scripts/check-plan-code.py",
+    "edits": [[" + len(os.path.commonprefix([name[::-1], text[::-1]]))", ""]],
+    "expect": "#1143: the nearest text is counted from both ends, the closest in length of two equal ones, open parts as {...}"
+  },
+  {
+    "name": "backlog #1143: of two equally near texts the length does not choose",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["-abs(len(text) - len(name))", "0"]],
+    "expect": "#1143: the nearest text is counted from both ends, the closest in length of two equal ones, open parts as {...}"
+  },
+  {
+    "name": "backlog #1143: the open part of the nearest text is not shown",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["default=\"\").replace(BUILT_PART, \"{...}\")", "default=\"\")"]],
+    "expect": "#1143: the nearest text is counted from both ends, the closest in length of two equal ones, open parts as {...}"
+  },
+  {
+    "name": "backlog #1143: a target is read again for each entry",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if target not in texts:\n            src = read", "        if True:\n            src = read"]],
+    "expect": "#1143: a target that cannot be parsed, or is too deep to read, is one problem, its names NOT CHECKED, and one that was not read is none"
+  },
+  {
+    "name": "backlog #1143: a target that was not read is taken for an empty one",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["None if src is None else script_texts(src)", "script_texts(src or \"\")"]],
+    "expect": "#1143: a target that cannot be parsed, or is too deep to read, is one problem, its names NOT CHECKED, and one that was not read is none"
+  },
+  {
+    "name": "backlog #1143: a target that cannot be parsed is not a problem",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["bad.append(f\"{target}: it cannot", "str(f\"{target}: it cannot"]],
+    "expect": "#1143: a target that cannot be parsed, or is too deep to read, is one problem, its names NOT CHECKED, and one that was not read is none"
+  },
+  {
+    "name": "backlog #1143: a name built from known parts is listed",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["            if known == len(name):\n", "            if name in spelled:\n"]],
+    "expect": "⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part"
+  },
+  {
+    "name": "backlog #1143: a name known only in part is not listed",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["unchecked.append(f\"NOT CHECKED — {line}", "str(f\"{line}"]],
+    "expect": ["⭐ #1143: --anchors lists a case name whose open part no text spells as NOT CHECKED, with its entry, and passes", "⭐ #1143: a built case name cut in a fixed part is refused, and cut in its open part it is only NOT CHECKED"]
+  },
+  {
+    "name": "backlog #1143: --anchors does not refuse a case name that fits nothing",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    bad += misnamed\n", ""]],
+    "expect": "⭐ #1143: --anchors refuses a spelled case name cut by its last word, naming the manifest, the entry and the nearest text"
+  },
+  {
+    "name": "backlog #1143: --anchors does not print the names it did not check",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    for line in unchecked:\n        print(line)\n", ""]],
+    "expect": "⭐ #1143: --anchors lists a case name whose open part no text spells as NOT CHECKED, with its entry, and passes"
+  },
+  {
+    "name": "backlog #1143: --anchors does not say how many names it did not check",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["{len(unchecked)} of them NOT CHECKED whole", "0 of them NOT CHECKED whole"]],
+    "expect": "⭐ #1143: --anchors lists a case name whose open part no text spells as NOT CHECKED, with its entry, and passes"
+  },
+  {
+    "name": "backlog #1143: a built text is laid over a name in one way only",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        while places:\n            n = ", "        while False:\n            n = "]],
+    "expect": "⭐ #1143: a fixed part of one space is found at each place, so the open parts beside it may hold spaces"
+  },
+  {
+    "name": "backlog #1143: when the last fixed part has no other place, the one before it is not moved",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["                places.append(at)\n                break\n        else:\n            return\n", "                places.append(at)\n                break\n            return\n        else:\n            return\n"]],
+    "expect": "#1143: when a later fixed part has no other place, the one before it moves, and that way counts only for a whole name"
+  },
+  {
+    "name": "backlog #1143: a fixed part may be taken from the last one of the text",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["at <= latest[n]:", "at:"]],
+    "expect": "#1143: a fixed part is not taken from the last fixed part of the text"
+  },
+  {
+    "name": "backlog #1143: a fixed part that has no other place is placed again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if 0 <= at <=", "if at <="]],
+    "expect": "⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts"
+  },
+  {
+    "name": "backlog #1143: the ways to lay a built text are not bounded",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["MAX_SPLITS if inner", "None if inner"]],
+    "expect": "#1143: 200 ways to lay a built text over a name are tried, and then the best one found so far counts"
+  },
+  {
+    "name": "backlog #1143: a built text in an open part is laid in every way",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["(name, middle, at, end), MAX_SPLITS if inner else 1)", "(name, middle, at, end), MAX_SPLITS)"]],
+    "expect": "⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts"
+  },
+  {
+    "name": "backlog #1143: every way reads the built texts in its open parts",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if inner and not way or", "if inner or"]],
+    "expect": "⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts"
+  },  {
+    "name": "backlog #1143: a way after the first counts though a part of the name is left over",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if not way or known == len(name):", "if True:"]],
+    "expect": "#1143: when a later fixed part has no other place, the one before it moves, and that way counts only for a whole name"
+  },
+
+  {
+    "name": "backlog #1143: a byte order mark is read as a part of the script",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["src.removeprefix(\"\\ufeff\")", "src"]],
+    "expect": "#1143: one byte order mark before a script is no part of it, and a second one is, as in Python"
   }
 ]

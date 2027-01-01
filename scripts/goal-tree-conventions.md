@@ -9,6 +9,8 @@ of work.
 
 - **Python 3.12 or later.** `python3 --version` shows yours. The `python3` that comes with macOS is older, and with it the
   command ends in a traceback.
+- **Git.** `git --version` shows yours. The page looks for broken branches and tags with `git refs verify`, which git has
+  from 2.47. With an older one (tried with 2.43) the page is built too, and what `git for-each-ref` warns of is named instead.
 - **A folder for the pages of this project.** Without one, the page goes to the folder `explainers` in your home folder,
   which all your projects share: once one project has its page there, the build of another is refused. Name a folder in
   the project, from its top folder, in each terminal where you build the page:

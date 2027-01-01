@@ -7,7 +7,7 @@
 # so a crash of the checker blocks too. Escape: ALLOW_PLAN_LEAK=1 in the push's environment.
 here=$(cd "$(dirname "$0")/.." && pwd)
 # backlog #790: FIRST, every mutation anchor in the checkout being pushed must resolve exactly once
-# no home path be hardcoded, and every manifest hold as many mutations as its pin says (backlog #1041; `check-plan-code.py --anchors`, seconds, no suite run). Any non-zero blocks the push, a CANNOT RUN
+# no home path be hardcoded, and every manifest hold as many mutations as its pin says (backlog #1041), and every case name its mutations expect fit its script (backlog #1143; `check-plan-code.py --anchors`, seconds, no suite run). Any non-zero blocks the push, a CANNOT RUN
 # included (a tree with no `scripts/mutations/` is rc 2, so it REFUSES — r1 X-H2: it used to step aside).
 #
 # ⚠ IT READS THE WORKING TREE of that checkout, not the pushed commits (r1 CL-L4). Both directions:
@@ -35,8 +35,10 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 #     checkout, a subdirectory, a linked worktree and a `--separate-git-dir` checkout, discovery names `top` itself.
 #     Each refusal names the check that failed (the git-dir check or the toplevel check).
 #   * BOUND (backlog #911): a push started INSIDE a git dir (`cd .git && git push`) with no `core.worktree` and no
-#     `GIT_WORK_TREE` is REFUSED, a correct one too: git names no top there. Run it from the work tree. The tree is
-#     not looked for, because such a git dir does not say which it is: a bare repository has none, a linked worktree's
+#     `GIT_WORK_TREE` is REFUSED, a correct one too. Git names no top there, so the git-dir check refuses; with `GIT_DIR`
+#     set by the caller (`GIT_DIR=.`) git names the current directory as the top, and the toplevel check refuses,
+#     because fresh discovery there finds no top (backlog #1059). Run it from the work tree. The tree is not
+#     looked for, because such a git dir does not say which it is: a bare repository has none, a linked worktree's
 #     is only a recorded path (r3 X3-H1), and the directory holding a `--separate-git-dir` named `.git` passes both
 #     checks here though the checkout is elsewhere.
 #   * `unset` in a subshell, not `env -u`: `env -u` is not POSIX; the subshell keeps the hook's own GIT_* intact.

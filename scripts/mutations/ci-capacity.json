@@ -3999,7 +3999,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if latest.conclusion != \"success\":\n        return None\n",
+        "    if any(r.conclusion != \"success\" for r in mine):\n        return None\n",
         "    if False:\n        return None\n"
       ]
     ],
@@ -4034,12 +4034,12 @@
     ]
   },
   {
-    "name": "t6-latest-takes-first-row",
+    "name": "t6-queue-rule-reads-the-first-run-only",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    latest = max(mine, key=lambda r: (r.created, r.id))\n",
-        "    latest = mine[0]\n"
+        "\"success\" for r in mine)",
+        "\"success\" for r in mine[:1])"
       ]
     ],
     "expect": [
@@ -4073,16 +4073,29 @@
     ]
   },
   {
-    "name": "t6-r1-tie-by-created-only",
+    "name": "backlog #1031: the run created last speaks for the head, so an older run that was re-run is not seen",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "key=lambda r: (r.created, r.id))",
-        "key=lambda r: r.created)"
+        "!= \"success\" for r in mine):",
+        "!= \"success\" for r in [max(mine, key=lambda r: (r.created, r.id))]):"
       ]
     ],
     "expect": [
-      "T6 r1 tie: two CI runs of b created in the same second: the larger run id is the latest, in both listing orders (a newer failure gives no line, a newer success gives one)"
+      "backlog #1031: two CI runs of b's head that disagree give no queue-rule line, whichever was created later or in the same second, in both listing orders; two that both succeeded give one"
+    ]
+  },
+  {
+    "name": "backlog #1031: of two runs created in the same second, a success with the lower id speaks for the head",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(r.conclusion",
+        "    if not (len({r.created for r in mine}) == 1 and min(mine, key=lambda r: r.id).conclusion == \"success\") and any(r.conclusion"
+      ]
+    ],
+    "expect": [
+      "backlog #1031: two CI runs of b's head that disagree give no queue-rule line, whichever was created later or in the same second, in both listing orders; two that both succeeded give one"
     ]
   },
   {

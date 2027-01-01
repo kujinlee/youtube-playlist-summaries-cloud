@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900] [--effort high]
-  scripts/codex-review.py --self-test  # 253 cases
+  scripts/codex-review.py --self-test  # 255 cases
 
 Exit codes — what each MEANS. What to DO on each (fall back or not) is stated ONCE, in
 `docs/plugins.md`'s rc line; this block does not restate it (#793 r1 M1: a copy here said the
@@ -90,6 +90,7 @@ it, which is what it did before r1 B1.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import inspect
 import json
@@ -1377,6 +1378,10 @@ def classify(exit_code: int, stdout: str, message: "str | None",
     )
 
 
+class PromptFault(Exception):
+    """The prompt cannot be given to `codex` at all: a fault on this side, never Codex being unavailable."""
+
+
 def run_codex(model: str, prompt: str, timeout: int, effort: str,
               cwd: "str | None" = None) -> "tuple[int, str, str | None, bool, bool]":
     """One `codex exec`. Returns (exit_code, stdout, final_message_or_None, timed_out, started).
@@ -1386,7 +1391,11 @@ def run_codex(model: str, prompt: str, timeout: int, effort: str,
     stdin is closed: `codex exec` otherwise blocks on "Reading additional input from stdin..." and
     hangs forever under automation (observed 2026-07-19 — indistinguishable from a slow model).
     A timeout is mandatory for the same reason: a hung review must fail the gate, not stall it.
+
+    Raises PromptFault for a prompt that no command line can hold.
     """
+    if "\0" in prompt:
+        raise PromptFault("holds a NUL character, which no command line can carry")
     fd, msg_path = tempfile.mkstemp(prefix="codex-review-", suffix=".md")
     os.close(fd)
     os.unlink(msg_path)  # the CLI creates it; absence is the signal we rely on
@@ -1438,6 +1447,12 @@ def run_codex(model: str, prompt: str, timeout: int, effort: str,
             code, out, timed_out = 124, partial + f"\n[wrapper] timed out after {timeout}s", True
         except FileNotFoundError:
             return 127, "[wrapper] `codex` not found on PATH", None, False, False
+        except OSError as exc:
+            if exc.errno == errno.E2BIG:
+                raise PromptFault(f"is too long for a command line ({len(prompt)} characters with the lines this "
+                                  f"script adds)") from exc
+            print(f"[codex-review] the `codex` on the PATH cannot be started: {exc}", file=sys.stderr)
+            return 126, "[wrapper] `codex` cannot be started", None, False, False
 
         message = None
         if os.path.exists(msg_path):
@@ -1668,8 +1683,15 @@ def main() -> int:
     span["started_at"] = utc_stamp()   # before the FIRST run_codex call
     for slug in models:
         print(f"[codex-review] trying {slug} ...", file=sys.stderr)
-        code, stdout, message, timed_out, started = run_codex(slug, prompt, args.timeout, args.effort,
-                                                              cwd=tree_at_dispatch)
+        try:
+            code, stdout, message, timed_out, started = run_codex(slug, prompt, args.timeout, args.effort,
+                                                                  cwd=tree_at_dispatch)
+        except PromptFault as exc:
+            what = f"the prompt file {args.prompt_file}" if args.prompt_file else "the prompt argument"
+            print(f"[codex-review] CANNOT RUN: {what} {exc}. Codex was not started: do NOT fall back to another "
+                  f"reviewer, correct the prompt and run again.", file=sys.stderr)
+            span["started_at"] = None      # no review was begun
+            return emit(2, refused=True, gate_ran=False, reason=f"cannot run: {what} {exc}")
         span["ended_at"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves
         if started:
             span["effort"] = args.effort
@@ -1886,6 +1908,8 @@ def self_test() -> int:
 
 def _self_test_body() -> int:
     """Classifier checks. Fixtures mirror runs observed live on 2026-07-19."""
+    import fixture_git
+
     real_400 = (
         "OpenAI Codex v0.142.5\n--------\nmodel: gpt-5.6-sol\n--------\n"
         'ERROR: {"type":"error","status":400,"error":{"type":"invalid_request_error","message":'
@@ -3303,34 +3327,9 @@ def _self_test_body() -> int:
             json.dump({"models": [
                 {"slug": "pt-first", "priority": 1, "supported_in_api": True, "visibility": "list"},
                 {"slug": "pt-second", "priority": 2, "supported_in_api": True, "visibility": "list"}]}, f)
-        def _py_stub(path: str, body: str, python: str = sys.executable) -> None:
-            """Write an executable at `path` that runs the Python `body` under `python`. A shebang line cannot name
-            an interpreter whose path holds a space (backlog #908), so `sh` starts it, quoted, on `<path>.py`."""
-            with open(path + ".py", "w", encoding="utf-8") as f:
-                f.write(body)
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(f'#!/bin/sh\nexec {shlex.quote(python)} "$0.py" "$@"\n')
-            os.chmod(path, 0o755)
-
-        def _stub_says(folder: str) -> str:
-            """What a stub prints when its interpreter is reached through a link in a folder of this name."""
-            _d = os.path.join(td3, "stub-py", folder)
-            os.makedirs(_d)
-            _py = os.path.join(_d, "python3")
-            os.symlink(sys.executable, _py)
-            _py_stub(os.path.join(_d, "codex"), "import sys\nprint(sys.argv[1:])\n", _py)
-            try:
-                r = subprocess.run([os.path.join(_d, "codex"), folder, "-o", "a b"], capture_output=True, text=True)
-            except OSError as exc:
-                return f"did not start: {type(exc).__name__}"
-            return r.stdout.strip()
-
-        chk("backlog #908: a python stub starts under an interpreter whose path holds a space or a quote",
-            [_stub_says(_f) for _f in ("plain", "with space", "it's quoted")],
-            [str([_f, "-o", "a b"]) for _f in ("plain", "with space", "it's quoted")])
         _binpt = os.path.join(td3, "bin-pt")
         os.makedirs(_binpt)
-        _py_stub(os.path.join(_binpt, "codex"),
+        fixture_git.python_stub(os.path.join(_binpt, "codex"),
                     "import os, sys, time\n"
                     "a = sys.argv[1:]\n"
                     "o = a[a.index('-o') + 1] if '-o' in a else ''\n"
@@ -3401,7 +3400,7 @@ def _self_test_body() -> int:
         # The stub logs the argument list it was really started with; nothing here reads this file's source.
         _binef = os.path.join(td3, "bin-ef")
         os.makedirs(_binef)
-        _py_stub(os.path.join(_binef, "codex"),
+        fixture_git.python_stub(os.path.join(_binef, "codex"),
                  "import json, os, sys\n"
                  "a = sys.argv[1:]\n"
                  "with open(os.environ['CR_LOG'], 'a') as f:\n"
@@ -3450,6 +3449,42 @@ def _self_test_body() -> int:
         chk("r2 CX-3: the verdict names an effort only when the codex program was started: one that fails or hangs was",
             {how: _started(how) for how in ("missing", "fails", "hangs")},
             {"missing": (1, False, None), "fails": (1, False, "low"), "hangs": (1, False, "low")})
+        def _unstartable(how: str) -> tuple:
+            """A `codex` file on the PATH that the system will not start: rc, the verdict, a traceback, the words."""
+            _d = os.path.join(td3, "bin-" + how)
+            os.makedirs(_d)
+            os.symlink(shutil.which("git") or "git", os.path.join(_d, "git"))
+            if how == "link-to-itself":
+                os.symlink("codex", os.path.join(_d, "codex"))
+            else:
+                with open(os.path.join(_d, "codex"), "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\nexit 0\n" if how == "no-execute-bit" else "no program\n")
+                os.chmod(os.path.join(_d, "codex"), 0o644 if how == "no-execute-bit" else 0o755)
+            _id = f"us-{how}-r1-codex"
+            _r = _drive4(_id, os.path.join(_scr, _id + ".md"), _wb, "--effort", "low", "--timeout", "20", PATH=_d)
+            _v = _verdict_at(_id + ".verdict.json")
+            return (_r.returncode, _v.get("gate_ran"), _v.get("effort"), "Traceback" in _r.stderr,
+                    "cannot be started" in _r.stderr)
+        chk("backlog #1062: a `codex` the system will not start (no execute bit, no program, a link to itself) is Codex "
+            "unavailable: rc 1 and a verdict, as when it is missing",
+            {how: _unstartable(how) for how in ("no-execute-bit", "no-program", "link-to-itself")},
+            {how: (1, False, None, False, True) for how in ("no-execute-bit", "no-program", "link-to-itself")})
+
+        def _bad_prompt(how: str, text: str) -> tuple:
+            """A prompt file that no command line can hold: rc, its verdicts, a traceback, the words."""
+            _id, _pf = f"bp-{how}-r1-codex", os.path.join(_scr, f"prompt-{how}.txt")
+            with open(_pf, "w", encoding="utf-8") as f:
+                f.write(text)
+            _r = _drive4(_id, os.path.join(_scr, _id + ".md"), _wb, "--prompt-file", _pf)
+            _v = _verdict_at(_id + ".refused.verdict.json")
+            return (_r.returncode, _v.get("gate_ran"), _v.get("exit_code"), _v.get("started_at"),
+                    bool(_verdict_at(_id + ".verdict.json")), "Traceback" in _r.stderr,
+                    f"CANNOT RUN: the prompt file {_pf} " in _r.stderr)
+        chk("backlog #1062: a prompt file too long for a command line is CANNOT RUN: rc 2, the file named, and a verdict "
+            "of its own beside the review's", _bad_prompt("long", "a line of a brief\n" * 200_000),
+            (2, False, 2, None, False, False, True))
+        chk("backlog #1062: ...and so is one that holds a NUL character", _bad_prompt("nul", "a brief\0with a NUL"),
+            (2, False, 2, None, False, False, True))
         # ── r6 X1 (Codex), the reviewer's input: docs/reviews is ALREADY a symlink out of B ──────
         # `B/docs/reviews -> <tmp>/external/reviews`. The resolved --out is outside both checkouts,
         # so the identity rule alone passed it: rc 0, the filed review overwritten, no intrusion.

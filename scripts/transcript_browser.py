@@ -60,13 +60,15 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 152 cases
+    python3 scripts/transcript_browser.py --self-test  # 160 cases
 """
 from __future__ import annotations
 
 import argparse
+import builtins
 import concurrent.futures
 import datetime as dt
+import errno
 import fcntl
 import hashlib
 import html
@@ -688,29 +690,57 @@ def _last(raw: str) -> dt.datetime:
     return t
 
 
-def load_titles(path: pathlib.Path) -> tuple[dict, str]:
+def load_titles(path: pathlib.Path, *, must_read: bool = False) -> tuple[dict, str]:
     """(key -> {"title", "gist", "last"}, note). No file: ({}, ""). A file that cannot be read, or is not the shape
     `save_titles` writes — a blank title or gist, or a `last` that is not a UTC time, included — is ({}, a note
-    SAYING so): the titles are made again, TITLE_CALLS a pass, never silently. Reading writes nothing."""
+    SAYING so). Reading writes nothing. With `must_read`, which a pass gives since it writes the file next, a file the
+    system will not let it read is CannotRun: its titles may be good, and each was paid for (backlog #1063). Of a
+    file it reads and finds damaged nothing is kept: the good entries in it are lost with the bad ones, and a pass
+    makes them all again, TITLE_CALLS at a time."""
     if not path.is_file():
         return {}, ""
     try:
-        d = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+    except OSError as exc:
+        note = f"the title cache {path.name} could not be read ({type(exc).__name__})"
+        if must_read:
+            raise CannotRun(f"{note} — it was left as it is, and nothing was called") from None
+        return {}, note
+    try:
+        d = json.loads(raw.decode("utf-8"))
         got = d["titles"] if isinstance(d, dict) and d.get("v") == 1 else None
         if not isinstance(got, dict) or not all(
                 isinstance(e, dict) and all(isinstance(e.get(f), str) for f in ("title", "gist", "last"))
                 and e["title"].strip() and e["gist"].strip() and _last(e["last"]) for e in got.values()):
             raise ValueError("not the shape this module writes")
-    except (OSError, ValueError, KeyError) as exc:
-        return {}, f"the title cache {path.name} could not be read ({type(exc).__name__}) — every title is made again"
+    except (ValueError, KeyError) as exc:
+        return {}, f"the title cache {path.name} could not be read ({type(exc).__name__})"
     return got, ""
+
+
+class CacheUnsaved(Exception):
+    """The title cache could not be written. Its text is `save_error`'s name only: no path, no title."""
+
+
+# What a pass may say stopped its save, and all that its parent believes (`read_pass`): the built-in classes of the
+# OSError family, and the names of `errno`.
+OS_ERRORS = frozenset(c for c in vars(builtins).values() if isinstance(c, type) and issubclass(c, OSError))
+SAVE_ERRORS = frozenset(c.__name__ for c in OS_ERRORS) | frozenset(errno.errorcode.values())
+
+
+def save_error(exc: OSError) -> str:
+    """PURE. The one of SAVE_ERRORS that names `exc`: its class, or the nearest built-in class it derives from. That
+    is plain OSError for a full disk, a read-only volume or a quota, so then the name of its errno, if it has one."""
+    kind = next(c for c in type(exc).__mro__ if c in OS_ERRORS)
+    return errno.errorcode.get(exc.errno, "OSError") if kind is OSError else kind.__name__
 
 
 def save_titles(path: pathlib.Path, cache: dict, secs: list[dict], at: dt.datetime) -> None:
     """Write `cache` where the page is written (`write_private`: ignored by git, atomic). Only a pass child calls
     this, holding the pass's lock, so it is the ONE writer: no merge, no wait. A key a section in `secs` carries is
     stamped `last` = that section's newest start, if later; an entry whose `last` is more than MAX_DAYS + 1 days
-    before `at` is dropped — compared as TIMES. Raises on a failed write: the pass then ends nonzero (r3 L5)."""
+    before `at` is dropped — compared as TIMES. A failed write raises CacheUnsaved: the pass then ends nonzero (r3
+    L5) and says so (backlog #1060). A REFUSED one stays CannotRun."""
     newest: dict[str, dt.datetime] = {}
     for s in secs:
         if needs_title(s):
@@ -722,7 +752,10 @@ def save_titles(path: pathlib.Path, cache: dict, secs: list[dict], at: dt.dateti
         last = max(_last(e["last"]), newest[k]) if k in newest else _last(e["last"])
         if last >= floor:
             keep[k] = {**e, "last": _utc(last)}
-    write_private(path, json.dumps({"v": 1, "titles": keep}, ensure_ascii=False))
+    try:
+        write_private(path, json.dumps({"v": 1, "titles": keep}, ensure_ascii=False))
+    except OSError as exc:
+        raise CacheUnsaved(save_error(exc)) from exc
 
 
 def token_dir(out: pathlib.Path) -> pathlib.Path:
@@ -765,9 +798,11 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
     parent kills that group) and titling is on. Holds an exclusive lock on the cache directory for its WHOLE life,
     so it is the only writer of the cache; a second pass prints {"busy": true} and starts nothing. Saves the cache as
     loaded before its first call, then every TITLE_SAVE_EVERY new titles and at the end, on this thread; prints ONE
-    line of JSON — counts, the stop reason and `why`: key -> a fixed reason, never section text. A save that raises
-    ends the process nonzero (r3 L5), so a cache that cannot be written when the pass begins costs no call (backlog
-    #974). BOUND: a disk that fills later loses the titles made since the last save, and the calls in flight.
+    line of JSON — counts, the stop reason and `why`: key -> a fixed reason, never section text. A save whose
+    WRITE fails ends the process nonzero (r3 L5), its one line then {"unsaved": the error's name} (backlog #1060,
+    `main`); a REFUSED save prints no line there and exits 2. Either way a cache that cannot be written when the pass
+    begins costs no call (backlog #974). BOUND: a disk that fills later loses the titles made since the last save, and
+    the calls in flight.
     ⟳ S2 r1: it runs only with the one-time token `start_pass` gave it (Codex H1, `_claim_token`); it restores
     SIGCHLD to SIG_DFL before any call, so an ignored SIGCHLD inherited from its parent cannot blind a call's exit
     code (Claude L1); and it starts no call once `span` seconds have passed since it began — a duration the PARENT
@@ -804,21 +839,22 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
         return 0
     at = now()
     secs = sections(load(projects, days, at)[0])
-    cache, note = load_titles(path)
+    cache, note = load_titles(path, must_read=True)
     save_titles(path, cache, secs, at)      # before the first call: a cache that cannot be written costs no call
     unsaved = [0]
 
     def every(c: dict) -> None:
         unsaved[0] += 1
         if unsaved[0] >= TITLE_SAVE_EVERY:
-            unsaved[0] = 0
             save_titles(path, c, secs, at)
+            unsaved[0] = 0
     try:
         st = title_sections(secs, cache, lambda prompt: call_model(prompt, binary=binary, timeout=timeout),
                             max_calls=calls, workers=workers,
                             deadline=max(0.0, deadline - (time.monotonic() - began)), on_new=every)
     finally:
-        save_titles(path, cache, secs, at)
+        if unsaved[0]:                      # titles since the last save
+            save_titles(path, cache, secs, at)
     print(json.dumps({"new": st["new"], "failed": st["failed"], "calls": st["called"], "pending": st["pending"],
                       "stop": st["stop"], "why": st["why"], "note": note}), flush=True)
     return 0
@@ -1004,7 +1040,8 @@ def report_ok(rep: object) -> bool:
 def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
     """The pass's report: read its stdout until EOF, `limit` seconds or REPORT_MAX bytes, then — however that
     ended — `end_pass`. {"limit": True} when it ran past the limit; {"broken": rc} when it exited nonzero or printed
-    no report. ⟳ r4 (H1): at EOF the child is given REPORT_GRACE s to EXIT first — a child that printed its report
+    no report, with "unsaved": the error's name when it said that it could not save the cache (backlog #1060).
+    ⟳ r4 (H1): at EOF the child is given REPORT_GRACE s to EXIT first — a child that printed its report
     and closed stdout may still be exiting, and killed then its valid report read as {"broken": -9}; one still alive
     after the grace is killed, and is broken. ⟳ r4 (M1): past REPORT_MAX bytes the read stops and the pass is
     ended, {"broken": rc, "big": True}. ⟳ r4 (M2): ENFORCED end to end, `limit` + REPORT_GRACE + 2 * KILL_DRAIN
@@ -1041,6 +1078,9 @@ def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
         rep = json.loads(buf.decode("utf-8", "replace"))
     except ValueError:
         rep = None
+    if (p.returncode != 0 and isinstance(rep, dict) and set(rep) == {"unsaved"}
+            and isinstance(rep["unsaved"], str) and rep["unsaved"] in SAVE_ERRORS):     # never a path or a title
+        return {"broken": p.returncode, **rep}
     if p.returncode != 0 or not isinstance(rep, dict):
         return {"broken": p.returncode}
     if not report_ok(rep):
@@ -1088,6 +1128,7 @@ def pass_note(report: dict | None) -> str:
         return f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit — any titles it saved are shown"
     if "broken" in r:
         why = (f"its report could not be read: {r['raised']}" if r.get("raised")
+               else f"it could not save the title cache: {r['unsaved']}" if r.get("unsaved")
                else "its exit could not be read" if r.get("unread")
                else "it did not exit when killed" if r["broken"] is None
                else f"its report was over {REPORT_MAX} bytes" if r.get("big")
@@ -1648,6 +1689,8 @@ def _self_test() -> int:
 
 
 def _self_test_body() -> int:
+    import fixture_git
+
     cases: list[tuple[str, bool]] = []
 
     def case(name: str, got: object, want: object) -> None:
@@ -2068,8 +2111,7 @@ def _self_test_body() -> int:
             # ── titles: the one call, driven with a FAKE executable — never the real one ──
             def fake_claude(body: str) -> str:
                 f = td / f"claude-{len(list(td.iterdir()))}"
-                f.write_text("#!" + sys.executable + "\nimport sys, json, os, time\n" + body, encoding="utf-8")
-                f.chmod(0o755)
+                fixture_git.python_stub(f, "import sys, json, os, time\n" + body)
                 return str(f)
             rec = td / "seen.json"
             good = fake_claude(
@@ -2131,8 +2173,7 @@ def _self_test_body() -> int:
             with tempfile.TemporaryDirectory() as other:
                 odir, hit = pathlib.Path(other), pathlib.Path(other) / "hit"
                 outside = odir / "claude"
-                outside.write_text("#!" + sys.executable + f"\nopen({str(hit)!r}, 'a').write('x')\n", encoding="utf-8")
-                outside.chmod(0o755)
+                fixture_git.python_stub(outside, f"open({str(hit)!r}, 'a').write('x')\n")
                 keep_cwd, keep_path = os.getcwd(), os.environ.get("PATH", "")
                 try:
                     os.chdir(td)
@@ -2481,6 +2522,74 @@ def _self_test_body() -> int:
                   [bool((tp5.write_text(x, encoding="utf-8"), load_titles(tp5)[1])[1]) for x in shapes]),
                  (True, 3, ["title for w0"], "", [True] * 6))
 
+            def pass_seen(out: pathlib.Path, refuse: str = "") -> tuple:
+                """`pass_main` in a child of its own that counts its saves: (exit code, saves, calls started). `refuse`
+                names an OSError that every read of the cache raises there, which holds for root too, whom a file's
+                mode does not stop."""
+                code = ("import importlib.util, json, pathlib, sys\n"
+                        "src, out, projects, binary, suite, refuse = sys.argv[1:]\n"
+                        "sys.path.insert(0, str(pathlib.Path(src).parent))\n"
+                        "spec = importlib.util.spec_from_file_location('tb_child', src)\n"
+                        "m = sys.modules['tb_child'] = importlib.util.module_from_spec(spec)\n"
+                        "spec.loader.exec_module(m)\n"
+                        "m.CONFIG['suite_bin'] = suite\n"
+                        "m._claim_token = lambda *a: None\n"
+                        "saves, save = [], m.save_titles\n"
+                        "def counted(*a):\n    saves.append(1)\n    return save(*a)\n"
+                        "m.save_titles = counted\n"
+                        "def opened(event, args):\n"
+                        "    if refuse and event == 'open' and str(args[0]) == str(m.titles_path(pathlib.Path(out))):\n"
+                        "        raise getattr(__import__('builtins'), refuse)(5, 'fixture')\n"
+                        "sys.addaudithook(opened)\n"
+                        "rc = 0\n"
+                        "try:\n    m.pass_main(pathlib.Path(out), 3, pathlib.Path(projects), binary=binary, span=60.0)\n"
+                        "except m.CannotRun:\n    rc = 2\n"
+                        "print(json.dumps([rc, len(saves)]))\n")
+                n = started(ok_marks)
+                p = subprocess.run([sys.executable, "-c", code, str(pathlib.Path(__file__).resolve()), str(out),
+                                    str(proj3), ok_bin, str(td), refuse], capture_output=True, text=True,
+                                   start_new_session=True)
+                try:
+                    return (*json.loads(p.stdout.splitlines()[-1]), started(ok_marks) - n)
+                except (IndexError, ValueError):
+                    return p.returncode, p.stderr[-300:], started(ok_marks) - n
+            o63 = switched(td / "t4once" / OUT_REL)
+            case("4.33 cache (backlog #1063): a pass saves before its first call and again after its last new title; "
+                 "with nothing due it saves once",
+                 [pass_seen(o63), pass_seen(o63)], [(0, 2, 3), (0, 1, 0)])
+            good63 = titles_path(o63).read_bytes()
+            case("4.34 cache (backlog #1063): a pass whose title cache is there and cannot be read stops before any call "
+                 "and any save, whatever the error, and the file keeps its bytes",
+                 [(pass_seen(o63, why), titles_path(o63).read_bytes() == good63)
+                  for why in ("PermissionError", "OSError")], [((2, 0, 0), True)] * 2)
+            tp36 = td / "damaged.json"
+            read36 = []
+            for bad36 in (b"\xff\xfe not text", b'{"v": 1}'):
+                tp36.write_bytes(bad36)
+                read36.append((attempt(lambda: load_titles(tp36, must_read=True)),
+                               attempt(lambda: load_titles(tp36, must_read=False))))
+            case("4.36 cache (backlog #1063): a cache that is read and found damaged is no refusal: a pass and a build "
+                 "both get no title and the note",
+                 read36, [(({}, f"the title cache damaged.json could not be read ({e})"),) * 2
+                          for e in ("UnicodeDecodeError", "KeyError")])
+            name35 = ("4.35 cache (backlog #1063): a title cache without read permission is not changed by a pass, which "
+                      "calls nothing and is told as failed; the page says only that the cache could not be read")
+            if os.geteuid() == 0:
+                fixture_git.not_run(name35, "root reads a file whatever its mode")
+            else:
+                n0 = started(ok_marks)
+                titles_path(o63).chmod(0o000)
+                try:
+                    r35 = run_pass(o63, 3, proj12)
+                    note35 = build(3, out=o63, projects=proj12, report=r35)["titles"]["note"]
+                finally:
+                    if titles_path(o63).is_file():
+                        titles_path(o63).chmod(0o600)
+                case(name35, (r35, started(ok_marks) - n0, titles_path(o63).read_bytes() == good63,
+                              note35.split(" · ")[0]),
+                     ({"broken": 2}, 0, True, f"the title cache {titles_path(o63).name} could not be read "
+                                              "(PermissionError)"))
+
             def ago(days: int) -> str:
                 return _utc(_T0 - dt.timedelta(days=days))
             tp6, live6 = titles_path(switched(td / "t4g" / OUT_REL)), tworld(1)
@@ -2518,11 +2627,54 @@ def _self_test_body() -> int:
                                                     + answer_ok + reply_ok)
             r9 = run_pass(o9, 3, proj3, binary=late_bin)
             i9 = attempt(lambda: build(3, out=o9, projects=proj3, report=r9))
+            said9 = "the title pass FAILED (it could not save the title cache: IsADirectoryError)"
             case("P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed",
-                 (r9, started(late_marks),
-                  isinstance(i9, dict) and "the title pass FAILED (exit 1)" in i9["titles"]["note"],
-                  o9.is_file() and "the title pass FAILED (exit 1)" in o9.read_text(encoding="utf-8")),
-                 ({"broken": 1}, 3, True, True))
+                 (r9, started(late_marks), isinstance(i9, dict) and said9 in i9["titles"]["note"],
+                  o9.is_file() and said9 in o9.read_text(encoding="utf-8")),
+                 ({"broken": 1, "unsaved": "IsADirectoryError"}, 3, True, True))
+            name37 = ("4.37 cache (backlog #1060): a pass whose cache directory loses its write permission during the "
+                      "calls is told with that error's name, in the report and on the page, and with no path")
+            if os.geteuid() == 0:
+                fixture_git.not_run(name37, "root writes in a directory whatever its mode")
+            else:
+                o37 = switched(td / "t4shut" / OUT_REL)
+                shut_bin, shut_marks = fake_bin("shut", f"os.chmod({str(o37.parent)!r}, 0o500)\n"
+                                                        + answer_ok + reply_ok)
+                try:
+                    r37 = run_pass(o37, 3, proj3, binary=shut_bin)
+                finally:
+                    o37.parent.chmod(0o700)
+                note37 = build(3, out=o37, projects=proj3, report=r37)["titles"]["note"]
+                case(name37, (r37, started(shut_marks), note37, note37 in o37.read_text(encoding="utf-8")),
+                     ({"broken": 1, "unsaved": "PermissionError"}, 3, "the title pass FAILED (it could not save the "
+                       "title cache: PermissionError) — any titles it saved are shown", True))
+            case("4.38 cache (backlog #1060): a save that is REFUSED is no write error: it stays CannotRun",
+                 attempt(lambda: save_titles(td / "plain38" / "titles.json", {}, [], _T0)).split(":")[0],
+                 "raised CannotRun")
+
+            class LibraryError(OSError):
+                """An error class that is not built in."""
+
+            class LibraryShut(PermissionError):
+                """One that derives from a narrower built-in class."""
+            causes39 = [OSError(errno.ENOSPC, "/fixture/a path"), OSError(errno.EROFS, "/fixture/a path"),
+                        PermissionError(errno.EACCES, "/fixture/a path"), OSError("/fixture/a path"),
+                        OSError(987654, "/fixture/a path"), LibraryError("/fixture/a path"),
+                        LibraryError(errno.EDQUOT, "/fixture/a path"), LibraryShut(errno.EACCES, "/fixture/a path")]
+            real39, got39 = write_private, []
+            for cause in causes39:
+                def failing(*_a, cause=cause):
+                    raise cause
+                globals()["write_private"] = failing
+                try:
+                    got39.append(attempt(lambda: save_titles(td / "t39.json", {}, [], _T0)))
+                finally:
+                    globals()["write_private"] = real39
+            case("4.39 cache (backlog #1060): a failed save is told by its error's own class; a plain OSError by the name "
+                 "of its errno, when it has one; a class that is not built in by the nearest one that is",
+                 got39, [f"raised CacheUnsaved: {x}" for x in
+                         ("ENOSPC", "EROFS", "PermissionError", "OSError", "OSError", "OSError", "EDQUOT",
+                          "PermissionError")])
             o10 = switched(td / "t4b" / OUT_REL)
             n0 = started(ok_marks)
             r10a = title_rounds(o10, 3, proj10, 1, calls=2)
@@ -2562,21 +2714,22 @@ def _self_test_body() -> int:
                  (1, ["title for wnew"], 1, ["title for wnew", "title for wold"], 1, ["title for wnew"], 1,
                   ["title for wnew"], True))
             ol = switched(td / "t4wl" / OUT_REL)
-            began_l, reads_l, real_read_pass, hang0 = time.monotonic(), [], read_pass, started(hang_marks)
+            reads_l, real_read_pass, hang0 = [], read_pass, started(hang_marks)
 
             def read_l(p, limit=TITLE_PASS_LIMIT):
-                reads_l.append(limit)
-                return real_read_pass(p, limit)
+                """Records the limit of the read and the span in the child's own arguments; reads to a far cap."""
+                reads_l.append((limit, float(p.args[p.args.index("--title-span") + 1])))
+                return real_read_pass(p, limit=60)
             globals()["read_pass"] = read_l
             try:
-                rl = run_pass(ol, 3, proj3, binary=hang_bin, limit=1.0)
+                rl = [run_pass(ol, 3, proj3, binary=hang_bin, limit=lim) for lim in (1.0, 2.0)]
             finally:
                 globals()["read_pass"] = real_read_pass
-            case("4.21 limit: run_pass hands its `limit` to the read AND to the child — given 1 s, the read is held to "
-                 "1 s, and the child, whose calls hang, starts none (S2 r1 Claude L2) and reports at once",
-                 (reads_l, rl.get("calls"), rl.get("stop"), started(hang_marks) - hang0,
-                  time.monotonic() - began_l < 10),
-                 ([1.0], 0, "deadline", 0, True))
+            case("4.21 limit: run_pass hands its `limit` to the read AND to the child — given 1 s, then 2 s, the read "
+                 "gets that limit and the child the span left of it, too short for a call, so it starts none "
+                 "(S2 r1 Claude L2)",
+                 (reads_l, [(r.get("calls"), r.get("stop")) for r in rl], started(hang_marks) - hang0),
+                 ([(lim, child_span(lim, TITLE_CALL_TIMEOUT)) for lim in (1.0, 2.0)], [(0, "deadline")] * 2, 0))
             # S2 r1 (Claude L2): the child stops starting calls after `child_span`, from the PARENT's limit, so a last call
             # that runs its whole timeout still ends — and the pass reports — inside the parent's limit. Call timeout
             # 10 s, limit 19 s: the child may start a call only in its first second; were the timeout left out of the
@@ -2721,6 +2874,24 @@ def _self_test_body() -> int:
                  "grace does not reap it, r5 L2); one still alive after the grace is killed, broken",
                  (got13, until(lambda: not members(hang13.pid))),
                  ([ok13, {"busy": True}, {"broken": 3}, {"broken": -signal.SIGKILL}], True))
+            # backlog #1060: what a pass that exits nonzero printed is believed only as the one line a failed save prints
+            # — and its word only when it is an OS error's name: a title can be one word, in any script
+            lines30 = [{"unsaved": "PermissionError"}, {"unsaved": "OSError"}, {"unsaved": "ENOSPC"},
+                       {"unsaved": "/fixture/a path"}, {"unsaved": "Payroll"}, {"unsaved": "\u79d8\u5bc6"},
+                       {"unsaved": "ValueError"}, {"unsaved": True}, {"unsaved": ["OSError"]},
+                       {"unsaved": "OSError", "x": 1}, {}, ["unsaved"], "unsaved"]
+            got30 = [attempt(lambda: read_pass(child(linger(json.dumps(x) + "\n", "sys.exit(1)")), limit=30))
+                     for x in lines30]
+            got30.append(attempt(lambda: read_pass(child("sys.exit(1)\n"), limit=30)))
+            got30.append(read_pass(child(linger('{"unsaved": "OSError"}\n', "sys.exit(0)")), limit=30))
+            case("P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; "
+                 "one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no "
+                 "failed save",
+                 (got30, pass_note(got30[2]), pass_note(got30[3])),
+                 ([{"broken": 1, "unsaved": "PermissionError"}, {"broken": 1, "unsaved": "OSError"},
+                   {"broken": 1, "unsaved": "ENOSPC"}] + [{"broken": 1}] * 11 + [{"broken": 0, "shape": True}],
+                  "the title pass FAILED (it could not save the title cache: ENOSPC) — any titles it saved are shown",
+                  "the title pass FAILED (exit 1) — any titles it saved are shown"))
             big14 = child(f"os.write(1, b'x' * {3 * REPORT_MAX})\ntime.sleep(600)\n")
             r14 = read_pass(big14, limit=10)
             case("P14 read_pass (r4 M1): a pass printing more than REPORT_MAX bytes is ended once the cap is passed "
@@ -2952,7 +3123,8 @@ def _self_test_body() -> int:
                     globals()["run_pass"], globals()["build"] = real_run_pass, real_build
                     STATE["error"] = err
             # EVERY shape a pass report can have (`report_ok`, `read_pass`; `busy` is 4.18's), and the account of each,
-            # written out by hand. {"broken": 2} is a child that refused to start OR one whose save was refused
+            # written out by hand. {"broken": 2} is a child that refused to start OR one whose save was refused;
+            # `unsaved` is one whose save failed
             full29 = {"new": 2, "failed": 0, "calls": 2, "pending": 0, "stop": "", "why": {}, "note": ""}
             unknown29 = "how many titles it saved is unknown; the page was not rebuilt"
             # a REAL report whose `pending` is not a count of sections: three sections, the two oldest of one text, so
@@ -2989,6 +3161,10 @@ def _self_test_body() -> int:
                  "was not rebuilt"),
                 ({"limit": True}, "the title pass ran past its 140 s limit; " + unknown29),
                 ({"broken": 2}, "the title pass FAILED (exit 2); " + unknown29),
+                ({"broken": 1, "unsaved": "PermissionError"},
+                 "the title pass FAILED (it could not save the title cache: PermissionError); " + unknown29),
+                ({"broken": 1, "unsaved": "IsADirectoryError"},
+                 "the title pass FAILED (it could not save the title cache: IsADirectoryError); " + unknown29),
                 ({"broken": -9}, "the title pass FAILED (exit -9); " + unknown29),
                 ({"broken": None}, "the title pass FAILED (it did not exit when killed); " + unknown29),
                 ({"broken": None, "unread": True}, "the title pass FAILED (its exit could not be read); " + unknown29),
@@ -3022,12 +3198,13 @@ def _self_test_body() -> int:
                         c31, b31 = refresh_response({"days": 3})
                         t31 = json.loads(b31).get("titles", {})
                         presses31.append((c31, started(ok_marks) - n0, len(load_titles(titles_path(o31))[0]),
-                                          "the title pass FAILED (exit 1)" in t31.get("note", "")))
+                                          t31.get("note", "")))
                 finally:
                     CONFIG["out"], CONFIG["projects"] = out4, proj
             case("4.31 who calls (backlog #974): a Refresh whose title cache cannot be written starts NO call, at every "
                  "press, rebuilds the page and says the pass failed; with a writable cache it calls and saves",
-                 presses31, [(200, 3, 3, False), (200, 0, 0, True), (200, 0, 0, True)])
+                 presses31, [(200, 3, 3, "")] + [(200, 0, 0, "the title pass FAILED (it could not save the title cache: "
+                                                  "IsADirectoryError) — any titles it saved are shown")] * 2)
             # the READ of a real, running pass raises: first run_pass alone, then a whole Refresh, each with its own
             # exception. The child is ended by read_pass's `finally`, so its cache lock is free for the next pass
             o32, pids32, real_start, real_select = switched(td / "t4raise" / OUT_REL), [], start_pass, select
@@ -3318,7 +3495,6 @@ def _self_test_body() -> int:
             STATE.clear(); STATE.update(saved[1])
             globals()["now"], globals()["MARKED"] = saved[2], saved[3]
 
-    import fixture_git
     failed = sum(1 for _, ok in cases if not ok)
     not_run = fixture_git.report_not_run()
     print(f"\n{len(cases) - failed}/{len(cases)} self-test cases passed")
@@ -3352,6 +3528,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             return pass_main(a.out or _out(), parse_days(a.days), a.projects or _projects(), binary=a.title_bin,
                              token=a.title_token, span=a.title_span, **knobs)
+        except CacheUnsaved as exc:
+            print(json.dumps({"unsaved": str(exc)}), flush=True)     # the parent reads only stdout
+            return 1
         except (CannotRun, ValueError) as exc:
             print(f"CANNOT RUN — {exc}", file=sys.stderr)
             return 2
