@@ -2166,7 +2166,7 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "CacheUnsaved(type(exc).__name__)",
+        "CacheUnsaved(save_error(exc))",
         "CacheUnsaved(str(exc))"
       ]
     ],
@@ -2244,8 +2244,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "isinstance(rep[\"unsaved\"], str) and rep[\"unsaved\"].isidentifier()",
-        "str(rep[\"unsaved\"]).isidentifier()"
+        "isinstance(rep[\"unsaved\"], str) and rep[\"unsaved\"] in",
+        "rep[\"unsaved\"] in"
       ]
     ],
     "expect": [
@@ -2257,7 +2257,7 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        " and rep[\"unsaved\"].isidentifier()):",
+        " and rep[\"unsaved\"] in SAVE_ERRORS):",
         "):"
       ]
     ],
@@ -2276,6 +2276,110 @@
     ],
     "expect": [
       "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
+    ]
+  },
+  {
+    "name": "any one word of a failed pass is believed as an error's name (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "[\"unsaved\"] in SAVE_ERRORS",
+        "[\"unsaved\"].isidentifier()"
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "the parent's list holds every built-in exception, not only the OSError family (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "issubclass(c, OSError))",
+        "issubclass(c, BaseException))"
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "the parent's list has no names of errno (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " | frozenset(errno.errorcode.values())",
+        ""
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "the parent's list has no names of classes (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "frozenset(c.__name__ for c in OS_ERRORS) | ",
+        ""
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "a full disk is told only as OSError (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "errno.errorcode.get(exc.errno, \"OSError\") if kind is OSError else kind.__name__",
+        "kind.__name__"
+      ]
+    ],
+    "expect": [
+      "4.39 cache (backlog #1060): a failed save is told by its error's own class; a plain OSError by the name of its errno, when it has one; a class that is not built in by the nearest one that is"
+    ]
+  },
+  {
+    "name": "a narrower class is told by its errno, not by its own name (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " if kind is OSError else kind.__name__",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.39 cache (backlog #1060): a failed save is told by its error's own class; a plain OSError by the name of its errno, when it has one; a class that is not built in by the nearest one that is"
+    ]
+  },
+  {
+    "name": "an OSError whose number has no name is told by the number (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "exc.errno, \"OSError\")",
+        "exc.errno, str(exc.errno))"
+      ]
+    ],
+    "expect": [
+      "4.39 cache (backlog #1060): a failed save is told by its error's own class; a plain OSError by the name of its errno, when it has one; a class that is not built in by the nearest one that is"
+    ]
+  },
+  {
+    "name": "a class that is not built in is told by its own name, which the parent does not know (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "next(c for c in type(exc).__mro__ if c in OS_ERRORS)",
+        "type(exc)"
+      ]
+    ],
+    "expect": [
+      "4.39 cache (backlog #1060): a failed save is told by its error's own class; a plain OSError by the name of its errno, when it has one; a class that is not built in by the nearest one that is"
     ]
   }
 ]

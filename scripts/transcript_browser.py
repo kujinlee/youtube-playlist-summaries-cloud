@@ -60,13 +60,15 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 159 cases
+    python3 scripts/transcript_browser.py --self-test  # 160 cases
 """
 from __future__ import annotations
 
 import argparse
+import builtins
 import concurrent.futures
 import datetime as dt
+import errno
 import fcntl
 import hashlib
 import html
@@ -717,7 +719,20 @@ def load_titles(path: pathlib.Path, *, must_read: bool = False) -> tuple[dict, s
 
 
 class CacheUnsaved(Exception):
-    """The title cache could not be written. Its text is the error's name only: no path, no title."""
+    """The title cache could not be written. Its text is `save_error`'s name only: no path, no title."""
+
+
+# What a pass may say stopped its save, and all that its parent believes (`read_pass`): the built-in classes of the
+# OSError family, and the names of `errno`.
+OS_ERRORS = frozenset(c for c in vars(builtins).values() if isinstance(c, type) and issubclass(c, OSError))
+SAVE_ERRORS = frozenset(c.__name__ for c in OS_ERRORS) | frozenset(errno.errorcode.values())
+
+
+def save_error(exc: OSError) -> str:
+    """PURE. The one of SAVE_ERRORS that names `exc`: its class, or the nearest built-in class it derives from. That
+    is plain OSError for a full disk, a read-only volume or a quota, so then the name of its errno, if it has one."""
+    kind = next(c for c in type(exc).__mro__ if c in OS_ERRORS)
+    return errno.errorcode.get(exc.errno, "OSError") if kind is OSError else kind.__name__
 
 
 def save_titles(path: pathlib.Path, cache: dict, secs: list[dict], at: dt.datetime) -> None:
@@ -740,7 +755,7 @@ def save_titles(path: pathlib.Path, cache: dict, secs: list[dict], at: dt.dateti
     try:
         write_private(path, json.dumps({"v": 1, "titles": keep}, ensure_ascii=False))
     except OSError as exc:
-        raise CacheUnsaved(type(exc).__name__) from exc
+        raise CacheUnsaved(save_error(exc)) from exc
 
 
 def token_dir(out: pathlib.Path) -> pathlib.Path:
@@ -783,10 +798,11 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
     parent kills that group) and titling is on. Holds an exclusive lock on the cache directory for its WHOLE life,
     so it is the only writer of the cache; a second pass prints {"busy": true} and starts nothing. Saves the cache as
     loaded before its first call, then every TITLE_SAVE_EVERY new titles and at the end, on this thread; prints ONE
-    line of JSON — counts, the stop reason and `why`: key -> a fixed reason, never section text. A save that raises
-    ends the process nonzero (r3 L5), its one line then {"unsaved": the error's name} (backlog #1060, `main`), so a
-    cache that cannot be written when the pass begins costs no call (backlog
-    #974). BOUND: a disk that fills later loses the titles made since the last save, and the calls in flight.
+    line of JSON — counts, the stop reason and `why`: key -> a fixed reason, never section text. A save whose
+    WRITE fails ends the process nonzero (r3 L5), its one line then {"unsaved": the error's name} (backlog #1060,
+    `main`); a REFUSED save prints no line there and exits 2. Either way a cache that cannot be written when the pass
+    begins costs no call (backlog #974). BOUND: a disk that fills later loses the titles made since the last save, and
+    the calls in flight.
     ⟳ S2 r1: it runs only with the one-time token `start_pass` gave it (Codex H1, `_claim_token`); it restores
     SIGCHLD to SIG_DFL before any call, so an ignored SIGCHLD inherited from its parent cannot blind a call's exit
     code (Claude L1); and it starts no call once `span` seconds have passed since it began — a duration the PARENT
@@ -1063,7 +1079,7 @@ def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
     except ValueError:
         rep = None
     if (p.returncode != 0 and isinstance(rep, dict) and set(rep) == {"unsaved"}
-            and isinstance(rep["unsaved"], str) and rep["unsaved"].isidentifier()):     # an error's name, never a path
+            and isinstance(rep["unsaved"], str) and rep["unsaved"] in SAVE_ERRORS):     # never a path or a title
         return {"broken": p.returncode, **rep}
     if p.returncode != 0 or not isinstance(rep, dict):
         return {"broken": p.returncode}
@@ -2636,6 +2652,30 @@ def _self_test_body() -> int:
             case("4.38 cache (backlog #1060): a save that is REFUSED is no write error: it stays CannotRun",
                  attempt(lambda: save_titles(td / "plain38" / "titles.json", {}, [], _T0)).split(":")[0],
                  "raised CannotRun")
+
+            class LibraryError(OSError):
+                """An error class that is not built in."""
+
+            class LibraryShut(PermissionError):
+                """One that derives from a narrower built-in class."""
+            causes39 = [OSError(errno.ENOSPC, "/fixture/a path"), OSError(errno.EROFS, "/fixture/a path"),
+                        PermissionError(errno.EACCES, "/fixture/a path"), OSError("/fixture/a path"),
+                        OSError(987654, "/fixture/a path"), LibraryError("/fixture/a path"),
+                        LibraryError(errno.EDQUOT, "/fixture/a path"), LibraryShut(errno.EACCES, "/fixture/a path")]
+            real39, got39 = write_private, []
+            for cause in causes39:
+                def failing(*_a, cause=cause):
+                    raise cause
+                globals()["write_private"] = failing
+                try:
+                    got39.append(attempt(lambda: save_titles(td / "t39.json", {}, [], _T0)))
+                finally:
+                    globals()["write_private"] = real39
+            case("4.39 cache (backlog #1060): a failed save is told by its error's own class; a plain OSError by the name "
+                 "of its errno, when it has one; a class that is not built in by the nearest one that is",
+                 got39, [f"raised CacheUnsaved: {x}" for x in
+                         ("ENOSPC", "EROFS", "PermissionError", "OSError", "OSError", "OSError", "EDQUOT",
+                          "PermissionError")])
             o10 = switched(td / "t4b" / OUT_REL)
             n0 = started(ok_marks)
             r10a = title_rounds(o10, 3, proj10, 1, calls=2)
@@ -2836,8 +2876,11 @@ def _self_test_body() -> int:
                  (got13, until(lambda: not members(hang13.pid))),
                  ([ok13, {"busy": True}, {"broken": 3}, {"broken": -signal.SIGKILL}], True))
             # backlog #1060: what a pass that exits nonzero printed is believed only as the one line a failed save prints
-            lines30 = [{"unsaved": "PermissionError"}, {"unsaved": "OSError"}, {"unsaved": "/fixture/a path"},
-                       {"unsaved": True}, {"unsaved": "OSError", "x": 1}, {}, ["unsaved"], "unsaved"]
+            # — and its word only when it is an OS error's name: a title can be one word, in any script
+            lines30 = [{"unsaved": "PermissionError"}, {"unsaved": "OSError"}, {"unsaved": "ENOSPC"},
+                       {"unsaved": "/fixture/a path"}, {"unsaved": "Payroll"}, {"unsaved": "\u79d8\u5bc6"},
+                       {"unsaved": "ValueError"}, {"unsaved": True}, {"unsaved": ["OSError"]},
+                       {"unsaved": "OSError", "x": 1}, {}, ["unsaved"], "unsaved"]
             got30 = [attempt(lambda: read_pass(child(linger(json.dumps(x) + "\n", "sys.exit(1)")), limit=30))
                      for x in lines30]
             got30.append(attempt(lambda: read_pass(child("sys.exit(1)\n"), limit=30)))
@@ -2845,9 +2888,10 @@ def _self_test_body() -> int:
             case("P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; "
                  "one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no "
                  "failed save",
-                 (got30, pass_note(got30[2])),
-                 ([{"broken": 1, "unsaved": "PermissionError"}, {"broken": 1, "unsaved": "OSError"}]
-                  + [{"broken": 1}] * 7 + [{"broken": 0, "shape": True}],
+                 (got30, pass_note(got30[2]), pass_note(got30[3])),
+                 ([{"broken": 1, "unsaved": "PermissionError"}, {"broken": 1, "unsaved": "OSError"},
+                   {"broken": 1, "unsaved": "ENOSPC"}] + [{"broken": 1}] * 11 + [{"broken": 0, "shape": True}],
+                  "the title pass FAILED (it could not save the title cache: ENOSPC) — any titles it saved are shown",
                   "the title pass FAILED (exit 1) — any titles it saved are shown"))
             big14 = child(f"os.write(1, b'x' * {3 * REPORT_MAX})\ntime.sleep(600)\n")
             r14 = read_pass(big14, limit=10)
