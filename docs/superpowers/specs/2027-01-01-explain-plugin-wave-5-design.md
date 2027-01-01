@@ -3,9 +3,10 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** draft, reviewed three times, not approved. The owner has not seen it. Nothing is implemented. Round 1 (two
+**Status:** draft, reviewed four times, not approved. The owner has not seen it. Nothing is implemented. Round 1 (two
 reviews, 26 findings, all to fix), round 2 (one review, four findings) and round 3 (one review, eight findings) are
-folded in. The open decisions are the two questions of §7.
+folded in. Round 4, the last, found no Blocker; its six findings stand in §9, and the plan applies them first. The open
+decisions are the two questions of §7.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of the appendix, cited as `[T4]`.
 A row marked RUN gives a command and what it printed, run on 2027-01-01 at commit `3f940a85e` with Python 3.14.4 and
@@ -299,6 +300,20 @@ answer A). An absent data file means empty (`scripts/gen-backlog-page.py`, [T4])
   three files that each hold the page's place; G8's last clauses fail if our own page moves or stops answering.
 - **The link rule has two copies already** (features page, goal tree [T19]). A third copy in the goals page is
   the risk; the plan looks for one shared function first.
+
+## 9. Corrections the plan makes first
+
+Round 4 was the last review round, so its findings are written here and not patched into the text above. Each is part of
+this spec: where it differs from §1 or §3, this section holds. None changes what the owner decides in §7.
+
+| Finding | What the text says | What holds |
+|---|---|---|
+| CX4-1 (G3b) | a card fails if it "holds a value of the other node" | it fails if it holds a value that **its own node's inputs do not give**. A value both nodes share, such as the shared pull request and its N, is right on both cards |
+| CX4-2 (G2, G6 R13) | every page root is observed "from both start states" | an absent page root holds no earlier page, so it is observed once. For R13, whose folder is absent, the earlier page is one in the project's own `docs/explainers`, and it must stay as it was |
+| CX4-3 (§1, coverage) | every "state word" is on a card; the state "needs you" | a **milestone's state is a colour** (the classes `done`, `next`, `deferred`, `todo` of its mark), and only its name and title are words; the coverage rule and G3b read the class. The pair's state is spelled `needs-you`. This wave adds no visible words for milestones |
+| CX4-4 (§1, pull requests) | per pair, "each commit whose subject ends in `(#N)`" | per pair, each pull request **number** once: of several commits with one number, the newest. The conventions page says so |
+| CX4-5 (G2) | the cards with the smallest data file "must equal those built with none" | equal to those built with none **and a full page root**; with another page root the links differ (G5) |
+| CX4-6 (G4, G5) | "the page built in the world"; "goals page only" | G4 is observed in bare and in used 1. In G5's first clause the page root also holds used 1's topic page, as the worlds table says |
 
 ## Appendix — the trial
 
