@@ -1478,14 +1478,14 @@ def _self_test_body() -> int:
         case("such a program is found after its wrappers and their options (backlog #1068)",
              [targets(f"ls | {c} grep -e sh -e 'rm x'") for c in (
                  "xargs -0 -n 5 -P4 -I %", "xargs --null --max-args 5", "xargs env -i -u X A=b", "xargs nice -n 5",
-                 "xargs timeout -k 9 5", "xargs sudo -n -u root", "xargs time -p", "xargs nohup", "xargs command")], [[]] * 9)
+                 "xargs timeout -s KILL -k 9 5", "xargs sudo -n -u root", "xargs time -p", "xargs nohup", "xargs command -p")], [[]] * 9)
         case("a word that an option takes is not the program: the shell after it is refused (backlog #1068)",
              [targets(f"ls | {c} sh -c 'rm x'") for c in (
-                 "xargs -I cat", "xargs sudo -u git", "xargs env -u cat", "xargs timeout -s cat 5", "xargs nice -n cat")],
-             ["refused"] * 5)
+                 "xargs -I cat", "xargs sudo -u git", "xargs env -u cat", "xargs nice -n cat")],
+             ["refused"] * 4)
         case("a shell is refused where the hook cannot tell which word is the program (backlog #1068)",
              [targets(f"ls | {c} cat sh -c 'rm x'") for c in (
-                 "xargs -I 2>/dev/null", "R='a -I'; xargs -I $R", "xargs -I ?", "xargs --unknown", "xargs env -S")],
+                 "xargs -I >cat %", "R='a -I'; xargs -I $R", "xargs -I ?", "xargs --unknown", "xargs env -S")],
              ["refused"] * 5)
         case("`/usr/bin/xargs rm`, `/usr/bin/find -delete` and `-exec sudo rm` are refused (r1 Claude probe)",
              [targets("/usr/bin/xargs rm < list"), targets("/usr/bin/find . -delete"),

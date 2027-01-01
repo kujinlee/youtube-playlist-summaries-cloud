@@ -2285,7 +2285,7 @@
     "edits": [
       [
         "            return False\n        run = list(",
-        "            run = run[1:]\n        run = list("
+        "            run = run[2:]\n        run = list("
       ]
     ],
     "expect": [
@@ -2380,7 +2380,7 @@
       ]
     ],
     "expect": [
-      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
+      "such a program is found after its wrappers and their options (backlog #1068)"
     ]
   },
   {
