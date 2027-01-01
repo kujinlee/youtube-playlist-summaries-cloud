@@ -67,13 +67,14 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 231 cases
+    python3 scripts/session-state.py --self-test  # 237 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
 the thread's own `· also` that is no current node, or one of the last two repeating `--goal`;
 `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger command that cannot
-write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date.
+write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date;
+or where check-features.py cannot be loaded.
 """
 
 from __future__ import annotations
@@ -394,18 +395,23 @@ THREAD_EXAMPLE = "fix · backlog #12 · the first page opens without an error"
 
 
 class TreeUnreadable(Exception):
-    """docs/features.md cannot be read, or declares no node: `--add` cannot check the goal it names (CANNOT RUN)."""
+    """docs/features.md cannot be read or declares no node, or its parser cannot be loaded: `--add` cannot check the goal it
+    names (CANNOT RUN)."""
 
 
 def _check_features():
     """check-features.py, loaded by path at CALL time — only the `--add` path reads the tree, so a read-only
-    invocation never needs it (goal node tree Task 15). Where it cannot be loaded, `--add` stores nothing: no goal can
-    be checked. Nor does it without goal-tree.py when `--after` or `--done-when` holds a ref, which `parse_after` reads
+    invocation never needs it (goal node tree Task 15). Where it cannot be loaded, for any reason, an exit while it loads
+    included, it is `TreeUnreadable`: `--add` says CANNOT RUN with the cause and stores nothing, since no goal can be
+    checked. An interrupt is let through. Nor does `--add` store an entry without goal-tree.py when `--after` or `--done-when` holds a ref, which `parse_after` reads
     there; with `none` in both, `--add` does not load that script."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("_check_features_for_add", Path(__file__).with_name("check-features.py"))
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    try:
+        spec.loader.exec_module(mod)
+    except (Exception, SystemExit) as exc:
+        raise TreeUnreadable(f"scripts/check-features.py cannot be loaded ({type(exc).__name__}: {clean(exc)})") from exc
     return mod
 
 
@@ -555,6 +561,22 @@ def refuse_unread_thread(thread: str) -> None:
     _thread, why = read_thread(thread)
     if why:
         raise ValueError(f"the goal tree cannot read --thread: {why}. A right one: --thread '{THREAD_EXAMPLE}'; nothing was added")
+
+
+def unhung_note(root: Path, goal: str) -> str | None:
+    """What `--add` says of an entry whose `goal` has no heading in `root`'s docs/goal-threads.md: the goal tree page leaves
+    it off. None when the heading is there, or no such file is kept. Never a refusal: the heading often lands with the
+    work itself. A file that cannot be read is said as a check that was not made."""
+    threads, heading = root / THREADS_REL, f"`## GOAL {goal}` is in {THREADS_REL}"
+    if not os.path.lexists(threads):
+        return None
+    cf = _check_features()
+    try:
+        if goal in cf.requests_by_goal(cf.read_threads_text(threads)):
+            return None
+    except cf.ThreadsUnreadable as exc:
+        return f"note: NOT CHECKED whether {heading}, without which the goal tree page leaves this entry off: the file {exc}"
+    return f"note: the goal tree page leaves this entry off until {heading}"
 
 
 def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: str | None = None,
@@ -1926,6 +1948,55 @@ def _self_test_body(asked: list) -> int:
                     ledger_add(_l1145, _i, "w", "d", "T")
             case("backlog #1145: an entry with no thread is stored without asking for the thread's parser",
                  ([e["id"] for e in read_ledger(_l1145)[0]][-2:], _cf1145), (["n1", "n2"], []))
+
+            def _told1145(goal, threads):
+                """`--add` under `goal` where the threads file holds the bytes `threads` (None: there is no such file):
+                (exit code, its lines on stdout, whether the entry is stored)."""
+                _file, _o = _r1145 / THREADS_REL, io.StringIO()
+                _file.unlink(missing_ok=True)
+                if threads is not None:
+                    _file.write_bytes(threads)
+                ledger_done(_l1145, "t")
+                with redirect_stdout(_o), _rs514(io.StringIO()):
+                    _rc = stray(["--add", "t", "w", "d", "--goal", goal, "--thread", "fix · PR #9 · x", "--after", "none",
+                                 "--done-when", "none"], _r1145)
+                return _rc, _o.getvalue().splitlines(), "t" in [e["id"] for e in read_ledger(_l1145)[0]]
+            _off1145 = ["ledger: added t", "note: the goal tree page leaves this entry off until `## GOAL h` is in docs/goal-threads.md"]
+            case("backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page leaves it off",
+                 [_told1145(g, b"# T\n## GOAL g\n") for g in ("g", "h")] + [_told1145("h", b"no goal yet\n")],
+                 [(0, ["ledger: added t"], True), (0, _off1145, True), (0, _off1145, True)])
+            case("backlog #1145: --add says nothing of the heading where no threads file is kept",
+                 [_told1145(g, None) for g in ("g", "h")], [(0, ["ledger: added t"], True)] * 2)
+            case("backlog #1145: a threads file that cannot be read does not stop --add, which says that the check was not made",
+                 [_told1145(g, b"## GOAL g\n\xff") for g in ("g", "h")],
+                 [(0, ["ledger: added t", f"note: NOT CHECKED whether `## GOAL {g}` is in docs/goal-threads.md, without which the goal "
+                       "tree page leaves this entry off: the file cannot be read (UnicodeDecodeError)"], True) for g in ("g", "h")])
+
+            def _damaged1145(body):
+                """`--add` of `lost` where check-features.py is `body`: (the exit code, or what ended it, its stderr, whether
+                `lost` is stored)."""
+                from unittest import mock
+                _e, _where = io.StringIO(), _r1145 / "scripts"
+                _where.mkdir(exist_ok=True)
+                (_where / "check-features.py").write_text(body)
+                with redirect_stdout(io.StringIO()), _rs514(_e), mock.patch.dict(globals(), {
+                        "__file__": str(_where / "session-state.py"), "_check_features": _check_features.__wrapped__}):
+                    try:
+                        _rc = main(["--add", "lost", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", "none",
+                                    "--done-when", "none"], root=_r1145, run=NO_GIT)
+                    except BaseException as exc:  # noqa: BLE001 - also an exit at load: reported as the case's value
+                        _rc = f"raised {type(exc).__name__}"
+                return _rc, _e.getvalue(), "lost" in [e["id"] for e in read_ledger(_l1145)[0]]
+            _loads1145 = [_damaged1145(b) for b in ("raise SystemExit(0)\n", "raise SystemExit('bye')\n", "def (\n",
+                                                    "raise RuntimeError('no tree')\n")]
+            case("backlog #1145: --add is CANNOT RUN and stores nothing when check-features.py exits or fails as it is loaded",
+                 [(rc, said.count("CANNOT RUN — scripts/check-features.py cannot be loaded ("), held)
+                  for rc, said, held in _loads1145], [(2, 1, False)] * 4)
+            case("backlog #1145: --add names the cause when check-features.py cannot be loaded",
+                 [w in said for (_rc, said, _held), w in zip(_loads1145, (
+                     "(SystemExit: 0)", "(SystemExit: bye)", "(SyntaxError: ", "(RuntimeError: no tree)"))], [True] * 4)
+            case("backlog #1145: an interrupt while check-features.py is loaded is not taken for a failure",
+                 _damaged1145("raise KeyboardInterrupt\n")[::2], ("raised KeyboardInterrupt", False))
         finally:
             shutil.rmtree(_r1145, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",
@@ -3094,6 +3165,9 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
                        args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
                        also=args.also, done_when=parse_done_when(args.done_when))
             print(f"ledger: added {args.add[0]}")
+            unhung = unhung_note(root, args.goal)
+            if unhung:
+                print(unhung)
             return 0
         if args.set_after:
             if not ledger_set_after(led, args.set_after[0], parse_after(args.set_after[1])):

@@ -2670,7 +2670,9 @@ def refs_problem(run, cwd, given) -> str | None:
     and it is asked only when `refs verify` fails. A version that cannot be read is not taken for an old one.
     ⚠ BOUND: `git refs verify` names three things that `for-each-ref` passes over in silence: a symbolic ref that points to a
     name git refuses (it has no commit of its own), a ref file whose own name begins with a dot, and the private refs of
-    another worktree. Git makes none of them. And any word on stderr counts as a warning, `GIT_TRACE`'s too."""
+    another worktree. Git makes none of them. The other way round, `for-each-ref` also names a ref file of zeros, a ref whose
+    object is missing and a packed ref with a bad name, which `git refs verify` of git 2.49 passes. And any word on stderr
+    counts as a warning, `GIT_TRACE`'s too."""
     rc, out = run(["git", "refs", "verify"], cwd, given())
     if rc == 0:
         return None

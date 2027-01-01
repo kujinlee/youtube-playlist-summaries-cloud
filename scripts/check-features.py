@@ -3,10 +3,13 @@
 
     python3 scripts/check-features.py             # validate the living tree
     python3 scripts/check-features.py --goal-tree # the same, and refuse if a goal-tree file is missing
-    python3 scripts/check-features.py --self-test # 166 cases against synthetic trees
+    python3 scripts/check-features.py --self-test # 167 cases against synthetic trees
 
 A project may keep no goal tree. With neither `docs/goal-threads.md` nor `docs/goal-tree-answers.json` there, their
 names are not checked and the run says so. With one of the two, the missing one is refused.
+
+Where a goal tree is kept, each line of `docs/goal-threads.md` is read as the goal tree page reads it, with and without
+`--goal-tree`; a file with no `## GOAL <slug>` passes, although no page can be built from it.
 """
 import os, re, sys, pathlib
 from dataclasses import dataclass, field
@@ -616,6 +619,8 @@ def thread_name_problems(text: str, nodes) -> list[str]:
 # thread by these names. They live here because this script ships without `goal-tree.py`, and never loads it.
 RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 REFS_RE = re.compile(r"(?:backlog|PR) #\d+(?:, (?:backlog|PR) #\d+)*")
+# `int()` refuses a number past a limit that each machine can set, never to fewer digits than this.
+MAX_REF_DIGITS = 640
 # The `also` field sits before ` · waits on `; `parse_thread_line` refuses the other order.
 THREAD_RE = re.compile(rf"^- (\S+) · (.+?) · (.+?)(?:{ALSO_FIELD.pattern})?(?: · waits on (.+))?$")
 
@@ -636,6 +641,9 @@ def parse_thread_line(line: str):
     if not REFS_RE.fullmatch(refs_text):
         return None, (f"refs {refs_text!r} must be `backlog #N` / `PR #N`, "
                       f"joined by `, ` — a thread names a backlog row or a PR")
+    longest = max(len(ref.split(" #")[1]) for ref in refs_text.split(", "))
+    if longest > MAX_REF_DIGITS:
+        return None, f"a reference number of {longest} digits is too long to be one: {line[:24]!r}…"
     if not what.strip():
         return None, f"the text of a thread is only spaces: {line!r}"
     if waits and not waits.strip():
@@ -1772,6 +1780,7 @@ expected-because: standard for a hosted multi-tenant service.
            ["line 3: the heading `older-c` is a former slug — it was renamed to `c`; write the current slug"], []])
     # backlog #1145: a threads file no page can be built from is refused here, by the grammar that page reads it with.
     _REFS_SAID = "must be `backlog #N` / `PR #N`, joined by `, ` — a thread names a backlog row or a PR"
+    _NOT_ONE = "a thread must be `- <relation> · <refs> · <what>`: '- bad'"
     check("backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line number and "
           "the parser's reason",
           [_drive_world(*_one, _THREADS + "- side · nothing yet · y\n\n- fixx · PR #2 · z\n", _ANSWERS, "--goal-tree"),
@@ -1786,6 +1795,12 @@ expected-because: standard for a hosted multi-tenant service.
           [*[(1, [], ["FAILED — 1 feature-map problem(s):", f"  ✗ goal-threads.md line 3: thread `{key}` is declared twice "
                       f"in goal `{goal}`"])
              for key, goal in (("fix · PR #1", "row-the-boats"), ("side · PR #3", "find-a-port"))], (0, [_SUM2], [])])
+    check("backlog #1145: `--goal-tree` names the line of a reference number that is too long, and reads one of 640 digits",
+          [_drive_world(*_one, _THREADS + f"- side · PR #{'9' * n} · y\n- bad\n", _ANSWERS, "--goal-tree") for n in (640, 641, 4301)],
+          [(1, [], ["FAILED — 1 feature-map problem(s):", f"  ✗ goal-threads.md line 4: {_NOT_ONE}"]),
+           *[(1, [], ["FAILED — 2 feature-map problem(s):", f"  ✗ goal-threads.md line 3: a reference number of {n} digits is "
+                      "too long to be one: '- side · PR #99999999999'…", f"  ✗ goal-threads.md line 4: {_NOT_ONE}"])
+             for n in (641, 4301)]])
     check("backlog #1145: a threads file with no goal yet still passes, empty or prose alone",
           [_drive_world(*_one, text, _ANSWERS, "--goal-tree") for text in ("", "# Goals\n- a list item of the preamble\n")],
           [(0, [_SUM1], [])] * 2)
