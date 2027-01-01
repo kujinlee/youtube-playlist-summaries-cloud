@@ -2951,8 +2951,8 @@ _PERCENT_PART = re.compile(r"%(%)|%(?:\([^)]*\))?[-#0 +]*[\d*]*(?:\.[\d*]+)?[a-z
 _BRACE_PART = re.compile(r"(\{)\{|(\})\}|\{[^{}]*\}")
 _RESULT_MARK = re.compile(r"\s*\[[^\]]*\] ")
 # The least share of a name that a built text must account for. Without it a text that is `{...}: {...}` fits any name
-# that holds a colon. Measured 2027-01-01 over 127 manifests: the built names have 0.36 or more; of 8,999 spelled names
-# without their last word 318 have a built text that says 0.25 or more of them, and are listed, not refused.
+# that holds a colon. Measured 2027-01-01 over 127 manifests: the built names have 0.36 or more; of 9,022 spelled names
+# without their last word 164 have a built text that says 0.25 or more of them, and are listed, not refused.
 KNOWN_SHARE = 0.25
 # How many ways to lay one built text over a name are tried. Enough for each place of one space in a name of 200 words.
 MAX_SPLITS = 200
@@ -3023,9 +3023,10 @@ def known_length(name: str, spelled: frozenset, built: frozenset, inner: bool = 
     them when it is spelled; for a built text, its fixed parts and what is known in the places between them, where
     `inner` allows one more built text. 0 when nothing fits.
 
-    A fixed part can stand at more than one place, so the best of the first MAX_SPLITS ways to lay a built text over the
-    name counts. Bound: when there are more ways, the name is judged by the best one found so far, so a right name can
-    then be listed or refused. The same holds for one more built text in an open part: it is looked for in the first way
+    A fixed part can stand at more than one place, so the first MAX_SPLITS ways to lay a built text over the name are
+    tried; a way after the first counts only when it accounts for the whole name, or a wrong name would be listed for
+    it. Bound: when there are more ways, and when a right name has a part known only at the run and its first way is
+    wrong, the name is judged by the first way, so it can be listed or refused. The same holds for one more built text in an open part: it is looked for in the first way
     only, and laid there in its own first way only."""
     if name in spelled:
         return len(name)
@@ -3035,8 +3036,10 @@ def known_length(name: str, spelled: frozenset, built: frozenset, inner: bool = 
         if at > end or not (name.startswith(first) and name.endswith(last)):
             continue
         for way, between in enumerate(itertools.islice(_splits(name, middle, at, end), MAX_SPLITS if inner else 1)):
-            best = max(best, len(name) - sum(map(len, between)) + sum(
-                known_length(g, spelled, built, False) if inner and not way or g in spelled else 0 for g in between))
+            known = len(name) - sum(map(len, between)) + sum(
+                known_length(g, spelled, built, False) if inner and not way or g in spelled else 0 for g in between)
+            if not way or known == len(name):
+                best = max(best, known)
     return best
 
 
@@ -11876,9 +11879,9 @@ def _self_test_body() -> int:
     case("⭐ #1143: a fixed part of one space is found at each place, so the open parts beside it may hold spaces",
          [_names(_run, f"{_head} a builder with no test writes the victim", f"{_head} an entry that never runs stops with no error")
           for _head in ("...and run,", "...and ran,")], [["ok"] * 2, ["refused"] * 2])
-    case("#1143: when a later fixed part has no other place, the one before it moves to its next place",
+    case("#1143: when a later fixed part has no other place, the one before it moves, and that way counts only for a whole name",
          _names("case(f'{a} {b} {c}', 1)\nf('the late rows', 'of it', 'are read', 'the old')\n",
-                "the late rows of it are read", "the old of it are read", "the late rows of them are read"), ["ok", "ok", "part"])
+                "the late rows of it are read", "the old of it are read", "the late rows of them are read"), ["ok", "ok", "refused"])
     case("#1143: a fixed part is not taken from the last fixed part of the text",
          _names("case(f'{a} {b} late', 1)\nf('one two', 'three')\n", "one two late", "one two three late"), ["part", "ok"])
     _many = [" ".join("x" * _n) for _n in (200, 201)]

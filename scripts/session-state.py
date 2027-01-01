@@ -564,8 +564,8 @@ def refuse_unread_thread(thread: str) -> None:
 
 
 def unhung_note(root: Path, goal: str) -> str | None:
-    """What `--add` says of an entry whose `goal` has no heading in `root`'s docs/goal-threads.md: the goal tree page leaves
-    it off. None when the heading is there, or no such file is kept. Never a refusal: the heading often lands with the
+    """What `--add` says of an entry whose `goal` has no heading in `root`'s docs/goal-threads.md: the goal tree page
+    shows it among the entries under no goal. None when the heading is there, or no such file is kept. Never a refusal: the heading often lands with the
     work itself. A file that cannot be read is said as a check that was not made."""
     threads, heading = root / THREADS_REL, f"`## GOAL {goal}` is in {THREADS_REL}"
     if not os.path.lexists(threads):
@@ -575,8 +575,8 @@ def unhung_note(root: Path, goal: str) -> str | None:
         if goal in cf.requests_by_goal(cf.read_threads_text(threads)):
             return None
     except cf.ThreadsUnreadable as exc:
-        return f"note: NOT CHECKED whether {heading}, without which the goal tree page leaves this entry off: the file {exc}"
-    return f"note: the goal tree page leaves this entry off until {heading}"
+        return f"note: NOT CHECKED whether {heading}, without which the goal tree page does not hang this entry under its goal: the file {exc}"
+    return f"note: the goal tree page does not hang this entry under its goal until {heading}"
 
 
 def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: str | None = None,
@@ -1965,8 +1965,8 @@ def _self_test_body(asked: list) -> int:
                     _rc = stray(["--add", "t", "w", "d", "--goal", goal, "--thread", "fix · PR #9 · x", "--after", "none",
                                  "--done-when", "none"], _r1145)
                 return _rc, _o.getvalue().splitlines(), "t" in [e["id"] for e in read_ledger(_l1145)[0]]
-            _off1145 = ["ledger: added t", "note: the goal tree page leaves this entry off until `## GOAL h` is in docs/goal-threads.md"]
-            case("backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page leaves it off",
+            _off1145 = ["ledger: added t", "note: the goal tree page does not hang this entry under its goal until `## GOAL h` is in docs/goal-threads.md"]
+            case("backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page does not hang it under its goal",
                  [_told1145(g, b"# T\n## GOAL g\n") for g in ("g", "h")] + [_told1145("h", b"no goal yet\n")],
                  [(0, ["ledger: added t"], True), (0, _off1145, True), (0, _off1145, True)])
             case("backlog #1145: --add says nothing of the heading where no threads file is kept",
@@ -1974,7 +1974,7 @@ def _self_test_body(asked: list) -> int:
             case("backlog #1145: a threads file that cannot be read does not stop --add, which says that the check was not made",
                  [_told1145(g, b"## GOAL g\n\xff") for g in ("g", "h")],
                  [(0, ["ledger: added t", f"note: NOT CHECKED whether `## GOAL {g}` is in docs/goal-threads.md, without which the goal "
-                       "tree page leaves this entry off: the file cannot be read (UnicodeDecodeError)"], True) for g in ("g", "h")])
+                       "tree page does not hang this entry under its goal: the file cannot be read (UnicodeDecodeError)"], True) for g in ("g", "h")])
 
             def _damaged1145(body):
                 """`--add` of `lost` where check-features.py is `body`: (the exit code, or what ended it, its stderr, whether

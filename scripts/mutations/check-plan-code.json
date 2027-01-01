@@ -6162,7 +6162,7 @@
   {
     "name": "backlog #1143: the built text that accounts for the least counts",
     "file": "scripts/check-plan-code.py",
-    "edits": [["best = max(best, len(name) - sum(", "best = min(best or len(name), len(name) - sum("]],
+    "edits": [["best = max(best, known)", "best = min(best or len(name), known)"]],
     "expect": "#1143: of the built texts that fit a name, the one that accounts for the most of it counts"
   },
   {
@@ -6277,7 +6277,7 @@
     "name": "backlog #1143: when the last fixed part has no other place, the one before it is not moved",
     "file": "scripts/check-plan-code.py",
     "edits": [["                places.append(at)\n                break\n        else:\n            return\n", "                places.append(at)\n                break\n            return\n        else:\n            return\n"]],
-    "expect": "#1143: when a later fixed part has no other place, the one before it moves to its next place"
+    "expect": "#1143: when a later fixed part has no other place, the one before it moves, and that way counts only for a whole name"
   },
   {
     "name": "backlog #1143: a fixed part may be taken from the last one of the text",
@@ -6308,7 +6308,13 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["if inner and not way or", "if inner or"]],
     "expect": "⭐ #1143: a name of very many places ends after 200 ways, and only the first way reads built texts in its open parts"
+  },  {
+    "name": "backlog #1143: a way after the first counts though a part of the name is left over",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["if not way or known == len(name):", "if True:"]],
+    "expect": "#1143: when a later fixed part has no other place, the one before it moves, and that way counts only for a whole name"
   },
+
   {
     "name": "backlog #1143: a byte order mark is read as a part of the script",
     "file": "scripts/check-plan-code.py",

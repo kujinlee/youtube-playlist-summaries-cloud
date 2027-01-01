@@ -2774,12 +2774,12 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "return f\"note: the goal tree page leaves this entry off until {heading}\"",
+        "return f\"note: the goal tree page does not hang this entry under its goal until {heading}\"",
         "return None"
       ]
     ],
     "expect": [
-      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page leaves it off"
+      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page does not hang it under its goal"
     ]
   },
   {
@@ -2792,7 +2792,7 @@
       ]
     ],
     "expect": [
-      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page leaves it off"
+      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page does not hang it under its goal"
     ]
   },
   {
@@ -2813,7 +2813,7 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "return f\"note: NOT CHECKED whether {heading}, without which the goal tree page leaves this entry off: the file {exc}\"",
+        "return f\"note: NOT CHECKED whether {heading}, without which the goal tree page does not hang this entry under its goal: the file {exc}\"",
         "return None"
       ]
     ],
