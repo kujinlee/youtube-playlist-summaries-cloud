@@ -54,8 +54,8 @@ shell's directory, and what the hook makes of a `cd` can be wrong (`set -P`, `CD
 CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused unless every start is in the
 backup root. At the older form of the folder (`<project>/<session>/scratchpad`) that refusal is new, on purpose: before
 this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
-that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). An `rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there
-as elsewhere (backlog #1068).
+that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). A `find` anywhere whose
+`-exec` starts a shell on text holding an `rm` or a `-delete` is refused (`-exec sh -c 'rm x' \\;`, backlog #1068).
 
 WHAT IS READ. Heredoc bodies are removed first (their text is data, not commands). The rest is split into words by
 `shlex` with the shell operators as punctuation; a word is in a COMMAND POSITION at the start and after `;`, `&`,
@@ -93,7 +93,7 @@ earlier commands ran (a `source` is not followed).
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 163 cases
+    python3 scripts/check-rm-backup.py --self-test  # 165 cases
 """
 from __future__ import annotations
 
@@ -163,6 +163,7 @@ HEREDOC_RM = ("an unquoted heredoc body runs a command substitution with an `rm`
 FIND = "\0find"     # marks a `find … -delete` / `-exec rm` call: its start paths follow
 FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: the scratch exemption does not cover it (backlog #1051)
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+SHELLS = {"sh", "bash", "dash", "ksh", "zsh"}
 FIND_WRITES = {"-fprint", "-fprint0", "-fprintf", "-fls"}       # each empties the file it is given
 PLAIN_RM = re.compile(r"rm\0(?:--?[A-Za-z][A-Za-z-]*\0)*(?:--\0)?\{\}\0([;+])\0")   # `rm [options] {}`, NUL after each word
 
@@ -598,6 +599,14 @@ def _opaque(toks: list[str], command: str, environ: dict[str, str]) -> tuple[boo
     return False, poisoned
 
 
+def _shell_deletes(run: list[str]) -> bool:
+    """Whether `run`, the words a `find -exec` or an `xargs` runs, starts a shell on text holding an `rm` or a `-delete`
+    (backlog #1068). BOUND: text from a variable or a script file is not read, nor is another language's."""
+    shell = next((k for k, w in enumerate(run) if os.path.basename(w) in SHELLS), len(run))
+    texts = [w.translate(UNPROTECT) for w in run[shell + 1:]]
+    return any(mentions_rm(t) or "-delete" in re.sub(r"[\\'\"]", "", t) for t in texts)
+
+
 def _writes_file(cmd: list[str]) -> bool:
     """Whether one simple command sends output to a file, which empties that file, wherever it is (backlog #1051, r2).
     BOUND: only the `find`'s own redirections; one on a `{ …; }` round it is as unseen here as a bare `> FILE`."""
@@ -736,6 +745,8 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
             calls.append(([w for t in targets for w in expand_words(t, env)], here))
         elif base == "xargs" and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]):
             raise Refuse("`xargs rm` deletes targets the hook cannot see")
+        elif base == "find" and _shell_deletes(list(itertools.dropwhile(lambda w: w not in FIND_EXEC, args))):
+            raise Refuse("a `find` runs a shell whose text deletes targets the hook cannot see")
         elif base == "find" and ("-delete" in args or (
                 FIND_EXEC & set(args)       # `-exec sudo rm {}` is an `-exec rm`
                 and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]))):
@@ -1144,9 +1155,14 @@ def _self_test_body() -> int:
                    "S/ -exec rm -rf W/dir {} +", "S/ -exec rm -- -x {} \\;", "S/ -exec rm - {} \\;"), ["refused"] * 6)
         case("a wrapped `rm` in a scratch `find` is refused (backlog #1051)",
              finds("S/ -exec sudo rm {} \\;", "S/ -exec sh -c 'x' rm \\;"), ["refused"] * 2)
-        case("an `rm` in quoted text is not seen, in the scratch folder as outside it (backlog #1051)",
-             finds("S/ -exec python3 -c 'print(\"rm x\")' \\;", "S/ -exec grep -l 'rm x' {} \\;", "W/ -exec sh -c 'rm x' \\;"),
-             [[]] * 3)
+        case("an `rm` in quoted text that no shell runs is not seen, in the scratch folder as outside it (backlog #1051)",
+             finds("S/ -exec python3 -c 'print(\"rm x\")' \\;", "S/ -exec grep -l 'rm x' {} \\;",
+                   "W/ -exec grep -l 'rm x' {} \\;"), [[]] * 3)
+        case("a `find` that runs a shell on text holding an `rm` or a `-delete` is refused, wherever it starts (backlog #1068)",
+             finds("W/ -exec sh -c 'rm x' \\;", "S/ -execdir /bin/bash -c 'rm \"$1\"' _ {} \\;", "W/ -ok env zsh -ec 'a;rm x' \\;",
+                   "W/ -exec sh -c 'find \"$1\" -de\"\"lete' _ {} +"), ["refused"] * 4)
+        case("a `find` that runs a shell on text holding neither is allowed (backlog #1068)",
+             finds("W/ -exec sh -c 'wc -l \"$1\"' _ {} \\;", "W/ -name 'rm x' -exec sh -c 'echo confirm' \\;"), [[]] * 2)
         case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
              finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
         case("a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)",
