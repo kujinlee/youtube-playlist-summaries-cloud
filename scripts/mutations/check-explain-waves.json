@@ -1264,7 +1264,7 @@
         "    if False:\n        raise NotRun(f\"no wave {n}"
       ]
     ],
-    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and waves 2, 3 and 4; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and waves 2 to 5; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
   },
   {
     "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
@@ -2235,8 +2235,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "\"rc\": need(ran)[0], \"out\": need(ran)[1], \"page\": need(page),",
-        "\"rc\": (ran if not isinstance(ran, Failed) else (None, \"\"))[0], \"out\": (ran if not isinstance(ran, Failed) else (None, \"\"))[1], \"page\": None if isinstance(page, Failed) else page,"
+        "**need(seen), \"rc\": need(ran)[0], \"out\": need(ran)[1], \"page\": need(page),",
+        "**({} if isinstance(seen, Failed) else seen), \"rc\": (ran if not isinstance(ran, Failed) else (None, \"\"))[0], \"out\": (ran if not isinstance(ran, Failed) else (None, \"\"))[1], \"page\": None if isinstance(page, Failed) else page,"
       ],
       [
         "\"made\": need(page) is not None and Path(need(page)).is_file(),",
@@ -2410,8 +2410,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    ran = attempt(lambda: (gen or",
-        "    ran = need(attempt(lambda: (gen or"
+        "    seen = attempt(lambda: written_by_run(",
+        "    seen = need(attempt(lambda: written_by_run("
       ],
       [
         "\"the generator could not be run: \")",
@@ -2592,8 +2592,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "wrote_path(need(ran)[1])",
-        "wrote_path(ran[1] if not isinstance(ran, Failed) else \"\")"
+        "attempt(lambda: need(seen)[\"page\"])",
+        "attempt(lambda: None if isinstance(seen, Failed) else seen[\"page\"])"
       ]
     ],
     "expect": [
@@ -4929,8 +4929,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    at = wrote_path(out)\n",
-        "    at = re.search(r\"^wrote (\\S+)\", out, re.M)[1]\n"
+        "    return wrote_path(ran[1])\n",
+        "    return (re.search(r\"^wrote (\\S+)\", ran[1], re.M) or [None, None])[1]\n"
       ]
     ],
     "expect": "backlog #1142: the fetch of w2-page-under-project-root reads the page's path whole: MET for our own generator in a folder whose name holds spaces and a bracket"
@@ -4956,5 +4956,93 @@
       ]
     ],
     "expect": "explain wave 3 C3: git starts no maintenance in a built tree, neither after the commit that makes it nor after a later one, as it does in any other repository: its lock would come and go in the list of the tree's files"
+  },
+  {
+    "name": "backlog #1150: a page that this run did not write passes w2-page-under-project-root",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " and not obs[\"home_page\"] and not old\n",
+        " and not obs[\"home_page\"]\n"
+      ]
+    ],
+    "expect": "backlog #1150: an earlier page at the path, and a generator that only prints its line, is NOT MET and says so: a page of a moment ago, one whose time was set back, and one dated after the run"
+  },
+  {
+    "name": "backlog #1150: the page as it was before the run is not noted",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"before\": None if page is None else there.get(os.path.realpath(page))",
+        "\"before\": None"
+      ]
+    ],
+    "expect": "backlog #1150: an earlier page at the path, and a generator that only prints its line, is NOT MET and says so: a page of a moment ago, one whose time was set back, and one dated after the run"
+  },
+  {
+    "name": "explain wave 5 Task 1: the moment the run started is not noted",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    at = time.time_ns()\n    time.sleep(0.02)",
+        "    at = 0\n    time.sleep(0.02)"
+      ]
+    ],
+    "expect": "explain wave 5 Task 1: a page is the run's when its time is after the start of the run and is not the time it had before, be it new, written again as it was, or outside the folder; a page that was only named, or that an older one replaced, is not"
+  },
+  {
+    "name": "explain wave 5 Task 1: a world is built for a word it does not know",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if data not in (None, \"min\") or root not in (\"absent\", \"empty\", \"full\"):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "explain wave 5 Task 1: a world asked for with a word it does not know is refused with nothing built, and one whose page root cannot be filled is NOT RUN, naming the generator"
+  },
+  {
+    "name": "explain wave 5 Task 1: a page root that could not be filled is taken for a full one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            if said:\n                raise NotRun(f\"the page root of the wave-5",
+        "            if False:\n                raise NotRun(f\"the page root of the wave-5"
+      ]
+    ],
+    "expect": "explain wave 5 Task 1: a world asked for with a word it does not know is refused with nothing built, and one whose page root cannot be filled is NOT RUN, naming the generator"
+  },
+  {
+    "name": "explain wave 5 Task 1: an error in wave 5's world names wave 4",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "wave=project.wave",
+        "wave=4"
+      ]
+    ],
+    "expect": "explain wave 5 Task 1: the new project is wave 5's, with no page root; with the smallest data file, which is there and not committed, and an empty page root; or with the three other pages in a full one; wave 4's project is as it was"
+  },
+  {
+    "name": "explain wave 5 Task 1: w5-closure takes any subset that closes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "subset_differs(ids, WAVE5_COMPONENTS)",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 1: w5-closure is NOT MET, and names the gap or the member, for a command that exits 1, one that exits 0 without `0 gaps`, and a closed subset that is wave 4's, that holds a component more, or that holds another in place of one"
+  },
+  {
+    "name": "explain wave 5 Task 1: w5-closure reads the members alone",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said = subset_differs(ids, WAVE5_COMPONENTS)\n    return ok and not said,",
+        "    said = subset_differs(ids, WAVE5_COMPONENTS)\n    return not said,"
+      ]
+    ],
+    "expect": "explain wave 5 Task 1: w5-closure is NOT MET, and names the gap or the member, for a command that exits 1, one that exits 0 without `0 gaps`, and a closed subset that is wave 4's, that holds a component more, or that holds another in place of one"
   }
 ]

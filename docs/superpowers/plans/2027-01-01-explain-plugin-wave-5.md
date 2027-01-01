@@ -287,10 +287,10 @@ Cut A. Also backlog #1150, and the row spec §5 leaves for the plan to file.
 
 - [x] Write the six rows of spec §9 into the text of §1 and §3 they correct, and add to §9 one column that names the place each was written. Change no other sentence. In §5, the row for branch `main` and old git already holds this plan's result.
 - [x] Add the subset and pin W5-1. Run the closure (M11 says what to expect).
-- [ ] Write the cases above, watch each fail, then write `wave5_world` on `wave4_world`, and `written_by_run`.
-- [ ] Make `fetch_under_root` use `written_by_run`, and its rule `_page_age_faults`. The suite cases that hand this rule an observation written by hand gain its three fields and keep their expected values. Then run the real targets, one at a time: `--wave 2 --run --require w2-page-under-project-root --only w2-page-under-project-root`, and the same for `w4-missing-input-R1` and `w4-main-page` of wave 4. M19 says what to expect.
-- [ ] Add `w5-closure`, `WAVE5_REQUIRED` with it, `WAVES[5]`, and pin W5-2.
-- [ ] In `docs/backlog.md`: close row 1150 with this pull request; file one row for the last line every page generator prints, which names port 7391 (spec §5, row 4), with the area of row 1147. Run `python3 scripts/gen-backlog-page.py --self-test`.
+- [x] Write the cases above, watch each fail, then write `wave5_world` on `wave4_world`, and `written_by_run`.
+- [x] Make `fetch_under_root` use `written_by_run`, and its rule `_page_age_faults`. The suite cases that hand this rule an observation written by hand gain its three fields and keep their expected values. Then run the real targets, one at a time: `--wave 2 --run --require w2-page-under-project-root --only w2-page-under-project-root`, and the same for `w4-missing-input-R1` and `w4-main-page` of wave 4. M19 says what to expect.
+- [x] Add `w5-closure`, `WAVE5_REQUIRED` with it, `WAVES[5]`, and pin W5-2.
+- [x] In `docs/backlog.md`: close row 1150 with this pull request; file one row for the last line every page generator prints, which names port 7391 (spec §5, row 4), with the area of row 1147. Run `python3 scripts/gen-backlog-page.py --self-test`.
 - [ ] Footer. Commit: `Explain wave 5 Task 1: the subset holds the goals generator, and an old page is no longer taken for a new one (backlog #1147, backlog #1150)`.
 
 **FAILS IF** `w5-closure` is MET for members other than the 25; or a target of waves 2 to 4 changes its answer, with
