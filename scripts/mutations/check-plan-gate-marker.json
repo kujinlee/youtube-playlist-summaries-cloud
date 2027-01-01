@@ -433,7 +433,7 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "if r.why and r.said and (not mine or any(Path(rel).name in l and not names_another(l, rel, ids) for l in r.said))",
+        "if r.why and r.said and (not mine or any(Path(rel).name in l and not names_another(l, rel, files) for l in r.said))",
         "if r.why and r.said and not mine"
       ]
     ],
@@ -446,7 +446,7 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        " and (not mine or any(Path(rel).name in l and not names_another(l, rel, ids) for l in r.said))]",
+        " and (not mine or any(Path(rel).name in l and not names_another(l, rel, files) for l in r.said))]",
         "]"
       ]
     ],
@@ -459,7 +459,7 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "l and not names_another(l, rel, ids) for",
+        "l and not names_another(l, rel, files) for",
         "l for"
       ]
     ],
@@ -498,7 +498,7 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        " and paths[0] in ids and",
+        " and paths[0] in files and",
         " and"
       ]
     ],
@@ -582,6 +582,45 @@
     ],
     "expect": [
       "a malformed record with a second path in it refuses a plan whose file name it holds"
+    ]
+  },
+  {
+    "name": "a malformed record is excused by a link",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "\"100755\")}",
+        "\"100755\", \"120000\")}"
+      ]
+    ],
+    "expect": [
+      "a bad record line is not excused by a link to the plan itself in another plan's place"
+    ]
+  },
+  {
+    "name": "a malformed record is excused by a submodule",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "in (\"100644\"",
+        "in (\"160000\", \"100644\""
+      ]
+    ],
+    "expect": [
+      "a bad record line is not excused by a submodule in another plan's place"
+    ]
+  },
+  {
+    "name": "a malformed record is not excused by an executable plan",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        ", \"100755\"",
+        ", \"100644\""
+      ]
+    ],
+    "expect": [
+      "a bad record line is excused by another plan that is an executable file"
     ]
   },
   {

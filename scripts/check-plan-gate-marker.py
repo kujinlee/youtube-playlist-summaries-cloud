@@ -2,7 +2,7 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 126 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 129 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
@@ -22,8 +22,8 @@ origin/master records it, and
 Of several records in one subject the newest counts. When several subjects record the plan, (b) and (c) hold for each.
 A record that is malformed, repeated, or in a round whose header does not read counts for nothing. It refuses a
 recorded plan whose file name is in its line, in any folder. The one exception is a line that holds exactly one path, a
-comment included, when that path is, byte for byte, another plan on origin/master. It is shown for any plan without a
-record.
+comment included, when that path is, byte for byte, another plan on origin/master and git lists it there as a regular
+file: a link or a submodule excuses none. It is shown for any plan without a record.
 
 ⚠ NOT RETROACTIVE. A plan that converged before this rule has no record, so it is not finished. A note written into a
 plan later gives it another id, so it is unfinished until a coordinator round records the new one. A plan that went ahead
@@ -165,15 +165,15 @@ def read_round(name: str, text: "str | None") -> Round:
         return Round(name, subjects, number, str(exc), said)
 
 
-def names_another(line: str, rel: str, ids: "dict[str, str]") -> bool:
-    """PURE. Whether a bad record line holds one path only, and that is a plan on origin/master other than `rel`. A path with
-    the plans folder in it twice does not count, because `plan_rel` reads it as a plan of the outer folder."""
+def names_another(line: str, rel: str, files: "set[str]") -> bool:
+    """PURE. Whether a bad record line holds one path only, and that is one of `files` (`on_master`) other than `rel`. A path
+    with the plans folder in it twice does not count, because `plan_rel` reads it as a plan of the outer folder."""
     paths = [word for word in line.split() if PATH_LIKE.search(word)]
-    return len(paths) == 1 and paths[0] in ids and paths[0] != rel and paths[0].count(PLANS) == 1
+    return len(paths) == 1 and paths[0] in files and paths[0] != rel and paths[0].count(PLANS) == 1
 
 
-def lacks(rel: str, disk: str, ids: "dict[str, str]", rounds: "list[Round]") -> "list[str]":
-    """PURE. THE RULE: every reason this plan is not finished. `disk`: its id there; `ids`, `rounds`: what `on_master` read."""
+def lacks(rel: str, disk: str, ids: "dict[str, str]", files: "set[str]", rounds: "list[Round]") -> "list[str]":
+    """PURE. THE RULE: every reason this plan is not finished. `disk`: its id there; the rest: what `on_master` read."""
     master = ids.get(rel)
     out, mine = [], sorted((r for r in rounds if r.plan == rel), key=lambda r: r.number)
     if master is None:
@@ -183,7 +183,7 @@ def lacks(rel: str, disk: str, ids: "dict[str, str]", rounds: "list[Round]") -> 
     if not mine:
         out.append("no coordinator round on origin/master records it as converged")
     out += [f"{ROUNDS}{r.name} has a converged_plan line that does not count: {r.why}" for r in rounds
-            if r.why and r.said and (not mine or any(Path(rel).name in l and not names_another(l, rel, ids) for l in r.said))]
+            if r.why and r.said and (not mine or any(Path(rel).name in l and not names_another(l, rel, files) for l in r.said))]
     newest = {r.subjects[0]: r for r in mine}
     if mine and master is not None and master not in [r.blob for r in newest.values()]:
         out.append(f"it changed after it was recorded: its id is {master}, and "
@@ -212,8 +212,8 @@ def git(root: Path, *args: str, stdin: bytes = b"") -> bytes:
     return p.stdout
 
 
-def on_master(root: Path) -> "tuple[dict[str, str], list[Round]]":
-    """`({plan: its id}, every coordinator round)` on origin/master."""
+def on_master(root: Path) -> "tuple[dict[str, str], set[str], list[Round]]":
+    """`({plan: its id}, the plans that are regular files, every coordinator round)` on origin/master."""
     # The ref by its exact name: given a name, git would go on to a local branch or tag that is called the same.
     commit = git(root, "show-ref", "--verify", "--hash", MASTER).decode().strip()
     entries = [e.split("\t", 1) for e in git(root, "ls-tree", "-r", "-z", commit, "--", PLANS, ROUNDS)
@@ -236,7 +236,8 @@ def on_master(root: Path) -> "tuple[dict[str, str], list[Round]]":
         except UnicodeDecodeError:
             text = None
         rounds.append(read_round(p[len(ROUNDS):], text))
-    return {p: i for p, i in ids.items() if p.startswith(PLANS)}, rounds
+    plans = {path: meta.split() for meta, path in entries if path.startswith(PLANS)}
+    return {p: m[2] for p, m in plans.items()}, {p for p, m in plans.items() if m[0] in ("100644", "100755")}, rounds
 
 
 def disk_id(root: Path, path: str) -> str:
@@ -260,13 +261,13 @@ def report(marker: Path, root: Path) -> "tuple[int, str]":
     if not plans:
         out.append('NOT FINISHED: the marker names no plan (no "plan: " line)')
     try:
-        ids, rounds = on_master(root)
+        ids, files, rounds = on_master(root)
     except Unknown as exc:
         return 1, "\n".join(out + [f"NOT FINISHED: could not determine: {exc}"])
     for path in plans:
         rel = plan_rel(path)
         try:
-            why = lacks(rel, disk_id(root, path), ids, rounds) if rel else [
+            why = lacks(rel, disk_id(root, path), ids, files, rounds) if rel else [
                 f"it is not a printable, absolute path to a file under {PLANS}"]
         except Unknown as exc:
             why = [f"could not determine: {exc}"]
@@ -358,7 +359,8 @@ def _coord(n: int, subject: str = "demo-plan") -> str:
 
 
 class _World:
-    """A repository holding the two hooks, and this script by link. `at` sets what origin/master and the disk hold."""
+    """A repository holding the two hooks, and this script by link. `at` sets what origin/master and the disk hold: a text,
+    or a function that puts something else at the path it is given."""
 
     def __init__(self, root: Path, *init: str):
         self.root, self.marker = root, root / ".claude" / "plan-gate-pending"
@@ -384,7 +386,10 @@ class _World:
         shutil.rmtree(self.root / "docs", ignore_errors=True)
         for rel, body in files.items():
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / rel).write_bytes(body.encode("utf-8", "surrogateescape"))
+            if callable(body):
+                body(self.root / rel)
+            else:
+                (self.root / rel).write_bytes(body.encode("utf-8", "surrogateescape"))
         self.git("add", "-A", "docs")
         self.git("commit", "-q", "--allow-empty", "-m", "c")
         if merged:
@@ -448,7 +453,8 @@ def _self_test_body() -> int:
     def why(files: dict, rel: str = _REL, disk: "str | None" = None) -> "list[str]":
         """`lacks` over files as origin/master holds them; `disk` is the plan's text on disk where it differs."""
         files = {_REL: _PLAN, **files}
-        return lacks(rel, _id(files.get(rel, "") if disk is None else disk), {p: _id(t) for p, t in files.items() if p.startswith(PLANS)},
+        ids = {p: _id(t) for p, t in files.items() if p.startswith(PLANS)}
+        return lacks(rel, _id(files.get(rel, "") if disk is None else disk), ids, set(ids),
                      [read_round(p[len(ROUNDS):], t) for p, t in files.items() if p.startswith(ROUNDS)])
     NONE, MALFORMED = "no coordinator round on origin/master records it", "line that does not count: it needs one line"
     NEWER, UNPLACED, OPEN = "is as new as the record in ", "cannot be placed beside the record in ", "leaves work open: "
@@ -576,7 +582,7 @@ def _self_test_body() -> int:
     # (c) nothing newer
     def beside(name: str, text: "str | None") -> "list[str]":
         ids = _id(_PLAN)
-        return lacks(_REL, ids, {_REL: ids}, [read_round("demo-plan-r9-coordinator.md", _round(9, _rec())), read_round(name, text)])
+        return lacks(_REL, ids, {_REL: ids}, {_REL}, [read_round("demo-plan-r9-coordinator.md", _round(9, _rec())), read_round(name, text)])
     check("a newer round is not missed, by its number and not by its name's order",
           lambda: says(beside("demo-plan-r10-coordinator.md", _round(10)), NEWER))
     check("an older round costs nothing, readable or not",
@@ -610,7 +616,7 @@ def _self_test_body() -> int:
     def asked(text: "str | None", subject: str) -> "list[str]":
         """`lacks` for a record in round 9 of `subject`, beside a file whose name could be of three subjects."""
         ids = _id(_PLAN)
-        return lacks(_REL, ids, {_REL: ids}, [read_round(f"{subject}-r9-coordinator.md", _round(9, _rec(), subject=subject)),
+        return lacks(_REL, ids, {_REL: ids}, {_REL}, [read_round(f"{subject}-r9-coordinator.md", _round(9, _rec(), subject=subject)),
                                       read_round("demo-r4-plan-r5-more-r3-coordinator.md", text)])
     three = ("demo", "demo-r4-plan", "demo-r4-plan-r5-more")
     check("a round that could be of several subjects cannot be placed in any of them, and costs another nothing",
@@ -744,6 +750,15 @@ def _self_test_body() -> int:
         stray = {_coord(1, "b"): _round(1, subject="b").replace("findings:", f"converged_plan: {below} x\nfindings:")}
         check("a dispatch beside a bad record line of a plan of the same name goes through only when origin/master has that plan",
               lambda: [through({**stray, **more}, _REL)[0] for more in ({below: _PLAN}, {})], [0, 2])
+        def executable(path: Path) -> None:
+            path.write_text(_PLAN)
+            path.chmod(0o755)
+        check("a bad record line is excused by another plan that is an executable file",
+              lambda: through({**stray, below: executable}, _REL)[0], 0)
+        for what, put in (("a link to the plan itself", lambda p: p.symlink_to(f"../{name}")),
+                          ("a submodule", lambda p: _World(p).at({_REL: _PLAN}))):
+            check(f"a bad record line is not excused by {what} in another plan's place", lambda put=put: refused(
+                through({**stray, below: put}, _REL), "NOT FINISHED", f"{_coord(1, 'b')} has a converged_plan {MALFORMED}"))
         check("a newer round in a folder below is not missed",
               lambda: refused(through({f"{ROUNDS}old/demo-plan-r10-coordinator.md": "# no header\n"}, _REL),
                               "NOT FINISHED", "old/demo-plan-r10-coordinator.md " + NEWER))

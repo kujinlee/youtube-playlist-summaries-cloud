@@ -25,7 +25,8 @@ Immediately after saving the plan document, create these items with `TaskCreate`
 [ ] Record it, in the coordinator round (the ruling) that converges the plan, about the plan's final text and merged with
       it: one header line `converged_plan: docs/superpowers/plans/<file>.md <id>`, the id from `git hash-object <file>`
       (round-header-template.md). After a git fetch the sentinel stops blocking once EVERY plan it names is finished
-      and the check (scripts/check-plan-gate-marker.py) knows all its lines, until a plan is next edited; record the new id then. A plan that PROCEEDS at round 3
+      and the check (scripts/check-plan-gate-marker.py) knows all its lines, until a plan is next edited; record the new id
+      then. One that names no plan keeps blocking. A plan that PROCEEDS at round 3
       with filed findings has no such round: check it by hand, then delete ITS `plan: ` line from .claude/plan-gate-pending, and
       the file only when no line is left but empty, `armed: ` and `clears when: ` ones (the hook's refusal text lists every case)
 ```
