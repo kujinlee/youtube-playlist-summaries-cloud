@@ -11815,7 +11815,7 @@ def _self_test_body() -> int:
          [["ok", "refused"], ["ok", "part"], ["ok", "part"]])
     case("⭐ #1143: adjacent literals are one text, and a piece of it, of a built one or of a comment spells no name",
          _names("case('the first half '\n     'and the second', 1)\ncase('of ' f'{n}' ' rows are read', 1)\n# in a comment\n",
-                "the first half and the second", "the first half", "and the second", "rows are read", "in a comment"),
+                "the first half and the second", "the first half", "and the second", " rows are read", "in a comment"),
          ["ok"] + ["refused"] * 4)
     case("#1143: a text inside an open part, or among the values given to % or to format, can spell a name",
          [_names("f(f'{g(\"the inner name\")} x')", "the inner name"),

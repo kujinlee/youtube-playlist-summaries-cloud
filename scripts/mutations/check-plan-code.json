@@ -6109,7 +6109,7 @@
     "name": "backlog #1143: an f-string is not one text",
     "file": "scripts/check-plan-code.py",
     "edits": [["if isinstance(node, ast.JoinedStr):\n        return", "if False:\n        return"]],
-    "expect": "⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part"
+    "expect": ["⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part", "⭐ #1143: adjacent literals are one text, and a piece of it, of a built one or of a comment spells no name"]
   },
   {
     "name": "backlog #1143: texts joined by + are not one text",
