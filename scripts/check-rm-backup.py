@@ -94,7 +94,7 @@ variable, a relative `rm` target is looked for in the directory the hook believe
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 174 cases
+    python3 scripts/check-rm-backup.py --self-test  # 177 cases
 """
 from __future__ import annotations
 
@@ -610,6 +610,23 @@ def _shell_deletes(run: list[str]) -> bool:
     return any(mentions_rm(t) or "-delete" in re.sub(r"[\\'\"]", "", t) for t in texts)
 
 
+def _after_substitution(toks: list[str], j: int) -> list[str]:
+    """The words a simple command goes on with after the `(` at `toks[j]`, which cuts it there: an unquoted `$(…)`, backquote
+    or `<(…)` (backlog #1068). What is inside the brackets is its own command and is left out."""
+    rest: list[str] = []
+    depth = 0
+    for t in toks[j:]:
+        if t == "(":
+            depth += 1
+        elif depth == 0:
+            if t in SEPARATORS:
+                break
+            rest.append(t)
+        elif t == ")":
+            depth -= 1
+    return rest
+
+
 def _moves(before: list[str]) -> bool:
     """Whether the words before an `rm` run it in another directory: `env -C W rm x`, `sudo --chdir=W rm x` (backlog
     #1068). Any option of theirs with a `C`, `D` or `R` counts: too wide refuses a relative target only."""
@@ -730,6 +747,9 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                     args, name = args[a:], w   # `timeout 5 rm x`, `nice -n 5 find …` (r2 R2-2)
                     break
             base = os.path.basename(name)
+        cut = sep_after == "(" and base in ("find", "xargs")
+        if cut:
+            args = args + _after_substitution(toks, j)
         if not args:
             for var, val in assigns:     # a bare assignment sets a shell variable; forgotten when its subshell
                 if val == "$" and sep_after == "(":     # closes (S3); piped: None
@@ -765,6 +785,8 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
         elif base == "find" and ("-delete" in args or (
                 FIND_EXEC & set(args)       # `-exec sudo rm {}` is an `-exec rm`
                 and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]))):
+            if cut:
+                raise Refuse("a `find` that deletes has an unquoted substitution among its words")
             starts = []
             lead, follow = 1, False
             while lead < len(args) and re.fullmatch(r"-[HLPEXdsxf]+", args[lead]):
@@ -1180,6 +1202,14 @@ def _self_test_body() -> int:
              finds("W/ -exec sh -c 'wc -l \"$1\"' _ {} \\;", "W/ -name 'rm x' -exec sh -c 'echo confirm' \\;"), [[]] * 2)
         case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
              finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
+        case("a `find` is read past an unquoted `$(…)`, backquotes or `<(…)` among its words (backlog #1068)",
+             finds("W/$(echo x) -delete", "W/`echo x` -delete", "W/ -newer <(echo x) -delete", "S/ -newer <(echo x) -delete",
+                   "W/$(echo x; (echo y)) -type f$(echo) -exec rm {} \\;", "W/$((1+1)) -exec sh -c 'rm x' \\;"), ["refused"] * 6)
+        case("an `xargs` is read past an unquoted `$(…)` among its options (backlog #1068)",
+             targets("ls | xargs -P$(nproc) rm"), "refused")
+        case("a `find` with a `$(…)` that deletes nothing is allowed, whatever the next command says (backlog #1068)",
+             finds("W/$(echo x) -name rm", "W/$(echo x); echo -delete", "W/$(echo x) | grep -- -delete")
+             + [targets(f"echo $(find {work}/$(echo x)) -delete")], [[]] * 4)
         case("a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)",
              finds('{"}",W/dir} -delete', 'S/1/{"}",../../../dir} -delete',
                    'S/ -delete -name {"}",-exec} rm -rf W/dir \\;', "S/ -name {} -delete"), ["refused"] * 3 + [[]])
