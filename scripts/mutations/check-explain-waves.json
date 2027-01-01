@@ -4832,5 +4832,38 @@
       ]
     ],
     "expect": "explain wave 4 P8: w4-suites-here is NOT MET when a suite with its full tally also prints a case not run, one skipped or one that failed, when its tally is not the script's own count, or when its last line only ends in a tally; a passing case's words and a tested refusal's are no such report, and each form of the tally is read"
+  },
+  {
+    "name": "backlog #1112: a try that began inside the wait and ended after it says that the port is held",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if last:\n            return True\n",
+        "        if clock() >= deadline:\n            return True\n"
+      ]
+    ],
+    "expect": "step 6 / backlog #1112: a port let go while the last try inside the wait was timing out is free, and one that is held at a last try after the wait is still held"
+  },
+  {
+    "name": "backlog #1112: a port still held at the last try reads as free",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            pass\n        if last:\n            return True",
+        "            pass\n        if last:\n            return False"
+      ]
+    ],
+    "expect": "step 6 / backlog #1112: a port let go while the last try inside the wait was timing out is free, and one that is held at a last try after the wait is still held"
+  },
+  {
+    "name": "backlog #1112: a claimed server that is gone has 0.05 s to let go of its port",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "wait_s=5.0",
+        "wait_s=0.05"
+      ]
+    ],
+    "expect": "step 6 / backlog #1064: a port that a claimed server lets go of a moment after it is gone is not said"
   }
 ]
