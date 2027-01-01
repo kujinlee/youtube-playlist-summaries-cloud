@@ -715,6 +715,7 @@ DOCS_HOLDERS = frozenset({
     "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py", "scripts/page_markup.py",
     "scripts/peer-sites.py", "scripts/pre-ci-gates.py", "scripts/prune-merged-worktrees.py",
     "scripts/push-command.py", "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py",
+    "scripts/session-skill-report.py",
     "scripts/session-state.py", "scripts/start-full-sweep.py", "scripts/strace_reads.py", "scripts/suite_parts.py",
     "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
     "scripts/with-db.py"})
@@ -8136,6 +8137,7 @@ def _self_test_body() -> int:
                                       # ⟳ 2026-10-31, the review-round cap: a Claude half's verdict.
                                       "scripts/record-review-verdict.py",
                                       "scripts/regen-pages.py",
+                                      "scripts/session-skill-report.py",
                                       "scripts/session-state.py",
                                       # ⟳ 2026-11-12, backlog #586 slice 2: the strace-log path resolver.
                                       # backlog #1070: the full sweep's starter, with its manifest.
