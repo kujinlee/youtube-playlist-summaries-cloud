@@ -2393,7 +2393,7 @@ EXPECTED_MUTATIONS = {
     # backlog #685 (2026-11-20): pinned in the commit that creates it — one mutation per rule the hook applies.
     # backlog #1051 (2026-12-25): +14, one per clause of the one rule for "this session's own scratch folder": 109.
     # +17, one per clause of what a `find` in that folder may run: 126.
-    "scripts/check-rm-backup.py": 207,  # backlog #1068: 138 -> 207 (deletes that went through with no backup).
+    "scripts/check-rm-backup.py": 204,  # backlog #1068: 138 -> 204 (deletes that went through with no backup).
     "scripts/check-hook-commands.py": 34,
     # backlog #364 (2026-10-27): the launcher's own test, pinned in the commit that creates it. Its
     # Python rules only — the launcher's shell mutants are killed inside its `--self-test`.

@@ -2024,8 +2024,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "(_shell_deletes(args)\n",
-        "(False\n"
+        "_shell_deletes(args) or \"-delete\"",
+        "\"-delete\""
       ]
     ],
     "expect": [
@@ -2193,7 +2193,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "keep = not _never_runs(rest[1:end])",
+        "keep = _system_name(rest[1]) not in NEVER_RUN",
         "keep = True"
       ]
     ],
@@ -2206,7 +2206,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "not _never_runs(args) and (",
+        "_system_name(_xargs_program(args)) not in NEVER_RUN and (",
         "("
       ]
     ],
@@ -2219,8 +2219,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "return name in NEVER_RUN",
-        "return True"
+        "_system_name(rest[1]) not in NEVER_RUN",
+        "False"
       ]
     ],
     "expect": [
@@ -2232,8 +2232,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "name = re.sub(r\"^(/usr|/usr/local|/opt/homebrew)?/bin/\", \"\", run[0])",
-        "name = run[0]"
+        "return re.sub(r\"^(/usr|/usr/local|/opt/homebrew)?/bin/\", \"\", program)",
+        "return program"
       ]
     ],
     "expect": [
@@ -2280,42 +2280,16 @@
     ]
   },
   {
-    "name": "backlog #1068: an unknown option of a wrapper takes no value",
+    "name": "backlog #1068: an unknown option of `xargs` takes no value",
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "            return False\n        if name == \"xargs\":",
-        "            opts, run = [], run[2:]\n        if name == \"xargs\":"
+        "        return \"\"\n    marked",
+        "        opts, run = [], run[2:]\n    marked"
       ]
     ],
     "expect": [
       "a shell is refused where the hook cannot tell which word is the program (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: the duration of a `timeout` is the program",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "            run = run[1:]     # its duration",
-        "            pass"
-      ]
-    ],
-    "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: an `A=b` after `env` is the program",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "itertools.dropwhile(ASSIGN.match, run)",
-        "run"
-      ]
-    ],
-    "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
     ]
   },
   {
@@ -2328,98 +2302,7 @@
       ]
     ],
     "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: `env -u` takes no value",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "(\"iu:v",
-        "(\"iuv"
-      ]
-    ],
-    "expect": [
-      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: `sudo -u` takes no value",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "PSu:",
-        "PSu"
-      ]
-    ],
-    "expect": [
-      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: `nice -n` takes no value",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "(\"n:\",",
-        "(\"n\","
-      ]
-    ],
-    "expect": [
-      "a word that an option takes is not the program: the shell after it is refused (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: `timeout -s` takes no value",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "(\"fpvk:s:\",",
-        "(\"fpvk:s\","
-      ]
-    ],
-    "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: `nohup` is not a wrapper",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "**dict.fromkeys(LOOK_THROUGH, (\"\", [])),",
-        ""
-      ]
-    ],
-    "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: `time -p` is not known",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "\"ahlpqvf:o:\"",
-        "\"ahlqvf:o:\""
-      ]
-    ],
-    "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: `command -p` is not known",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "\"command\": (\"p\", [])",
-        "\"command\": (\"\", [])"
-      ]
-    ],
-    "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
+      "such a program is found after the options of `xargs` (backlog #1068)"
     ]
   },
   {
@@ -2432,7 +2315,7 @@
       ]
     ],
     "expect": [
-      "such a program is found after its wrappers and their options (backlog #1068)"
+      "such a program is found after the options of `xargs` (backlog #1068)"
     ]
   },
   {
@@ -2492,8 +2375,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        ", or an option such as `env -C`\")",
-        "\")"
+        "such as `env -C` or `sudo -D`",
+        "such as `sudo -D`"
       ]
     ],
     "expect": [
@@ -2566,12 +2449,12 @@
     ]
   },
   {
-    "name": "backlog #1068: a program that can run its arguments never does",
+    "name": "backlog #1068: a program of a `find` that can run its arguments never does",
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "name in NEVER_RUN",
-        "name in NOT_RUNNERS"
+        "rest[1]) not in NEVER_RUN",
+        "rest[1]) not in NOT_RUNNERS"
       ]
     ],
     "expect": [
@@ -2601,7 +2484,7 @@
       ]
     ],
     "expect": [
-      "the program is unknown where `xargs -I` or `find` puts other text in a word up to it (backlog #1068)"
+      "the program is unknown where `xargs -I` or `-J` puts other text in it (backlog #1068)"
     ]
   },
   {
@@ -2609,38 +2492,12 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "in (\"-I\", \"-J\")]",
-        "in (\"-I\",)]"
+        "in (\"-I\", \"-J\"))",
+        "in (\"-I\",))"
       ]
     ],
     "expect": [
-      "the program is unknown where `xargs -I` or `find` puts other text in a word up to it (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: a `find` puts no text in the words before the program",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "marks = [\"{}\"]",
-        "marks = []"
-      ]
-    ],
-    "expect": [
-      "the program is unknown where `xargs -I` or `find` puts other text in a word up to it (backlog #1068)"
-    ]
-  },
-  {
-    "name": "backlog #1068: an `A=b` is left out after every wrapper",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "elif name in (\"env\", \"sudo\"):",
-        "else:"
-      ]
-    ],
-    "expect": [
-      "an `A=b` after a wrapper other than `env` and `sudo` is the program (backlog #1068)"
+      "the program is unknown where `xargs -I` or `-J` puts other text in it (backlog #1068)"
     ]
   },
   {
@@ -2693,6 +2550,110 @@
     ],
     "expect": [
       "the words after an `-exec` are read from the first one the shell may expand (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: a program of an `xargs` that can run its arguments never does",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "(args)) not in NEVER_RUN",
+        "(args)) not in NOT_RUNNERS"
+      ]
+    ],
+    "expect": [
+      "a `find` or an `xargs` that runs a program which can run its arguments is refused (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` with no certain program is not expected",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "return run[0] if run and not marked and",
+        "return run[0] if not marked and"
+      ]
+    ],
+    "expect": [
+      "a brace list, a bracket glob or a backquote before the program leaves it unknown (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` from any folder is the system's",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        " and _system_name(args[0]) == \"xargs\" else",
+        " else"
+      ]
+    ],
+    "expect": [
+      "a shell is refused where the hook cannot tell which word is the program (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` that an `xargs` runs is looked through",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "return run[0] if",
+        "return _xargs_program(run) or run[0] if"
+      ]
+    ],
+    "expect": [
+      "no wrapper is looked through: the words after it are read for a shell (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: an `xargs` that a `find` runs is looked through",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "keep = _system_name(rest[1])",
+        "keep = _system_name(_xargs_program(rest[1:end]) or rest[1])"
+      ]
+    ],
+    "expect": [
+      "no wrapper is looked through: the words after it are read for a shell (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: `env` never runs its arguments",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "NEVER_RUN = {",
+        "NEVER_RUN = {\"env\", "
+      ]
+    ],
+    "expect": [
+      "no wrapper is looked through: the words after it are read for a shell (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the refusal of a relative target does not name `sudo -D`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "`env -C` or `sudo -D`; or",
+        "`env -C`; or"
+      ]
+    ],
+    "expect": [
+      "the refusal of a relative target names each cause, not a `cd` alone (backlog #1068)"
+    ]
+  },
+  {
+    "name": "backlog #1068: the refusal of a relative target does not name `CDPATH`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "; or `CDPATH` is set\")",
+        "\")"
+      ]
+    ],
+    "expect": [
+      "the refusal of a relative target names each cause, not a `cd` alone (backlog #1068)"
     ]
   }
 ]
