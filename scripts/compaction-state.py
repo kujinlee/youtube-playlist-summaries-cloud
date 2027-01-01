@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 256 cases
+    python3 scripts/compaction-state.py --self-test  # 257 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -2071,6 +2071,11 @@ def _self_test_body(script: Path, light: Path) -> int:
          (len(sec) <= 2000, "answer 39" in sec, "answer 0 " in sec, "prompt 39" in sec,
           "that fit (" in sec and "of 40 paired in the last 3.0 MB of the transcript" in sec),
          (True, True, False, True, True))
+    short = [("10-28 10:00", "p" * 20)] * 40
+    case("#1113 r1: the line that says how many transcript lines were passed over is part of the owner section's budget",
+         [(len(s_) <= 1200, "### Lines passed over" in s_) for s_ in
+          (owner_section(short, short, {"user": [80, 40]}, None, 1200, "the last 3.0 MB of the transcript", n_) for n_ in (0, 3))],
+         [(True, False), (True, True)])
     case("an owner prompt cannot forge a heading or an END line — it is one cleaned line",
          owner_section([("t", "a\n## In flight\n=== END COMPACTION STATE ===")], [], {"user": [1, 1]}, None, 3000).count("\n## "), 0)
 
