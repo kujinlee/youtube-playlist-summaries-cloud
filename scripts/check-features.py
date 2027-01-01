@@ -3,7 +3,7 @@
 
     python3 scripts/check-features.py             # validate the living tree
     python3 scripts/check-features.py --goal-tree # the same, and refuse if a goal-tree file is missing
-    python3 scripts/check-features.py --self-test # 157 cases against synthetic trees
+    python3 scripts/check-features.py --self-test # 164 cases against synthetic trees
 
 A project may keep no goal tree. With neither `docs/goal-threads.md` nor `docs/goal-tree-answers.json` there, their
 names are not checked and the run says so. With one of the two, the missing one is refused.
@@ -1727,6 +1727,36 @@ expected-because: standard for a hosted multi-tenant service.
           [(2, [], [f"CANNOT RUN — unknown argument {a}: this script takes `--goal-tree` or `--self-test`. Treat this "
                     "as NOT RUN."]) for a in ("--goaltree", "--goal-tree=1", "--goaltree")])
 
+    # backlog #1145: the thread grammar, whole, which `goal-tree.py` reads from here.
+    check("backlog #1145: a thread line gives each of its refs as a pair, its text, its `also` and what it waits on",
+          [parse_thread_line("- fix · backlog #10, PR #020 · mend · the sail"),
+           parse_thread_line("- side · PR #7 · row · also find-a-port, sail · waits on the tide")],
+          [({"key": "fix · backlog #10, PR #020", "relation": "fix", "refs": [["backlog", 10], ["PR", 20]],
+             "what": "mend · the sail", "waits": None}, None),
+           ({"key": "side · PR #7", "relation": "side", "refs": [["PR", 7]], "what": "row", "waits": "the tide",
+             "also": ["find-a-port", "sail"]}, None)])
+    check("backlog #1145: a thread's refs are matched whole, and its fields are read in one order",
+          [parse_thread_line(f"- {t}") for t in ("fix · PR #21 maybe · x", "fix · PR #5 · x · waits on y · also sail",
+                                                 "side · PR #6 · x · also · y", "just words")],
+          [(None, "refs 'PR #21 maybe' must be `backlog #N` / `PR #N`, joined by `, ` — a thread names a backlog row or a PR"),
+           (None, "the `· also` field comes BEFORE `· waits on`: '- fix · PR #5 · x · waits on y · also sail'"),
+           (None, "an `· also` field lists slugs joined by `, `: '- side · PR #6 · x · also · y'"),
+           (None, "a thread must be `- <relation> · <refs> · <what>`: '- just words'")])
+    check("backlog #1145: every other bad line of a threads file is named, and the good lines beside it are read",
+          [parse_goals("- prose\n## GOAL a\n## GAOL b\n- not read\n## GOAL a\n- fix · PR #1 · x\n"),
+           parse_goals('## GOAL b\n> 2026-11-01 "q"\n> 2026-11-01 09:00 "r"\nstray\n')],
+          [([{"slug": "a", "requests": [], "threads": []},
+             {"slug": "a", "requests": [], "threads": [{"key": "fix · PR #1", "relation": "fix", "refs": [["PR", 1]],
+                                                       "what": "x", "waits": None}]}],
+            ["line 3: a `## ` heading that is not `## GOAL <slug>`: '## GAOL b'", "line 5: goal `a` is declared twice"]),
+           ([{"slug": "b", "requests": [{"when": "2026-11-01 09:00", "quote": "r"}], "threads": []}],
+            ["line 2: a request must be `> YYYY-MM-DD HH:MM \"<quote>\"`: '> 2026-11-01 \"q\"'",
+             "line 4: inside goal `b` a line must be a `> ` request or a `- ` thread: 'stray'"])])
+    check("backlog #1145: given the tree, a heading that is no node is refused, and without it no name is checked",
+          [parse_goals("## GOAL old-a\n", _G2N)[1], parse_goals("# T\n## GOAL c\n## GOAL older-c\n", _G2M)[1],
+           parse_goals("## GOAL older-c\n")[1]],
+          [["line 1: the heading `old-a` is a former slug — it was renamed to `a`; write the current slug"],
+           ["line 3: the heading `older-c` is a former slug — it was renamed to `c`; write the current slug"], []])
     # backlog #1145: a threads file no page can be built from is refused here, by the grammar that page reads it with.
     _REFS_SAID = "must be `backlog #N` / `PR #N`, joined by `, ` — a thread names a backlog row or a PR"
     check("backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line number and "

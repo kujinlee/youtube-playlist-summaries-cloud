@@ -1,57 +1,5 @@
 [
   {
-    "name": "a relation outside the closed set is accepted",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "    if rel not in RELATIONS:\n",
-        "    if False:\n"
-      ]
-    ],
-    "expect": [
-      "⛔ a relation outside the closed set is refused"
-    ]
-  },
-  {
-    "name": "refs are searched, not fully matched, so trailing prose rides along as a ref field",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "    if not REFS_RE.fullmatch(refs_text):",
-        "    if not REFS_RE.search(refs_text):"
-      ]
-    ],
-    "expect": [
-      "⛔ refs followed by anything but ` · ` are refused — the whole field must be refs"
-    ]
-  },
-  {
-    "name": "only a `## GOAL` heading is examined, so a mistyped one is read as stray prose",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "        if line.startswith(\"## \"):",
-        "        if line.startswith(\"## GOAL\"):"
-      ]
-    ],
-    "expect": [
-      "⛔ a mistyped GOAL heading is refused, not read as prose that hides its threads"
-    ]
-  },
-  {
-    "name": "a thread declared twice in one goal is accepted",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "            if any(x[\"key\"] == t[\"key\"] for x in cur[\"threads\"]):",
-        "            if False:"
-      ]
-    ],
-    "expect": [
-      "⛔ a duplicated thread in one goal is refused"
-    ]
-  },
-  {
     "name": "a gh failure overrides what master's own log already shows merged",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -7239,19 +7187,6 @@
     ]
   },
   {
-    "name": "node tree T14: an `also` written after `waits on` is no longer refused",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "        return None, f\"the `· also` field comes BEFORE `· waits on`: {line!r}\"",
-        "        pass"
-      ]
-    ],
-    "expect": [
-      "also: after waits is refused"
-    ]
-  },
-  {
     "name": "node tree T14: a logged snapshot is not read through `was:`, so a rename alone is history",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -7368,19 +7303,6 @@
     "expect": [
       "⛔ history: a rename alone appends no snapshot (the --snapshot append path)",
       "append_if_changed: given the tree, a rename alone is not logged; with no tree, or a real change, it is"
-    ]
-  },
-  {
-    "name": "node tree S3 r1 Claude F3: parse_threads with a tree checks no heading against it",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "            bad = None if nodes is None else _CHECK_FEATURES._name_problem(f\"line {i}\", \"the heading\", m.group(1), nodes)",
-        "            bad = None"
-      ]
-    ],
-    "expect": [
-      "nodes: a heading that is not a node is refused"
     ]
   },
   {
@@ -16036,5 +15958,18 @@
       ]
     ],
     "expect": "backlog #1144: a git whose version cannot be read is not taken for an old one, and the message says so"
+  },
+  {
+    "name": "backlog #1145: a threads file with no goal at all draws an empty page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if not goals and not problems:\n        problems = [",
+        "    if False:\n        problems = ["
+      ]
+    ],
+    "expect": [
+      "⛔ a file with no goal at all is refused"
+    ]
   }
 ]

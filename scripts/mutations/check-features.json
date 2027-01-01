@@ -1285,5 +1285,148 @@
       ]
     ],
     "expect": "grammar: a new trunk starts without the parents of the one before"
+  },
+  {
+    "name": "a relation outside the closed set is accepted",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if rel not in RELATIONS:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line number and the parser's reason"
+    ]
+  },
+  {
+    "name": "refs are searched, not fully matched, so trailing prose rides along as a ref field",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if not REFS_RE.fullmatch(refs_text):",
+        "    if not REFS_RE.search(refs_text):"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a thread's refs are matched whole, and its fields are read in one order"
+    ]
+  },
+  {
+    "name": "only a `## GOAL` heading is examined, so a mistyped one is read as stray prose",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        if line.startswith(\"## \"):\n            m = GOAL_HEADING.match(line)\n            if not m:",
+        "        if line.startswith(\"## GOAL\"):\n            m = GOAL_HEADING.match(line)\n            if not m:"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: every other bad line of a threads file is named, and the good lines beside it are read"
+    ]
+  },
+  {
+    "name": "a thread declared twice in one goal is accepted",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            if any(x[\"key\"] == t[\"key\"] for x in cur[\"threads\"]):",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: `--goal-tree` refuses one key twice in a goal, and passes it in two goals"
+    ]
+  },
+  {
+    "name": "node tree T14: an `also` written after `waits on` is no longer refused",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "        return None, f\"the `· also` field comes BEFORE `· waits on`: {line!r}\"",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a thread's refs are matched whole, and its fields are read in one order"
+    ]
+  },
+  {
+    "name": "node tree S3 r1 Claude F3: parse_goals with a tree checks no heading against it",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            bad = None if nodes is None else _name_problem(f\"line {i}\", \"the heading\", m.group(1), nodes)",
+        "            bad = None"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: given the tree, a heading that is no node is refused, and without it no name is checked"
+    ]
+  },
+  {
+    "name": "backlog #1145: the quick check does not read the threads file by the thread grammar",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            problems += [f\"{GOAL_THREADS.name} {p}\" for p in parse_goals(threads)[1]]",
+        "            pass"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line number and the parser's reason"
+    ]
+  },
+  {
+    "name": "backlog #1145: the quick check names the first bad line alone",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            problems += [f\"{GOAL_THREADS.name} {p}\" for p in parse_goals(threads)[1]]",
+        "            problems += [f\"{GOAL_THREADS.name} {p}\" for p in parse_goals(threads)[1][:1]]"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line number and the parser's reason"
+    ]
+  },
+  {
+    "name": "backlog #1145: a threads file with no goal is refused by the quick check",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    return goals, problems\n",
+        "    return goals, problems or ([] if goals else [\"no goal\"])\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a threads file with no goal yet still passes, empty or prose alone"
+    ]
+  },
+  {
+    "name": "backlog #1145: a thread keeps its first ref alone",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "in (ref.split(\" #\") for ref in refs_text.split(\", \"))]",
+        "in (ref.split(\" #\") for ref in refs_text.split(\", \")[:1])]"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a thread line gives each of its refs as a pair, its text, its `also` and what it waits on"
+    ]
+  },
+  {
+    "name": "backlog #1145: one goal declared twice is accepted",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "            if m.group(1) in seen_slugs:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: every other bad line of a threads file is named, and the good lines beside it are read"
+    ]
   }
 ]
