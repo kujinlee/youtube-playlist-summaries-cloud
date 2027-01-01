@@ -47,12 +47,11 @@ changes either. If one is missing or malformed, or Claude Code changes the numbe
 A REFUSAL IS THE ANSWER TO A SHAPE THE HOOK CANNOT READ (Phase 6, 2026-11-20): it is the safe side, and it is how a
 thrash on re-deriving bash's behaviour ends — `xargs rm`, brace lists, opaque variables and bracket targets alike.
 
-A `find` in that folder is exempt only when it is PLAIN (`_plain_find`): every start path is written out, absolute, with
+A `find` in that folder or in the backup root is exempt only when it is PLAIN (`_plain_find`): every start path is written out, absolute, with
 no variable, glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
 command and writes no file. A relative start is never exempt, nor is `$PWD` or a variable set from it: both need the
 shell's directory, and what the hook makes of a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails;
-CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused unless every start is in the
-backup root. At the older form of the folder (`<project>/<session>/scratchpad`) that refusal is new, on purpose: before
+CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused. At the older form of the folder (`<project>/<session>/scratchpad`) that refusal is new, on purpose: before
 this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
 that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). A `find` anywhere whose
 `-exec` starts a shell on text holding an `rm` or a `-delete` is refused (`-exec sh -c 'rm x' \\;`, backlog #1068).
@@ -93,7 +92,7 @@ earlier commands ran (a `source` is not followed).
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 165 cases
+    python3 scripts/check-rm-backup.py --self-test  # 166 cases
 """
 from __future__ import annotations
 
@@ -161,7 +160,7 @@ COMPOUND_OPEN, COMPOUND_CLOSE = {"if", "while", "until", "{"}, {"fi", "done", "e
 HEREDOC_RM = ("an unquoted heredoc body runs a command substitution with an `rm` the hook does not read; quote the "
               "delimiter (`<<'EOF'`)")
 FIND = "\0find"     # marks a `find … -delete` / `-exec rm` call: its start paths follow
-FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: the scratch exemption does not cover it (backlog #1051)
+FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: no exemption covers it (backlog #1051, backlog #1068)
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 SHELLS = {"sh", "bash", "dash", "ksh", "zsh"}
 FIND_WRITES = {"-fprint", "-fprint0", "-fprintf", "-fls"}       # each empties the file it is given
@@ -615,7 +614,7 @@ def _writes_file(cmd: list[str]) -> bool:
 
 
 def _plain_find(tests: list[str], starts: list[str]) -> bool:
-    """THE one rule for a `find` the scratch exemption covers (backlog #1051): what it deletes is under the start paths
+    """THE one rule for a `find` an exemption covers, in the scratch folder or the backup root (backlog #1051): what it deletes is under the start paths
     written. `starts` are as written, not expanded; `tests` is every word after them. `-L`/`-follow` are refused before."""
     if not starts or any(not os.path.isabs(t) or re.search(r"[*?\[{$`]", t) for t in starts):
         return False         # relative or `$PWD`: the shell's directory is a guess. `--`, `-O3`, `-files0-from` hide the real
@@ -908,12 +907,12 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
         raise
     for targets, here in calls:
         if targets and targets[0] in (FIND, FIND_ODD):
-            # a `find` that deletes: allowed only when every start path is exempt (it needs no backup)
+            # a `find` that deletes: allowed only when it is plain and every start path is exempt (it needs no backup)
             starts = [t if os.path.isabs(t) else os.path.join(here, t) if here is not None else None for t in targets[1:]]
             ends = [p for t in starts if t is not None for p in (t, os.path.realpath(t))]    # -H, `link/`: where it LEADS
-            if None in starts or not all(_inside(p, root) or targets[0] == FIND and in_scratch(p, scratch) for p in ends):
+            if targets[0] == FIND_ODD or None in starts or not all(_inside(p, root) or in_scratch(p, scratch) for p in ends):
                 raise Refuse("a `find` with `-delete` or an `rm` deletes targets the hook cannot see. In the session "
-                             "scratchpad write it as `find /absolute/path [tests] -delete` or `… -exec rm [options] {} "
+                             "scratchpad or the backup folder write it as `find /absolute/path [tests] -delete` or `… -exec rm [options] {} "
                              "\\;`: no relative path, `( )`, `$`, `{…}`, other command or output file, and any "
                              "redirection last, to `/dev/null` or a descriptor")
             continue
@@ -1195,10 +1194,13 @@ def _self_test_body() -> int:
                  f"CDPATH={work}; cd dir && find $OLDPWD -delete", "D=$PWD; find $D -delete", f"X=dir; find {scratch}/$X -delete",
                  f'find "{scratch}/$(echo x)" -delete')], ["refused"] * 6)
         os.makedirs(os.path.join(root, "x"))
-        case("a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)",
-             [targets(f"find {root}/{t}") for t in ("x -exec rm -rf {}/y \\;", "* -delete")]
-             + [targets("find . -delete", cwd=os.path.join(root, "x")), targets(f"find {root}/x {work}/dir -delete")],
-             [[]] * 3 + ["refused"])
+        case("a plain `find` in the backup root is allowed; with one start outside it is refused (backlog #1051)",
+             [targets(f"find {root}/x {t}") for t in ("-delete", "-exec rm -rf {} \\;", f"{work}/dir -delete")],
+             [[], [], "refused"])
+        case("a `find` in the backup root that is not plain is refused, as in the scratch folder (backlog #1068)",
+             [targets(f"find {root}/{t}") for t in (f"x -exec rm -rf {work}/dir \\;", "x -exec rm -rf {}/../../y \\;",
+                                                    "* -delete", f"x -delete > {work}/b.txt")]
+             + [targets("find . -delete", cwd=os.path.join(root, "x"))], ["refused"] * 5)
         shutil.rmtree(root)
         case("the scratch folder's parents are backed up, its content is not (backlog #1051)",
              [targets(f"rm -rf {d}") for d in (f"{scratch}/big", f"{scratch}/..", os.path.dirname(scratch), f"{base}/s")],
