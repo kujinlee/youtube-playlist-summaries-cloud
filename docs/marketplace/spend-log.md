@@ -626,6 +626,9 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 3-11 joined r4 review, Codex | 8 | review | `explain-w4-joined-r4-codex` | 2026-12-31 00:22 | 2026-12-31 00:24 | task 8 |
 | Task 3-11 joined architecture review of the branch lookup | 8 | review | `aarch-w4-lookup-f30a49215886f26f` | 2026-12-31 00:25 | 2026-12-31 00:33 | task 8 |
 | Task 3-11 joined r5 review, Claude | 8 | review | `arev-w4-joined-r5-c0b1aa43d9e4c62b` | 2026-12-31 00:41 | 2026-12-31 01:44 | task 8 |
+| Task 3-12 joined r6 review, Codex | 8 | review | `explain-w4-joined-r6-codex` | 2026-12-31 02:20 | 2026-12-31 02:25 | task 8 |
+| Task 3-12 joined r7 review, Codex | 8 | review | `explain-w4-joined-r7-codex` | 2026-12-31 05:13 | 2026-12-31 05:23 | task 8 |
+| Task 3-12 joined r8 review, Codex | 8 | review | `explain-w4-joined-r8-codex` | 2026-12-31 05:58 | 2026-12-31 06:05 | task 8 |
 | Task 12 build | 12 | build | `abuild-w4-t12-3fd2df47de21576f` | 2026-12-31 00:05 | 2026-12-31 00:28 | task 12 |
 | Task 12 r1 review, Claude | 12 | review | `arev-w4-t12-r1-d25bb2571f88fd64` | 2026-12-31 00:28 | 2026-12-31 00:43 | task 12 |
 | Task 12 r1 review, Codex | 12 | review | `explain-w4-task12-r1-codex` | 2026-12-31 00:29 | 2026-12-31 00:34 | task 12 |
@@ -639,3 +642,29 @@ spans that time (Task 3 build, Task 6 r1 fold, Task 11 r1 fold) include about 85
 | Task 13 r2 review, Codex | 13 | review | `explain-w4-task13-r2-codex` | 2026-12-31 06:15 | 2026-12-31 06:18 | task 13 |
 | Task 13 r3 review, Claude | 13 | review | `arev-t13-r3-553c9c5fd45cb98b` | 2026-12-31 06:53 | 2026-12-31 07:32 | task 13 |
 | Task 13 r4 review, Codex | 13 | review | `explain-w4-task13-r4-codex` | 2026-12-31 07:37 | 2026-12-31 07:45 | task 13 |
+
+| Row | Tasks | Runs | Measured minutes | Reconstructed minutes | Elapsed (labelled, not used) |
+|---|---|---|---|---|---|
+| The whole wave | 1 to 13 | 86 (12 builds, 11 folds, 63 reviews) | 1951.9 (86 runs) | 0 | 12-30 02:18 → 12-31 07:45 |
+
+The minutes are the checker's, from `python3 scripts/check-spend-log.py --wave "Wave 4 (goal tree)" --no-descriptions
+--coordinator explain-w4`: 86 run lines, 0 refusals, exit code 0. They are 32.5 hours. Tokens are not recorded.
+
+| Ratio | Measured | Argued | Result | Grade |
+|---|---|---|---|---|
+| Against the plan's hours | 1951.9 min | 19.20 h = 1,152 min | **1.69** | `measured` |
+| Against the spec's hours | 1951.9 min | 15.0 h = 900 min | 2.17 | `measured` |
+| The two ratios the plan used | | | 1.67 and 2.11 | |
+
+The plan priced 32 to 41 hours, and the spec 25 to 32.
+
+**Read both as lower bounds.** What the rows leave out:
+
+- **Task 14** has no line: its run was not over when this was written. Its 0.15 h is in the 19.20.
+- **Task 10** has no line of its own. It was built with Task 9, and the joint run is in Task 9's minutes.
+- **The joint review rounds of PR #834** (`w4-t13-and-defects-r1` to `-r8`) and their folds have no line. They read
+  Task 13 together with twenty-one other small repairs and the CI-capacity hook.
+- **What the coordinating session did itself**, folds included, is no agent run: not recorded.
+
+The joined reviews of Tasks 3 to 12 are counted whole under Task 8. The lines of rounds 6 to 8 were added with this
+summary, from the times in their verdict files.
