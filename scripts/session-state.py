@@ -1884,11 +1884,12 @@ def _self_test_body(asked: list) -> int:
             _l1145 = _r1145 / LEDGER_REL
 
             def _add1145(id_, thread):
-                """`--add` of `id_` with `thread`: (exit code, what it said on stderr, the ids and threads stored after it)."""
+                """`--add` of `id_` with `thread`: (exit code or the error raised, what it said on stderr, the ids and
+                threads stored after it)."""
                 _e = io.StringIO()
                 with redirect_stdout(io.StringIO()), _rs514(_e):
-                    _rc = main(["--add", id_, "w", "d", "--goal", "g", "--thread", thread, "--after", "none",
-                                "--done-when", "none"], root=_r1145, run=NO_GIT)
+                    _rc = stray(["--add", id_, "w", "d", "--goal", "g", "--thread", thread, "--after", "none",
+                                 "--done-when", "none"], _r1145)
                 return _rc, _e.getvalue(), [(e["id"], e["thread"]) for e in read_ledger(_l1145)[0]] if _l1145.exists() else []
             _refs1145 = _add1145("a", "side · no row yet · tidy the page")
             _rel1145 = _add1145("a", "chore · PR #4 · tidy the page")
