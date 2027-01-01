@@ -402,7 +402,7 @@ def _self_test_body() -> int:
              [("skill-tool", "tdd", ""), ("subagent", "builder", "")])
         case("a tool block in a user record adds nothing, for a skill and for a sub-agent",
              events(*({**call(n, tool, skill="x", subagent_type="x"), "type": "user"}
-                      for n, tool in enumerate(("Skill", "Agent", "Task"), start=1))), [])
+                      for n, tool in enumerate(("Skill", "Task", "Agent"), start=1))), [])
         unnamed = [("skill-tool", "unknown", ""), ("subagent", "subagent", ""), ("subagent", "subagent", "")]
         case("an input that is a string is read as an empty one, for Skill, Agent and Task",
              events(raw(1, "Skill", "x"), raw(2, "Agent", "x"), raw(3, "Task", "x")), unnamed)
