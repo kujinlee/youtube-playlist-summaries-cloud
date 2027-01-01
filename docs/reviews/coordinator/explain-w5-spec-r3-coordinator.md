@@ -12,56 +12,56 @@ halves:
 findings:
   - id: CL3-1
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G7
     disposition: fixed
     summary: "The suite is never observed in a project whose data file has its own roots, and one cause of today's failure is missing."
   - id: CL3-2
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G8
     disposition: fixed
     summary: "The page root of the comparison leaves out the backlog page, so a right build loses a link and fails."
   - id: CL3-3
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G5 cut I
     disposition: fixed
     summary: "Dead links to the backlog page are not named or observed."
   - id: CL3-4
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: section 1
     disposition: fixed
     summary: "The table leaves out the done and was lines and one state."
   - id: CL3-5
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G3
     disposition: fixed
     summary: "A pull request on documents of both nodes makes a right build fail."
   - id: CL3-6
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: G4
     disposition: fixed
     summary: "The footer may go on naming a check that fails in a new project."
   - id: CL3-7
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: section 6
     disposition: fixed
     summary: "Fourteen hours is called a floor while its rate includes laptop sleep."
   - id: CL3-8
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: false
     component: records
     disposition: fixed

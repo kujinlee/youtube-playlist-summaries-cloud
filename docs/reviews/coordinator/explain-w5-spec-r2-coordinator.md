@@ -12,28 +12,28 @@ halves:
 findings:
   - id: CX2-1
     severity: Minor
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G6 R13
     disposition: fixed
     summary: "R13 does not say that the project's own missing docs/explainers is made and not refused."
   - id: CX2-2
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G3
     disposition: fixed
     summary: "A build that drops a second pair or a document name passes the item."
   - id: CX2-3
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G7
     disposition: fixed
     summary: "A suite that runs every case and exits 0 fails the item."
   - id: CX2-4
     severity: Major
-    aim: harness
+    aim: deliverable
     fix_induced: true
     component: G8
     disposition: fixed
