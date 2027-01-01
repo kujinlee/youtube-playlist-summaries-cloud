@@ -9227,20 +9227,21 @@ def _task6_cases(case, part: str = "all") -> None:
          ("REFUSE", 1, "deny", True))
 
     # backlog #1031: a re-run keeps its run's createdAt, so neither the creation time nor the run id says which attempt
-    # is newer. `gap` is how long after run 46 the run 47 was created; each pair is listed in both orders.
+    # is newer. `gap` is how long after run 46 the run 47 was created; each pair is listed in both orders. An answer
+    # is the verdict, whether the advice itself is printed, and how many queue-rule lines there are.
     def pair(first, second, gap):
         rows = [row(46, "b", conclusion=first, created=AT - 900), row(47, "b", conclusion=second, created=AT - 900 + gap)]
         out = []
         for listed in (rows, rows[::-1]):
             world(heavy=listed, prs=[prow(21, "b")])
             got = lines_of()
-            out.append((got[0], len(queue(got))))
+            out.append((got[0], "merge it first" in str(got), len(queue(got))))
         return out
     case("backlog #1031: two CI runs of b's head that disagree give no queue-rule line, whichever was created later or "
          "in the same second, in both listing orders; two that both succeeded give one",
          [pair("failure", "success", 300), pair("success", "failure", 300), pair("failure", "success", 0),
-          pair("cancelled", "success", 300), pair("success", "success", 300)],
-         [[("ADMIT", 0)] * 2] * 4 + [[("ADMIT", 1)] * 2])
+          pair("success", "failure", 0), pair("cancelled", "success", 300), pair("success", "success", 300)],
+         [[("ADMIT", False, 0)] * 2] * 5 + [[("ADMIT", True, 1)] * 2])
 
     # r1 fold R1-CL-M1: only a run of the PR's CURRENT head counts: a green run of an older head is not green
     world(heavy=[row(49, "b", head="d" * 40)], prs=[prow(21, "b")])

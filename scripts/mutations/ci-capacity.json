@@ -4086,6 +4086,19 @@
     ]
   },
   {
+    "name": "backlog #1031: of two runs created in the same second, a success with the lower id speaks for the head",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(r.conclusion",
+        "    if not (len({r.created for r in mine}) == 1 and min(mine, key=lambda r: r.id).conclusion == \"success\") and any(r.conclusion"
+      ]
+    ],
+    "expect": [
+      "backlog #1031: two CI runs of b's head that disagree give no queue-rule line, whichever was created later or in the same second, in both listing orders; two that both succeeded give one"
+    ]
+  },
+  {
     "name": "t6-r1-any-head-counts",
     "file": "scripts/ci-capacity.py",
     "edits": [
