@@ -1059,7 +1059,7 @@
       ]
     ],
     "expect": [
-      "P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed"
+      "P13 read_pass (r4 H1): a pass that printed its report and closed stdout is given REPORT_GRACE to EXIT — its report, or `busy`, is read as sent; one that exits 3 in the grace is broken with 3 (the grace does not reap it, r5 L2); one still alive after the grace is killed, broken"
     ]
   },
   {
@@ -2133,6 +2133,149 @@
     ],
     "expect": [
       "4.21 limit: run_pass hands its `limit` to the read AND to the child — given 1 s, then 2 s, the read gets that limit and the child the span left of it, too short for a call, so it starts none (S2 r1 Claude L2)"
+    ]
+  },
+  {
+    "name": "only a missing permission is told as a cache that could not be saved (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    except OSError as exc:\n        raise CacheUnsaved(",
+        "    except PermissionError as exc:\n        raise CacheUnsaved("
+      ]
+    ],
+    "expect": [
+      "P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed"
+    ]
+  },
+  {
+    "name": "a save that is refused is told as a write error (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "ensure_ascii=False))\n    except OSError as exc:",
+        "ensure_ascii=False))\n    except Exception as exc:"
+      ]
+    ],
+    "expect": [
+      "4.38 cache (backlog #1060): a save that is REFUSED is no write error: it stays CannotRun"
+    ]
+  },
+  {
+    "name": "the child reports the error's text, which holds the path, and not its name (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "CacheUnsaved(type(exc).__name__)",
+        "CacheUnsaved(str(exc))"
+      ]
+    ],
+    "expect": [
+      "P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed"
+    ]
+  },
+  {
+    "name": "the child does not print why its save failed (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            print(json.dumps({\"unsaved\": str(exc)}), flush=True)     # the parent reads only stdout\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed"
+    ]
+  },
+  {
+    "name": "a pass that could not save its cache exits 0 (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "# the parent reads only stdout\n            return 1",
+        "# the parent reads only stdout\n            return 0"
+      ]
+    ],
+    "expect": [
+      "P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed"
+    ]
+  },
+  {
+    "name": "a pass that exits 0 is taken as a failed save (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "if (p.returncode != 0 and isinstance(rep, dict) and",
+        "if (isinstance(rep, dict) and"
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "what a failed pass printed is read without asking that it is an object (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "0 and isinstance(rep, dict) and set(rep)",
+        "0 and set(rep)"
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "a failed save's line may carry other keys (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "set(rep) == {\"unsaved\"}\n",
+        "\"unsaved\" in rep\n"
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "a failed save's error name may be a value that is no text (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "isinstance(rep[\"unsaved\"], str) and rep[\"unsaved\"].isidentifier()",
+        "str(rep[\"unsaved\"]).isidentifier()"
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "a failed save's line may carry a path (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " and rep[\"unsaved\"].isidentifier()):",
+        "):"
+      ]
+    ],
+    "expect": [
+      "P30 read_pass (backlog #1060): a pass that could not save its cache is reported with the error's name; one that exits 1 and printed anything else, or nothing, keeps `exit 1`, and one that exits 0 is no failed save"
+    ]
+  },
+  {
+    "name": "the page does not say that the cache could not be saved (backlog #1060)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "               else f\"it could not save the title cache: {r['unsaved']}\" if r.get(\"unsaved\")\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
     ]
   }
 ]
