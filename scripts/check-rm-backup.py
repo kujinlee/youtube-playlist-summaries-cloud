@@ -66,7 +66,8 @@ NOT_RUNNERS (`echo`, `grep`, `git`, …) is read as a possible runner: a later s
 holds a tracked file). The working directory starts at the payload's `cwd` (so does `$PWD`) and
 follows a top-level `cd <literal>`, moving `$PWD`/`$OLDPWD`; any other `cd` (inside `(…)` or a compound, `cd -`, after
 `||`, unresolvable) makes it UNKNOWN. A `cd` into a directory that does not exist now, or after a command in its own
-`&&` chain, is followed only to the end of that chain (r2 R2-4). VARIABLES ARE READ ONLY IN A COMMAND THAT SETS
+`&&` chain, is followed only to the end of that chain (r2 R2-4). A relative `cd` is not followed when `CDPATH` is set or
+named, and an `rm` that `env -C` or `sudo -D` runs has an UNKNOWN directory (backlog #1068). VARIABLES ARE READ ONLY IN A COMMAND THAT SETS
 THEM BY PLAIN `NAME=value` WORDS (r3): if anything else that can set one appears anywhere — `let`, `read`, `declare`
 and the other OPAQUE_WORDS, `eval`/`source`/`.` as a command, `printf -v`/`wait -p`/`compgen -V`, a `$`-built command
 name, `((…))`, `$[…]`, `[[…]]`, `IFS`, `X+=`, `X[i]=`, a `${…}` holding `=`, a computed subscript or `:offset`, or a
@@ -87,12 +88,13 @@ whose delimiter is not on a line of its own takes the rest of the command as its
 backup or a refusal, never a missed `rm` in real command text. A command NAME from an unknown variable (`$X v`) is
 not seen, nor is a glob word found after a runner's options (`timeout 5 /bin/r? v`). Containment in an exempt place is
 judged on the ENTRY `rm` removes (its last link not followed), as the disk is BEFORE the command runs. The environment is the HOOK's, not the shell's after
-earlier commands ran (a `source` is not followed).
+earlier commands ran (a `source` is not followed). After `set -P`, or a `cd` run by a command name from an unknown
+variable, a relative `rm` target is looked for in the directory the hook believes in, which can be the wrong one.
 
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 166 cases
+    python3 scripts/check-rm-backup.py --self-test  # 172 cases
 """
 from __future__ import annotations
 
@@ -514,6 +516,8 @@ def expand(word: str, env: dict[str, str | None]) -> str:
         if not home:
             raise Refuse(f"`~` in `{word}` has no HOME the hook can see")
         word = home + word[1:]
+    elif word.startswith("~"):     # `~-`, `~+`, `~user` (backlog #1068): not a name in the working directory
+        raise Refuse(f"the `~` form in `{word}` names a directory the hook does not know")
     return word.translate(UNPROTECT)     # r2 R2-11 fold: `rm "a;b"` names `a;b`
 
 
@@ -606,6 +610,13 @@ def _shell_deletes(run: list[str]) -> bool:
     return any(mentions_rm(t) or "-delete" in re.sub(r"[\\'\"]", "", t) for t in texts)
 
 
+def _moves(before: list[str]) -> bool:
+    """Whether the words before an `rm` run it in another directory: `env -C W rm x`, `sudo --chdir=W rm x` (backlog
+    #1068). Any option of theirs with a `C`, `D` or `R` counts: too wide refuses a relative target only."""
+    return (any(os.path.basename(w.lstrip("\\")) in ("env", "sudo") for w in before)
+            and any(re.match(r"-[A-Za-z]*[CDR]|--c", w) for w in before))
+
+
 def _writes_file(cmd: list[str]) -> bool:
     """Whether one simple command sends output to a file, which empties that file, wherever it is (backlog #1051, r2).
     BOUND: only the `find`'s own redirections; one on a `{ …; }` round it is as unseen here as a bare `> FILE`."""
@@ -641,6 +652,7 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
     for v in poisoned:
         env[v] = None            # r3: a `for`/`select`/`unset` name is unknown for the whole command
     here: str | None = cwd
+    cdpath = bool(environ.get("CDPATH")) or any("CDPATH" in t for t in toks)     # where a `cd dir` looks first
     depth = compound = in_case = 0
     in_pat = cond = False        # r2 S16: inside a `case` pattern list; this command may not run
     chained: set[str] = set()    # r2 S20: set only after `&&`: true for the rest of that `&&` chain, unknown after it
@@ -741,7 +753,8 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                 else:
                     targets.append(w)
                 a += 1
-            calls.append(([w for t in targets for w in expand_words(t, env)], here))
+            moved = _moves(cmd[:len(cmd) - len(args)])
+            calls.append(([w for t in targets for w in expand_words(t, env)], None if moved else here))
         elif base == "xargs" and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]):
             raise Refuse("`xargs rm` deletes targets the hook cannot see")
         elif base == "find" and _shell_deletes(list(itertools.dropwhile(lambda w: w not in FIND_EXEC, args))):
@@ -774,16 +787,16 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
             else:
                 try:
                     dest = expand(args[1], env)
-                    if os.path.isabs(dest):
+                    if cdpath and not re.match(r"/|\.\.?(/|$)", dest):
+                        here = None      # backlog #1068: the shell may find `dir` under a `CDPATH` folder
+                    elif os.path.isabs(dest) or here is not None:
+                        dest = os.path.join(here or "/", dest)
                         here = os.path.normpath(dest)
-                    elif here is None:
-                        pass
-                    else:
-                        here = os.path.normpath(os.path.join(here, dest))
                 except Refuse:
                     here = None
-                if here is not None and (risky or not os.path.isdir(here)):
-                    cond_cd = True   # r2 R2-4: it may fail or not run; the shell is there only inside its `&&` chain
+                if here is not None and (risky or not os.path.isdir(here) or not os.path.isdir(dest)):
+                    cond_cd = True   # r2 R2-4: it may fail or not run; the shell is there only inside its `&&` chain.
+                    # `dest` as written too (backlog #1068): `cd none/..` fails, though its collapsed path exists
             env["OLDPWD"], env["PWD"] = old, here
         elif name in ("pushd", "popd"):
             here = env["PWD"] = None
@@ -1490,6 +1503,28 @@ def _self_test_body() -> int:
               targets("X=a.tmp; for X in b.txt; do :; done; rm $X"), targets("X=a.tmp; unset $V; rm $X"),
               targets("for KNOWN in b.txt; do :; done; rm $KNOWN/a.tmp")],
              ["refused", "refused", ["repo/sub/a.tmp"], "refused", "refused", "refused", "refused"])
+        # backlog #1068: a relative target after a directory change the hook cannot follow
+        case("a `~` form other than `~` and `~/` is refused, `cd` to one is not followed (backlog #1068)",
+             [targets(c) for c in (f"cd {scratch}/ && rm -rf ~-/dir", "rm -rf ~+/dir", "rm -rf ~user/x", "cd ~- && rm a.tmp",
+                                   "rm a.tmp~")], ["refused"] * 4 + [[]])
+        case("a `cd` through a missing directory and back fails, so the shell may still be where it was (backlog #1068)",
+             [targets(f"cd {work}/{c}") for c in ("none/..; rm -rf dir", "none/..; rm -rf $PWD/dir", "dir/..; rm a.tmp",
+                                                  "none/.. && rm a.tmp")],
+             ["refused"] * 2 + [["repo/sub/a.tmp"]] * 2)
+        case("a relative target of an `rm` that `env` or `sudo` runs in another directory is refused (backlog #1068)",
+             [targets(f"{c} rm -rf dir") for c in (f"env -C {work}", f"env -iC{work}", f"env --chdir={work}",
+                                                   f"sudo -D {work}", f"sudo --chdir {work}", f"timeout 5 env -C {work}",
+                                                   f"timeout 5 /usr/bin/env -C {work}")], ["refused"] * 7)
+        case("an absolute target after `env -C`, and a relative one after another `env` option, are backed up (backlog #1068)",
+             [targets(f"env -C / rm {work}/a.tmp"), targets("env -u CC rm a.tmp"), targets("timeout -k 5 9 rm a.tmp")],
+             [["repo/sub/a.tmp"]] * 3)
+        case("a relative `cd` is not followed when the command or the environment sets `CDPATH` (backlog #1068)",
+             [targets(f"CDPATH={tmp}; cd dir && rm inner/c"), targets(f"CDPATH={tmp} cd dir && rm inner/c"),
+              targets(f"export CDPATH={tmp}; cd dir && rm inner/c"),
+              targets("cd dir && rm inner/c", environ={**env, "CDPATH": tmp})], ["refused"] * 4)
+        case("`CDPATH` changes no `cd` that is absolute or begins with `.` or `..`, and an empty one none (backlog #1068)",
+             [targets(f"CDPATH={tmp}; cd {c} && rm inner/c") for c in (f"{work}/dir", "./dir", "../sub/dir")]
+             + [targets("cd dir && rm inner/c", environ={**env, "CDPATH": ""})], [["repo/sub/dir/inner/c"]] * 4)
         case("`builtin cd` moves the shell (r2 R2-7)", targets("builtin cd ..; rm x.tmp"), ["repo/x.tmp"])
         case("`eval`, `source` and `.` make the cwd and every variable unknown (r2 R2-7)",
              [targets("source f; rm a.tmp"), targets("X=$KNOWN/a.tmp; eval X=b.txt; rm $X"), targets(". f; rm a.tmp")],
