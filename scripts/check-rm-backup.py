@@ -606,8 +606,7 @@ def _shell_deletes(run: list[str]) -> bool:
     """Whether `run`, the words a `find -exec` or an `xargs` runs, starts a shell on text holding an `rm` or a `-delete`
     (backlog #1068). BOUND: text from a variable or a script file is not read, nor is another language's."""
     shell = next((k for k, w in enumerate(run) if os.path.basename(w) in SHELLS), len(run))
-    texts = [w.translate(UNPROTECT) for w in run[shell + 1:]]
-    return any(mentions_rm(t) or "-delete" in re.sub(r"[\\'\"]", "", t) for t in texts)
+    return any(mentions_rm(t) or "-delete" in re.sub(r"[\\'\"]", "", t) for t in run[shell + 1:])
 
 
 def _after_substitution(toks: list[str], j: int) -> list[str]:
