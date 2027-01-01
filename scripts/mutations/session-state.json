@@ -2859,5 +2859,22 @@
     "expect": [
       "backlog #1145: an exit while goal-tree.py is loaded for the refs of --after or --done-when is a failure, never a silent exit 0"
     ]
+  },
+  {
+    "name": "backlog #1145: the note of --add is worked out after the write",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            unhung = unhung_note(root, args.goal)   # before the write: a failure in it stores nothing\n",
+        ""
+      ],
+      [
+        "            print(f\"ledger: added {args.add[0]}\")\n            if unhung:\n",
+        "            print(f\"ledger: added {args.add[0]}\")\n            unhung = unhung_note(root, args.goal)\n            if unhung:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a failure while the note of --add is worked out stores nothing; the same call without it stores the entry"
+    ]
   }
 ]

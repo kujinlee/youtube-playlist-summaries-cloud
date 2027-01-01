@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 238 cases
+    python3 scripts/session-state.py --self-test  # 239 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
@@ -2002,6 +2002,26 @@ def _self_test_body(asked: list) -> int:
             case("backlog #1145: an interrupt while check-features.py is loaded is not taken for a failure",
                  _damaged1145("raise KeyboardInterrupt\n")[::2], ("raised KeyboardInterrupt", False))
 
+            def _late1145(fails):
+                """`--add` of `late` where check-features.py cannot be loaded for the note alone, if `fails`: whether an
+                error ended it, and whether `late` is stored."""
+                from unittest import mock
+                _real = unhung_note
+
+                def _note(*a):
+                    if fails:
+                        raise TreeUnreadable("a fixture")
+                    return _real(*a)
+                with redirect_stdout(io.StringIO()), _rs514(io.StringIO()), mock.patch.dict(globals(), {"unhung_note": _note}):
+                    try:
+                        _ended = main(["--add", "late", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", "none",
+                                       "--done-when", "none"], root=_r1145, run=NO_GIT) != 0
+                    except TreeUnreadable:
+                        _ended = True
+                return _ended, "late" in [e["id"] for e in read_ledger(_l1145)[0]]
+            case("backlog #1145: a failure while the note of --add is worked out stores nothing; the same call without it stores the entry",
+                 [_late1145(True), _late1145(False)], [(True, False), (False, True)])
+
             def _exits1145(after, done_when):
                 """`--add` of `gone` where goal-tree.py exits with 0 as it is loaded: (the exit code, or what ended it,
                 whether `gone` is stored)."""
@@ -3181,11 +3201,11 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             if why:
                 print(f"REFUSED — {'; '.join(why)}; nothing was added", file=sys.stderr)
                 return 1
+            unhung = unhung_note(root, args.goal)   # before the write: a failure in it stores nothing
             ledger_add(led, args.add[0], args.add[1], args.add[2], time.strftime("%m-%d %H:%M"), args.kind,
                        args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
                        also=args.also, done_when=parse_done_when(args.done_when))
             print(f"ledger: added {args.add[0]}")
-            unhung = unhung_note(root, args.goal)
             if unhung:
                 print(unhung)
             return 0
