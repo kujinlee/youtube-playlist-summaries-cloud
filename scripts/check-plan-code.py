@@ -814,7 +814,8 @@ DATA_PATHS = {
     **{f"docs/marketplace/{name}": (frozenset({"scripts/check-canonical-source.py"}), DOCS_HOLDERS) for name in (
         "README.md", "experiment-tier-a.md", "experiment-tier-b.md", "isolation-baseline.md", "spike-record.md",
         "wave-1-acceptance.md", "wave-2-acceptance.md", "wave-3-acceptance.md",
-        "spend-log-wave-1-check.txt", "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt")},
+        "spend-log-wave-1-check.txt", "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt",
+        "wave-4-acceptance.md")},  # the record of backlog #1115's Task 14, read as its three elders are
     "docs/roadmap-to-launch.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py"}),
         DOCS_HOLDERS,
@@ -10839,7 +10840,7 @@ def _self_test_body() -> int:
     _r1097 = [f"docs/marketplace/{n}" for n in (
         "README.md", "experiment-tier-a.md", "experiment-tier-b.md", "isolation-baseline.md", "spike-record.md",
         "wave-1-acceptance.md", "wave-2-acceptance.md", "wave-3-acceptance.md", "spend-log-wave-1-check.txt",
-        "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt")]
+        "spend-log-wave-2-check.txt", "spend-log-wave-3-check.txt", "wave-4-acceptance.md")]
     case("⭐ #1097 on the real tree: each record file of docs/marketplace/ selects EXACTLY the one measured reader, "
          "check-canonical-source — wave-3-acceptance.md selected 77 manifests before",
          [(p, sorted(_rsel(p) or ["FULL"])) for p in _r1097], [(p, ["scripts/check-canonical-source.py"]) for p in _r1097])
