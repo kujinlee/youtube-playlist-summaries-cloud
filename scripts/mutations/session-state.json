@@ -2876,5 +2876,59 @@
     "expect": [
       "backlog #1145: a failure while the note of --add is worked out stores nothing; the same call without it stores the entry"
     ]
+  },
+  {
+    "name": "backlog #1151: a function of check-features.py that ends the program ends --add with it, in silence",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            except SystemExit as exc:\n                raise TreeUnreadable(",
+        "            except ZeroDivisionError as exc:\n                raise TreeUnreadable("
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add is CANNOT RUN and stores nothing when a function of check-features.py ends the program, whichever it is",
+      "backlog #1151: --add names the function of check-features.py that ended the program, and what it raised"
+    ]
+  },
+  {
+    "name": "backlog #1151: the function that ended the program is not named",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "ends the program in {name} (",
+        "ends the program ("
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add names the function of check-features.py that ended the program, and what it raised"
+    ]
+  },
+  {
+    "name": "backlog #1151: main does not say CANNOT RUN for a failure after the tree was read",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    except TreeUnreadable as exc:   # backlog #1151",
+        "    except ZeroDivisionError as exc:   # backlog #1151"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add is CANNOT RUN and stores nothing when a function of check-features.py ends the program, whichever it is",
+      "backlog #1151: --add names the function of check-features.py that ended the program, and what it raised"
+    ]
+  },
+  {
+    "name": "backlog #1151: an interrupt in a function of check-features.py is swallowed as a failure",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            try:\n                return found(*args, **kwargs)\n            except SystemExit as exc:",
+        "            try:\n                return found(*args, **kwargs)\n            except BaseException as exc:"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: an interrupt in a function of check-features.py is not taken for a failure"
+    ]
   }
 ]

@@ -67,14 +67,14 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 239 cases
+    python3 scripts/session-state.py --self-test  # 242 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
 the thread's own `· also` that is no current node, or one of the last two repeating `--goal`;
 `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger command that cannot
 write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date;
-or where check-features.py cannot be loaded.
+or where check-features.py cannot be loaded, or ends the program in a function that `--add` calls.
 """
 
 from __future__ import annotations
@@ -399,6 +399,27 @@ class TreeUnreadable(Exception):
     names (CANNOT RUN)."""
 
 
+class _NoExit:
+    """check-features.py as `--add` calls it (backlog #1151): a function of it that ends the program (SystemExit) is
+    `TreeUnreadable`, which `--add` says as CANNOT RUN. Left alone, such an exit with code 0 would end `--add` in silence, like
+    a success, with nothing stored. Every other raise, an interrupt included, and every name that is no function pass as they are."""
+
+    def __init__(self, mod):
+        self._mod = mod
+
+    def __getattr__(self, name):
+        found = getattr(self._mod, name)
+        if not isinstance(found, types.FunctionType):
+            return found
+
+        def call(*args, **kwargs):
+            try:
+                return found(*args, **kwargs)
+            except SystemExit as exc:
+                raise TreeUnreadable(f"scripts/check-features.py ends the program in {name} (SystemExit: {clean(exc)})") from exc
+        return call
+
+
 def _check_features():
     """check-features.py, loaded by path at CALL time — only the `--add` path reads the tree, so a read-only
     invocation never needs it (goal node tree Task 15). Where it cannot be loaded, for any reason, an exit while it loads
@@ -412,7 +433,7 @@ def _check_features():
         spec.loader.exec_module(mod)
     except (Exception, SystemExit) as exc:
         raise TreeUnreadable(f"scripts/check-features.py cannot be loaded ({type(exc).__name__}: {clean(exc)})") from exc
-    return mod
+    return _NoExit(mod)
 
 
 def read_tree(root: Path) -> list:
@@ -1976,17 +1997,20 @@ def _self_test_body(asked: list) -> int:
                  [(0, ["ledger: added t", f"note: NOT CHECKED whether `## GOAL {g}` is in docs/goal-threads.md, without which the goal "
                        "tree page does not hang this entry under its goal: the file cannot be read (UnicodeDecodeError)"], True) for g in ("g", "h")])
 
-            def _damaged1145(body):
-                """`--add` of `lost` where check-features.py is `body`: (the exit code, or what ended it, its stderr, whether
+            def _damaged1145(body, goal="g"):
+                """`--add` of `lost` under `goal` where check-features.py is `body`: (the exit code, or what ended it, its stderr, whether
                 `lost` is stored)."""
+                import importlib.util
                 from unittest import mock
                 _e, _where = io.StringIO(), _r1145 / "scripts"
                 _where.mkdir(exist_ok=True)
                 (_where / "check-features.py").write_text(body)
+                # Python takes a compiled copy for current by the source's size and second: two bodies of one length would share it
+                Path(importlib.util.cache_from_source(str(_where / "check-features.py"))).unlink(missing_ok=True)
                 with redirect_stdout(io.StringIO()), _rs514(_e), mock.patch.dict(globals(), {
                         "__file__": str(_where / "session-state.py"), "_check_features": _check_features.__wrapped__}):
                     try:
-                        _rc = main(["--add", "lost", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", "none",
+                        _rc = main(["--add", "lost", "w", "d", "--goal", goal, "--thread", "fix · PR #9 · x", "--after", "none",
                                     "--done-when", "none"], root=_r1145, run=NO_GIT)
                     except BaseException as exc:  # noqa: BLE001 - also an exit at load: reported as the case's value
                         _rc = f"raised {type(exc).__name__}"
@@ -2001,6 +2025,25 @@ def _self_test_body(asked: list) -> int:
                      "(SystemExit: 0)", "(SystemExit: bye)", "(SyntaxError: ", "(RuntimeError: no tree)"))], [True] * 4)
             case("backlog #1145: an interrupt while check-features.py is loaded is not taken for a failure",
                  _damaged1145("raise KeyboardInterrupt\n")[::2], ("raised KeyboardInterrupt", False))
+
+            # backlog #1151: check-features.py loads, and one of its functions ends the program when --add calls it
+            _whole1151 = Path(__file__).with_name("check-features.py").read_text(encoding="utf-8")
+            (_r1145 / THREADS_REL).write_text("## GOAL g\n")
+            _names1151 = ("parse_features", "current_slugs", "resolve", "parse_thread_line", "read_threads_text",
+                          "requests_by_goal")
+
+            def _ends1151(name, error):
+                _goal = "gone-goal" if name == "resolve" else "g"   # `resolve` is asked only of a goal that is no current node
+                return _damaged1145(f"{_whole1151}\n\ndef {name}(*a, **k):\n    raise {error}\n", _goal)
+            _got1151 = {n: _ends1151(n, "SystemExit(0)") for n in _names1151}
+            case("backlog #1151: --add is CANNOT RUN and stores nothing when a function of check-features.py ends the program, whichever it is",
+                 {n: (rc, said.count("CANNOT RUN — "), said.count("; nothing was added"), held) for n, (rc, said, held) in _got1151.items()},
+                 {n: (2, 1, 1, False) for n in _names1151})
+            case("backlog #1151: --add names the function of check-features.py that ended the program, and what it raised",
+                 [n for n, (_rc, said, _held) in _got1151.items()
+                  if f"scripts/check-features.py ends the program in {n} (SystemExit: 0)" not in said], [])
+            case("backlog #1151: an interrupt in a function of check-features.py is not taken for a failure",
+                 _ends1151("requests_by_goal", "KeyboardInterrupt")[::2], ("raised KeyboardInterrupt", False))
 
             def _late1145(fails):
                 """`--add` of `late` where check-features.py cannot be loaded for the note alone, if `fails`: whether an
@@ -3242,6 +3285,9 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             if warn:   # backlog #507: a warning, never a refusal — the entry is already closed
                 print(warn, file=sys.stderr)
             return 0
+    except TreeUnreadable as exc:   # backlog #1151: only --add reads check-features.py, and all of it before the write
+        print(f"CANNOT RUN — {exc}, so the entry cannot be checked; nothing was added", file=sys.stderr)
+        return 2
     except (OSError, ValueError) as exc:
         print(f"CANNOT RUN — ledger {led}: {exc}", file=sys.stderr)
         return 2
