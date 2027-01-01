@@ -2219,7 +2219,7 @@
     "edits": [
       [
         "0 and isinstance(rep, dict) and set(rep)",
-        "0 and set(rep)"
+        "0 and rep and set(rep)"
       ]
     ],
     "expect": [
