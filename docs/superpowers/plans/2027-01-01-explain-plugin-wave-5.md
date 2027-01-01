@@ -81,7 +81,7 @@ row, run at `3f940a85e` and not again. **READ** = read in the file, not run.
 | M18 | the two nearly right headers of R10, today's pattern and the widened one | RUN | no backticks: found by the widened one only. No `ADR:` part: found by both. Prose after `**Anchor:**` ("the page", "none.") is a claim in neither |
 | M19 | `written_by_run` under `fetch_under_root` (Task 1), in a scratch copy | RUN | `w2-page-under-project-root`, `w4-missing-input-R1` and `w4-main-page` are MET before and after. An old page with a generator that writes nothing: MET before, NOT MET after |
 | M20 | git 2.43.0 (Ubuntu 24.04, Python 3.12.3, in a container) against git 2.49.0: a world with the smallest data file, a spec, a plan and a record for one node, and commits with numbers | RUN | the backlog, features and goals pages exit 0 in both. The goals page is the same but for the line with the build time. The suite gives the same answer in both, 116/118 (two cases read our data file, M10). This is today's generator; no task adds a git command it does not already run |
-| M21 | `thread_prs` with the newest commit kept, over this repository | RUN | 264 pull request numbers on cards, and no pair holds one number with two commits: nothing changes here |
+| M21 | `thread_prs`: two commits of one day with one number, the newer on the plan only; and the change of Task 3, in a scratch copy | RUN | today the card gets the older commit when the spec is read first; with the change, the newer one in either order. Over this repository: 264 pull request numbers on cards, and no pair holds one number with two commits, so nothing changes here |
 | M22 | `sweep-costs.py`'s own fit, with the entries of *Prices* added task by task | RUN | the tighter line, of 4080 s: 4042 after Task 1, 4048, 4051, 4051, 4051, and 4054 after Task 6. The schedule's line ends at 8047 of 8280 s. It fits; entries that other branches add are not in it |
 | M23 | `/goals` served here, before and after `goals` joins `SERVED_ROOT_PAGES`, the variable unset | RUN by the plan's review (round 1, Claude half), not again | 200 both times, the same 133,135 characters |
 
@@ -228,7 +228,8 @@ quotes must be built before it, so "our words" (Task 3) and "the conventions pag
 be one task. That the plan passes the spec's figure by 2.6 hours is point 2 of *Points reported*.
 
 **No split by task is argued.** 163 is the recorded all-in rate of a build task: 1,957 minutes of builds, reviews and
-folds, divided by 12 build tasks (spec §6). It is not the length of a build run, and a per-task split would be invented. Each build task is priced 163 minutes; Task 7, 18.
+folds, divided by 12 build tasks (spec §6). It is not the length of a build run, and a per-task
+split would be invented. Each build task is priced 163 minutes; Task 7, 18.
 
 | Task | Minutes | New entries (estimate, INFERRED) | Sweep seconds |
 |---|---|---|---|
@@ -241,9 +242,8 @@ folds, divided by 12 build tasks (spec §6). It is not the length of a build run
 | 7 | 18 | none | 0 |
 | | **996** (16.6 hours) | **97**: instrument 62, generator 30, server 2, runner 1, `check-anchors` 2 | **1863** |
 
-The entries are one for each clause a task's table names, rounded up; the seconds are entries × the prices of M13
-(`check-anchors`: 0.09 s).
-The exact numbers are the ones each task writes. CI hours are not agent hours and are in *Slice map*.
+The entries are one for each check a task's code makes; one check can answer several of a table's NOT MET cases. The
+seconds are entries × the prices of M13 (`check-anchors`: 0.09 s). The exact numbers are the ones each task writes. CI hours are not agent hours and are in *Slice map*.
 
 ---
 
@@ -261,8 +261,7 @@ Cut A. Also backlog #1150, and the row spec §5 leaves for the plan to file.
   `WAVES` of the instrument, as they are at `265aef0df`.
 - Produces: the subset `explain-wave-5`; `WAVE5_SUBSET`, `WAVE5_COMPONENTS`, `WAVE5_BASE` (the commit of
   `origin/master` this task starts from, a literal), `WAVE5_TARGETS`, `WAVE5_REQUIRED`, `W5_1`, `W5_2`;
-  `wave4_world` with a parameter for the wave, default 4, which today is the literal 4 it
-  hands `new_project`; `wave5_world(ctx, name, *, data=None, root="absent")`, which builds bare (`data=None`) or bare
+  `wave4_world` with a parameter for the wave, default 4 (today it hands `new_project` the literal 4); `wave5_world(ctx, name, *, data=None, root="absent")`, which builds bare (`data=None`) or bare
   with the smallest data file (`data="min"`, written after the world's commit, so it is not committed), with the page
   root absent, empty or full; `written_by_run(folder, run, named)`, which notes the bytes and the time of every file
   under `folder`, runs, finds the page with `named`, and returns what `_page_age_faults` judges; the target
@@ -305,8 +304,8 @@ the instrument and its list; `ci.yml`; the bookkeeping files.
   constant `DEFAULT_OUT`; an absent data file read as empty; the words of row W1; `goals` in `SERVED_ROOT_PAGES`;
   `w5_page_run(project, argv)`, which runs the generator in a world and returns the exit code, the output, the
   cards (`w5_cards(html)`: a list, one entry for each card in the page's order, with the fields of spec §1's goals
-  column, so a second card of one node is seen), the new files under the home folder and the count of question boxes; the targets `w5-plain-builds`, `w5-smallest-data-file`,
-  `w5-print-out`.
+  column, so a second card of one node is seen), the new files under the home folder and the count of question
+  boxes; the targets `w5-plain-builds`, `w5-smallest-data-file`, `w5-print-out`.
 
 | Case | Input | Expected |
 |---|---|---|
@@ -329,8 +328,8 @@ the instrument and its list; `ci.yml`; the bookkeeping files.
 - [ ] Footer. Commit: `Explain wave 5 Task 2: the plain command builds the goals page in the page root, with no data file (backlog #1147)`.
 
 **FAILS IF** with the variable unset this repository's page is written to another file than before; or the
-generator holds its own copy of the page-root or first-page rule; or a refusal or a failed compose leaves or changes a file; or
-`/goals` served here stops answering 200 (M23).
+generator holds its own copy of the page-root or first-page rule; or a refusal or a failed compose leaves or
+changes a file; or `/goals` served here stops answering 200 (M23).
 
 ### Task 3: The words on the page
 
@@ -352,7 +351,8 @@ bookkeeping files.
   dash or the end of the line follows**:
   ``\*\*Anchor:\*\*(?:\s*`([^`]+)`|[ \t]*([a-z0-9-]+)(?=[ \t]*(?:—|$)))``, with `re.MULTILINE`; `anchor_claims`
   takes the group that matched. `thread_prs` keeps, for one number, the record of the **newest commit over all
-  documents of the pair**; today it keeps the first document's. `%as` is a day, so the log line gains the commit time.
+  documents of the pair**; today it keeps the first document's. `%as` is a day, so the log line gains the commit time
+  (`%ct`), and the suite's log lines and records written by hand gain that field.
 
 | Case | Input | Expected |
 |---|---|---|
