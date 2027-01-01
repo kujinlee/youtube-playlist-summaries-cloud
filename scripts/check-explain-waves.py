@@ -4369,7 +4369,7 @@ W3_SUITE_LISTS: dict = {
         ),
     },
     "scripts/check-features.py": {
-        "written": 157,
+        "written": 167,
         "not_run": (
             "a decorated row inside a copy of the REAL `## Items` table fails the gate, naming it",
             "explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this "
@@ -4542,6 +4542,17 @@ W3_SUITE_LISTS: dict = {
             "number, spacing or place in the file, and with no such row the case names the file and the table",
             "explain wave 3 cut N: the suite's total is over the cases that ran, and it exits 1 when one failed, 4 "
             "when none failed and one is NOT RUN, 0 when all ran and passed",
+            "backlog #1145: a thread line gives each of its refs as a pair, its text, its `also` and what it waits on",
+            "backlog #1145: a thread's refs are matched whole, and its fields are read in one order",
+            "backlog #1145: a thread whose text is only spaces is refused, alone and before its other fields",
+            "backlog #1145: a `waits on` that is only spaces is refused, with an `also` before it or none",
+            "backlog #1145: every other bad line of a threads file is named, and the good lines beside it are read",
+            "backlog #1145: given the tree, a heading that is no node is refused, and without it no name is checked",
+            "backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line "
+            "number and the parser's reason",
+            "backlog #1145: `--goal-tree` refuses one key twice in a goal, and passes it in two goals",
+            "backlog #1145: `--goal-tree` names the line of a reference number that is too long, and reads one of 640 digits",
+            "backlog #1145: a threads file with no goal yet still passes, empty or prose alone",
         ),
     },
     FEATURES_GEN: {
