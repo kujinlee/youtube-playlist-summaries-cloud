@@ -1551,8 +1551,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        " or k.get(\"session\") != session_id or not isinstance(at, (int, float)):",
-        " or not isinstance(at, (int, float)):"
+        " or k.get(\"session\") != session_id or not is_time(at):",
+        " or not is_time(at):"
       ]
     ],
     "expect": [
@@ -2832,6 +2832,110 @@
     ],
     "expect": [
       "⭐ #1132: a command's elements typed by a person are shown as typed, in a record that says so and in a queued message; the harness's own command, whose record does not, reads as `/name args`"
+    ]
+  },
+  {
+    "name": "backlog #1113: a transcript line nested too deeply stops the capture",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        except (ValueError, RecursionError):   # the second: nested too deeply\n",
+        "        except ValueError:\n"
+      ]
+    ],
+    "expect": [
+      "#1113: a transcript line nested too deeply to read is passed over, and the line after it is read"
+    ]
+  },
+  {
+    "name": "backlog #1113: a keys line nested too deeply stops the next capture",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "                return k if isinstance(k, dict) else None\n            except (ValueError, RecursionError):\n",
+        "                return k if isinstance(k, dict) else None\n            except ValueError:\n"
+      ]
+    ],
+    "expect": [
+      "#1113: a snapshot whose keys line is nested too deeply to read stops neither the agent's next capture nor the restore that shows it"
+    ]
+  },
+  {
+    "name": "backlog #1113: a receipt nested too deeply stops the restore",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    except (ValueError, RecursionError):\n        return None, \"receipt.json is not JSON\"",
+        "    except ValueError:\n        return None, \"receipt.json is not JSON\""
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt nested too deeply to read is said to be no JSON by the restore, as a torn one is"
+    ]
+  },
+  {
+    "name": "backlog #1113: a receipt's time is any number",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "not isinstance(r.get(\"nonce\"), str) or not is_time(r.get(\"epoch\")):",
+        "not isinstance(r.get(\"nonce\"), str) or not isinstance(r.get(\"epoch\"), (int, float)):"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: an earlier whole capture's time is any number",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "k.get(\"session\") != session_id or not is_time(at):",
+        "k.get(\"session\") != session_id or not isinstance(at, (int, float)):"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: a time too large to show raises",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    except (OverflowError, ValueError, OSError):\n        return False",
+        "    except (ValueError, OSError):\n        return False"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: a time that is NaN raises",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return isinstance(value, (int, float)) and bool(time.localtime(value))\n    except (OverflowError, ValueError, OSError):",
+        "        return isinstance(value, (int, float)) and bool(time.localtime(value))\n    except (OverflowError, OSError):"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
+    ]
+  },
+  {
+    "name": "backlog #1113: a time that is no number is read as now",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        return isinstance(value, (int, float)) and bool(time.localtime(value))\n",
+        "        return bool(time.localtime(value))\n"
+      ]
+    ],
+    "expect": [
+      "#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, 400 digits) is refused with the reason, and the restore still prints; a real time is shown"
     ]
   }
 ]

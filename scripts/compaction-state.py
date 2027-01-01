@@ -167,7 +167,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
     python3 scripts/compaction-state.py --warn     < payload.json   # what the PostToolUse hook runs, when a mark exists
     python3 scripts/compaction-state.py --handoff-age               # what session-state.sh runs at every session start
-    python3 scripts/compaction-state.py --self-test  # 248 cases
+    python3 scripts/compaction-state.py --self-test  # 252 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -544,7 +544,7 @@ def read_transcript(path) -> tuple[list[dict] | None, str | None, int]:
             continue
         try:
             out.append(json.loads(line))
-        except ValueError:
+        except (ValueError, RecursionError):   # the second: nested too deeply
             continue
     return out, None, len(data)
 
@@ -884,7 +884,7 @@ def _keys(text: str) -> dict | None:
             try:
                 k = json.loads(line[len(KEYS_OPEN):-len(KEYS_CLOSE)])
                 return k if isinstance(k, dict) else None
-            except ValueError:
+            except (ValueError, RecursionError):
                 return None
     return None
 
@@ -1007,14 +1007,22 @@ def warning(home: Path, agent: str | None, began: float, event) -> str:
     return json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}, ensure_ascii=False)
 
 
+def is_time(value) -> bool:
+    """Whether `value`, read from a file, is a time this machine can show. JSON also holds NaN, 1e999 and 400-digit numbers."""
+    try:
+        return isinstance(value, (int, float)) and bool(time.localtime(value))
+    except (OverflowError, ValueError, OSError):
+        return False
+
+
 def parse_receipt(text: str | None, err: str | None) -> tuple[dict | None, str | None]:
     if text is None:
         return None, err
     try:
         r = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None, "receipt.json is not JSON"
-    if not isinstance(r, dict) or not isinstance(r.get("nonce"), str) or not isinstance(r.get("epoch"), (int, float)):
+    if not isinstance(r, dict) or not isinstance(r.get("nonce"), str) or not is_time(r.get("epoch")):
         return None, "receipt.json has no nonce and time"
     return r, None
 
@@ -1308,7 +1316,7 @@ def earlier_whole(text: str | None, err: str | None, session_id: str, now: float
         return [] if not err or "does not exist" in err else [f"{NC} — the earlier whole capture was not read: {clean(err)}."]
     k = _keys(text) or {}
     at = k.get("epoch")
-    if k.get("whole") is not True or k.get("session") != session_id or not isinstance(at, (int, float)):
+    if k.get("whole") is not True or k.get("session") != session_id or not is_time(at):
         return [f"{NC} — the earlier whole capture is not shown: its keys line is not a whole capture's of this session."]
     age = now - at
     if not 0 <= age < STALE_AFTER:
@@ -3473,6 +3481,42 @@ def _self_test_body(script: Path, light: Path) -> int:
              "points at the reason above it",
              ("field `nonce` differs" in unfailed, "EARLIER WHOLE CAPTURE, taken at" in unfailed, "FAILED" in unfailed,
               "is not shown whole, for the reason above" in unfailed), (True, True, False, True))
+        # ─── backlog #1113: a damaged file of one agent stops neither its next capture nor its restore ────────────────────
+        nested = "[" * 200000
+
+        def damaged(sid_, name, text_):
+            """What the restore shows of a session whose file `name` was damaged after a whole capture."""
+            hook("--snapshot", one, sid_, 20000.0, trigger="manual")
+            (one / SESSIONS_REL / sid_ / name).write_text(text_)
+            return hook("--print", one, sid_, 20010.0)
+        damaged("S-nest1", "snapshot.md", f"{KEYS_OPEN}{nested}{KEYS_CLOSE}\n")
+        hook("--snapshot", one, "S-nest1", 20100.0, trigger="auto")
+        after_nested = hook("--print", one, "S-nest1", 20110.0)
+        case("#1113: a snapshot whose keys line is nested too deeply to read stops neither the agent's next capture nor the restore "
+             "that shows it", ("trigger auto" in after_nested, "raised" in after_nested), (True, False))
+        case("#1113: a receipt nested too deeply to read is said to be no JSON by the restore, as a torn one is",
+             ["the receipt: receipt.json is not JSON" in damaged(s_, "receipt.json", t_) for s_, t_ in (("S-nest2", nested), ("S-torn", "{"))],
+             [True, True])
+        ndir = root / "nested-transcript"
+        ndir.mkdir()
+        (ndir / "t.jsonl").write_text('{"type": "user", "x": ' + nested + '\n{"type": "user", "n": 1}\n')
+        case("#1113: a transcript line nested too deeply to read is passed over, and the line after it is read",
+             safe(lambda: read_transcript(ndir / "t.jsonl")[0]), [{"type": "user", "n": 1}])
+
+        def dated(sid_, epoch):
+            """The restore with the receipt dated `epoch`, then with the earlier whole capture dated so, each written as JSON."""
+            keys_ = f'{{"whole": true, "session": "{sid_}", "epoch": {epoch}}}'
+            shown_ = damaged(sid_, "receipt.json", f'{{"session": "{sid_}", "nonce": "n", "epoch": {epoch}}}')
+            (one / SESSIONS_REL / sid_ / "snapshot.md").write_text("torn")
+            (one / SESSIONS_REL / sid_ / "receipt.json").write_text(f'{{"session": "{sid_}", "nonce": "n", "epoch": 20000.0}}')
+            (one / SESSIONS_REL / sid_ / "whole.md").write_text(f"{KEYS_OPEN}{keys_}{KEYS_CLOSE}\n")
+            older = hook("--print", one, sid_, 20010.0)
+            return ("receipt.json has no nonce and time" in shown_, "NEWEST CAPTURE" in shown_,
+                    "its keys line is not a whole capture's" in older, "EARLIER WHOLE CAPTURE" in older)
+        case("#1113: a receipt, or an earlier whole capture, whose time is no number or none this machine can show (too large, NaN, "
+             "400 digits) is refused with the reason, and the restore still prints; a real time is shown",
+             [dated(f"S-date{i}", e) for i, e in enumerate(("1e999", "NaN", "1" + "0" * 400, "null", "20000.0", "19990"))],
+             [(True, False, True, False)] * 4 + [(False, True, False, True)] * 2)
         shutil.rmtree(marks, ignore_errors=True)
 
         globals()["run_capture"], os.environ["PATH"] = real_run_capture, saved_path
