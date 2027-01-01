@@ -334,15 +334,15 @@ def summary_line(nodes: list[Node]) -> str:
     return f"{len(nodes)} nodes ({built} built, {absent} absent, {len(nodes) - built - absent} stateless)"
 
 
-# ⛔ THE REQUEST GRAMMAR LIVES HERE, ONCE (goal node tree Task 3). `goal-tree.py`'s `GOAL_RE` and
-# `REQUEST_RE` are aliases of these two, read through its `_sibling`, never a second copy.
+# ⛔ THE REQUEST GRAMMAR LIVES HERE, ONCE (goal node tree Task 3). `goal-tree.py`'s `GOAL_RE` is
+# an alias of the first, read through its `_sibling`, never a second copy.
 GOAL_HEADING = re.compile(r"^## GOAL ([a-z0-9]+(?:-[a-z0-9]+)*)$")
 REQUEST = re.compile(r'^> (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) "(.+)"$')
 
 
 def requests_by_goal(text: str) -> dict[str, list[tuple[str, str]]]:
     """`docs/goal-threads.md`'s request lines, by the slug of the `## GOAL` heading they sit under, in
-    file order. Any other `## ` heading ends a goal. Validating that file is `goal-tree.py`'s job."""
+    file order. Any other `## ` heading ends a goal. Validating that file is `parse_goals`' job."""
     out: dict[str, list[tuple[str, str]]] = {}
     cur = None
     for raw in text.split("\n"):
@@ -510,7 +510,7 @@ def check_cross(nodes, areas_in_use: set[str] | None) -> list[str]:
 
 # ── G2 — the threads file and the answers file name nodes (goal node tree Task 13, spec §2.5) ──
 # ⛔ ONE OWNER for the `also` field and the PRIORITY line, as for the heading and the request above:
-# `goal-tree.py` builds its thread pattern from `ALSO_FIELD.pattern`, never a copy. The field sits
+# `THREAD_RE` below is built from `ALSO_FIELD.pattern`, never a copy. The field sits
 # before ` · waits on `; its value is read whole and each comma entry checked, so a malformed entry is
 # reported rather than left inside `<what>`.
 ALSO_FIELD = re.compile(r" · also ([^·]+?)(?= · waits on |$)")
@@ -596,7 +596,7 @@ def thread_name_problems(text: str, nodes) -> list[str]:
             continue
         if cur is None:
             continue
-        # Every other line inside a goal is a thread (`goal-tree.py` refuses anything else), so its `also`
+        # Every other line inside a goal is a thread (`parse_goals` refuses anything else), so its `also`
         # field is read wherever it is written — only a request, skipped above, is never read.
         also = also_slugs(line) or []
         for k, s in enumerate(also):
@@ -609,6 +609,92 @@ def thread_name_problems(text: str, nodes) -> list[str]:
                 problems.append(f"{where}: the `also` slug `{s}` is the heading this thread sits under — "
                                 f"`also` lists the OTHER nodes a thread serves")
     return problems
+
+
+# ── the thread line, and the threads file as a whole (backlog #1145) ──
+# ⛔ ONE OWNER, as for the heading, the request and the `also` field: `goal-tree.py` and, through it, `session-state.py`
+# read a thread by these names. They live here because this script ships without `goal-tree.py`, and never loads it.
+RELATIONS = ("fix", "blocker", "bookkeeping", "side")
+REFS_RE = re.compile(r"(?:backlog|PR) #\d+(?:, (?:backlog|PR) #\d+)*")
+# The `also` field sits before ` · waits on `; `parse_thread_line` refuses the other order.
+THREAD_RE = re.compile(rf"^- (\S+) · (.+?) · (.+?)(?:{ALSO_FIELD.pattern})?(?: · waits on (.+))?$")
+
+
+def parse_thread_line(line: str):
+    """PURE. One `- <relation> · <refs> · <what>` line -> (thread, None) or (None, why). The ONE reader of the
+    grammar: the threads file and a ledger entry's `thread` (backlog #505) both go through it."""
+    m = THREAD_RE.match(line)
+    if not m:
+        return None, f"a thread must be `- <relation> · <refs> · <what>`: {line!r}"
+    rel, refs_text, what, also, waits = m.groups()
+    if waits and " · also " in waits:
+        return None, f"the `· also` field comes BEFORE `· waits on`: {line!r}"
+    if " · also " in what:
+        return None, f"an `· also` field lists slugs joined by `, `: {line!r}"
+    if rel not in RELATIONS:
+        return None, f"relation {rel!r} is not one of {', '.join(RELATIONS)}"
+    if not REFS_RE.fullmatch(refs_text):
+        return None, (f"refs {refs_text!r} must be `backlog #N` / `PR #N`, "
+                      f"joined by `, ` — a thread names a backlog row or a PR")
+    thread = {"key": f"{rel} · {refs_text}", "relation": rel,
+              "refs": [[k, int(n)] for k, n in (ref.split(" #") for ref in refs_text.split(", "))],
+              "what": what.strip(), "waits": waits.strip() if waits else None}
+    # `also` is set only on a thread that HAS one, so every line written before it parses — and fingerprints — as before
+    return (dict(thread, also=[s.strip() for s in also.split(",")]) if also else thread), None
+
+
+def parse_goals(text: str, nodes=None) -> tuple[list[dict], list[str]]:
+    """PURE. The threads file -> (its goals, one problem for EVERY bad line).
+
+    Above the first `## GOAL` is prose and is ignored; inside a goal every non-blank line must be a
+    request or a thread. ⛔ Any other `## ` heading is refused rather than read as the end of a goal: a
+    typo in `GOAL` would otherwise turn a whole goal's threads into silently ignored prose.
+
+    With `nodes`, a heading must be a current node of `docs/features.md`, in G2's own words. Without, no name is checked.
+    A goal may quote no request, and a file may hold no goal: whether that is enough is the caller's to say.
+    """
+    goals: list[dict] = []
+    problems: list[str] = []
+    cur = None
+    seen_slugs: set = set()
+    for i, raw in enumerate(text.split("\n"), 1):
+        line = raw.rstrip()
+        if line.startswith("## "):
+            m = GOAL_HEADING.match(line)
+            if not m:
+                problems.append(f"line {i}: a `## ` heading that is not `## GOAL <slug>`: {line!r}")
+                cur = None
+                continue
+            if m.group(1) in seen_slugs:
+                problems.append(f"line {i}: goal `{m.group(1)}` is declared twice")
+            seen_slugs.add(m.group(1))
+            bad = None if nodes is None else _name_problem(f"line {i}", "the heading", m.group(1), nodes)
+            if bad:
+                problems.append(bad)
+            cur = {"slug": m.group(1), "requests": [], "threads": []}
+            goals.append(cur)
+            continue
+        if cur is None or not line.strip():
+            continue
+        if line.startswith(">"):
+            m = REQUEST.match(line)
+            if not m:
+                problems.append(f'line {i}: a request must be `> YYYY-MM-DD HH:MM "<quote>"`: {line!r}')
+                continue
+            cur["requests"].append({"when": m.group(1), "quote": m.group(2)})
+        elif line.startswith("-"):
+            t, bad = parse_thread_line(line)
+            if bad:
+                problems.append(f"line {i}: {bad}")
+                continue
+            if any(x["key"] == t["key"] for x in cur["threads"]):
+                problems.append(f"line {i}: thread `{t['key']}` is declared twice in goal `{cur['slug']}`")
+                continue
+            cur["threads"].append(t)
+        else:
+            problems.append(f"line {i}: inside goal `{cur['slug']}` a line must be a `> ` request or a "
+                            f"`- ` thread: {line!r}")
+    return goals, problems
 
 
 class AnswersUnreadable(Exception):
@@ -702,7 +788,9 @@ def main() -> int:
         # same refusal: ONE handler, so neither reader's CANNOT RUN can stand in for the other's.
         problems += done_problems(nodes, lambda: read_threads(GOAL_THREADS))
         if kept:
-            problems += thread_name_problems(read_threads_text(GOAL_THREADS), nodes)
+            threads = read_threads_text(GOAL_THREADS)
+            problems += thread_name_problems(threads, nodes)
+            problems += [f"{GOAL_THREADS.name} {p}" for p in parse_goals(threads)[1]]   # backlog #1145; names are G2's
     except ThreadsUnreadable as e:
         print(f"CANNOT RUN — {GOAL_THREADS} {e}, "
               f"so G2 and G9 cannot be checked. Treat this as NOT RUN.", file=sys.stderr)
@@ -1638,6 +1726,26 @@ expected-because: standard for a hosted multi-tenant service.
            _drive_world(None, None, None, None, "--goal-tree", "--goaltree")],
           [(2, [], [f"CANNOT RUN — unknown argument {a}: this script takes `--goal-tree` or `--self-test`. Treat this "
                     "as NOT RUN."]) for a in ("--goaltree", "--goal-tree=1", "--goaltree")])
+
+    # backlog #1145: a threads file no page can be built from is refused here, by the grammar that page reads it with.
+    _REFS_SAID = "must be `backlog #N` / `PR #N`, joined by `, ` — a thread names a backlog row or a PR"
+    check("backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line number and "
+          "the parser's reason",
+          [_drive_world(*_one, _THREADS + "- side · nothing yet · y\n\n- fixx · PR #2 · z\n", _ANSWERS, "--goal-tree"),
+           _drive_world(*_one, "# T\n" + _THREADS + "- fix · 1145 · x\n", _ANSWERS, "--goal-tree")],
+          [(1, [], ["FAILED — 2 feature-map problem(s):", f"  ✗ goal-threads.md line 3: refs 'nothing yet' {_REFS_SAID}",
+                    "  ✗ goal-threads.md line 5: relation 'fixx' is not one of fix, blocker, bookkeeping, side"]),
+           (1, [], ["FAILED — 1 feature-map problem(s):", f"  ✗ goal-threads.md line 4: refs '1145' {_REFS_SAID}"])])
+    check("backlog #1145: `--goal-tree` refuses one key twice in a goal, and passes it in two goals",
+          [_drive_world(*_two, _THREADS + "- fix · PR #1 · y\n", _ANSWERS, "--goal-tree"),
+           _drive_world(*_two, "## GOAL find-a-port\n- side · PR #3 · y\n- side · PR #3 · z\n", _ANSWERS, "--goal-tree"),
+           _drive_world(*_two, _THREADS + _THREADS.replace("row-the-boats", "find-a-port"), _ANSWERS, "--goal-tree")],
+          [*[(1, [], ["FAILED — 1 feature-map problem(s):", f"  ✗ goal-threads.md line 3: thread `{key}` is declared twice "
+                      f"in goal `{goal}`"])
+             for key, goal in (("fix · PR #1", "row-the-boats"), ("side · PR #3", "find-a-port"))], (0, [_SUM2], [])])
+    check("backlog #1145: a threads file with no goal yet still passes, empty or prose alone",
+          [_drive_world(*_one, text, _ANSWERS, "--goal-tree") for text in ("", "# Goals\n- a list item of the preamble\n")],
+          [(0, [_SUM1], [])] * 2)
 
     # Cut N: what the suite does in a project that is not this repository, and when a file of this one is gone.
     _FILES = {

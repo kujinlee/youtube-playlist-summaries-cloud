@@ -163,12 +163,10 @@ NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")
 # backlog #900: the `errors` key of the ANSWERED-ask read. Not a NEEDS source: it adds no item, only the mark on a row an
 # ask has answered, so its failure is a line of its own (`_mark_fact`) and leaves no group NOT READ.
 ANSWERED_KEY = "answered asks"
-RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 OPEN_LIMIT = 100
 ALL_LIMIT = 300
 MERGED_DEPTH = 500
 
-REFS_RE = re.compile(r"(?:backlog|PR) #\d+(?:, (?:backlog|PR) #\d+)*")
 REF_RE = page_markup.KEY_REF      # one key grammar, owned by the link function
 # A merged subject ends `… (backlog #N) (#PR)` or `… (#PR)`; the PR number is the LAST parenthesis.
 SUBJECT_PR_RE = re.compile(r"\(#(\d+)\)\s*$")
@@ -280,11 +278,11 @@ _CHECK_FEATURES = _sibling("check-features")
 # negation rule (`NEGATED`) — loaded the way `_CHECK_FEATURES` is, never a second parser.
 _CHECK_GOAL_STATUS = _sibling("check-goal-status")
 GOAL_RE = _CHECK_FEATURES.GOAL_HEADING
-REQUEST_RE = _CHECK_FEATURES.REQUEST
-# ⛔ The optional ` · also <slug>, <slug>` field (goal node tree Task 14) is check-features' `ALSO_FIELD`, never a copy:
-# one pattern, so the gate that checks an `also` slug and the reader that hangs the thread cannot disagree on where
-# the field ends. It sits before ` · waits on `; `parse_thread_line` refuses the other order.
-THREAD_RE = re.compile(rf"^- (\S+) · (.+?) · (.+?)(?:{_CHECK_FEATURES.ALSO_FIELD.pattern})?(?: · waits on (.+))?$")
+# ⛔ The thread line's grammar (backlog #1145), there for the same reason: the quick check of the threads file refuses what
+# this page cannot read. `parse_threads` below calls its reader of the whole file.
+RELATIONS = _CHECK_FEATURES.RELATIONS
+REFS_RE = _CHECK_FEATURES.REFS_RE
+parse_thread_line = _CHECK_FEATURES.parse_thread_line
 FEATURES_REL = "docs/features.md"
 
 
@@ -653,89 +651,18 @@ class Malformed(ValueError):
 
 # ── the declared input ────────────────────────────────────────────────────────────────────────
 def parse_threads(text: str, nodes=None) -> list[dict]:
-    """PURE. The threads file -> goals. Raises Malformed naming EVERY bad line, not just the first.
-
-    Above the first `## GOAL` is prose and is ignored; inside a goal every non-blank line must be a
-    request or a thread. ⛔ Any other `## ` heading is refused rather than read as the end of a goal: a
-    typo in `GOAL` would otherwise turn a whole goal's threads into silently ignored prose.
-
-    With `nodes` (goal node tree Task 14), a heading must be a current node of `docs/features.md` — check-features'
-    own G2 message, one owner. Without, as before: a self-test builds its own world. A goal may quote no request.
-    """
-    goals: list[dict] = []
-    problems: list[str] = []
-    cur = None
-    seen_slugs: set = set()
-    for i, raw in enumerate(text.split("\n"), 1):
-        line = raw.rstrip()
-        if line.startswith("## "):
-            m = GOAL_RE.match(line)
-            if not m:
-                problems.append(f"line {i}: a `## ` heading that is not `## GOAL <slug>`: {line!r}")
-                cur = None
-                continue
-            if m.group(1) in seen_slugs:
-                problems.append(f"line {i}: goal `{m.group(1)}` is declared twice")
-            seen_slugs.add(m.group(1))
-            bad = None if nodes is None else _CHECK_FEATURES._name_problem(f"line {i}", "the heading", m.group(1), nodes)
-            if bad:
-                problems.append(bad)
-            cur = {"slug": m.group(1), "requests": [], "threads": [], "line": i}
-            goals.append(cur)
-            continue
-        if cur is None or not line.strip():
-            continue
-        if line.startswith(">"):
-            m = REQUEST_RE.match(line)
-            if not m:
-                problems.append(f'line {i}: a request must be `> YYYY-MM-DD HH:MM "<quote>"`: {line!r}')
-                continue
-            cur["requests"].append({"when": m.group(1), "quote": m.group(2)})
-        elif line.startswith("-"):
-            t, bad = parse_thread_line(line)
-            if bad:
-                problems.append(f"line {i}: {bad}")
-                continue
-            if any(x["key"] == t["key"] for x in cur["threads"]):
-                problems.append(f"line {i}: thread `{t['key']}` is declared twice in goal `{cur['slug']}`")
-                continue
-            cur["threads"].append(t)
-        else:
-            problems.append(f"line {i}: inside goal `{cur['slug']}` a line must be a `> ` request or a "
-                            f"`- ` thread: {line!r}")
+    """PURE. The threads file -> goals, by check-features' `parse_goals`. Raises Malformed naming EVERY bad line, not just
+    the first. A file with no `## GOAL` is refused here alone: a project may keep one before its first goal, and it
+    draws no tree."""
+    goals, problems = _CHECK_FEATURES.parse_goals(text, nodes)
     if not goals and not problems:
-        problems.append("no `## GOAL <slug>` is declared, so there is no tree to draw")
+        problems = ["no `## GOAL <slug>` is declared, so there is no tree to draw"]
     if problems:
         raise Malformed("\n".join(problems))
-    for g in goals:
-        g.pop("line")
     return goals
 
 
 # ── the derived states ────────────────────────────────────────────────────────────────────────
-
-def parse_thread_line(line: str):
-    """PURE. One `- <relation> · <refs> · <what>` line -> (thread, None) or (None, why). The ONE reader of the
-    grammar: the threads file and a ledger entry's `thread` (backlog #505) both go through it."""
-    m = THREAD_RE.match(line)
-    if not m:
-        return None, f"a thread must be `- <relation> · <refs> · <what>`: {line!r}"
-    rel, refs_text, what, also, waits = m.groups()
-    if waits and " · also " in waits:
-        return None, f"the `· also` field comes BEFORE `· waits on`: {line!r}"
-    if " · also " in what:
-        return None, f"an `· also` field lists slugs joined by `, `: {line!r}"
-    if rel not in RELATIONS:
-        return None, f"relation {rel!r} is not one of {', '.join(RELATIONS)}"
-    if not REFS_RE.fullmatch(refs_text):
-        return None, (f"refs {refs_text!r} must be `backlog #N` / `PR #N`, "
-                      f"joined by `, ` — a thread names a backlog row or a PR")
-    thread = {"key": f"{rel} · {refs_text}", "relation": rel,
-            "refs": [[k, int(n)] for k, n in REF_RE.findall(refs_text)],
-            "what": what.strip(), "waits": waits.strip() if waits else None}
-    # `also` is set only on a thread that HAS one, so every line written before it parses — and fingerprints — as before
-    return (dict(thread, also=[s.strip() for s in also.split(",")]) if also else thread), None
-
 
 def ledger_threads(goals: list[dict], ledger: list[dict]) -> tuple[list[dict], list[str]]:
     """PURE. Hang each ledger entry's DECLARED thread (`goal` + `thread`, backlog #505) under its goal, so work in
