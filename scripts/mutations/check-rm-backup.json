@@ -1916,6 +1916,19 @@
     ]
   },
   {
+    "name": "backlog #1068: a `cd` through a symbolic link and back is followed to the collapsed folder",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if here is not None and os.path.isdir(dest) and not os.path.isdir(here):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a `cd` through a symbolic link and back is not followed when the collapsed folder is missing (backlog #1068)"
+    ]
+  },
+  {
     "name": "backlog #1068: an `rm` after `env -C` keeps the working directory",
     "file": "scripts/check-rm-backup.py",
     "edits": [
