@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 171 cases
+    python3 scripts/agent-watchdog.py --self-test  # 176 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -77,7 +77,8 @@ OPEN QUESTION (a) OF THE ROW — a long foreground call that writes nothing. Two
      in its worktree (hooks may still write under `.claude/`, see BOUNDS). Its transcript does change on every
      turn. Give it as `name=worktree:transcript` and reading counts as progress.
      Without a transcript the watchdog sees files and git only, and its report says which signals it read.
-  Bound: a path that contains a colon cannot be given (the first colon after `=` ends the worktree path).
+  Bound: a path that contains a colon cannot be given (the first colon after `=` ends the worktree path), nor a name
+  with `=`. A command printed here leaves such a builder out and names it NOT WATCHED; --from-ledger watches it.
 
 OPEN QUESTION (b) — several builders. One watchdog takes any number of `name=...` pairs and judges each one
 separately at every poll. It exits at the first poll where ANY builder is quiet, reports EVERY quiet one, lists
@@ -818,11 +819,37 @@ def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: d
             lines.append(f"  active {w.name}: last activity {active[w.name] / 60:.0f} min ago")
     for key in sorted(set(broken) - {w.name for w in watches}):   # r1 H2: the ledger re-read, not one builder
         lines.append(f"  CANNOT RUN {key}: {broken[key]}. A builder declared since may be NOT WATCHED.")
-    rest = [shlex.quote(w.spec()) for w in watches if w.name in active]
+    rest = [w for w in watches if w.name in active]
     if rest:
-        lines.append(f"  This watchdog has EXITED. To keep watching the active ones: "
-                     f"python3 scripts/agent-watchdog.py {quiet_s / 60:g} {' '.join(rest)}")
+        lines.append("  This watchdog has EXITED. " + by_name(quiet_s, "To keep watching the active ones", rest))
     return "\n".join(lines)
+
+
+def by_name(quiet_s: float, lead: str, rest: "list[Watch]", left: "tuple | list" = ()) -> str:
+    """`lead` and the command that watches the builders in `rest` without the ledger, quoted for the shell. The command
+    holds only the builders that `parse_args` reads back unchanged. Each other one, and each in `left` (with its
+    reason), is named NOT WATCHED below it."""
+    minutes, kept, out = f"{quiet_s / 60:.15g}", [], list(left)
+    for w in rest:
+        try:
+            if parse_args([minutes, *(k.spec() for k in kept + [w])])[1] != kept + [w]:
+                raise CannotRun("a colon in its path or `=` in its id would make the command name another builder")
+        except CannotRun as exc:
+            out.append((w, str(exc)))
+        else:
+            kept.append(w)
+    return ((f"{lead}: python3 scripts/agent-watchdog.py {minutes} {' '.join(shlex.quote(w.spec()) for w in kept)}"
+             if kept else "No builder is left for a by-name command.")
+            + "".join(f"\n  NOT WATCHED {w.name} ({w.worktree or 'no worktree'}): {why}" for w, why in out))
+
+
+def observable(w: Watch) -> bool:
+    """Can this builder be watched now? One that cannot ends a by-name watch at its first poll."""
+    try:
+        observe(w)
+    except (CannotRun, OSError, ValueError):
+        return False
+    return True
 
 
 def _holds(fd: int, path: str) -> bool:
@@ -847,10 +874,13 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
     from_ledger = FROM_LEDGER in argv
     ask = ledger or (lambda: ledger_builders(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), wall()))
     main_dir = None
+    readable: list = []     # backlog #1133: the builders the ledger names, also when it has a problem
+    quiet_s, watches = 0.0, []
 
     def from_the_ledger():
-        nonlocal main_dir
+        nonlocal main_dir, readable
         found, main_dir, problem = ask()
+        readable = [Watch(id_, wt) for id_, wt, _why in found]
         if problem:
             raise CannotRun(f"the in-flight ledger could not be read whole ({problem}): an unread line may be "
                             "a builder nobody watches")
@@ -869,7 +899,13 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
                                 "that exists with uncommitted changes or a change in the last "
                                 f"{QUIET_MIN} min); there is nothing to watch")
     except CannotRun as exc:
-        print(f"⛔ agent-watchdog CANNOT RUN: {exc}. Nothing is being watched.\n{USAGE}", file=sys.stderr)
+        # Given pairs first, and they win over a ledger entry for the same worktree.
+        known = {(w.name, os.path.realpath(w.worktree)): w for w in watches + readable + watches}
+        rest = [w for w in known.values() if observable(w)]
+        left = [(w, "it cannot be observed now") for w in known.values() if w not in rest]
+        lead = "To watch the builders it could read until that is put right"
+        others = "\n" + by_name(quiet_s, lead, rest, left) if known else ""
+        print(f"⛔ agent-watchdog CANNOT RUN: {exc}. Nothing is being watched.{others}\n{USAGE}", file=sys.stderr)
         return 2
     pid = os.getpid() if pid is None else pid
     beat_path = None
@@ -1832,6 +1868,64 @@ def _self_test_body() -> int:
                 rc = f"raised {exc}"
         case(f"⭐ #848 main --from-ledger with {label} is CANNOT RUN (exit 2) naming why, before anything sleeps",
              (rc, "CANNOT RUN" in err848.getvalue(), want in err848.getvalue()), (2, True, True))
+
+    def read_back(text):
+        """(what the by-name command in `text` asks for, read by the script's own parser, or whether the text says that
+        there is none; the names it calls NOT WATCHED)."""
+        lines = [l for l in text.split("\n") if "python3 scripts/agent-watchdog.py" in l]
+        if len(lines) > 1:
+            return f"{len(lines)} commands"
+        return (refused(parse_args, shlex.split(lines[0].split("python3 scripts/agent-watchdog.py", 1)[1])) if lines
+                else "none is left" if "No builder is left for a by-name command." in text else "nothing said",
+                sorted(re.findall(r"^  NOT WATCHED (.*?) \(", text, re.M)
+                       + re.findall(r"^  CANNOT RUN (.*?): .*NOT WATCHED", text, re.M)))
+
+    def told(argv, ledger):
+        """`read_back` of what is printed for a ledger that cannot be read whole; the exit itself when it is not 2."""
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            try:
+                rc = main(argv, clock=never, sleep=never, wall=lambda: NOW848, ledger=ledger)
+            except RuntimeError as exc:
+                rc = f"raised {exc}"
+        return read_back(err.getvalue()) if rc == 2 else rc
+
+    case("⭐ backlog #1133: a real ledger with one unreadable line, read with --from-ledger, ends with the command that "
+         "watches the readable builders by name",
+         told(["30", "--from-ledger"], lambda: ledger_builders(m848, time.time())),
+         ((1800.0, [Watch("b-dirty", g848), Watch("b-rel", os.path.join(os.path.realpath(m848), "wt", "rel"))]), []))
+    spaced = w.wt("w b")[0]
+    talk = w.stamp(os.path.join(w.root, "pair-a.jsonl"))
+    case("⭐ backlog #1133: that command keeps the window and each given pair as given, and names what it leaves out: a "
+         "builder that cannot be observed, one with no worktree, a ledger entry with a given pair's name and another worktree",
+         told(["10", f"pair-a={wa}:{talk}", "--from-ledger"],
+              lambda: ([("gone", os.path.join(wa, "no-such"), "x"), ("blind", "", "NOT WATCHABLE"), ("pair-a", wa, "x"),
+                        ("pair-a", spaced, "x"), ("build-b", spaced, "x")], "/m", "line 3 is not JSON")),
+         ((600.0, [Watch("pair-a", wa, talk), Watch("build-b", spaced)]), ["blind", "gone", "pair-a"]))
+    colon, junk_git = w.wt("w:tree")[0], w.wt("junk")[0]
+    shutil.rmtree(os.path.join(junk_git, ".git"), ignore_errors=True)
+    with open(os.path.join(junk_git, ".git"), "w") as fh:
+        fh.write("junk\n")
+    odd = [Watch("build-c", colon), Watch("a=b", spaced), Watch("junk", junk_git)]
+    fault = lambda ws: told(["30", "--from-ledger"], lambda: ([(x.name, x.worktree, "x") for x in ws], "/m", "line 4 is not JSON"))
+    case("⭐ backlog #1133: a worktree path with a colon, an id with `=` and a builder that cannot be observed are each NOT "
+         "WATCHED beside a command that holds the good builder; with no good one the text says that none is left",
+         ([fault([x, Watch("good", wa)]) for x in odd], fault(odd), fault([])),
+         ([((1800.0, [Watch("good", wa)]), [x.name]) for x in odd], ("none is left", ["a=b", "build-c", "junk"]),
+          ("nothing said", [])))
+    ended = lambda active, broken, ws: read_back(report(0, 600, {"q": 600}, active, broken, [Watch("q", "/w/q"), *ws]))
+    case("⭐ backlog #1133: the report of a watchdog that ends keeps the same rule for the builders still active",
+         ([ended({x.name: 60, "good": 60}, {}, [x, Watch("good", wa)]) for x in odd[:2]],
+          ended({"good": 60}, {"junk": "gone"}, [odd[2], Watch("good", wa)]),
+          ended({x.name: 60 for x in odd[:2]}, {}, odd[:2]), ended({}, {}, [])),
+         ([((600.0, [Watch("good", wa)]), [x.name]) for x in odd[:2]], ((600.0, [Watch("good", wa)]), ["junk"]),
+          ("none is left", ["a=b", "build-c"]), ("nothing said", [])))
+    tight = 4.5000001 * 60
+    case("⭐ backlog #1133: a window just above the smallest one allowed is printed whole, never rounded down to one that "
+         "is refused: on a ledger fault, and in the report of a watchdog that ends",
+         [told(["4.5000001", "--from-ledger"], lambda: ([("good", wa, "x")], "/m", "line 5 is not JSON")),
+          read_back(report(0, tight, {"q": tight}, {"good": 60}, {}, [Watch("q", "/w/q"), Watch("good", wa)]))],
+         [((tight, [Watch("good", wa)]), [])] * 2)
     case("#848 without --from-ledger the ledger is never read: a pair alone still needs no ledger",
          refused(parse_args, ["30", "a=/w/a"]), (1800.0, [Watch("a", "/w/a", None)]))
     err848 = io.StringIO()

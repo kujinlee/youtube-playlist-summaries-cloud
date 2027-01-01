@@ -1,0 +1,33 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 7221 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-31T10:01:23Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "36c10af3b801c42e15a837f98aca59417a3251c1",
+  "intrusions": [],
+  "loosening_answers": {
+    "038f1d0549a3": "not a loosening",
+    "0b4ac06911d5": "not a loosening",
+    "0d64286ecb18": "not a loosening",
+    "12c47a19a0d1": "not a loosening",
+    "3f8bc8969376": "not a loosening",
+    "58bf24e8d2ed": "not a loosening",
+    "95854d3e9c5e": "not a loosening",
+    "9e0e8b2207ac": "not a loosening",
+    "ec7a3ce54b17": "not a loosening",
+    "efd402e621ef": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-selftest-speed-1134-r1-codex.txt",
+  "reason": "7221 chars",
+  "refused": false,
+  "review": "selftest-speed-1134-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-31T09:58:48Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/selftest-speed-1134"
+}

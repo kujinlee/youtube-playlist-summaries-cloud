@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/selftest-speed-1134-r1-claude.md": "100644 1ad9d16ff93fe34204250cb0dd3a98ba707e9ab4",
+    "docs/reviews/codex/selftest-speed-1134-r1-codex.md": "100644 b0b402148bd8fd1a508452715acba3896bf5c09c",
+    "docs/reviews/verdicts/selftest-speed-1134-r1-codex.verdict.json": "100644 ea5b6d7693ed2c475190f04ba8c4fdfa2c538edb"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "36c10af3b801c42e15a837f98aca59417a3251c1",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-selftest-speed-1134-r1.txt",
+  "reason": "claude half filed: 5568 chars, names 36c10af3b801",
+  "refused": false,
+  "review": "selftest-speed-1134-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/selftest-speed-1134",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

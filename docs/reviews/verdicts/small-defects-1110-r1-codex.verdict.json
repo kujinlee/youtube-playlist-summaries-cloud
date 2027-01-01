@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4974 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-31T21:20:09Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2761d135bf571aeca8a76bbd6f9cfbe33cee6b50",
+  "intrusions": [],
+  "loosening_answers": {
+    "a7809b5647fd": "not a loosening",
+    "df9ca71512cc": "not a loosening",
+    "e01a1154f948": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-small-defects-1110-r1-codex.txt",
+  "reason": "4974 chars",
+  "refused": false,
+  "review": "small-defects-1110-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-31T21:09:47Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/small-defects-1110"
+}

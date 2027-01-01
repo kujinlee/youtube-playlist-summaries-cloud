@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/ci-capacity-948-r1-claude.md": "100644 e35ab49863cb94c45a6551ae91edf35a55087329",
+    "docs/reviews/codex/ci-capacity-948-r1-codex.md": "100644 1e3773e7c3ec1c9eb4c90a9b22a2afa1483977db",
+    "docs/reviews/verdicts/ci-capacity-948-r1-codex.verdict.json": "100644 66202095d120bc4618c9c2c266ccbc4375aab610"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b3f7272e801b8f4bbd36e48f720d296c6e96b76b",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/977807519916/scratchpad/brief-rev-ci-capacity-948-r1.txt",
+  "reason": "claude half filed: 5104 chars, names b3f7272e801b",
+  "refused": false,
+  "review": "ci-capacity-948-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ci-capacity-948",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

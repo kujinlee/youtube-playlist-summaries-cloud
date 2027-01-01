@@ -1,0 +1,30 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3513 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-31T17:31:14Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ee81b899e0140b1e7b83c993b8f4024a99454350",
+  "intrusions": [],
+  "loosening_answers": {
+    "0189b5001933": "not a loosening",
+    "32f293323ffb": "not a loosening",
+    "62abfec5391e": "not a loosening",
+    "891bfebe92bb": "not a loosening",
+    "ae301f0f8ae3": "not a loosening",
+    "b0d470a586a9": "not a loosening",
+    "bd7167c6099c": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w4-t13-and-defects-r1-codex.txt",
+  "reason": "3513 chars",
+  "refused": false,
+  "review": "w4-t13-and-defects-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-31T17:11:20Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/w4-t13-and-defects"
+}

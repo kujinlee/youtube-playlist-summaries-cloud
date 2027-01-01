@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 575 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 577 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -4226,12 +4226,14 @@ def child_exited(pid: int) -> bool:
     return done != 0
 
 
-def after_fork(pid: int, token: str) -> int:
+def after_fork(pid: int, token: str, *, sleep=time.sleep) -> int:
     """The parent's half of `start`. ⟳ r1 X3: `port_busy` was counted as success, so a racer that bound the port
     between the free-port check and the child's bind read as "serving", rc 0. Now the parent waits (bounded) for
     `/__whoami` to answer with ITS token and ITS child's pid; otherwise it says FAIL, reaps its own child, removes
     the record its child wrote — only one carrying ITS token (r2 Y4) — and returns 1; the racer is left alone.
-    ⟳ r2 Y3/Y4: the parent writes NO record; the child does, after its bind (see `start`)."""
+    ⟳ r2 Y3/Y4: the parent writes NO record; the child does, after its bind (see `start`).
+    `sleep` is the wait between two asks, bound to the real one (backlog #906, as in `reap_child`): `start` never
+    passes it, and the self-test counts the turns the loop took instead of reading a clock."""
     own = {"pid": pid, "port": PORT, "token": token}
     deadline = time.monotonic() + AFTER_FORK_WAIT
     while True:
@@ -4245,7 +4247,7 @@ def after_fork(pid: int, token: str) -> int:
             break
         if time.monotonic() >= deadline:
             break
-        time.sleep(0.1)
+        sleep(0.1)
     held = port_busy(HOST, PORT)
     with interrupts_deferred():     # backlog #888 r1 X-H1: an unclaimed child is SIGKILLed and waited for, never left
         if not exited:
@@ -4490,6 +4492,78 @@ def _copy_guard_cases(case) -> None:
          lambda: _flags_independent() == [("main", True), ("main", False), (True, "admitted"), (True, [], False)])
 
 
+def _module_with(module, **stand_ins):
+    """A copy of `module`'s names with `stand_ins` in place of some, for a case to put in this file's globals."""
+    import types
+    return types.SimpleNamespace(**{**vars(module), **stand_ins})
+
+
+# backlog #861: a red case that printed only `[FAIL]` could not say WHICH element flipped. This one raises with the value
+# it got, which the runner's `except` arm prints after the name (`: got ... want no exception`).
+def _equal_or_say(value, expected):
+    if value != expected:
+        raise AssertionError(f"got {value!r}, want {expected!r}")
+    return True
+
+
+# backlog #906: a case whose name states a bound compares the bound each wait was ASKED for, never the time it took.
+def _told_popen(ready, allowed):
+    """A Popen that records in `allowed` each wait it was asked for, and starts its first one only once the file `ready`
+    holds something (the child is ready by its own word). `ready` None: it starts at once."""
+    class _Told(subprocess.Popen):
+        inside = False                          # `communicate` calls `wait` itself: only ours are recorded
+
+        def _tell(self, name, timeout, call):
+            if self.inside:
+                return call(timeout=timeout)
+            if ready is not None and not allowed:
+                ceiling = time.monotonic() + 15
+                while not (ready.exists() and ready.read_text()) and time.monotonic() < ceiling:
+                    time.sleep(0.02)
+            allowed.append((name, timeout))
+            try:
+                self.inside = True
+                return call(timeout=timeout)
+            finally:
+                self.inside = False
+
+        def communicate(self, input=None, timeout=None):
+            return self._tell("communicate", timeout, super().communicate)
+
+        def wait(self, timeout=None):
+            return self._tell("wait", timeout, super().wait)
+    return _Told
+
+
+# backlog #861: wait for what a case is waiting FOR, under a ceiling reached only on failure. A count of short
+# sleeps (40 x 0.05 s) was a 2 s bound; a loaded CI runner exceeded it.
+def _wait_until(cond, ceiling=15.0):
+    deadline = time.monotonic() + ceiling
+    while not cond() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
+def _told_socket(allowed, connections):
+    """This file's `socket`, whose `create_connection` records in `allowed` each time limit its connection is given."""
+    class _Told(socket.socket):
+        def settimeout(self, value):
+            allowed.append(value)
+            super().settimeout(value)
+
+    def _connect(address, timeout=None):
+        connections.append(address)
+        s = _Told(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        s.connect(address)
+        return s
+    return _module_with(socket, create_connection=_connect)
+
+
+def _within(allowed, timeout):
+    """The first limit is `timeout`, and no later one is longer, or none."""
+    return allowed[:1] == [timeout] and all(a is not None and 0 < a <= timeout for a in allowed)
+
+
 def _copy_mechanism_cases(case) -> None:
     """Plan Task 2 (backlog #762): the cases the moved code's mutations name, in the suite of the file that code now
     lives in (a manifest entry runs its own script's suite). A case keeps `regen-pages.py`'s name where it asserts
@@ -4614,29 +4688,30 @@ def _copy_mechanism_cases(case) -> None:
     # ⛔ review r3 R3-F3: a stop signal arriving mid-git (a SIGALRM whose handler raises, as the runner's
     # `_on_signal` raises SystemExit) takes the timeout's path. A fake `git` on PATH stands in for a fetch; the
     # signal is sent only once it says it is ready. The grace and drain set are THIS module's: `_stop_git` reads
-    # them here, so the defaults (5 s + 2 s) would take about 7 s and fail the bound below.
+    # them here. ⛔ Each case gives its own `grace`: a git that cleans up gets a LONG one, spent only when the case
+    # fails, since a short one races the trap on a busy machine; a git that ignores SIGTERM always spends it all, so
+    # it gets a short one. No case reads a clock: each asserts what is alive when `_git` returns, and the bound each
+    # wait on git was given (backlog #906).
     class _Stop(BaseException):
         pass
 
-    def _stopped_git(script):
+    def _stopped_git(script, grace):
         t = world()["t"]
         fbin, ready = t / "fakegit-bin", t / "fakegit-ready"
         fbin.mkdir(exist_ok=True)
         ready.unlink(missing_ok=True)
         (fbin / "git").write_text("#!/bin/bash\n" + script.replace("READY", f"echo > {ready}"))
         (fbin / "git").chmod(0o755)
-        sent: list[float] = []
 
         def send_when_ready():
             deadline = time.monotonic() + 30
-            while not ready.exists() and time.monotonic() < deadline:
+            while not (ready.exists() and waits) and time.monotonic() < deadline:
                 time.sleep(0.02)
-            sent.append(time.monotonic())
             os.kill(os.getpid(), signal.SIGALRM)
         saved_path, saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
-        saved_k = (globals()["GIT_GRACE"], globals()["GIT_DRAIN"])
+        saved_k, waits = {k: globals()[k] for k in ("GIT_GRACE", "GIT_DRAIN", "subprocess")}, []
         os.environ["PATH"] = f"{fbin}{os.pathsep}{saved_path}"
-        globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = 0.5, 0.5
+        globals().update(GIT_GRACE=grace, GIT_DRAIN=0.4, subprocess=_module_with(subprocess, Popen=_told_popen(None, waits)))
 
         def _raise(_s, _f):
             raise _Stop()
@@ -4653,27 +4728,32 @@ def _copy_mechanism_cases(case) -> None:
         finally:
             signal.signal(signal.SIGALRM, saved_alrm)
             os.environ["PATH"] = saved_path
-            globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = saved_k
-        return got, time.monotonic() - (sent[0] if sent else 0)
+            globals().update(saved_k)
+        return got, waits
 
     def _stop_term():
         mark = world()["t"] / "fakegit-cleaned"
         mark.unlink(missing_ok=True)
-        got = _stopped_git(f"trap 'echo cleaned > {mark}; exit 143' TERM\nREADY\nwhile :; do sleep 0.05; done\n")
-        return got[0], mark.read_text().strip() if mark.exists() else "MISSING"
+        got = _stopped_git(f"trap 'echo cleaned > {mark}; exit 143' TERM\nREADY\nwhile :; do sleep 0.05; done\n", 30)
+        return *got, mark.read_text().strip() if mark.exists() else "MISSING"
     case("⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) "
          "runs — and the signal is still re-raised",
-         lambda: _stop_term() == ("re-raised", "cleaned"))
+         lambda: _equal_or_say(_stop_term(), ("re-raised", [("communicate", 60), ("communicate", 30)], "cleaned")))
 
     def _stop_kill():
-        holder = world()["t"] / "fakegit-holder"
-        got = _stopped_git(f"trap '' TERM\nsleep 6 &\necho $! > {holder}\nREADY\nwhile :; do sleep 0.05; done\n")
-        with contextlib.suppress(OSError, ValueError):
-            os.kill(int(holder.read_text().strip()), signal.SIGKILL)
-        return got[0], got[1] < 2
+        pids = world()["t"] / "fakegit-pids"       # git's own pid, then its child's, which holds git's pipes for 15 s
+        got = _stopped_git(f"trap '' TERM\nsleep 15 &\necho $$ $! > {pids}\nREADY\nwhile :; do sleep 0.05; done\n",
+                           0.5)
+        git, holder = (int(n) for n in pids.read_text().split())
+        alive = pid_alive(git), pid_alive(holder)
+        for pid in (p for p, up in zip((git, holder), alive) if up):
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+        return *got, alive
     case("⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a "
          "child of git — are drained for a BOUNDED time, not until that child exits",
-         lambda: _stop_kill() == ("re-raised", True))
+         lambda: _equal_or_say(_stop_kill(), ("re-raised", [("communicate", 60), ("communicate", 0.5), ("communicate", 0.4),
+                                                            ("wait", 0.4)], (False, True))))
 
     def _moves_to_given():
         w = world()
@@ -4847,17 +4927,38 @@ def _serve_copy_cases(case) -> None:
     case("#627 fetcher: at most ONE fetch per minute — a second load inside the window fetches nothing",
          lambda: _rate() == ([True, False, True], 2))
 
-    def _bounded():
-        gate = threading.Event()
-        f = CopyFetcher(lambda: gate.wait(10) and "d" * 40, every=60)
-        t0 = time.monotonic()
-        started = f.poke(0.2)
-        took = time.monotonic() - t0
-        gate.set()
-        f.thread.join(5)
-        return started, took < 2.0, f.sha == "d" * 40
+    def _poked(wait, started_by_another):
+        """A poke while its fetch is held: the fetch ends only after the poke came back. Each `join` is recorded and
+        returns at once, so the bound read is the one the poke ASKED for. A wait of any other kind is seen by a real
+        clock, since nothing names it beforehand: a poke takes milliseconds, so one of three tries inside 1 s is
+        asked for, and a wait of 2 s misses all three."""
+        gate, joins, real, in_time = threading.Event(), [], threading, False
+
+        class _Told(threading.Thread):
+            def join(self, timeout=None):
+                joins.append(timeout)
+        for _ in range(3):
+            joins.clear()
+            gate.clear()
+            f = CopyFetcher(lambda: gate.wait(20) and "d" * 40, every=60)
+            try:
+                globals()["threading"] = _module_with(real, Thread=_Told)
+                if started_by_another:
+                    f.poke(0)
+                t0 = time.monotonic()
+                started = f.poke(wait)
+                in_time = in_time or time.monotonic() - t0 < 1
+            finally:
+                globals()["threading"] = real
+            held, said, failed = f.running(), "still running" in f.note(), f.failure()
+            gate.set()
+            threading.Thread.join(f.thread, 25)
+            if in_time:
+                break
+        return started, list(joins), in_time, held, said, failed, f.sha == "d" * 40, f.note()
     case("#627 fetcher: a slow fetch never holds the page load past its bound, and still lands",
-         lambda: _bounded() == (True, True, True))
+         lambda: _equal_or_say([_poked(0.2, False), _poked(3, False)],
+                               [(True, [bound], True, True, True, "", True, "") for bound in (0.2, 3)]))
 
     def _fails():
         now, boom = [0.0], [True]
@@ -5250,19 +5351,8 @@ def _serve_copy_cases(case) -> None:
          == [True, True, False])
 
     # Claude F7 + Codex 6: a fetch someone ELSE started is never waited on; a running fetch is SAID.
-    def _no_wait_on_others():
-        gate = threading.Event()
-        f = CopyFetcher(lambda: gate.wait(10) and "a" * 40, every=60)
-        first = f.poke(0)
-        t0 = time.monotonic()
-        second = f.poke(3)
-        took = time.monotonic() - t0
-        said, failed = f.note(), f.failure()
-        gate.set()
-        f.thread.join(5)
-        return first, second, took < 1.0, "still running" in said, failed, f.note()
     case("⭐ #627 r1 (Claude F7, Codex 6): a poke never waits on a fetch it did not start; a running fetch is SAID",
-         lambda: _no_wait_on_others() == (True, False, True, True, "", ""))
+         lambda: _equal_or_say(_poked(3, True), (False, [], True, True, True, "", True, "")))
 
     # Claude F9: a bad port is an error said by main, never a traceback at import.
     case("#627 r1 (Claude F9) port_from: blank → 7391; a port → itself; anything else → an error, never a raise",
@@ -6190,13 +6280,29 @@ def _shard_cases(case) -> None:
     def _hung_shard_stops():
         """R1-CL-M1: a shard INSIDE a case that never returns. The child runs the real `_self_test_shard` with the
         suite body replaced by one that sleeps 300 s. Orphan: its starter exits once the child is inside the case,
-        and the child must be gone within SHARD_WATCHDOG_GRACE + 3 s, stopped by its watchdog (the CANNOT RUN line,
-        no traceback). Control: with the starter alive, the child is still inside the case after 2 s."""
-        child = ("import importlib.util, sys, time, pathlib\n"
+        and the child must be gone, stopped by its watchdog (the CANNOT RUN line, no traceback), before a 15 s ceiling,
+        a twentieth of its sleep. Control: with the starter alive, the child is still inside the case once its watchdog
+        has asked for its parent three times; the mark carries how many times it had asked. The child also writes down
+        each ask and each sleep of its watchdog: one SHARD_WATCHDOG_POLL between two asks, and once the starter is gone
+        nothing but the grace, after the interrupt (backlog #906)."""
+        child = ("import importlib.util, os, sys, time, types, pathlib\n"
                  "spec = importlib.util.spec_from_file_location('es_hang_probe', sys.argv[1])\n"
                  "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+                 "asked, told = [], open(sys.argv[3] + '.told', 'a', buffering=1)\n"
+                 "def getppid():\n"
+                 "    asked.append(1)\n"
+                 "    told.write('asked\\n' if os.getppid() == int(sys.argv[2].partition('@')[2]) else 'gone\\n')\n"
+                 "    return os.getppid()\n"
+                 "def sleep(seconds):\n"
+                 "    told.write(f'{seconds}\\n')\n"
+                 "    time.sleep(seconds)\n"
+                 "m.os = m._module_with(os, getppid=getppid)\n"
+                 "m.time = m._module_with(time, sleep=sleep)\n"
                  "def hang(shard=None):\n"
-                 "    pathlib.Path(sys.argv[3]).write_text('inside')\n"
+                 "    end = time.monotonic() + 8\n"
+                 "    while len(asked) < 3 and time.monotonic() < end: time.sleep(0.02)\n"
+                 "    pathlib.Path(sys.argv[3] + '.new').write_text(str(min(len(asked), 3)))\n"
+                 "    os.rename(sys.argv[3] + '.new', sys.argv[3])\n"
                  "    time.sleep(300)\n"
                  "m._self_test_body = hang\n"
                  "rc = m._self_test_shard(sys.argv[2])\n"
@@ -6209,9 +6315,8 @@ def _shard_cases(case) -> None:
                    "print(p.pid, flush=True)\n"
                    "end = time.monotonic() + 30\n"
                    "while not mark.exists() and time.monotonic() < end: time.sleep(0.05)\n"
-                   "print('inside' if mark.exists() else 'never', flush=True)\n"
+                   "print(mark.read_text() if mark.exists() else 'never', flush=True)\n"
                    "if sys.argv[5] == '1':\n"
-                   "    time.sleep(2)\n"
                    "    print('alive' if p.poll() is None else 'gone', flush=True)\n"
                    "    p.kill(); p.wait()\n")
         out = {}
@@ -6223,19 +6328,26 @@ def _shard_cases(case) -> None:
                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
                 said = r.stdout.split()
                 pid = int(said[0])
-                deadline = time.monotonic() + SHARD_WATCHDOG_GRACE + 3
+                deadline = time.monotonic() + 15
                 while pid_alive(pid) and time.monotonic() < deadline:
                     time.sleep(0.1)
                 gone = not pid_alive(pid)
                 if not gone:
                     os.kill(pid, signal.SIGKILL)
                 text = log.read_text()
-                out[label] = (said[1:], gone, "CANNOT RUN" in text, "Traceback" in text)
+                told = pathlib.Path(f"{mark}.told").read_text().split()
+                late = [w for w in told if w not in ("asked", str(SHARD_WATCHDOG_POLL))]
+                out[label] = (said[1:], gone, "CANNOT RUN" in text, "Traceback" in text,
+                              late if label == "control" else late in (["gone"], ["gone", str(SHARD_WATCHDOG_GRACE)]),
+                              told.count("asked") <= told.count(str(SHARD_WATCHDOG_POLL)) + 1)
+                if not gone:
+                    break                        # the case has failed: its control has nothing left to say
         return out
     case("#822 r1 (R1-CL-M1): a shard INSIDE a hung case stops within seconds of its suite's death (its watchdog, "
          "CANNOT RUN, no traceback); control: with its suite alive it is still inside the case",
-         lambda: _hung_shard_stops() == {"orphan": (["inside"], True, True, False),
-                                         "control": (["inside", "alive"], True, False, False)})
+         lambda: SHARD_WATCHDOG_POLL + SHARD_WATCHDOG_GRACE <= 5 and _equal_or_say(
+             _hung_shard_stops(), {"orphan": (["3"], True, True, False, True, True),
+                                   "control": (["3", "alive"], True, False, False, [], True)}))
 
 
 def _since_cases(case) -> None:
@@ -7003,11 +7115,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
     def case(name, fn):
         cases.append((name, fn))
-
-    def _module_with(module, **stand_ins):
-        """A copy of `module`'s names with `stand_ins` in place of some, for a case to put in this file's globals."""
-        import types
-        return types.SimpleNamespace(**{**vars(module), **stand_ins})
 
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
@@ -9253,31 +9360,51 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: _drive_regen({"page": _page}, _sig_runner)[0] == 500)
 
         # ⛔⛔ review r1 X3: a Refresh TIMEOUT must stop the runner's whole group, SIGTERM first. Real children: a
-        # "runner" that records the SIGTERM it gets, and starts a child in its group that writes a marker 1.5 s on.
+        # "runner" that records the SIGTERM it gets, and starts a child in its group that sleeps 60 s. backlog #906:
+        # its 0.8 s start once it is ready (`_told_popen`); what is asserted is each signal and the group it went to, each
+        # wait's bound, and that the child is gone: no clock is read.
         import tempfile as _tf
         _gd = pathlib.Path(_tf.mkdtemp(prefix="serve-group-"))
         (_gd / "runner.py").write_text(
             "import os, signal, subprocess, sys, time\nd = sys.argv[1]\n"
             "def term(*_):\n    open(os.path.join(d, 'termed'), 'w').write('1')\n    sys.exit(143)\n"
             "signal.signal(signal.SIGTERM, term)\n"
-            "subprocess.Popen([sys.executable, '-c', 'import sys, time; time.sleep(1.5); "
-            "open(sys.argv[1], \"w\").write(\"late\")', os.path.join(d, 'late')])\n"
-            "open(os.path.join(d, 'started'), 'w').write('1')\ntime.sleep(30)\n")
+            "q = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "open(os.path.join(d, 'child.pid'), 'w').write(f'{os.getpid()} {q.pid}')\ntime.sleep(30)\n")
 
         def _group_timeout():
+            pid_file, allowed, sent = _gd / "child.pid", [], []
+            real = globals()["subprocess"], globals()["os"]
+
+            def killpg(pgid, sig):
+                sent.append((pgid, sig))
+                real[1].killpg(pgid, sig)
+            globals().update(subprocess=_module_with(real[0], Popen=_told_popen(pid_file, allowed)),
+                             os=_module_with(real[1], killpg=killpg))
             try:
                 run_in_group([sys.executable, str(_gd / "runner.py"), str(_gd)], timeout=0.8)
                 raised = False
             except subprocess.TimeoutExpired:
                 raised = True
-            time.sleep(1.2)
-            return raised, (_gd / "started").exists(), (_gd / "termed").exists(), (_gd / "late").exists()
+            finally:
+                globals().update(subprocess=real[0], os=real[1])
+            try:
+                runner, child = map(int, pid_file.read_text().split())
+            except (OSError, ValueError):
+                return raised, False, False, True, sent, allowed
+            _wait_until(lambda: not pid_alive(child))
+            outlived = pid_alive(child)
+            if outlived:
+                os.kill(child, signal.SIGKILL)
+            return (raised, True, (_gd / "termed").exists(), outlived,
+                    [("the runner's group" if pgid == runner else pgid, sig) for pgid, sig in sent], allowed)
         _gt = _group_timeout()
         case("⛔⛔ review r1 X3: a Refresh timeout sends the RUNNER SIGTERM first — so it can stop its generators "
              "and release its lock — and still raises the timeout",
              lambda: _gt[:3] == (True, True, True))
-        case("⛔⛔ review r1 X3: ...and the runner's whole process group is gone: its child never writes its marker",
-             lambda: _gt[3] is False)
+        case("⛔⛔ review r1 X3: ...and the runner's whole process group is gone, its sleeping child with it",
+             lambda: _equal_or_say(_gt[3:], (False, [("the runner's group", signal.SIGTERM)],
+                                             [("communicate", 0.8), ("communicate", REGEN_GRACE)])))
         # ⛔⛔ review r2 F4: a runner whose descendant LEFT the group (`setsid`) and holds its pipes. The Refresh
         # timeout must still come back within its bounds, never when that descendant chooses to exit.
         # ⟳ backlog #928: judged by what each wait was ALLOWED and by the descendant still running when the timeout
@@ -9289,31 +9416,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _escaped_timeout():
             pid_file, allowed = _gd / "escaped.pid", []
-
-            class _Told(subprocess.Popen):
-                inside = False                          # `communicate` calls `wait` itself: only ours are recorded
-
-                def _tell(self, name, timeout, call):
-                    if self.inside:
-                        return call(timeout=timeout)
-                    if not allowed:
-                        ceiling = time.monotonic() + 15
-                        while not (pid_file.exists() and pid_file.read_text()) and time.monotonic() < ceiling:
-                            time.sleep(0.02)
-                    allowed.append((name, timeout))
-                    self.inside = True
-                    try:
-                        return call(timeout=timeout)
-                    finally:
-                        self.inside = False
-
-                def communicate(self, input=None, timeout=None):
-                    return self._tell("communicate", timeout, super().communicate)
-
-                def wait(self, timeout=None):
-                    return self._tell("wait", timeout, super().wait)
             real = globals()["REGEN_GRACE"], globals()["REGEN_DRAIN"], globals()["subprocess"]
-            globals().update(REGEN_GRACE=0.3, REGEN_DRAIN=0.4, subprocess=_module_with(real[2], Popen=_Told))
+            globals().update(REGEN_GRACE=0.3, REGEN_DRAIN=0.4, subprocess=_module_with(real[2], Popen=_told_popen(pid_file, allowed)))
             try:
                 run_in_group([sys.executable, str(_gd / "escaper.py"), str(_gd)], timeout=0.8)
                 raised = False
@@ -9367,8 +9471,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # signed request, and every `os.kill` the stop path makes is recorded here: there must be none.
         def _stop_sends(outcome, later):
             names = ("read_identity", "pid_alive", "request_stop", "forget", "listening_pids", "pid_command",
-                     "port_busy", "ROOT", "STOP_WAIT")
-            saved, sent, real_kill = {n: globals()[n] for n in names}, [], os.kill
+                     "port_busy", "ROOT", "STOP_WAIT", "os")
+            saved, sent = {n: globals()[n] for n in names}, []
             scratch = tempfile.TemporaryDirectory()     # never the real ~/explainers records
             ident = {"pid": 111, "port": PORT, "token": "t"}
             reads = [ident, later]
@@ -9382,14 +9486,14 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 globals()["port_busy"] = lambda *_a, **_k: False
                 globals()["ROOT"] = pathlib.Path(scratch.name)
                 globals()["STOP_WAIT"] = 0.2
-                os.kill = lambda p, s_: sent.append((p, s_))
+                # This file's own `os` gets a copy with the recorder: the module every thread shares keeps its `kill`.
+                globals()["os"] = _module_with(os, kill=lambda p, s_: sent.append((p, s_)))
                 import io as _io, contextlib as _ctx
                 buf = _io.StringIO()
                 with _ctx.redirect_stdout(buf):
                     rc = stop()
             finally:
                 globals().update(saved)
-                os.kill = real_kill
                 scratch.cleanup()
             return rc, sent, buf.getvalue()
         case("#748 B3: --stop on a server that ACCEPTS the signed stop exits 0 and calls os.kill NOT ONCE",
@@ -9774,7 +9878,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # ── r1 X8: a listener that drip-feeds bytes cannot hold the identity probe past its deadline ─────
         # MEASURED on 2651c160: a byte every 0.5 s held `start` past a 20 s harness timeout.
-        def _drip(first):
+        def _drip(first, timeout):
             srv = socket.socket()
             srv.bind((HOST, 0))
             srv.listen(8)
@@ -9789,18 +9893,25 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 except OSError:
                     pass
             threading.Thread(target=serve, daemon=True).start()
-            got, t0 = [], time.monotonic()
-            th = threading.Thread(target=lambda: got.append(listener_identity(HOST, srv.getsockname()[1], 1.0)),
+            got, allowed, asked, real = [], [], [], globals()["socket"]
+            th = threading.Thread(target=lambda: got.append(listener_identity(HOST, srv.getsockname()[1], timeout)),
                                   daemon=True)
-            th.start()
-            th.join(6)
-            took = time.monotonic() - t0
+            try:
+                globals()["socket"] = _told_socket(allowed, asked)
+                th.start()
+                th.join(15)
+            finally:
+                globals()["socket"] = real
+            came_back = not th.is_alive()   # the drip runs until `stop_`, so only a deadline can have ended the read
             stop_.set()
             srv.close()
-            return (not th.is_alive()) and got == [None] and took < 3
+            # One deadline over all the waits: it asks once, and after the connection each limit is less than the last.
+            falls = all(b < a for a, b in zip(allowed[1:], allowed[2:]))
+            return came_back, got, _within(allowed, timeout), falls, len(asked)
         case("#631 r1 X8 listener_identity: a drip-feeding listener is NO answer within the deadline, in headers and in body",
-             lambda: (_drip(b"HTTP/1.0 200 OK\r\nX-Drip: "),
-                      _drip(b"HTTP/1.0 200 OK\r\nContent-Length: 5000\r\n\r\n{")) == (True, True))
+             lambda: _equal_or_say([_drip(b"HTTP/1.0 200 OK\r\nX-Drip: ", 1.0),
+                                    _drip(b"HTTP/1.0 200 OK\r\nContent-Length: 5000\r\n\r\n{", 0.6)],
+                                   [(True, [None], True, True, 1)] * 2))
 
         _SELF = str(SCRIPT_FILE)
 
@@ -9816,13 +9927,19 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # A stand-in SERVER in its own process, so the OS reports IT as the listener: it answers every GET with
         # `body` (404 when empty — what a server from before `/__whoami` does), and carries `argv` as extra
-        # arguments, which is all `ps` sees of it.
-        _STAND = ("import http.server, sys\n"
+        # arguments, which is all `ps` sees of it. Told to stop, it notes that and runs on, and each answer says in
+        # `X-Told` how many times it was told: a stop signal is seen before anything has obeyed it (backlog #906).
+        _NOTE_STOPS = ("import signal\n"
+                       "told = []\n"
+                       "for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):\n"
+                       "    signal.signal(s, lambda n, _f: told.append(n))\n")
+        _STAND = ("import http.server, sys\n" + _NOTE_STOPS +
                   "b = sys.argv[1].encode()\n"
                   "class H(http.server.BaseHTTPRequestHandler):\n"
                   "    def do_GET(self):\n"
                   "        self.send_response(200 if b else 404)\n"
                   "        self.send_header('Content-Length', str(len(b)))\n"
+                  "        self.send_header('X-Told', str(len(told)))\n"
                   "        self.end_headers()\n"
                   "        self.wfile.write(b)\n"
                   "    def log_message(self, *a):\n"
@@ -9850,13 +9967,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
             if p.poll() is None:
                 p.kill()
             p.wait(10)
-
-        # backlog #861: wait for what a case is waiting FOR, under a ceiling reached only on failure. A count of short
-        # sleeps (40 x 0.05 s) was a 2 s bound; a loaded CI runner exceeded it.
-        def _wait_until(cond, ceiling=15.0):
-            deadline = time.monotonic() + ceiling
-            while not cond() and time.monotonic() < deadline:
-                time.sleep(0.05)
 
         # ⟳ r2 Y1: a stand-in that runs the way a REAL server runs — `<python> <program file> …`, the program being
         # a FILE, never `-c`. `prog` is where the stand-in's code is written; the caller decides whether that path
@@ -9914,25 +10024,57 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: (_status_on_foreign(_Listener()), _status_on_foreign(_Listener(b'{"server": "nginx"}')))
              == ((3, True),) * 2)
 
+        # backlog #906: "it was not signalled" is proved by an ANSWER that says how many stop signals came before it, never
+        # by waiting a while and finding the process alive. A signal sent during `--stop` is pending before the question
+        # is written, and a process takes a pending signal before it runs another line of its own; one that cannot be
+        # noted ends it, and then no answer comes.
+        _ECHO = "import sys\n" + _NOTE_STOPS + ("for line in sys.stdin:\n"
+                                                "    print(line.rstrip(), len(told), flush=True)\n")
+        _BASH_ECHO = ["bash", "-c", "n=0; trap 'n=$((n+1))' TERM INT HUP; while read -r line; do echo \"$line $n\"; done"]
+
+        def _echoer(argv):
+            return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+        def _still_echoes(p):
+            import select
+            try:
+                p.stdin.write(b"still there?\n")
+                p.stdin.flush()
+            except OSError:
+                return False
+            return bool(select.select([p.stdout], [], [], 30)[0]) and os.read(p.stdout.fileno(), 99) == b"still there? 0\n"
+
+        def _still_serves(p, port):
+            """The same question to a stand-in server, `p` being the one that holds `port`: any HTTP answer from it that
+            says it was never told to stop."""
+            import http.client
+            c = http.client.HTTPConnection(HOST, port, timeout=30)
+            try:
+                c.request("GET", "/")
+                return c.getresponse().getheader("X-Told") == "0" and p.poll() is None
+            except (OSError, http.client.HTTPException):
+                return False
+            finally:
+                c.close()
+
         def _stop_spares(argv):
-            p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p = _echoer(argv)
             try:
                 with tempfile.TemporaryDirectory() as t:
                     port = suite_port()
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
                     rc, out = _cli(port, t, "--stop")
-                    time.sleep(0.2)
-                    return rc, p.poll() is None, "NOT proven ours" in out and "kill " not in out, pidfile_for(pathlib.Path(t), port).exists()
+                    return rc, _still_echoes(p), "NOT proven ours" in out and "kill " not in out, pidfile_for(pathlib.Path(t), port).exists()
             finally:
                 _kill(p)
         case("#631 --stop with a pidfile naming an UNRELATED live process leaves it alive and exits 3, at two processes",
-             lambda: [r[:3] for r in (_stop_spares(["sleep", "60"]),
-                                      _stop_spares([sys.executable, "-c", "import time; time.sleep(60)"]))]
+             lambda: [r[:3] for r in (_stop_spares(_BASH_ECHO),
+                                      _stop_spares([sys.executable, "-c", _ECHO]))]
              == [(3, True, True)] * 2)
         # r1 X7: a pid that is ALIVE is never forgotten — the pidfile goes only with a dead pid.
         case("#631 r1 X7 --stop on a live pid that is not ours KEEPS its pidfile, at two processes",
-             lambda: [r[3] for r in (_stop_spares(["sleep", "60"]),
-                                     _stop_spares([sys.executable, "-c", "import time; time.sleep(60)"]))]
+             lambda: [r[3] for r in (_stop_spares(_BASH_ECHO),
+                                     _stop_spares([sys.executable, "-c", _ECHO]))]
              == [True, True])
 
         # ── r1 X2: a pid whose argv runs THIS script, recorded in the pidfile with no token, is spared ─────────────
@@ -9943,26 +10085,24 @@ def _self_test_body(shard: "str | None" = None) -> int:
             with tempfile.TemporaryDirectory() as t:
                 script = pathlib.Path(t) / "scripts" / SCRIPT_FILE.name
                 script.parent.mkdir(parents=True)
-                script.write_text("import time\ntime.sleep(60)\n")
-                p = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL)
+                script.write_text(_ECHO)
+                p = _echoer([sys.executable, str(script)])
                 try:
-                    time.sleep(0.2)
+                    running = _still_echoes(p)          # it runs the script by now
                     port = ln.port if ln else suite_port()
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
                     [(rc, _out)] = _as_script(script, t, port, "stop")
-                    time.sleep(0.2)
-                    return rc, p.poll() is None
+                    return rc, running, _still_echoes(p)
                 finally:
                     _kill(p)
                     if ln:
                         ln.close()
         case("#631 r1 X2 --stop spares a pid running THIS script that is not the LISTENER on our port, port free or held",
-             lambda: (_stop_spares_unbound(False), _stop_spares_unbound(True)) == ((3, True),) * 2)
+             lambda: (_stop_spares_unbound(False), _stop_spares_unbound(True)) == ((3, True, True),) * 2)
 
         # ── r1 X1/X4/X9: a forged answer — the marker, our root and port, the pidfile's pid — is not ours ───
         def _forged_answer(answer_of, token_on_disk):
-            victim = subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            victim = _echoer(_BASH_ECHO)
             try:
                 with tempfile.TemporaryDirectory() as t:
                     tr = pathlib.Path(t)
@@ -9975,8 +10115,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         with suite_servers() as start:
                             rc_start, _o = _start(start, ln.port, t)
                             rc_stop, _o = _cli(ln.port, t, "--stop")
-                            time.sleep(0.2)
-                            return rc_start, rc_stop, victim.poll() is None
+                        return rc_start, rc_stop, _still_echoes(victim)     # after the block: its clean-up counts too
                     finally:
                         ln.close()
             finally:
@@ -10012,10 +10151,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     with suite_servers() as start:     # backlog #863: an in-process `start` forks THIS file
                         (rc1, o1), (rc2, o2), (rc3, o3) = start(
                             lambda: _as_script(script, t, port, "start", "status", "stop"), t, port)
-                    time.sleep(0.2)
+                    alive = _still_serves(p, port)
                     named = all(f"pid {p.pid}" in o and f"kill {p.pid}" in o for o in (o1, o2))
                     third = (f"pid {p.pid}" in o3 and f"kill {p.pid}" in o3) if rc3 else "not running" in o3
-                    return (rc1, rc2, rc3, p.poll() is None, named, third, "NOT explainer-serve" not in o1 + o2 + o3)
+                    return (rc1, rc2, rc3, alive, named, third, "NOT explainer-serve" not in o1 + o2 + o3)
                 finally:
                     _kill(p)
         case("#631 Phase 6 an OLDER server (no /__whoami) in the per-port pidfile is NOT proven: start 3, status 3, "
@@ -10030,13 +10169,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
                       holder_phrase(set(), lambda p: "c"), holder_phrase(None, lambda p: "c"))
              == (("pid 4242 (`python3 x.py 4242`)", "kill 4242"), ("pids 7, 11 (lsof names several)", ""),
                  ("a program lsof does not name", ""), ("a program lsof could not name (lsof failed)", "")))
-
-        # backlog #861: a red case that printed only `[FAIL]` could not say WHICH element flipped. This one raises with
-        # the value it got, which the runner's `except` arm prints after the name (`: got ... want no exception`).
-        def _equal_or_say(value, expected):
-            if value != expected:
-                raise AssertionError(f"got {value!r}, want {expected!r}")
-            return True
 
         # ── r3 Z1: identity belongs to the ROOT and PORT, never to the script file. A CURRENT server started from a
         # sibling checkout's copy of `scripts/` is ours by its token, from this copy, and the reverse.
@@ -10095,8 +10227,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         rc1, _o = _start(start, port, t)
                         rc2, _o = _cli(port, t, "--status")
                         rc3, _o = _cli(port, t, "--stop")
-                        time.sleep(0.2)
-                        return rc1, rc2, rc3, p.poll() is None
+                    return rc1, rc2, rc3, _still_serves(p, port)            # after the block: its clean-up counts too
                 finally:
                     _kill(p)
         case("#631 r1 X2 a listener whose argv only MENTIONS the file, or runs another copy, is not ours: start 3, stop 3, alive",
@@ -10164,10 +10295,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
                       for mine in ("tok-B", "tok-C")]
              == [((0, False, True, False), (1, True, False, False))] * 2)
 
-        # ── backlog #861: a child that has already EXITED ends the parent's wait at once, under a ceiling of 10 s ──
-        # ⟳ r1 (R1-4): the ceiling was 30 s, and the mutant that drops the early exit waited it twice (+60 s per
-        # sweep run). 10 s still cannot pass for 'under 5 s', and the honest path never comes near either bound: a
-        # dead child ends the wait on the loop's first turn.
+        # ── backlog #861: a child that has already EXITED ends the parent's wait, long before its ceiling ──────────
+        # backlog #906: judged by the TURNS the wait took, never by a clock. The end of the child's output comes a
+        # moment before its exit can be read, so a turn or two may pass; the ceiling, 600 s, is never what ends it.
         def _after_fork_dead_child(argv):
             child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             real = globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"]
@@ -10177,22 +10307,27 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     # `os.waitid` said the same, but macOS Python 3.12 has none.
                     with child.stdout as said:
                         said.read()
-                    globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = pathlib.Path(t), suite_port(), 10.0
+                    globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = pathlib.Path(t), suite_port(), 600.0
                     import io as _io, contextlib as _ctx
-                    buf = _io.StringIO()
-                    began = time.monotonic()
+                    buf, turns = _io.StringIO(), []
+
+                    def nap(seconds):
+                        turns.append(seconds)
+                        if len(turns) > 50:
+                            raise AssertionError("50 turns, and the dead child has not ended the wait")
+                        time.sleep(seconds)
                     with _ctx.redirect_stdout(buf):
-                        rc = after_fork(child.pid, "tok-of-this-start")
-                    return rc, time.monotonic() - began < 5.0, "nothing is listening" in buf.getvalue()
+                        rc = after_fork(child.pid, "tok-of-this-start", sleep=nap)
+                    return rc, "nothing is listening" in buf.getvalue()
             finally:
                 globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = real
                 try:
                     child.wait(10)
                 except ChildProcessError:
                     pass
-        case("#861 after the fork: a child that already EXITED (status 0 or 1) ends the wait at once — FAIL rc 1 in "
-             "under 5 s with a 10 s ceiling, 'nothing is listening'",
-             lambda: (_after_fork_dead_child(["true"]), _after_fork_dead_child(["false"])) == ((1, True, True),) * 2)
+        case("#861 after the fork: a child that already EXITED (status 0 or 1) ends the wait — FAIL rc 1, "
+             "'nothing is listening' — within 50 turns, never at its 600 s ceiling",
+             lambda: (_after_fork_dead_child(["true"]), _after_fork_dead_child(["false"])) == ((1, True),) * 2)
 
         # ── backlog #861 r1 (R1-3): under an inherited SIGCHLD = SIG_IGN the kernel reaps an exited child itself, so
         # `waitpid` answers ECHILD — `child_exited` must read that as EXITED, or a dead child holds the wait to its
@@ -10201,7 +10336,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         _ECHILD_PROBE = ("import contextlib, importlib.util, io, os, pathlib, signal, sys, time\n"
                          "spec = importlib.util.spec_from_file_location('es_echild_probe', sys.argv[1])\n"
                          "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-                         "m.ROOT, m.PORT, m.AFTER_FORK_WAIT = pathlib.Path(sys.argv[2]), int(sys.argv[3]), 10.0\n"
+                         "m.ROOT, m.PORT, m.AFTER_FORK_WAIT = pathlib.Path(sys.argv[2]), int(sys.argv[3]), 600.0\n"
                          "reaped = []\n"
                          "m.reap_child = reaped.append\n"
                          "signal.signal(signal.SIGCHLD, signal.SIG_IGN)\n"
@@ -10221,10 +10356,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
                          "except ChildProcessError:\n"
                          "    echild = True\n"
                          "buf = io.StringIO()\n"
-                         "began = time.monotonic()\n"
+                         "def nap(_seconds):\n"
+                         "    raise AssertionError('the wait took a second turn')\n"
                          "with contextlib.redirect_stdout(buf):\n"
-                         "    rc = m.after_fork(pid, 'tok-of-this-start')\n"
-                         "print(repr((echild, rc, time.monotonic() - began < 5.0, 'nothing is listening' in buf.getvalue(), "
+                         "    rc = m.after_fork(pid, 'tok-of-this-start', sleep=nap)\n"
+                         "print(repr((echild, rc, 'nothing is listening' in buf.getvalue(), "
                          "reaped)), flush=True)\n")
 
         def _after_fork_auto_reaped(status):
@@ -10234,9 +10370,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                    env={**os.environ, "EXPLAINER_SERVE_ROOT": t})
                 return r.stdout.strip() or f"rc {r.returncode}: {r.stderr.strip()[-160:]}"
         case("#861 r1 (R1-3) after the fork under SIGCHLD = SIG_IGN: waitpid answers ECHILD for the auto-reaped child, "
-             "and that ends the wait at once — FAIL rc 1 in under 5 s with a 10 s ceiling, never reaped, at status 0 and 1",
+             "and that ends the wait on its first turn — FAIL rc 1, never reaped, at status 0 and 1",
              lambda: _equal_or_say((_after_fork_auto_reaped(0), _after_fork_auto_reaped(1)),
-                                   ("(True, 1, True, True, [])",) * 2))
+                                   ("(True, 1, True, [])",) * 2))
 
         def _two_roots():
             with tempfile.TemporaryDirectory() as ta, tempfile.TemporaryDirectory() as tb:
@@ -10336,8 +10472,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         write_identity(tr, port, p.pid, "a-token-no-start-of-this-case-wrote")
                     with suite_servers(registry=reg) as start:
                         rc = start(lambda: _cli(port, t)[0] if with_record else None, t, port)
-                    time.sleep(0.2)
-                    return rc, [s.pid for s in reg], p.poll() is None
+                    return rc, [s.pid for s in reg], _still_serves(p, port)
                 finally:
                     _kill(p)
         case("#863 r1 F1 a start tracks only what it created: a foreign session leader on the port, in the record, "
@@ -11316,15 +11451,17 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 ia = read_identity(tr, port)
                 captured = _signed(ia["token"], _N, ia["pid"], port, t)
                 code_a, _b = _post_stop(port, captured)
-                _wait_until(lambda: not port_busy(HOST, port))     # backlog #861 r1 (R1-2): was a 3 s count
+                # A is over once its record is gone and its process has ended. The port cannot say so: it accepts nothing
+                # after `serve_forever`, so a few polls fill its queue and the next reads as free while A still holds it.
+                _wait_until(lambda: read_identity(tr, port) is None and not pid_alive(ia["pid"]))
                 a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
                 rc_b, _o = _start(start, port, t)
                 ib = read_identity(tr, port)
                 code_b, _b = _post_stop(port, captured)
-                time.sleep(0.2)
-                b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
                 foreign, _b = _post_stop(port, _signed(ib["token"], _N2, ib["pid"], port, t),
                                          {"Origin": "https://evil.example"})
+                # Read after another answer, not after a sleep: `serve_forever` takes no request once told to end.
+                b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
                 rc_stop, o_stop = _cli(port, t, "--stop")
                 return (rc_a, code_a, a_gone, a_record, rc_b, ib["token"] != ia["token"], code_b, b_up, foreign,
                         rc_stop, f"stopped pid {ib['pid']}" in o_stop, port_busy(HOST, port))
@@ -11333,6 +11470,16 @@ def _self_test_body(shard: "str | None" = None) -> int:
              "refused; --stop then stops it",
              lambda: _replay_to_a_later_server()
              == (0, 200, True, None, 0, True, 403, True, 403, 0, True, False))
+
+        def _started_by(call):
+            """Run `call`, then wait for every thread it started to end. The Handler starts the shutdown in a thread of
+            its own, so once those have ended, "no shutdown was recorded" means none was asked for (backlog #906)."""
+            before = set(threading.enumerate())
+            try:
+                return call()
+            finally:
+                for th in set(threading.enumerate()) - before:
+                    th.join(15)
 
         def _stop_drive(payload, token):
             """POST /__stop through a Handler in-process, with `server.shutdown` recorded instead of run."""
@@ -11346,8 +11493,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 h.headers = {"Host": f"127.0.0.1:{PORT}", "Content-Length": str(len(raw))}
                 h.server = type("S", (), {"shutdown": lambda self_: shut.append(1)})()
                 h._send = lambda code, body, ctype: got.update(code=code, body=body)
-                h.do_POST()
-                time.sleep(0.1)
+                _started_by(h.do_POST)
             finally:
                 globals()["SERVE_TOKEN"] = real_t
             body = got.get("body", b"")
@@ -11379,11 +11525,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     raise BrokenPipeError("the asker hung up")
                 h._send = _gone
                 try:
-                    h.do_POST()
+                    _started_by(h.do_POST)
                     raised = False
                 except BrokenPipeError:
                     raised = True
-                time.sleep(0.1)
             finally:
                 globals()["SERVE_TOKEN"] = real_t
             return raised, bool(shut)
@@ -11527,25 +11672,14 @@ def _self_test_body(shard: "str | None" = None) -> int:
             th.start()
             allowed, connections = [], []
 
-            class _Told(socket.socket):
-                def settimeout(self, value):
-                    allowed.append(value)
-                    super().settimeout(value)
-
-            def _connect(address, timeout=None):
-                connections.append(address)
-                s = _Told(socket.AF_INET, socket.SOCK_STREAM)
-                s.settimeout(timeout)
-                s.connect(address)
-                return s
             real = globals()["socket"]
             t0 = time.monotonic()
             try:
-                globals()["socket"] = _module_with(real, create_connection=_connect)
+                globals()["socket"] = _told_socket(allowed, connections)
                 said = request_stop(HOST, ls.getsockname()[1], {"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a"),
                                     timeout=timeout)
                 return (said, not let_go.is_set(), time.monotonic() - t0 >= timeout * 0.9,
-                        allowed[0] == timeout and all(a is not None and 0 < a <= timeout for a in allowed),
+                        _within(allowed, timeout),
                         len(connections))
             finally:
                 globals()["socket"] = real
@@ -11631,6 +11765,105 @@ def _self_test_body(shard: "str | None" = None) -> int:
                       len(_finally_signals("import os\ntry:\n    pass\nfinally:\n    if 1:\n        os.killpg(1, 9)\n")))
              == ([], 1, 1))
 
+        # ── backlog #906: no new case races the clock ───────────────────────────────────────────────────────────
+        # A paused machine turns a time a case MEASURES red, and a fixed wait for "it would have happened by now"
+        # green. So `_wait_until`, a handshake, or a stand-in passed to the function; never one of these three.
+        def _clock_races(src):
+            """Every place in `src` that sleeps a fixed time outside a loop ("sleep"), reads a time gone by except to
+            say it was at least so long ("elapsed"), or replaces a name of the `os`, `time` or `signal` that every
+            thread shares ("swap"), as {(shape, the two innermost named functions, the text of it): how many}. Not a
+            swap: a `_module_with` copy put in this file's globals, unless it stands in for a call of the shard's
+            watchdog thread, and a value put back under the name it was saved from. ⚠ BOUND: a net for common mistakes,
+            not a proof; it does not see, among others, any sleep in a loop (a long delay in short turns too, in
+            production code as well), `import time as t`, `sleep = time.sleep`, `ev = threading.Event(); ev.wait(2)`, a
+            clock read on another line than its subtraction or compared with `t0 + 2`, `not (... >= 2)`, a
+            `globals().update` of a dict, `vars()`, `setattr`, a `time` copy whose clock is a stand-in, a child's code
+            held in a string, or a value put back under a name that ANOTHER function saved."""
+            shared, watchdog, hits = ("os", "time", "signal"), ("sleep", "getppid", "pthread_kill", "_exit"), []
+            saved = {}                          # the text that names a saved value, to the module it was read from
+
+            def called(n, *names):
+                return isinstance(n, ast.Call) and ast.unparse(n.func) in names
+
+            def fair(v, module):
+                return saved.get(ast.unparse(v)) == module or (
+                    called(v, "_module_with") and not any(k.arg in watchdog for k in v.keywords))
+
+            def pairs(t, v):
+                """Each single target of an assignment with the value it gets: `a, b = x` is a = x[0], b = x[1]."""
+                if not isinstance(t, (ast.Tuple, ast.List)):
+                    return [(t, v)]
+                return [p for i, e in enumerate(t.elts) for p in pairs(e, v.elts[i] if isinstance(v, ast.Tuple)
+                        and len(v.elts) == len(t.elts) else ast.parse(f"({ast.unparse(v)})[{i}]", mode="eval").body)]
+
+            def walk(n, fn, loop, least):
+                def hit(shape, what):
+                    hits.append((shape, ".".join(fn[-2:]), ast.unparse(what)))
+                if isinstance(n, (ast.FunctionDef, ast.Lambda)):
+                    fn, loop = fn + ([n.name] if isinstance(n, ast.FunctionDef) else []), False
+                loop = loop or isinstance(n, (ast.While, ast.For))
+                if isinstance(n, ast.Compare) and isinstance(n.ops[0], (ast.GtE, ast.Gt)):
+                    least = n.left
+                if called(n, "time.sleep") and not loop or called(n, "threading.Event().wait") and (n.args or n.keywords) and not loop or (
+                        isinstance(n, ast.ImportFrom) and n.module == "time"):
+                    hit("sleep", n)
+                if (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and n is not least
+                        and called(n.left, "time.monotonic", "time.time", "time.perf_counter")):
+                    hit("elapsed", n)
+                for t, v in (p for t in n.targets for p in pairs(t, n.value)) if isinstance(n, ast.Assign) else ():
+                    said, of = ast.unparse(t), [m for m in shared if ast.unparse(t) == f"globals()['{m}']"]
+                    if isinstance(t, ast.Attribute) and said.split(".")[0] in shared or of and not fair(v, of[0]):
+                        hit("swap", t)
+                    for i, e in enumerate(v.elts) if isinstance(v, ast.Tuple) else [(None, v)]:
+                        saved[said if i is None else f"{said}[{i}]"] = next(
+                            (m for m in shared if ast.unparse(e) == f"globals()['{m}']"), None)
+                if called(n, "globals().update"):
+                    for k in n.keywords:
+                        if k.arg in shared and not fair(k.value, k.arg):
+                            hit("swap", k.value)
+                if called(n, "mock.patch", "patch", "mock.patch.object", "patch.object") and n.args and (
+                        ast.unparse(n.args[0]).strip("'").split(".")[0] in shared):
+                    hit("swap", n)
+                for c in ast.iter_child_nodes(n):
+                    walk(c, fn, loop, least)
+            walk(ast.parse(src), [], False, None)
+            return {h: hits.count(h) for h in hits}
+        _RACES_ALLOWED = {
+            # The shard's watchdog itself: the grace it gives a stopped shard.
+            ("sleep", "_shard_watchdog.watch", "time.sleep(SHARD_WATCHDOG_GRACE)"): 1,
+            # 50 ms between two file times, so the kernel's coarse clock tells them apart.
+            ("sleep", "_timeout_marks.runner", "time.sleep(0.05)"): 1,
+            # The wait `after_fork` asked for, counted.
+            ("sleep", "_after_fork_dead_child.nap", "time.sleep(seconds)"): 1,
+            # The defect the case plants: a write that comes late; a server stopped for longer than one try.
+            ("sleep", "_launch_raises_after_fork.late_write", "time.sleep(1.0)"): 1,
+            ("sleep", "_self_test_body._stall", "time.sleep(seconds)"): 1,
+            # A page load that waits on something nobody named beforehand: 1 s, far from a poke's milliseconds.
+            ("elapsed", "_serve_copy_cases._poked", "time.monotonic() - t0"): 1,
+            # The renderer must read no environment whichever module it asks, so the shared `os` is the one to forbid.
+            ("swap", "_self_test_body._renders_without_the_world", "os.environ"): 2,
+            ("swap", "_self_test_body._drive_src", "os.environ"): 2,
+        }
+        case("backlog #906: no case of this file sleeps a fixed time, measures one, or swaps a shared `time`/`os`/`signal`, "
+             "but the ones listed with their reason",
+             lambda: _equal_or_say(_clock_races(SCRIPT_FILE.read_text()), _RACES_ALLOWED))
+        case("backlog #906: the detector finds each shape planted, at two spellings, and leaves its fair neighbour alone",
+             lambda: _equal_or_say([[(k[0], n) for k, n in _clock_races("def f():\n    " + body).items()] for body in (
+                 "time.sleep(0.2)", "while busy(): start(lambda: time.sleep(1))", "threading.Event().wait(2)",
+                 "threading.Event().wait(timeout=2)",
+                 "from time import sleep", "return time.monotonic() - t0 < 2", "took = time.time() - t0",
+                 "assert time.perf_counter() - t0 < 2", "os.kill = fake", "os.kill, saved = fake, os.kill",
+                 "globals()['time'] = fake", "globals().update(signal=fake)", "globals()['os'] = fakes[0]",
+                 "globals()['os'] = _module_with(os, getppid=fake)", "real = globals()['time']; globals()['os'] = real",
+                 "real = 1, globals()['os']; globals().update(os=real[0])", "mock.patch('os.kill', fake)",
+                 "patch.object(time, 'sleep')")],
+                 [[("sleep", 1)]] * 5 + [[("elapsed", 1)]] * 3 + [[("swap", 1)]] * 10)
+             and _equal_or_say([_clock_races("def f():\n    " + body) for body in (
+                 "while busy(): time.sleep(0.2)", "return time.monotonic() - t0 >= 2", "threading.Event().wait()",
+                 "globals()['os'] = _module_with(os, kill=fake)", "real = globals()['time']; globals()['time'] = real",
+                 "real = 1, globals()['os']; globals().update(os=real[1])",
+                 "real = 1, globals()['os']; globals()['PORT'], globals()['os'] = real")], [{}] * 7))
+
         # ── r2 Y3: a record write that FAILS leaves no running, unmanageable child ──────────────────────────────
         # Reproduced on 1745c1b9: the parent raised on the write (a traceback, no FAIL line) while its forked child
         # bound the port and kept serving with no usable record.
@@ -11643,8 +11876,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 # now can only be ANOTHER process; a surviving child is the case's red `gone`. Backlog #863: what
                 # `suite_servers()` ends is only the server a start CLAIMED (r2 G1); this one's claim is dropped on reaping.
                 with suite_servers() as start:
-                    rc, out = _start(start, port, t)
-                    time.sleep(0.3)
+                    rc, out = _start(start, port, t)     # it has reaped the child by its return
                     m = re.search(r"forked pid (\d+)", out)
                     gone = m is not None and not pid_alive(int(m.group(1)))
                     return rc, out.startswith("FAIL"), gone, port_busy(HOST, port), \
@@ -11670,7 +11902,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         th.start()
                     for th in ths:
                         th.join(60)
-                    time.sleep(0.3)
                     holders = listening_pids(port) or set()
                     answer = listener_identity(HOST, port, 2.0, _N)
                     ident = read_identity(tr, port)
@@ -11679,7 +11910,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                and classify_listener(answer, ident, tr, port, _N) == "ours")
                     rc_st, _o = _cli(port, t, "--status")
                     rc_sp, _o = _cli(port, t, "--stop")
-                    _wait_until(lambda: not port_busy(HOST, port))
+                    _wait_until(lambda: ident is None or not pid_alive(ident["pid"]))
                     return (sorted(r[0] for r in res)[0], matches, rc_st, rc_sp, port_busy(HOST, port))
         case("#631 r2 Y4 two concurrent starts on one port: one server, its records match its /__whoami, status and stop manage it, twice",
              lambda: (_concurrent_starts(), _concurrent_starts()) == ((0, True, 0, 0, False),) * 2)

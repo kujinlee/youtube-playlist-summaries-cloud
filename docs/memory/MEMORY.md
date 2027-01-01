@@ -107,7 +107,7 @@
 - [⛔ Near the weekly usage line?](a-budget-stop-is-soft-with-a-reserve.md) — ELASTIC ~14%/day, PUSH by need, ≥8% per later day; wind down, never strand work; last day use it all
 - [⛔ Choosing what to work on next?](owner-priority-order-1102.md) — dev speed → token saving → others; no starvation (owner 11-12)
 - [⛔ How much to start/parallelise/verify?](behavior-follows-the-budget-situation.md) — TIGHT vs AMPLE from today's room; reassess each weekly reset
-- [⛔ Writing '⏳ Waiting on…' or briefing a long job?](a-waiting-line-must-measure-age.md) — the line carries AGES; agents run foreground, report as FINAL TEXT
+- [⛔ Writing '⏳ Waiting on…' or briefing a long job?](a-waiting-line-must-measure-age.md) — the line carries AGES; agents wait in-turn, calls under 270 s, report as FINAL TEXT
 - [⛔ A PR is ready? PUSH it to CI now](push-to-ci-as-soon-as-ready.md) — CI costs no usage; never stagger; before a usage stop push all
 - [⛔ Rebase/merge = ONE command](a-rebase-is-one-command-that-completes-or-aborts.md) — completes or aborts in one call; after review MERGE master in, never rebase
 - [⭐ A side job gets a NAME first](a-side-job-gets-a-name-first.md) — side work over ~5 calls or a tracked file? Slug + branch first; announce the swap

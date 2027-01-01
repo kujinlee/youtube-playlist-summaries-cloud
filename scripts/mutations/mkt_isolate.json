@@ -1121,7 +1121,7 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "type(x) in (str, bytes)",
+    "type(x) is str or type(x) is bytes",
     "isinstance(x, (str, bytes))"
    ],
    [
@@ -1134,6 +1134,17 @@
    ]
   ],
   "expect": "backlog #893 review r3: a listed value that is not exactly a str, bytes, an int or None is foreign, inside the world and outside, and the hook asks it nothing"
+ },
+ {
+  "name": "backlog #1061: the type of a listed value is compared with ==, which its metaclass answers",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "if x is None or type(x) is str or type(x) is bytes:",
+    "if x is None or type(x) in (str, bytes):"
+   ]
+  ],
+  "expect": "backlog #1061: a listed value whose class raises when it is compared with `==` is foreign, and its listing succeeds"
  },
  {
   "name": "backlog #893 review r3: the hook asks a value it will not resolve for its descriptor and drops the answer",

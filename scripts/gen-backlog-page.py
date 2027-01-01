@@ -4761,7 +4761,7 @@ def _self_test_body() -> int:
         return [said[0] == f"backlog #7: its Status cell starts with `BUILT`, {write}",
                 said[1] == f"backlog #8: its Status cell starts with nothing, {write}",
                 said[2] == f"backlog #9: its Status cell starts with `parked,`, {write}"]
-    case("the refusal says what to write, for a cell in an older form, an empty one and a word with a comma",
+    case("explain wave 4 cut 3: the refusal says what to write, for a cell in an older form, an empty one and a word with a comma",
          lambda: _case_6_5() == [True, True, True])
 
     case("a cell repaired as the refusal says is read",

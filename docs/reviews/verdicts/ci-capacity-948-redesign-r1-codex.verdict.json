@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4763 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-31T19:13:16Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4bc4233f72eac7ed7fef5311b53ed84467aac929",
+  "intrusions": [],
+  "loosening_answers": {
+    "535887668e55": "not a loosening",
+    "83725e2081e9": "not a loosening",
+    "857a81ca3c3c": "not a loosening",
+    "a62bbd84ed3e": "not a loosening",
+    "e0549f985c41": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-ci-capacity-948-redesign-r1-codex.txt",
+  "reason": "4763 chars",
+  "refused": false,
+  "review": "ci-capacity-948-redesign-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-31T19:10:34Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/ci-capacity-948"
+}

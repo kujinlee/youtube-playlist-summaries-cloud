@@ -309,8 +309,8 @@ def watch_message(found: list, problem: str | None, unread: str | None = None) -
     BOUND (Phase 6, 2026-12-30). The remedy is one constant text, not fitted to the facts: while the ledger cannot be
     read whole its command exits 2 at once and names the fault, and that exit is the report. A watchdog that runs but
     cannot write its heartbeat, or has stopped polling, says so only in its own output, so the refusal repeats; and the
-    by-name command the watchdog prints for the others cannot carry a path with a colon or an id with `=`: it exits 2
-    naming that builder, and only `--from-ledger` watches it."""
+    by-name command the watchdog prints for the others cannot carry a path with a colon or an id with `=`: such a
+    builder is named NOT WATCHED beside the command, and only `--from-ledger` watches it."""
     blind = [b[0] for b in found if not b[1]]
     missed = [b for b in found if b[1] and b[2].startswith("NOT ")]
     seen = [b[0] for b in found if b[1] and b not in missed]

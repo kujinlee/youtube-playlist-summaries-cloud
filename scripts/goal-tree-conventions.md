@@ -10,8 +10,8 @@ of work.
 - **Python 3.12 or later.** `python3 --version` shows yours. The `python3` that comes with macOS is older, and with it the
   command ends in a traceback.
 - **A folder for the pages of this project.** Without one, the page goes to the folder `explainers` in your home folder,
-  which all your projects share: the page of one project then replaces the page of another. Name a folder in the project,
-  from its top folder, in each terminal where you build the page:
+  which all your projects share: once one project has its page there, the build of another is refused. Name a folder in
+  the project, from its top folder, in each terminal where you build the page:
 
 ```bash
 export EXPLAINER_SERVE_ROOT="$PWD/docs/explainers"

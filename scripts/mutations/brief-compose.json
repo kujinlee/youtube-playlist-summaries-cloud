@@ -2730,5 +2730,16 @@
       ]
     ],
     "expect": "explain wave 3 cut K: seed_retry gives one retry's arguments only for a failed run that named the seed remedy while the seed page is there; a missing seed page is a note, and a passing run or another fault is neither"
+  },
+  {
+    "name": "explain wave 4 cut 2: the note about a missing seed page does not say what to do",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "\"put that file back, then build the page again)\"",
+        "\"no page was built)\""
+      ]
+    ],
+    "expect": "explain wave 4 cut 2: a missing seed page's note names that file and says to put it back and build again"
   }
 ]

@@ -63,7 +63,7 @@ from typing import NamedTuple
 import fixture_git
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_TIMEOUT = 240            # a step that has its own `timeout-minutes` in ci.yml gets that instead
+DEFAULT_TIMEOUT = 240            # a step that has its own `timeout-minutes` in ci.yml gets twice that instead
 DEFAULT_JOBS = 4
 TAIL_LINES = 25
 COUNTS_RUN = "python3 scripts/check-selftest-counts.py --jobs 4"     # the one step run narrower than CI, and only as this command
@@ -169,7 +169,7 @@ class Step(NamedTuple):
     argv: tuple[str, ...]        # empty = NOT RUN
     reason: str                  # why it is NOT RUN; for a step that runs, a note or ""
     ok: tuple[int, ...] = (0,)   # the exit codes CI's step reads as green
-    limit: float = 0             # seconds, from the step's own `timeout-minutes`; 0 = the run's `--timeout`
+    limit: float = 0             # seconds, twice the step's own `timeout-minutes`; 0 = the run's `--timeout`
 
 
 # THE ONLY SHAPE THAT IS READ, as ci.yml writes its steps today: `name:`, perhaps `if:` and `timeout-minutes:`, then `run:`
@@ -285,7 +285,8 @@ def _one(name: str, job: str, raw: list[str], root: Path, body_file: Path | None
             return no(NOT_READ)
         if m["cond"] and not g._merge_ready().PR_ONLY_COND.fullmatch(m["cond"]):
             return no(f"it runs only when `{m['cond']}`")
-        command, limit = m["command"].replace(g.BASE_REF, g._merge_ready().BASE_REF), 60 * int(m["minutes"] or 0)
+        command = m["command"].replace(g.BASE_REF, g._merge_ready().BASE_REF)
+        limit = 2 * 60 * int(m["minutes"] or 0)     # twice CI's: the same step can be slower here than on CI's runner
     for script, why in rules.never.items():
         if script in command:
             return no(why)
@@ -903,9 +904,9 @@ def _plan_cases(case, tmp: Path) -> None:
          [c for c in ("\r", "\x85", "\u2028", "\u2029") if shape(f"{head}        # x{c}        env: y\n{run}").startswith("scripts/")], [])
     case("`uses:` is given as the reason only for a step that has that key",
          ["`uses:` action" in shape(t) for t in (f"{head}        uses: a/b@v1", "      - uses: a/b@v1", f"{head}{run} uses:x")], [True, True, False])
-    case("a step's own `timeout-minutes` is its limit",
-         [next(s.limit for s in steps(w).values() if s.name == "ok one") for w in (WF, WF.replace(OK_ONE, f"{head}        timeout-minutes: 15\n{run}\n"))],
-         [0, 900])
+    case("a step's limit here is twice its own `timeout-minutes`",
+         [next(s.limit for s in steps(w).values() if s.name == "ok one") for w in (
+             WF, *(WF.replace(OK_ONE, f"{head}        timeout-minutes: {n}\n{run}\n") for n in (4, 15)))], [0, 480, 1800])
     case("an unresolved expression does not run, and says so", why("an expression"),
          ((), "it holds a `${{ }}` expression, which only GitHub resolves"))
     case("shell syntax does not run", [x for x in ("&& b", "; b", "$X", "> f", "| b", "`b`", "(b)", "*", "?", "~", "{a,b}", "\\\\", "# b", "&", "!b", "< f")

@@ -1154,7 +1154,8 @@ rule; or either example fails as written.
   the clone's own `.claude/`) are all inside the run's folder.
 - Produces: every observation of the clone carries the commit it was built from, and the instrument prints it.
   Files that are not committed are not in the clone and are not tested; the instrument says so in the same line.
-- Produces: `WAVE4_CUTS`, written whole here: cut 1 `goal-tree.py`, `explainer-serve.py`, `regen-pages.py`; cut 2
+- Produces: `WAVE4_CUTS`. The script's own list is the one that counts: later cuts edited more scripts than this first draft
+  names. Cut 1 `goal-tree.py`, `explainer-serve.py`, `regen-pages.py`; cut 2
   `goal-tree.py`; cut 3 `backlog_vocab.py`, `backlog_status.py`; cut 4 `goal-tree.py`; cut 5 `goal-tree.py`, `session-state.py`,
   `regen-pages.py`; cut 6 `goal-tree.py`; cut 8 `session-state.py`. Cut 7 edits no script. Also the targets below, and
   `W4_NOT_YET_REQUIRED` empty.

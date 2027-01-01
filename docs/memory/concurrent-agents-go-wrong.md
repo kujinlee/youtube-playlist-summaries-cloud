@@ -18,7 +18,7 @@ metadata:
 - **While any subagent is live, stage EXPLICIT PATHS — never `git add -A`, never append to its file.** A fresh mtime is ambiguous ("just stopped" = "writing now").
 - **After you MESSAGE an agent, its tree is LIVE again** until its next report; put a late addition in the NEXT round, never edit alongside it.
 - **Brief a review by the branch HEAD at launch** (`git rev-parse HEAD`), never a SHA a watchdog reported earlier; re-read HEAD after the agent reports. Before diagnosing a red in a subagent's worktree, confirm it is idle or use a pinned `git worktree add --detach <sha>`.
-- **A "waiting" idle notification from a subagent means STALLED** — check its processes/worktree at once. Brief: long jobs foreground with no single call over ~270 s, never end a turn on a waiting line ([[agent-blocking-call-over-5-min-rewrites-its-cache]], [[a-waiting-line-must-measure-age]]).
+- **A "waiting" idle notification from a subagent means STALLED** — check its processes/worktree at once. Brief: a job under ~270 s in the foreground, a longer one to a log file that foreground calls under 270 s each poll; never end a turn on a waiting line ([[agent-blocking-call-over-5-min-rewrites-its-cache]], [[a-waiting-line-must-measure-age]]).
 - **Give a Claude review half a NARROW mandate**; leave exhaustive sweeps to Codex or run them yourself and hand over the output. Record `REVIEW GAP: claude` rather than wait.
 
 > Merged 4 memories. Former names (still referenced by other memories): `subagent-interference-open-question`, `a-reviewer-can-review-the-wrong-subject`, `a-forks-report-can-never-arrive`, `concurrent-agents-share-more-than-you-think`

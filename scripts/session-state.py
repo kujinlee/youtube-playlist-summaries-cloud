@@ -1271,6 +1271,17 @@ def _self_test_on(run, branch: str | None):
     return known
 
 
+def _self_test_answers(name: str, known: list):
+    """SELF-TEST ONLY. A stand-in for `run` that answers what its case is about: `known` is [(first words, answer)], and
+    the first match answers. It raises on any other command, so no case passes on an answer that nobody chose."""
+    def answers(cmd, cwd, timeout=TIMEOUT):
+        for words, answer in known:
+            if cmd[:len(words)] == words:
+                return answer
+        raise AssertionError(f"the stand-in `{name}` has no answer for {cmd[:3]}")
+    return answers
+
+
 @contextmanager
 def _self_test_watched(seen: list):
     """SELF-TEST ONLY. While it holds, a stand-in of `run` that is asked for the default branch and does not say that it
@@ -1299,8 +1310,11 @@ def self_test() -> int:
 
 
 def _self_test_run() -> int:
+    import functools
+    from unittest import mock
     asked: list = []
-    with _self_test_watched(asked):
+    # backlog #1140: goal-tree.py is loaded once in this suite; no case writes to it, and compiling it takes most of a second
+    with _self_test_watched(asked), mock.patch.dict(globals(), {"_goal_tree": functools.cache(_goal_tree)}):
         return _self_test_body(asked)
 
 
@@ -1764,7 +1778,10 @@ def _self_test_body(asked: list) -> int:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         led = root / LEDGER_REL
-        NO_GIT = lambda c, w, timeout=TIMEOUT: (128, "fatal: not a git repository")  # noqa: E731 — never a real repo
+        _not_git = (["git"], (128, "fatal: not a git repository"))   # any git command; never a real repo
+        _no_sweeps = [(["gh", "issue", "list"], (0, "[]")), (["gh", "api"], (0, '{"t": 0, "a": []}'))]
+        NO_GIT = _self_test_answers("NO_GIT", [_not_git])
+        NOTHING_OPEN = _self_test_answers("NOTHING_OPEN", [_not_git, (["gh", "pr", "list"], (0, "[]")), *_no_sweeps])
         def attempt(fn, *args):
             """'accepted', 'refused', or 'raised <Type>' — ANY exception becomes a value, so a case fails by NAME."""
             try:
@@ -1774,6 +1791,13 @@ def _self_test_body(asked: list) -> int:
                 return "refused"
             except Exception as exc:  # noqa: BLE001 — the point is to report every raise as a named failure
                 return f"raised {exc.__class__.__name__}"
+        def stray(argv, at):
+            """`main`'s exit code, or the error it raised as text: a flag that is let through goes on to the report, which
+            asks NO_GIT for the open pull requests, and that stand-in raises. A FAIL of the case, not the suite's end."""
+            try:
+                return main(argv, root=at, run=NO_GIT)
+            except Exception as exc:  # noqa: BLE001 - reported as the case's value
+                return f"raised {type(exc).__name__}: {exc}"
         ledger_add(led, "job1", "Codex r4 on PR #9", "record r4; merge on READY", "T1")
         ledger_add(led, "job2", "CI watch PR #9", "read gh pr checks", "T2")
         ledger_add(led, "job1", "Codex r4 on PR #9 (re-run)", "same", "T3")
@@ -1823,8 +1847,8 @@ def _self_test_body(asked: list) -> int:
         finally:
             shutil.rmtree(_r514, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",
-             main(["--waits", "x"], root=root, run=NO_GIT), 2)
-        case("backlog #505: --goal outside --add is a stray flag, CANNOT RUN", main(["--goal", "g"], root=root, run=NO_GIT), 2)
+             stray(["--waits", "x"], root), 2)
+        case("backlog #505: --goal outside --add is a stray flag, CANNOT RUN", stray(["--goal", "g"], root), 2)
         # ── goal node tree Task 15: G5 at the moment of writing — the goal and every `--also` are CURRENT nodes ──────
         _r15 = Path(tempfile.mkdtemp(prefix="ss-g5-"))
         try:
@@ -1862,7 +1886,7 @@ def _self_test_body(asked: list) -> int:
             _rep = _add15("rep", "picked", "--also", "token-usage", "--also", "picked")
             case("also: may not repeat the goal", (_rep[0], "repeats --goal" in _rep[1], "rep" in _ids15()), (1, True, False))
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
-                _stray15 = main(["--also", "token-usage"], root=_r15, run=NO_GIT)
+                _stray15 = stray(["--also", "token-usage"], _r15)
             case("also: outside --add is a stray flag", _stray15, 2)
             _dup = _add15("dup", "token-usage", "--also", "picked", "--also", "dev-speed", "--also", "picked")
             case("also: a repeated --also is stored once, in first-written order",
@@ -1879,7 +1903,7 @@ def _self_test_body(asked: list) -> int:
             ledger_add(_l15, "pre", "an older job", "close it", "11-20 10:00", goal="dev-speed-first",
                        thread="side · PR #9 · y", after=[], also=["harness-speed"])
             _pre_also = [e.get("also") for e in read_ledger(_l15)[0] if e["id"] == "pre"]
-            _shown = collect(_r15, run=NO_GIT, now="T")
+            _shown = collect(_r15, run=NOTHING_OPEN, now="T")
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
                 _closed = main(["--done", "pre"], root=_r15, run=_self_test_on(NO_GIT, "master"))
             case("an old entry under a former slug is still read",
@@ -1950,7 +1974,7 @@ def _self_test_body(asked: list) -> int:
         finally:
             shutil.rmtree(_r650, ignore_errors=True)
         case("backlog #650: --after outside --add is a stray flag, CANNOT RUN",
-             main(["--after", "none"], root=root, run=NO_GIT), 2)
+             stray(["--after", "none"], root), 2)
         # ── backlog #996 (goal-tree true status, Task 1): a FINISH LINE is DECLARED at --add, never inferred ──
         _r996 = Path(tempfile.mkdtemp(prefix="ss-996-"))
         _tree_world(_r996)
@@ -2139,7 +2163,7 @@ def _self_test_body(asked: list) -> int:
         finally:
             shutil.rmtree(_r652, ignore_errors=True)
         case("backlog #652: --until outside --add is a stray flag, CANNOT RUN",
-             main(["--until", "11-06"], root=root, run=NO_GIT), 2)
+             stray(["--until", "11-06"], root), 2)
         # ── backlog #672: a ledger entry may DECLARE the worktree its agent builds in; the goal tree reads it ──
         _r672 = Path(tempfile.mkdtemp(prefix="ss-672-"))
         try:
@@ -2215,7 +2239,7 @@ def _self_test_body(asked: list) -> int:
             shutil.rmtree(_r672, ignore_errors=True)
         with _rs514(io.StringIO()):
             case("backlog #672: --worktree outside --add is a stray flag, CANNOT RUN",
-                 main(["--worktree", str(root)], root=root, run=NO_GIT), 2)
+                 stray(["--worktree", str(root)], root), 2)
         ledger_done(led, "job5")   # the cases below count this ledger's entries
         refused = []
         for fn, args in ((ledger_add, (led, " ", "w", "d", "T")), (ledger_done, (led, ""))):
@@ -2400,7 +2424,7 @@ def _self_test_body(asked: list) -> int:
         case("⭐ r4 C4-F5: fetch given the caller's main-checkout answer asks git NOTHING — one answer for heading and ledger",
              git_calls, ["gh"])
         asked_git = []
-        got = fetch(root / "fetch-nogit", lambda c, w, timeout=TIMEOUT: (asked_git.append(c[0]), (128, "not a repo"))[1])
+        got = fetch(root / "fetch-nogit", lambda c, w, timeout=TIMEOUT: (asked_git.append(c[0]), NOTHING_OPEN(c, w))[1])
         case("...and without one it asks git itself, and says the main checkout could not be found",
              (asked_git, any("main checkout could not be found" in p for p in got[3])), (["gh", "git"], True))
         case("collect() asks gh for the PRs, the sweep-red issues and the green markers ONCE each, and wires the PR, the "
@@ -2435,12 +2459,13 @@ def _self_test_body(asked: list) -> int:
              f"full: {root / LEDGER_REL}" in out, True)
         bare = root / "no-ledger-here"
         bare.mkdir()
-        out = collect(bare, run=lambda cmd, cwd, timeout=TIMEOUT: (124, "timed out after 30s"), now="21:20 PDT")
+        out = collect(bare, run=_self_test_answers("gh timeout", [_not_git, (["gh"], (124, "timed out after 30s"))]), now="21:20 PDT")
         case("⭐ a gh TIMEOUT prints CANNOT RUN that SAYS it timed out (r3 F6), at the time given",
              ("CANNOT RUN — gh exited 124: timed out after 30s" in out, "at 21:20 PDT;" in out,
               out.endswith("=== END IN FLIGHT ===")), (True, True, True))
         case("a gh list holding a non-object is CANNOT RUN, not a crash",
-             "gh output unparseable" in collect(bare, run=lambda c, w, timeout=TIMEOUT: (0, "[null]"), now="T"), True)
+             "gh output unparseable" in collect(bare, run=_self_test_answers(
+                 "gh non-object", [_not_git, (["gh", "pr", "list"], (0, "[null]")), *_no_sweeps]), now="T"), True)
         case("_run turns a real timeout into exit 124 with the words 'timed out'",
              _run([sys.executable, "-c", "import time; time.sleep(5)"], root, 0.3), (124, "timed out after 0.3s"))
 
@@ -2499,7 +2524,7 @@ def _self_test_body(asked: list) -> int:
               _run(["sh", "-c", "ps -o pgid= -p $$"], root, 5)[1].strip() == str(os.getpgrp())), (True, False))
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = main([], root=bare, run=lambda c, w, timeout=TIMEOUT: (0, "[]"))
+            rc = main([], root=bare, run=NOTHING_OPEN)
         case("⭐ main() PRINTS the block — the hook's whole output",
              (rc, buf.getvalue().startswith("=== IN FLIGHT"), "none (gh answered)" in buf.getvalue()), (0, True, True))
         r2 = root / "second-root"
@@ -2828,7 +2853,7 @@ def _self_test_body(asked: list) -> int:
         case("⭐ r1 F4: ...and the compact block's `full:` path is the MAIN checkout's, absolute, not the worktree's",
              (f"full: {repo.resolve() / LEDGER_REL}" in out, f"full: {wt / LEDGER_REL}" in out), (True, False))
         case("collect() where git cannot name the main checkout SAYS the real ledger may not have been read",
-             "in a linked worktree the real one was NOT READ" in collect(bare, run=NO_GIT, now="T"), True)
+             "in a linked worktree the real one was NOT READ" in collect(bare, run=NOTHING_OPEN, now="T"), True)
         _in_neither8 = _sweep_lines(wt, repo)
         _workflows(wt, ci="name: full-sweep-green\n")
         case("explain wave 4 cut 8: a workflow in the linked worktree alone keeps both lines",

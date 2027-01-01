@@ -1168,5 +1168,31 @@
     "expect": [
       "⭐ #1118 main --hook: a `<synthetic>` row gives nothing, however it is marked — the size, the model and its own setting stay"
     ]
+  },
+  {
+    "name": "a model notice that names `<synthetic>` is read as naming a model",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "return None, None if named == NO_CALL else named",
+        "return None, named"
+      ]
+    ],
+    "expect": [
+      "#1124 main --hook: W 300k — a model notice naming `<synthetic>` after a 200k model's reply names nothing; one naming a 1M model is read"
+    ]
+  },
+  {
+    "name": "a row of any type that carries a usage is read as a reply",
+    "file": "scripts/check-compaction-boundary.py",
+    "edits": [
+      [
+        "if d.get(\"type\") == \"assistant\" and isinstance(u, dict)",
+        "if isinstance(u, dict)"
+      ]
+    ],
+    "expect": [
+      "#1124 main --hook: a row of another type that carries a usage and a model gives neither; the same row as a reply gives both"
+    ]
   }
 ]
