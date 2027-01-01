@@ -12094,11 +12094,12 @@ def _cases_1144(case) -> None:
         packed.unlink() if held is None else packed.write_text(held)
         case("backlog #1144: a git before 2.47 that cannot list the refs at all says so, with its exit code",
              [s.startswith("a ref git cannot parse is NOT READ (git for-each-ref exited 128: fatal: ") for s in said][:1], [True])
-        mute = {"refs": (1, "no such command"), "version": (0, "git version 2.43.0"), "-c": (124, "")}
+        mute = {"refs": (1, "no such command"), "version": (0, "git version 2.43.0")}
         case("backlog #1144: a listing of the refs that fails without a word is not taken for a clean one",
-             refs_problem(lambda cmd, cwd, timeout: mute[cmd[1]], m, lambda: 5),
-             "a ref git cannot parse is NOT READ (git for-each-ref exited 124: ); asked of git version 2.43.0, which has no "
-             "`git refs verify`")
+             [refs_problem(lambda cmd, cwd, timeout: mute.get(cmd[1], (124, "")), m, lambda: 5),
+              refs_problem(lambda cmd, cwd, timeout: mute.get(cmd[1], (0, "")), base, lambda: 6)],
+             ["a ref git cannot parse is NOT READ (git for-each-ref exited 124: ); asked of git version 2.43.0, which has no "
+              "`git refs verify`", None])
 
         fault = "echo 'error: refs/heads/x: badRefContent: y' >&2; exit 255"
         verdict = "a ref git cannot parse is NOT READ (git refs verify exited 255: error: refs/heads/x: badRefContent: y)"
