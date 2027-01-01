@@ -187,7 +187,7 @@ task. The rate is wave 4's real one, unchanged: this spec does not assume that r
 | Round 4's findings were sentences about behaviour that nobody had run. | Every sentence about today's behaviour cites a row, and the row says RUN or READ. What was not run says NOT RUN. |
 | An observation with one input passed with its check skipped. | G2 and G3 each use two worlds that must give two results. |
 | A done item grew from 2 rows to 13 and the hours were not argued again. | Eight done items, one table of nine rows. If a review adds a row, §6 is argued again in the same fold. |
-| The plan reused wave 3's functions by name; their bodies named wave 3 in 11 places. A hand-written list of the readers of `master` was short three rounds running. | The plan derives each such list with a command and shows the command. It lists no reader by hand. |
+| The plan reused wave 3's functions by name; their bodies named wave 3 in 11 places. A hand-written list of the readers of `master` kept being short. | The plan derives each such list with a command and shows the command. It lists no reader by hand. |
 | The spec was 401 lines. | This one is under 300. |
 | Tasks joined in one pull request took eight joint review rounds. | Four tasks, each small enough for its own review under the round cap: two halves in round 1, one half in rounds 2 and 3, findings filed from round 4. |
 
@@ -202,8 +202,8 @@ task. The rate is wave 4's real one, unchanged: this spec does not assume that r
 | C | Wave 6 first, wave 5 after, once the next project has its first anchored spec. | Auto-rebuild sooner. The page ships when it has something to show. | Wave 6's runner reports the goals page as not rebuilt on every full run until then (wave 4 spec, row F26). The order the owner approved in wave 4 (question 3, answer A) changes. |
 
 **Recommended: A.** The next project will be run with this process, so it will hold anchored specs and plans
-within days, and then the page is the only one that shows their state. The cost is known and smaller than any
-wave before it. If the owner expects the next project to write no specs or plans, B is the honest choice.
+within days, and then the page is the only one that shows their state. The cost is argued from wave 4's real
+rate. If the owner expects the next project to write no specs or plans, B is the honest choice.
 
 **Question 2. Should `check-goal-status.py` work in a new project as part of this wave?**
 The check already ships (wave 4). It keeps the status lines honest that the goals page shows. In the world it
