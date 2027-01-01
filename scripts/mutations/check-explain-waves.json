@@ -2592,8 +2592,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "WROTE.search(need(ran)[1])",
-        "WROTE.search(ran[1] if not isinstance(ran, Failed) else \"\")"
+        "wrote_path(need(ran)[1])",
+        "wrote_path(ran[1] if not isinstance(ran, Failed) else \"\")"
       ]
     ],
     "expect": [
@@ -4116,7 +4116,7 @@
         "env={**os.environ}"
       ]
     ],
-    "expect": "backlog #1107: a part that ends early is exit 2, and its temp folder is removed"
+    "expect": "backlog #1107, backlog #1142: a part that ends early is exit 2, and its temp folder, in a folder whose name holds a space, is removed"
   },
   {
     "name": "backlog #1107: a part does not say how many cases all the parts have",
@@ -4369,7 +4369,7 @@
         "        pass\n"
       ]
     ],
-    "expect": "backlog #1107: a part that ends early is exit 2, and its temp folder is removed"
+    "expect": "backlog #1107, backlog #1142: a part that ends early is exit 2, and its temp folder, in a folder whose name holds a space, is removed"
   },
   {
     "name": "backlog #1064 / #1107: the teardown looks once at the port of a claimed server that is gone, so a dying server that has not let go of it yet is said",
@@ -4865,5 +4865,38 @@
       ]
     ],
     "expect": "step 6 / backlog #1064: a port that a claimed server lets go of a moment after it is gone is not said"
+  },
+  {
+    "name": "backlog #1142: a path that holds a space is not read from a `wrote` line",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "wrote (.+?)",
+        "wrote (\\S+)"
+      ]
+    ],
+    "expect": "explain wave 3 P2, backlog #1142: the first `wrote` line is read as the whole path it names, spaces in it included, without the note after it; a later line is not read, and with no such line there is no path"
+  },
+  {
+    "name": "backlog #1142: the note after the path in a `wrote` line is read as part of the path",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(?:  \\(.*)?$\"",
+        "$\""
+      ]
+    ],
+    "expect": "explain wave 3 P2, backlog #1142: the first `wrote` line is read as the whole path it names, spaces in it included, without the note after it; a later line is not read, and with no such line there is no path"
+  },
+  {
+    "name": "backlog #1142: the folder of the run holds no space",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "prefix=\"waves with a space-\"",
+        "prefix=\"waves-\""
+      ]
+    ],
+    "expect": "backlog #1107, backlog #1142: a part that ends early is exit 2, and its temp folder, in a folder whose name holds a space, is removed"
   }
 ]
