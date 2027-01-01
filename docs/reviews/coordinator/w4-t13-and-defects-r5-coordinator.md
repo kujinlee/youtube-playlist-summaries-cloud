@@ -53,3 +53,5 @@ Claude on bd8a95086: NOT CONVERGED, one Blocker and three Minors. The merges los
 **The nine flagged lines answered as findings** stand for these two. Neither lets a change, a push or a merge through that master refused: the first is what a suite can see, the second an input that git does not write.
 
 **Thrashing or prose floor?** Thrashing in one place: the composer cases came from the repair of backlog #1140 and had a fault in two rounds running (CX1-1 of its own round 1, CL5-3 here). The second came from the way the first was tested, always inside a repository. The harness's own control run is now part of the check of every changed suite before a push.
+
+**A correction to the decision log, made after round 7.** The row of the bet before this round first carried the unit name of the row before round 4, and `check-decision-scheme.py` refuses a second `accrete` on one unit. The unit now carries the words of that row's own prediction: this round examined what round 4 had not. The prediction is as it was written before the round. Round 4's one finding was a wording in two memory notes, so no fix was tried a second time here.
