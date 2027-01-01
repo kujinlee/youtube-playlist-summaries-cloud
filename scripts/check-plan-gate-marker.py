@@ -47,7 +47,8 @@ record line inside a quoted value of several lines counts. Rounds are read in do
 nowhere else. A file there that is not named as a round is not seen when its header gives the subject in a form that
 `check-review-decision.declared_subject` does not read, for example: a key that is quoted, indented, in capitals or
 followed by a blank, a subject in other letter case, CRLF line ends, a fence other than ```yaml, a second yaml block, or a
-byte that is not UTF-8. The round NUMBER stands in for the count of bug hunts in `round_blocker`. A coordinator who records
+byte that is not UTF-8. One file there whose own name is not UTF-8 stops every plan, whatever its subject, until
+origin/master holds it under another name. The round NUMBER stands in for the count of bug hunts in `round_blocker`. A coordinator who records
 an unreviewed plan is believed. The time limit is one for each git call, so a run over several plans can add them up, and
 what the harness does when its own limit on the hook expires is not controlled here.
 
