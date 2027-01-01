@@ -23,7 +23,7 @@ WHAT IT CANNOT SEE — stated, not assumed:
 
 Usage:
     python3 scripts/check-plan-task-order.py [PLAN.md ...]     # default: the slice A plan
-    python3 scripts/check-plan-task-order.py --self-test       # 23 cases
+    python3 scripts/check-plan-task-order.py --self-test       # 27 cases
 
 LETTERED TASKS (2026-12-19). A plan amended in place inserts `### Task 5b:` between Task 5 and Task 6.
 The heading pattern once read digits only, so a lettered heading matched nothing: its body folded
@@ -33,10 +33,13 @@ both halves). A task is now keyed `(number, letter)`, so 5 < 5b < 5c < 6.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -146,6 +149,21 @@ def parse_plan(text: str) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[i
     return produces, consumes
 
 
+def heading_faults(text: str) -> list[str]:
+    """Why the task headings of a plan cannot be trusted, one sentence each; empty when they can.
+
+    A task key that two headings carry: `parse_plan` joins their interfaces, and a forward reference between the two
+    is lost. A heading inside a code fence counts here because `parse_plan` reads it as a task too.
+    """
+    at: dict[tuple[int, str], list[str]] = {}
+    for n, line in enumerate(text.split("\n"), 1):
+        head = _TASK_HEAD.match(line)
+        if head:
+            at.setdefault(task_key(head.group(1), head.group(2)), []).append(f"line {n} `{line.strip()}`")
+    return [f"Task {task_label(key)} has {len(where)} headings, whose interfaces would be read as one task's: "
+            f"{', '.join(where)}" for key, where in at.items() if len(where) > 1]
+
+
 def repo_exports() -> set[str]:
     """Symbols already exported by the working tree. A task may consume one of these even if a
     later task rewrites it — changing a function is not a forward reference to it."""
@@ -176,17 +194,22 @@ def forward_refs(produces, consumes, preexisting: set[str]) -> list[str]:
     return problems
 
 
-def check(paths: list[Path]) -> int:
-    preexisting = repo_exports()
+def check(paths: list[Path], preexisting: set[str]) -> int:
     failed = False
     for path in paths:
         if not path.exists():
             print(f"CANNOT RUN: plan not found at {path}. TREAT THIS AS NOT RUN.", file=sys.stderr)
             return 2
-        produces, consumes = parse_plan(path.read_text())
+        text = path.read_text()
+        produces, consumes = parse_plan(text)
         if not produces and not consumes:
             print(f"CANNOT RUN: no Interfaces blocks parsed from {path.name} — the plan's shape "
                   f"changed or the parser is broken. TREAT THIS AS NOT RUN.", file=sys.stderr)
+            return 2
+        faults = heading_faults(text)
+        if faults:
+            for f in faults:
+                print(f"CANNOT RUN: {path.name}: {f}. TREAT THIS AS NOT RUN.", file=sys.stderr)
             return 2
         problems = forward_refs(produces, consumes, preexisting)
         for p in problems:
@@ -351,6 +374,42 @@ Some prose mentioning `Omega` that is not an interface at all.
          == [task_key(5), task_key(5, "b"), task_key(5, "c"), task_key(6)]
          and sorted(lp) == [task_key(5), task_key(5, "b"), task_key(5, "c"), task_key(6)])
 
+    # -- headings (backlog #1006) --------------------------------------------------------------
+    def two_tasks(first: str, second: str) -> str:
+        """A plan whose first heading consumes `lateThing` and whose second produces it."""
+        return (f"{first}\n\n**Interfaces:**\n- Consumes: `lateThing(): void`\n\n- [ ] **Step 1**\n\n"
+                f"{second}\n\n**Interfaces:**\n- Produces: `lateThing(): void`\n\n- [ ] **Step 1**\n")
+
+    def said(call) -> tuple[int, str]:
+        """(exit code, everything printed) of a call that prints."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = call()
+        return code, out.getvalue()
+
+    case("backlog #1006: a repeated task key is a fault that names both headings and their lines",
+         [heading_faults(two_tasks("### Task 5b: one", "### Task 5b: two")),
+          heading_faults(two_tasks("### Task 7: one", "### Task 07: two"))]
+         == [["Task 5b has 2 headings, whose interfaces would be read as one task's: "
+              "line 1 `### Task 5b: one`, line 8 `### Task 5b: two`"],
+             ["Task 7 has 2 headings, whose interfaces would be read as one task's: "
+              "line 1 `### Task 7: one`, line 8 `### Task 07: two`"]])
+    case("backlog #1006: a number and its lettered task are two keys, not a repeat",
+         heading_faults(two_tasks("### Task 5: one", "### Task 5b: two")) == [])
+    with tempfile.TemporaryDirectory() as tmp:
+        twice, once = Path(tmp) / "twice.md", Path(tmp) / "once.md"
+        twice.write_text(two_tasks("### Task 5b: one", "### Task 5b: two"), encoding="utf-8")
+        once.write_text(two_tasks("### Task 5b: one", "### Task 5c: two"), encoding="utf-8")
+        code, out = said(lambda: check([twice], set()))
+        case("backlog #1006: a plan with a repeated task key is CANNOT RUN, and nothing says it has no forward reference",
+             (code, out.startswith("CANNOT RUN: twice.md: Task 5b has 2 headings"), "no forward references" in out)
+             == (2, True, False))
+        code, out = said(lambda: check([once], {"otherThing"}))
+        known, _ = said(lambda: check([once], {"lateThing"}))
+        case("backlog #1006: the same plan with two keys is judged: refused, and passed once the repository has the symbol",
+             (code, "FORWARD REFERENCE: Task 5b consumes `lateThing`, produced only by Task 5c" in out, known)
+             == (1, True, 0))
+
     # -- fail-closed ---------------------------------------------------------------------------
     empty_p, empty_c = parse_plan("### Task 1: A\n\nNo interfaces block here.\n")
     case("a plan with no Interfaces block parses to nothing (caller must fail closed)",
@@ -366,4 +425,4 @@ if __name__ == "__main__":
     if "--self-test" in args:
         sys.exit(_self_test())
     plans = [Path(a) for a in args] or DEFAULT_PLANS
-    sys.exit(check(plans))
+    sys.exit(check(plans, repo_exports()))

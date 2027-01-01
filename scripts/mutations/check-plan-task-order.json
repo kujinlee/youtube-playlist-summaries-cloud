@@ -128,5 +128,44 @@
     "expect": [
       "a lettered task is its own task: Task 5b consuming what only Task 6 produces is refused"
     ]
+  },
+  {
+    "name": "two headings with one task key are no fault, so their interfaces merge and a forward reference between them is lost (backlog #1006)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "where in at.items() if len(where) > 1]",
+        "where in at.items() if len(where) > 2]"
+      ]
+    ],
+    "expect": [
+      "backlog #1006: a repeated task key is a fault that names both headings and their lines"
+    ]
+  },
+  {
+    "name": "the heading check drops the letter of a task, so Task 5 and Task 5b are refused as one repeated key (backlog #1006)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "at.setdefault(task_key(head.group(1), head.group(2)), [])",
+        "at.setdefault(task_key(head.group(1)), [])"
+      ]
+    ],
+    "expect": [
+      "backlog #1006: a number and its lettered task are two keys, not a repeat"
+    ]
+  },
+  {
+    "name": "the check no longer stops on a heading fault, so a plan with a repeated task key passes (backlog #1006)",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "        if faults:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1006: a plan with a repeated task key is CANNOT RUN, and nothing says it has no forward reference"
+    ]
   }
 ]
