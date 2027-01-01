@@ -1702,7 +1702,9 @@ EXPECTED_MUTATIONS = {
     # that skip drew the next round's finding (r2 Codex MEDIUM, r3 Claude LOW), and it served one false
     # positive in a done plan that CI does not read.
     # 10 -> 13, backlog #1006: a repeated task key is a fault, a lettered task is no repeat, and a fault stops the run.
-    "scripts/check-plan-task-order.py": 13,
+    # 13 -> 20, backlog #1007: an unreadable task heading with interfaces under it is a fault (any case, any number), and
+    # four bounds: prose, a code fence, a part with no interfaces, and the interfaces of the next task.
+    "scripts/check-plan-task-order.py": 20,
     # ⟳ 2026-09-08, the plan-mode retirement. A NEW file, 8 entries. It fences the tag grammar
     # this very script used to parse, and it exists because retiring plan mode removed the only
     # reader those tags ever had — so `no plan embeds code` went from enforced to merely true.

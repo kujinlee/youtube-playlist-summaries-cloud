@@ -20,10 +20,20 @@ WHAT IT CANNOT SEE — stated, not assumed:
   * A symbol that already exists in the repo is not a forward reference even when a later task
     changes it — a task may consume `fixSummary`'s CURRENT signature while a later task rewrites it.
     Pre-existence is checked against the working tree, so the answer moves as the tree does.
+  * The order of the tasks is the order of their KEYS, not of their headings in the file. A plan that puts Task 9
+    between Task 5 and Task 6 is read as 5, 6, 9, and nothing is said about it.
+  * A task heading that does not say `Task` and then a number (`### 5b: ...`, `### Step 3:`) is not seen as one: its
+    interfaces are lost, or read as those of the task above.
+
+WHAT IT REPORTS WRONGLY: a bare file name in backticks is read as a symbol. `page_markup.py` in a Consumes reads as
+`page_markup`, and is a false forward reference when a later task produces that name. Write the path with its
+folder (`scripts/page_markup.py`), which names no symbol.
+
+CANNOT RUN (exit 2): no plan file, no Interfaces block, or task headings that cannot be trusted (`heading_faults`).
 
 Usage:
     python3 scripts/check-plan-task-order.py [PLAN.md ...]     # default: the slice A plan
-    python3 scripts/check-plan-task-order.py --self-test       # 27 cases
+    python3 scripts/check-plan-task-order.py --self-test       # 33 cases
 
 LETTERED TASKS (2026-12-19). A plan amended in place inserts `### Task 5b:` between Task 5 and Task 6.
 The heading pattern once read digits only, so a lettered heading matched nothing: its body folded
@@ -97,7 +107,12 @@ def _work_lines():
 
 
 # A task heading: a number and an optional lower-case letter (`### Task 5b:`), which orders after its number.
-_TASK_HEAD = _work_lines().TASK_HEAD
+_WORK_LINES = _work_lines()
+_TASK_HEAD = _WORK_LINES.TASK_HEAD
+# A heading that names a task in any spelling: `Task` and then a number, at any level. `## Task ordering` names none.
+_TASK_LIKE = re.compile(r"^ {0,3}#{1,6}[^\w\n]*task[^\w\n]*\d", re.I)
+# Interfaces under a heading: the line `parse_plan` looks for, or a bullet it would read as part of the task above.
+_INTERFACES = re.compile(r"\*\*Interfaces:\*\*|^- (?:Consumes|Produces)", re.M)
 
 
 def task_key(number: str | int, letter: str = "") -> tuple[int, str]:
@@ -152,16 +167,36 @@ def parse_plan(text: str) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[i
 def heading_faults(text: str) -> list[str]:
     """Why the task headings of a plan cannot be trusted, one sentence each; empty when they can.
 
-    A task key that two headings carry: `parse_plan` joins their interfaces, and a forward reference between the two
-    is lost. A heading inside a code fence counts here because `parse_plan` reads it as a task too.
+    Two faults. A task key that two headings carry: `parse_plan` joins their interfaces, and a forward reference
+    between the two is lost. A task heading in a spelling `parse_plan` cannot read (`### Task 5B:`, `#### Task 5.1:`)
+    with interfaces under it: they are lost, or read as those of the task above. Without interfaces it is a part of
+    that task, and no fault.
+
+    A repeat inside a code fence counts, because `parse_plan` reads it as a task too; an unreadable heading there does not.
     """
+    lines = text.split("\n")
+    prose = _WORK_LINES.unfenced(text).split("\n")
     at: dict[tuple[int, str], list[str]] = {}
-    for n, line in enumerate(text.split("\n"), 1):
+    unreadable: list[int] = []
+    starts: list[int] = []
+    for n, line in enumerate(lines):
         head = _TASK_HEAD.match(line)
         if head:
-            at.setdefault(task_key(head.group(1), head.group(2)), []).append(f"line {n} `{line.strip()}`")
-    return [f"Task {task_label(key)} has {len(where)} headings, whose interfaces would be read as one task's: "
-            f"{', '.join(where)}" for key, where in at.items() if len(where) > 1]
+            at.setdefault(task_key(head.group(1), head.group(2)), []).append(f"line {n + 1} `{line.strip()}`")
+        elif _TASK_LIKE.match(prose[n]):
+            unreadable.append(n)
+        else:
+            continue
+        starts.append(n)
+    faults = [f"Task {task_label(key)} has {len(where)} headings, whose interfaces would be read as one task's: "
+              f"{', '.join(where)}" for key, where in at.items() if len(where) > 1]
+    for n in unreadable:
+        end = min((s for s in starts if s > n), default=len(lines))
+        if _INTERFACES.search("\n".join(lines[n:end])):
+            faults.append(f"line {n + 1} `{lines[n].strip()}` names a task in a spelling this check cannot read, so the "
+                          f"interfaces under it would be lost or read as another task's; write it `### Task N:` or "
+                          f"`### Task Nb:`")
+    return faults
 
 
 def repo_exports() -> set[str]:
@@ -396,6 +431,28 @@ Some prose mentioning `Omega` that is not an interface at all.
               "line 1 `### Task 7: one`, line 8 `### Task 07: two`"]])
     case("backlog #1006: a number and its lettered task are two keys, not a repeat",
          heading_faults(two_tasks("### Task 5: one", "### Task 5b: two")) == [])
+    odd = ("### Task 5B: one", "### Task 5.1: one", "### Task 5ab: one", "### Task 5b - one", "## Task 5b: one",
+           "#### Task 5b: one", "### Task 5 b: one", "###  Task 5b: one", "### task 5b: one", "   ### Task 5b: one",
+           "### **Task 5b:** one", "###Task 5b: one")
+    case("backlog #1007: a task heading in a spelling the parser cannot read is a fault when interfaces stand under it",
+         [heading_faults("### Task 5: zero\n\n" + two_tasks(h, "### Task 6: two")) for h in odd]
+         == [[f"line 3 `{h.strip()}` names a task in a spelling this check cannot read, so the interfaces under it "
+              f"would be lost or read as another task's; write it `### Task N:` or `### Task Nb:`"] for h in odd])
+    case("backlog #1007: a Consumes or Produces bullet with no Interfaces line counts as interfaces",
+         [len(heading_faults(f"### Task 5: a\n\n#### Task 5.1: b\n\n- {word}: `lateThing(): void`\n"))
+          for word in ("Consumes", "Produces", "Renames")] == [1, 1, 0])
+    case("backlog #1007: a part of a task with no interfaces of its own is no fault",
+         heading_faults("### Task 3: a\n\n**Interfaces:**\n- Produces: `lateThing(): void`\n\n"
+                        "#### Task 3a - the signature alone\n\n- [ ] **Step 1**\n") == [])
+    case("backlog #1007: the interfaces of the next task are not those of the part above it",
+         heading_faults("#### Task 3b - the hoist\n\n- [ ] **Step 1**\n\n"
+                        "### Task 4: next\n\n**Interfaces:**\n- Produces: `lateThing(): void`\n") == [])
+    case("backlog #1007: a prose heading that begins with Task is no task heading",
+         [heading_faults(two_tasks(h, "### Task 6: two"))
+          for h in ("## Task ordering and why", "## Task list (12), with the gate for each", "## Tasks")] == [[], [], []])
+    case("backlog #1007: a line inside a code fence is no unreadable heading, and the same line outside one is",
+         [len(heading_faults(f"{fence}\n# Task 11's premises\n{fence}\n\n**Interfaces:**\n"
+                             f"- Produces: `lateThing(): void`\n")) for fence in ("```", "")] == [0, 1])
     with tempfile.TemporaryDirectory() as tmp:
         twice, once = Path(tmp) / "twice.md", Path(tmp) / "once.md"
         twice.write_text(two_tasks("### Task 5b: one", "### Task 5b: two"), encoding="utf-8")
