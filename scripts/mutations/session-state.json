@@ -2963,8 +2963,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "            except TreeUnreadable as exc:   # the entry is closed by now",
-        "            except ZeroDivisionError as exc:   # the entry is closed by now"
+        "            except Exception as exc:  # noqa: BLE001 - the entry is closed by now",
+        "            except ZeroDivisionError as exc:  # noqa: BLE001 - the entry is closed by now"
       ]
     ],
     "expect": [
@@ -2995,6 +2995,45 @@
     ],
     "expect": [
       "backlog #1151: a function that is kept in a cache is guarded like a plain one; a class and a number pass as they are"
+    ]
+  },
+  {
+    "name": "backlog #1151: the first of one flag given twice is dropped without a word",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    ap.register(\"action\", None, _Once)",
+        "    _Once"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: the same flag given twice is a usage error, and neither is carried out"
+    ]
+  },
+  {
+    "name": "backlog #1151: --self-test beside a ledger command drops it without a word",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "((\"--self-test\", args.self_test), (\"--add\", args.add),",
+        "((\"--add\", args.add),"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --self-test beside a ledger command is CANNOT RUN; alone it starts the suite"
+    ]
+  },
+  {
+    "name": "backlog #1151: only an exit is a warning after --done closed the entry",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}; the entry is closed\"\n",
+        "clean(exc)}; the entry is closed\"\n                if not isinstance(exc, TreeUnreadable):\n                    raise\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --done where goal-tree.py is missing closes the entry and says that its thread was not checked"
     ]
   }
 ]

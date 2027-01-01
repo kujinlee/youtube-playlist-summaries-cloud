@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 246 cases
+    python3 scripts/session-state.py --self-test  # 249 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
@@ -75,7 +75,7 @@ the thread's own `· also` that is no current node, or one of the last two repea
 `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger command that cannot
 write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date;
 where check-features.py cannot be loaded, or it or goal-tree.py ends the program in a function that `--add` or `--set-after` calls;
-and for two commands in one call.
+and for two commands, or one flag twice, in one call.
 """
 
 from __future__ import annotations
@@ -393,6 +393,16 @@ ADD_NEEDS_GOAL = ("--add needs --goal <slug> and --thread <line>: name the node 
                   "carrying a `proposed:` line (the owner picks the name or counter-proposes) — and add it under that slug")
 FEATURES_REL = "docs/features.md"
 THREAD_EXAMPLE = "fix · backlog #12 · the first page opens without an error"
+
+
+class _Once(argparse.Action):
+    """A flag that may be given once. argparse keeps the last of two and drops the first without a word, so
+    `--done a --done b` closed only b, with exit 0 (backlog #1151 r3). Here the second one is a usage error, exit 2."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "given twice, and one call carries out one; nothing was done")
+        setattr(namespace, self.dest, values)
 
 
 class TreeUnreadable(Exception):
@@ -2114,6 +2124,35 @@ def _self_test_body(asked: list) -> int:
             case("backlog #1151: two commands in one call are CANNOT RUN, and neither is carried out",
                  (_both1151, _l1145.read_bytes() == _was1151), ([2, 2], True))
 
+            def _twice1151(*argv):
+                """What `argv` ends with, the suite's own start replaced (a --self-test let through would start it again)."""
+                from unittest import mock
+                with redirect_stdout(io.StringIO()), _rs514(io.StringIO()), mock.patch.dict(globals(), {"self_test": lambda: 0}):
+                    try:
+                        return main(list(argv), root=_r1145, run=NO_GIT)
+                    except SystemExit as exc:
+                        return f"usage error {exc.code}"
+            case("backlog #1151: the same flag given twice is a usage error, and neither is carried out",
+                 ([_twice1151("--done", "n1", "--done", "n2"), _twice1151("--set-after", "n1", "PR #1", "--set-after", "n2", "PR #2"),
+                   _twice1151("--set-after", "n1", "none", "--goal", "a", "--goal", "b")], _l1145.read_bytes() == _was1151),
+                 (["usage error 2"] * 3, True))
+            case("backlog #1151: --self-test beside a ledger command is CANNOT RUN; alone it starts the suite",
+                 ([_twice1151("--done", "n1", "--self-test"), _twice1151("--self-test")], _l1145.read_bytes() == _was1151), ([2, 0], True))
+
+            def _without1151():
+                """`--done` of an entry with a thread where there is no goal-tree.py: (exit code, its stderr, whether the entry is left)."""
+                from unittest import mock
+                ledger_add(_l1145, "last", "w", "d", "T", goal="g", thread="fix · PR #9 · x")
+                (_r1145 / "scripts" / "goal-tree.py").unlink()
+                _e = io.StringIO()
+                with redirect_stdout(io.StringIO()), _rs514(_e), mock.patch.dict(globals(), {
+                        "__file__": str(_r1145 / "scripts" / "session-state.py"), "_goal_tree": _goal_tree.__wrapped__}):
+                    _rc = main(["--done", "last"], root=_r1145, run=NO_GIT)
+                return _rc, _e.getvalue(), "last" in [e["id"] for e in read_ledger(_l1145)[0]]
+            _gone1151 = _without1151()
+            case("backlog #1151: --done where goal-tree.py is missing closes the entry and says that its thread was not checked",
+                 (_gone1151[0], "thread NOT CHECKED — FileNotFoundError: " in _gone1151[1], "CANNOT RUN" in _gone1151[1], _gone1151[2]), (0, True, False, False))
+
             import functools as _ft1151
 
             def _ends(*_a):
@@ -2141,10 +2180,10 @@ def _self_test_body(asked: list) -> int:
                                              "proposed: 2026-11-27 09:00\n")
             _l15 = _r15 / LEDGER_REL
 
-            def _add15(id_, goal, *extra, where=_r15):
+            def _add15(id_, goal, *extra, thread="fix · PR #4 · x", where=_r15):
                 _e = io.StringIO()
                 with redirect_stdout(io.StringIO()), _rs514(_e):
-                    _rc = main(["--add", id_, "w", "d", "--goal", goal, "--thread", "fix · PR #4 · x", "--after", "none", "--done-when", "none",
+                    _rc = main(["--add", id_, "w", "d", "--goal", goal, "--thread", thread, "--after", "none", "--done-when", "none",
                                 *extra], root=where, run=NO_GIT)
                 return _rc, _e.getvalue()
 
@@ -2168,14 +2207,14 @@ def _self_test_body(asked: list) -> int:
                  ([1, 1], [False, True], ["cur", "prop", "two"]))
             _rep = _add15("rep", "picked", "--also", "token-usage", "--also", "picked")
             case("also: may not repeat the goal", (_rep[0], "repeats --goal" in _rep[1], "rep" in _ids15()), (1, True, False))
-            _own15 = [_add15("own", "token-usage", "--thread", f"side · PR #4 · x · also {s}")
+            _own15 = [_add15("own", "token-usage", thread=f"side · PR #4 · x · also {s}")
                       for s in ("picked, nope", "dev-speed-first", "token-usage")]
             case("backlog #1145: the `· also` of --thread is checked as --also is: no node, a former slug and the goal itself",
                  ([r for r, _ in _own15], [w in e for (_, e), w in zip(_own15, (
                      "--thread `· also` `nope` names no node", "--thread `· also` `dev-speed-first` is a former slug",
                      "--thread `· also` `token-usage` repeats --goal"))], "own" in _ids15()), ([1] * 3, [True] * 3, False))
             case("backlog #1145: a thread whose `· also` names other current nodes is stored as it was written",
-                 [(_add15("own", "token-usage", "--thread", t)[0], read_ledger(_l15)[0][-1]["thread"])
+                 [(_add15("own", "token-usage", thread=t)[0], read_ledger(_l15)[0][-1]["thread"])
                   for t in ("side · PR #4 · x · also picked, dev-speed", "fix · PR #5 · y · also picked")],
                  [(0, "side · PR #4 · x · also picked, dev-speed"), (0, "fix · PR #5 · y · also picked")])
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
@@ -3170,6 +3209,7 @@ def _self_test_body(asked: list) -> int:
 
 def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.register("action", None, _Once)   # every flag below that takes a value and names no action of its own
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--add", nargs=3, metavar=("ID", "WHAT", "ON_DONE"),
                     help="record a background job (re-adding an ID replaces it). Declare what the owner has to do with it "
@@ -3229,6 +3269,13 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
     ap.add_argument("--override", action="append", default=[], metavar="ID=KIND",
                     help="with --migrate-kinds: this entry's kind, in place of the heuristic's proposal")
     args = ap.parse_args(argv)
+    modes = [flag for flag, on in (("--self-test", args.self_test), ("--add", args.add), ("--migrate-kinds", args.migrate_kinds),
+                                   ("--set-after", args.set_after), ("--set-done-when", args.set_done_when),
+                                   ("--set-until", args.set_until), ("--set-worktree", args.set_worktree),
+                                   ("--done", args.done is not None)) if on]
+    if len(modes) > 1:   # backlog #1151 r1: the first was carried out and the others were dropped without a word
+        print(f"CANNOT RUN — {', '.join(modes)} are {len(modes)} commands, and one call carries out one; nothing was done", file=sys.stderr)
+        return 2
     if args.self_test:
         return self_test()
     stray = [flag for flag, on in (("--apply", args.apply and not args.migrate_kinds),
@@ -3245,12 +3292,6 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
     if stray:   # r3 R3-5: a flag given outside the mode that reads it did nothing and said nothing
         print(f"CANNOT RUN — {', '.join(stray)} only means something with "
               f"{'--migrate-kinds' if stray[0] in ('--apply', '--override') else '--add'}; nothing was done", file=sys.stderr)
-        return 2
-    modes = [flag for flag, on in (("--add", args.add), ("--migrate-kinds", args.migrate_kinds), ("--set-after", args.set_after),
-                                   ("--set-done-when", args.set_done_when), ("--set-until", args.set_until),
-                                   ("--set-worktree", args.set_worktree), ("--done", args.done is not None)) if on]
-    if len(modes) > 1:   # backlog #1151 r1: the first was carried out and the others were dropped without a word
-        print(f"CANNOT RUN — {', '.join(modes)} are {len(modes)} commands, and one call carries out one; nothing was done", file=sys.stderr)
         return 2
     main, main_err = main_checkout(root, run)
     led = main / LEDGER_REL   # a worktree session's --add goes where every reader looks
@@ -3336,8 +3377,8 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             print(f"ledger: {'removed' if closing is not None else 'no such id'} {args.done}")
             try:
                 warn = thread_handoff(closing, main, run) if closing is not None else None
-            except TreeUnreadable as exc:   # the entry is closed by now, so this is a warning like the others
-                warn = f"⚠ thread NOT CHECKED — {exc}; the entry is closed"
+            except Exception as exc:  # noqa: BLE001 - the entry is closed by now, so whatever stops the check is a warning
+                warn = f"⚠ thread NOT CHECKED — {clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}; the entry is closed"
             if warn:   # backlog #507: a warning, never a refusal — the entry is already closed
                 print(warn, file=sys.stderr)
             return 0
