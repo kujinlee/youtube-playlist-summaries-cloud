@@ -11838,8 +11838,8 @@ def _self_test_body() -> int:
                 "mutant the late hook runs dies", "mutant the the late hook runs hook runs dies"), ["ok", "part"])
     case("#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place",
          _names("case(f'from {a} then {b} until {c} end', 1)\ncase(f'a red row{n}row on top', 1)\n",
-                "from x then y until z end", "from x until y then z end", "from x then y and z end", "a red row and row on top",
-                "a red row on top"), ["part", "refused", "refused", "part", "refused"])
+                "from x then y until z end", "from x until y then z end", "from x then y and z end", "with x then y until z end",
+                "a red row and row on top", "a red row on top"), ["part", "refused", "refused", "refused", "part", "refused"])
     case("#1143: of the built texts that fit a name, the one that accounts for the most of it counts",
          _names("case(f'{a} rows', 1)\ncase(f'all the late {b}', 1)\ncase(f'all {c} rows', 1)\nf('the late', 'the new')\n",
                 "all the late rows", "all the new rows", "all the old rows"), ["ok", "ok", "part"])
@@ -11852,7 +11852,7 @@ def _self_test_body() -> int:
          (["scripts/am.py: it cannot be parsed", "scripts/ao.py: it cannot be parsed"], [True] * 2, []))
     case("#1143: the nearest text is counted from both ends, the closest in length of two equal ones, open parts as {...}",
          [nearest_text("a cold source is kept", ["a late source is kept", "a cold one", "b"]),
-          nearest_text("a late source", ["a late source is now refused", "a late source is kept"]),
+          nearest_text("a late source", ["a late source is at last refused", "a late source is kept"]),
           nearest_text("row 7 of the", [f"row {BUILT_PART} of the table", "rows"]), nearest_text("a", [])],
          ["a late source is kept", "a late source is kept", "row {...} of the table", ""])
 

@@ -6109,7 +6109,7 @@
     "name": "backlog #1143: an f-string is not one text",
     "file": "scripts/check-plan-code.py",
     "edits": [["if isinstance(node, ast.JoinedStr):\n        return", "if False:\n        return"]],
-    "expect": ["⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part", "⭐ #1143: adjacent literals are one text, and a piece of it, of a built one or of a comment spells no name"]
+    "expect": "⭐ #1143: a case name built by an f-string, by +, by % or by format passes when a text spells each open part"
   },
   {
     "name": "backlog #1143: texts joined by + are not one text",
@@ -6156,7 +6156,7 @@
   {
     "name": "backlog #1143: a spelled name is not known by itself",
     "file": "scripts/check-plan-code.py",
-    "edits": [["    if name in spelled:\n        return len(name)\n    best", "    best"]],
+    "edits": [["    if name in spelled:\n        return len(name)\n    best", "    if name in spelled:\n        return 0\n    best"]],
     "expect": "⭐ #1143: a spelled case name passes whole, and is refused with a word less at its end, its start or its middle"
   },
   {
@@ -6174,7 +6174,7 @@
   {
     "name": "backlog #1143: a fixed part that is not in the name does not count against it",
     "file": "scripts/check-plan-code.py",
-    "edits": [["            if found < 0:\n", "            if False:\n"]],
+    "edits": [["            if found < 0:\n                break", "            if found < 0:\n                continue"]],
     "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
   },
   {
@@ -6187,7 +6187,7 @@
     "name": "backlog #1143: a built text may begin anywhere in the name",
     "file": "scripts/check-plan-code.py",
     "edits": [["(name.startswith(first) and ", "("]],
-    "expect": "⭐ #1143: adjacent literals are one text, and a piece of it, of a built one or of a comment spells no name"
+    "expect": "#1143: a built text fits when its fixed parts stand in the name in their order, each in its own place"
   },
   {
     "name": "backlog #1143: a built text may end before the name does",
@@ -6199,7 +6199,7 @@
     "name": "backlog #1143: the nearest text is not counted from its start",
     "file": "scripts/check-plan-code.py",
     "edits": [["return (len(os.path.commonprefix([name, text])) + ", "return ("]],
-    "expect": ["⭐ #1143: --anchors refuses a spelled case name cut by its last word, naming the manifest, the entry and the nearest text", "#1143: the nearest text is counted from both ends, the closest in length of two equal ones, open parts as {...}"]
+    "expect": "⭐ #1143: --anchors refuses a spelled case name cut by its last word, naming the manifest, the entry and the nearest text"
   },
   {
     "name": "backlog #1143: the nearest text is not counted from its end",
