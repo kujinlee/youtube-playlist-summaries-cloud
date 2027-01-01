@@ -39,6 +39,10 @@ Claude on 9eb6f84f6: NOT CONVERGED, one Major, two Minors. **Ruled: all three fi
 
 **The fix is on the parser, not one test more in the list.** Every flag that takes one value may now be given once; the two that are lists (`--also`, `--override`) are as they were. The suite's own helper gave `--thread` twice and relied on the last one winning: it now gives it once.
 
+The route on the log is therefore `redesign`: the rule holds for every flag by the way the parser is built, and no list of pairs has to name it. If round 4 finds a Blocker in it, the next route is a split.
+
+**Checked.** The suite is 249/249 on Python 3.14 and 3.12. The twelve mutations named for backlog #1151, three of them new, are all red through the case they name.
+
 **After `--done` has closed the entry, whatever stops the check of its thread is a warning** with exit 0, no longer only an exit of the parser. This is a wider handler on purpose: nothing is left to refuse by then.
 
 **Flagged lines.** 75 of 78 answered "not a loosening". `63894ade3bc9`, `7e2a18af52ac` and `c103a75293a5` are intended changes of the branches below this one, ruled there (backlog #1056, backlog #1112).
