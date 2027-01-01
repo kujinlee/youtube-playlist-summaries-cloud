@@ -110,8 +110,8 @@ FAILS IF, in the world, `python3 scripts/gen-goals-page.py`: exits other than 0;
 page root was not written by this run (the instrument puts a marked file there first, or none); or the page does not
 hold exactly one card for each node of the world's `docs/features.md`, with that node's name; or a new file appears
 under the home folder; or the page has other than one question box. Observed in the bare world with each of the three
-page roots, so that a skipped step cannot pass, and in the bare world with the smallest data file and a full page root, where the
-cards must equal those built with none (the data file is not committed, since a card names its commit).
+page roots, so that a skipped step cannot pass, and in the bare world with the smallest data file and a full page
+root, where the cards must equal those built with none (the data file is not committed, since a card names its commit).
 
 **G3. A card shows what the project's documents say, and a shipped page says how to write them.** The wave ships
 `scripts/goals-page-conventions.md`, as wave 4 shipped one for the goal tree. It says how to write each line the page
@@ -184,8 +184,8 @@ run.
 by the generator before the wave and one by the generator after it, into one full page root, so that no link is left out.
 FAILS IF: the two differ in a line that is not of these kinds: the sentences G4 rewords; the pull request
 line §5 rewords; a note of G6 rows R7, R10 or R11 where our documents have such a state, and the style rules those
-notes need; the line that names the commit and the build time; or the suite here exits other than 0, passes fewer than 118 cases or reports one NOT RUN
-[T17]; or a target of waves 1 to 4 is no longer MET in CI; or, with `EXPLAINER_SERVE_ROOT` unset, the plain command
+notes need; the line that names the commit and the build time; or the suite here exits other
+than 0, passes fewer than 118 cases or reports one NOT RUN [T17]; or a target of waves 1 to 4 is no longer MET in CI; or, with `EXPLAINER_SERVE_ROOT` unset, the plain command
 here writes another file than before; or `/goals` served here answers other than 200.
 
 ## 4. From each cut to its done item
@@ -266,8 +266,8 @@ about 141 minutes a task and the five tasks are about 12 hours. So 14 hours is a
 **Recommended: A, as before, on a narrower claim.** The corrected table takes away part of the first draft's case: the
 pull request line is a count of commit subjects, the pair shows one state and not two, and the features page already
 lists recent commits. What stays only here is the state the documents declare: the record's status, the pair's state,
-the milestones, the owner's word that a node is done, and the links to topic pages. The next project will be run with this process, so it will hold such
-documents within days. If the owner expects it to write no specs or plans, or no status lines, B is the honest choice.
+the milestones, the owner's word that a node is done, and the links to topic pages. The next
+project will be run with this process, so it will hold such documents within days. If the owner expects it to write no specs or plans, or no status lines, B is the honest choice.
 
 **Question 2. Should the two checks that guard the page's inputs work in a new project in this wave?** Both already
 ship (wave 4). `check-anchors.py` keeps the headers honest, `check-goal-status.py` the status lines. In the world both
