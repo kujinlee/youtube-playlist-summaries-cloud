@@ -129,7 +129,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 130 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 135 cases
 """
 from __future__ import annotations
 
@@ -1029,6 +1029,11 @@ def changed_paths(root: Path, base: str) -> set[str]:
     """What the branch moved: committed since the merge base, plus uncommitted and untracked edits."""
     # `--no-renames`: by default `--name-only` prints a rename's NEW name only, and a suite that names the
     # OLD one (a launcher it runs) would then be unreached — a false green (PR #450 r1, both halves).
+    # `base` becomes a commit's sha first: as part of `git diff`'s arguments an empty one means HEAD, one with a dash
+    # is an option (`--output=` writes a file) and one with a glob is a path pattern: each an empty scope (backlog #1040).
+    # Two calls: a base such as `:/words` takes all that follows it for words.
+    base = "".join(git_lines(root, "rev-parse", "--verify", base))
+    base = "".join(git_lines(root, "rev-parse", "--verify", f"{base}^{{commit}}"))
     return (set(git_lines(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD"))
             | set(git_lines(root, "diff", "--name-only", "--no-renames", "HEAD"))
             | set(git_lines(root, "ls-files", "--others", "--exclude-standard")))
@@ -1305,7 +1310,28 @@ def _self_test_body() -> int:
         (root / "scripts/d.py").write_text("D = 1\n")
         check("an UNTRACKED script is in scope", "d.py" in changed_scope(root, pinned, "base"), True)
         check("an unknown base is CANNOT RUN, never an empty scope",
-              str(result(lambda: changed_scope(root, pinned, "no-such-ref"))).startswith("CannotScope: `git diff"), True)
+              str(result(lambda: changed_scope(root, pinned, "no-such-ref"))).startswith("CannotScope: `git rev-parse"), True)
+        # backlog #1040: as part of `git diff`'s arguments, a value with a glob is a path pattern and one with a dash an option.
+        check("#1040: a base that holds a glob is CANNOT RUN, never an empty scope",
+              [str(result(lambda: changed_scope(root, pinned, g))).startswith("CannotScope: `git rev-parse")
+               for g in ("bas*", "bas[e]", "refs/heads/b?se")], [True] * 3)
+        git("tag", "-a", "note", "-m", "a tag", "base2~1")
+        fork = subprocess.run(["git", "rev-parse", "base2~1"], cwd=str(root), check=True, capture_output=True,
+                              text=True).stdout.strip()
+        check("#1040: ...while a branch, a full sha and `HEAD~1` are still read as the base",
+              [changed_scope(root, pinned | {"r.py"}, b) for b in ("base2", fork, "HEAD~1")],
+              [frozenset({"a.py", "b.py", "d.py"}), *[frozenset({"a.py", "b.py", "d.py", "r.py"})] * 2])
+        check("#1040: ...and so are a tag with a message, a short sha and a commit's words",
+              [result(lambda: changed_scope(root, pinned | {"r.py"}, b)) for b in ("note", fork[:12], ":/^c moves")],
+              [frozenset({"a.py", "b.py", "d.py", "r.py"})] * 3)
+        before = sorted(p.name for p in root.iterdir())
+        check("#1040: an empty base, or one that git reads as an option, is CANNOT RUN and writes no file",
+              ([str(result(lambda: changed_scope(root, pinned, b))).split(":")[0]
+                for b in ("", " ", "-S", "-Gx", "--relative=", "--output=zz")], sorted(p.name for p in root.iterdir())),
+              (["CannotScope"] * 6, before))
+        check("#1040: a base that is a tree, a range or an excluded commit is CANNOT RUN: it is not one commit",
+              [str(result(lambda: changed_scope(root, pinned, b))).split(" --")[0] for b in ("HEAD:", "base..HEAD", "^base2")],
+              ["CannotScope: `git rev-parse"] * 2 + ["CannotScope: `git diff"])
 
     # ── scoped mode: `only` scopes which suites RUN, never the population ratchet ──
     with tempfile.TemporaryDirectory() as td:
@@ -1328,7 +1354,7 @@ def _self_test_body() -> int:
               any("new.py" in p for p in audit(other, frozenset({"ok.py"}), cd, pc.child_env, frozenset())[0]), True)
         check("--changed outside a git checkout is CANNOT RUN, never an empty scope",
               str(result(lambda: changed_scope(other, frozenset({"ok.py"}), "HEAD"))).startswith(
-                  "CannotScope: `git diff"), True)
+                  "CannotScope: `git rev-parse"), True)
 
     # ── the pool (backlog #487) ──
     check("the pool defaults to DEFAULT_JOBS on a host with more cores", pool_size(None, 16), DEFAULT_JOBS)
