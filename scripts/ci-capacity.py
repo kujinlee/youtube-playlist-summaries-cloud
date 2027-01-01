@@ -3161,7 +3161,7 @@ def _light_lines(light: list, advice: tuple) -> list:
 
 def _queue_lines(starts: list, runs: list, prs: list, run: Run) -> list:
     """Task 6 rows 3-8, the queue rule: for each admitted start with a branch and a commit, each OTHER open pull
-    request whose LATEST `CI` pull-request run OF ITS CURRENT HEAD (by creation time, then run id) concluded `success`
+    request whose listed `CI` pull-request runs OF ITS CURRENT HEAD ALL concluded `success` (at least one)
     and whose head conflicts with the start's commit (`git merge-tree --write-tree` exits 1) gets one line: merge it
     first, or this run is voided when it merges. A merge-tree that answers neither 0 nor 1 (an object the local store
     lacks), could not run, or crashed is a NOT RUN line for that pair, never silence, and never costs the other
@@ -3192,9 +3192,9 @@ def _queue_pair(s: Start, p: OpenPR, runs: list, run: Run, shape: Callable) -> O
             and r.sha == p.sha]
     if not mine:
         return None
-    # r1 fold (R1-CX-B1): createdAt has one-second resolution; a tie goes to the larger run id, never to gh's order.
-    latest = max(mine, key=lambda r: (r.created, r.id))
-    if latest.conclusion != "success":
+    # backlog #1031: a re-run keeps its run's createdAt, so which attempt is the newest is not known here. Runs that
+    # disagree say nothing: no advice is better than advice that may be wrong.
+    if any(r.conclusion != "success" for r in mine):
         return None
     try:
         rc, said = run(["git", "merge-tree", "--write-tree", s.sha, p.sha])[:2]
@@ -9208,7 +9208,7 @@ def _task6_cases(case, part: str = "all") -> None:
          (got[0], len(queue(got)), h.get("permissionDecision"), "queue rule" in str(h.get("additionalContext"))),
          ("ADMIT", 1, None, True))
 
-    # row 8: "latest" is by creation time: an older success listed FIRST, a newer failure after it
+    # row 8: every run of the head counts, not the first one listed: an older success listed FIRST, a newer failure after it
     world(heavy=[row(46, "b", created=AT - 5000), row(47, "b", conclusion="failure", created=AT - 100)],
           prs=[prow(21, "b")])
     got = lines_of()
@@ -9226,17 +9226,21 @@ def _task6_cases(case, part: str = "all") -> None:
           and "12 jobs" in str(h.get("permissionDecisionReason"))),
          ("REFUSE", 1, "deny", True))
 
-    # r1 fold R1-CX-B1 / R1-CL-L1: two runs created in the same second are ordered by run id (the later run has the
-    # larger id), whichever order gh lists them in; both pairings of conclusions, both listing orders
-    def tie(rows):
-        world(heavy=rows, prs=[prow(21, "b")])
-        return len(queue(lines_of()))
-    old_ok, new_bad = row(46, "b", created=AT - 100), row(47, "b", conclusion="failure", created=AT - 100)
-    old_bad, new_ok = row(46, "b", conclusion="failure", created=AT - 100), row(47, "b", created=AT - 100)
-    case("T6 r1 tie: two CI runs of b created in the same second: the larger run id is the latest, in both listing "
-         "orders (a newer failure gives no line, a newer success gives one)",
-         (tie([old_ok, new_bad]), tie([new_bad, old_ok]), tie([old_bad, new_ok]), tie([new_ok, old_bad])),
-         (0, 0, 1, 1))
+    # backlog #1031: a re-run keeps its run's createdAt, so neither the creation time nor the run id says which attempt
+    # is newer. `gap` is how long after run 46 the run 47 was created; each pair is listed in both orders.
+    def pair(first, second, gap):
+        rows = [row(46, "b", conclusion=first, created=AT - 900), row(47, "b", conclusion=second, created=AT - 900 + gap)]
+        out = []
+        for listed in (rows, rows[::-1]):
+            world(heavy=listed, prs=[prow(21, "b")])
+            got = lines_of()
+            out.append((got[0], len(queue(got))))
+        return out
+    case("backlog #1031: two CI runs of b's head that disagree give no queue-rule line, whichever was created later or "
+         "in the same second, in both listing orders; two that both succeeded give one",
+         [pair("failure", "success", 300), pair("success", "failure", 300), pair("failure", "success", 0),
+          pair("cancelled", "success", 300), pair("success", "success", 300)],
+         [[("ADMIT", 0)] * 2] * 4 + [[("ADMIT", 1)] * 2])
 
     # r1 fold R1-CL-M1: only a run of the PR's CURRENT head counts: a green run of an older head is not green
     world(heavy=[row(49, "b", head="d" * 40)], prs=[prow(21, "b")])
