@@ -45,9 +45,9 @@ spec and a plan) and `site-pages` (a record, a spec alone, a plan alone) [T10]. 
 | the owner's request | no | yes, with the threads under it | the request only |
 | a decision record | its title | no | no title; its status ("accepted 2026-12-30", "proposed") and "+1 amended" |
 | the names of specs and plans | yes | no | yes |
-| a spec and plan **as a pair, with a state** | no | no | yes: one state for the pair. It is the plan's when there is a plan, else the spec's: ✅ shipped, 🟠 current, ⏸ parked, ⛔ obsolete, "needs you", or "no status declared". A missing side says "no spec" or "no plan" |
-| **milestones** | no | no | yes: done, next, deferred or, with no mark, to do; read from the newest dated document of the node that has milestone headings. That may be a spec |
-| **pull requests** | the subjects of recent commits | a thread's pull request, by `gh` | per pair: each commit whose subject ends in `(#N)`, "touched code" or "docs only", and "on N documents". N counts anchored documents of **all** nodes: one commit on three documents of two nodes says "on 3 documents" on both cards |
+| a spec and plan **as a pair, with a state** | no | no | yes: one state for the pair. It is the plan's when there is a plan, else the spec's: ✅ shipped, 🟠 current, ⏸ parked, ⛔ obsolete, `needs-you`, or "no status declared". A missing side says "no spec" or "no plan" |
+| **milestones** | no | no | yes: the name and the title in words, the state as a colour (the class `done`, `next`, `deferred` or, with no mark, `todo`); read from the newest dated document of the node that has milestone headings. That may be a spec |
+| **pull requests** | the subjects of recent commits | a thread's pull request, by `gh` | per pair, each pull request number once, from the commits whose subject ends in `(#N)` (of several with one number, the newest; the conventions page says so): "touched code" or "docs only", and "on N documents". N counts anchored documents of **all** nodes: one commit on three documents of two nodes says "on 3 documents" on both cards |
 | the owner's word that a node is done, and a node's **old names** (`done:` and `was:`) | no | no | yes: "Done" with its date and the words, and "Was" [T24] |
 | links to **topic pages** about the node ("Explained by") | no | no | yes [T11] |
 | a link to the same node on the other two pages | yes | yes | yes |
@@ -92,7 +92,7 @@ world of wave 4 plus `gen-goals-page`, with `EXPLAINER_SERVE_ROOT` naming its ow
 |---|---|
 | **bare** | the three templates, no spec, plan or record, no data file |
 | **bare with the smallest data file** | the same, and the smallest data file the backlog page accepts [T5], not committed, since a card names its commit |
-| **used 1**, **used 2** | built from the examples of the conventions page (G3a) and from nothing else. Each has two nodes with documents, a topic page about one of them, and a data file whose `roots` and `depends` name nodes of its own; one pull request touches documents of **both** nodes, the others one node's. The texts of the documents differ enough that git's `--follow` does not take one for another [T12]. **Coverage, said once:** every value and every state word in the goals page column of §1's table is on a card of one of the two worlds, and the two worlds differ in every row of that column but the last, the links between the pages, which G5 observes |
+| **used 1**, **used 2** | built from the examples of the conventions page (G3a) and from nothing else. Each has two nodes with documents, a topic page about one of them, and a data file whose `roots` and `depends` name nodes of its own; one pull request touches documents of **both** nodes, the others one node's. The texts of the documents differ enough that git's `--follow` does not take one for another [T12]. **Coverage, said once:** every value and every state in the goals page column of §1's table is on a card of one of the two worlds (a milestone's state is read from its class, in G3b too), and the two worlds differ in every row of that column but the last, the links between the pages, which G5 observes |
 | **here** | this repository |
 
 The page root of a world is **absent**, **empty**, or **full**: it holds the backlog page, the features page and the goal
@@ -109,11 +109,11 @@ right subset [T1].
 
 **G2. The plain command builds the page in the page root, with no data file.**
 FAILS IF, in the world, `python3 scripts/gen-goals-page.py`: exits other than 0; or the `goals.html` in the
-page root was not written by this run (observed from both start states); or the page does not
-hold exactly one card for each node of the world's `docs/features.md`, with that node's name; or a new file appears
+page root was not written by this run (observed from both start states; an absent page root holds no earlier page, so
+it is observed once); or the page does not hold exactly one card for each node of the world's `docs/features.md`, with that node's name; or a new file appears
 under the home folder; or the page has other than one question box. Observed in the bare world with each of the three
 page roots, so that a skipped step cannot pass, and in the bare world with the smallest data file and a full page
-root, where the cards must equal those built with none.
+root, where the cards must equal those built with none and a full page root.
 
 **G3a. A shipped page says how to write the lines the goals page reads.** `scripts/goals-page-conventions.md` is a file
 of component `gen-goals-page`, as wave 4 shipped one with the goal tree.
@@ -124,11 +124,11 @@ R10 and R11, in the words those rows print; or it does not say what the pull req
 **G3b. A card shows what the project's documents say.** Observed in used 1 and used 2, page root full. For each node
 the instrument holds what that column says its documents give, written apart from the generator.
 FAILS IF a node's card differs from that in any row (a missing side says "no spec" or "no plan"; the pull request on
-both nodes is on both cards, with the N that counts both); or holds a value of the other node; or the coverage of the
-worlds table is not met; or a node with documents shows "a name only".
+both nodes is on both cards, with the N that counts both); or holds a value that its own node's inputs do not give; or the
+coverage of the worlds table is not met; or a node with documents shows "a name only".
 
 **G4. The page holds none of our words.**
-FAILS IF the page built in the world holds: the count "716", or any count of files that was not counted in the
+FAILS IF the page built in bare or in used 1 holds: the count "716", or any count of files that was not counted in the
 world; or an ADR number or a path of a decision record for which the world holds no file (today `ADR-0016` and
 `docs/adr/0010-documents-declare-their-anchor.md`) [T9]; or, if question 2 is answered B, the footer's promise
 "Enforced by `scripts/check-anchors.py`", a check that fails there [T22]. The names of the standard places may stay:
@@ -139,7 +139,7 @@ The instrument reads the built page, not the generator's text.
 has: a link to a page that is not in the page root is left out, and the build prints "not linked, no such page in
 <page root>: <names>" [T19].
 FAILS IF, with the world served on a free port:
-- *used 1, page root empty* (goals page only): `/goals` answers other than 200; or the page holds a link to
+- *used 1, page root empty* (the goals page and used 1's topic page only): `/goals` answers other than 200; or the page holds a link to
   a page that is not in the page root; or the build does not print the line above with the names of all those pages;
 - *used 1, page root full* (then goals): the goals build does not print which pages must
   be built again to link to it (the features page and the goal tree); or, after those two are built again, a
@@ -170,7 +170,7 @@ full:
 
 FAILS IF a row's run differs from its last column; or a row that exits other than 0 changes a byte of an
 earlier `goals.html` or `goals.fragment.html`, or leaves either file where there was none. Each refusing row is
-observed from both start states. Today that already holds for every such row [T16]; the item keeps it so.
+observed from both start states, but R13 once: its earlier page is one in the project's own `docs/explainers`, which must stay as it was. Today that already holds for every such row [T16]; the item keeps it so.
 
 **G7. The suite answers in a new project, and goes on answering once the project is used.** Today
 `python3 scripts/gen-goals-page.py --self-test` exits 1 in every world but *here*, for three causes [T17]: with no data file it
@@ -306,14 +306,14 @@ answer A). An absent data file means empty (`scripts/gen-backlog-page.py`, [T4])
 Round 4 was the last review round, so its findings are written here and not patched into the text above. Each is part of
 this spec: where it differs from §1 or §3, this section holds. None changes what the owner decides in §7.
 
-| Finding | What the text says | What holds |
-|---|---|---|
-| CX4-1 (G3b) | a card fails if it "holds a value of the other node" | it fails if it holds a value that **its own node's inputs do not give**. A value both nodes share, such as the shared pull request and its N, is right on both cards |
-| CX4-2 (G2, G6 R13) | every page root is observed "from both start states" | an absent page root holds no earlier page, so it is observed once. For R13, whose folder is absent, the earlier page is one in the project's own `docs/explainers`, and it must stay as it was |
-| CX4-3 (§1, coverage) | every "state word" is on a card; the state "needs you" | a **milestone's state is a colour** (the classes `done`, `next`, `deferred`, `todo` of its mark), and only its name and title are words; the coverage rule and G3b read the class. The pair's state is spelled `needs-you`. This wave adds no visible words for milestones |
-| CX4-4 (§1, pull requests) | per pair, "each commit whose subject ends in `(#N)`" | per pair, each pull request **number** once: of several commits with one number, the newest. The conventions page says so |
-| CX4-5 (G2) | the cards with the smallest data file "must equal those built with none" | equal to those built with none **and a full page root**; with another page root the links differ (G5) |
-| CX4-6 (G4, G5) | "the page built in the world"; "goals page only" | G4 is observed in bare and in used 1. In G5's first clause the page root also holds used 1's topic page, as the worlds table says |
+| Finding | What the text says | What holds | Written in |
+|---|---|---|---|
+| CX4-1 (G3b) | a card fails if it "holds a value of the other node" | it fails if it holds a value that **its own node's inputs do not give**. A value both nodes share, such as the shared pull request and its N, is right on both cards | §3, G3b |
+| CX4-2 (G2, G6 R13) | every page root is observed "from both start states" | an absent page root holds no earlier page, so it is observed once. For R13, whose folder is absent, the earlier page is one in the project's own `docs/explainers`, and it must stay as it was | §3, G2 and the last paragraph of G6 |
+| CX4-3 (§1, coverage) | every "state word" is on a card; the state "needs you" | a **milestone's state is a colour** (the classes `done`, `next`, `deferred`, `todo` of its mark), and only its name and title are words; the coverage rule and G3b read the class. The pair's state is spelled `needs-you`. This wave adds no visible words for milestones | §1, the rows of the pair and of the milestones; §3, the coverage rule of the worlds table |
+| CX4-4 (§1, pull requests) | per pair, "each commit whose subject ends in `(#N)`" | per pair, each pull request **number** once: of several commits with one number, the newest. The conventions page says so | §1, the pull requests row |
+| CX4-5 (G2) | the cards with the smallest data file "must equal those built with none" | equal to those built with none **and a full page root**; with another page root the links differ (G5) | §3, G2 |
+| CX4-6 (G4, G5) | "the page built in the world"; "goals page only" | G4 is observed in bare and in used 1. In G5's first clause the page root also holds used 1's topic page, as the worlds table says | §3, G4 and the first clause of G5 |
 
 ## Appendix — the trial
 
