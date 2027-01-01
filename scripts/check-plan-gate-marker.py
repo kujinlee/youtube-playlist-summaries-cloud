@@ -60,6 +60,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -868,7 +869,7 @@ def _self_test_body() -> int:
             finally:
                 shutil.rmtree(tools)
         reviewer = '{"tool_name": "Agent", "tool_input": {"prompt": "Review the plan"}}'
-        real = f'exec "{sys.executable}" "$@"'
+        real = f'exec {shlex.quote(sys.executable)} "$@"'
         check("the stand-in tools are enough for the hook when its python3 works",
               lambda: with_python(real, reviewer)[0], 0)
         check("a python3 that is missing is refused, with the reason and what to do",

@@ -67,14 +67,15 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 242 cases
+    python3 scripts/session-state.py --self-test  # 246 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
 the thread's own `· also` that is no current node, or one of the last two repeating `--goal`;
 `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger command that cannot
 write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date;
-or where check-features.py cannot be loaded, or ends the program in a function that `--add` calls.
+where check-features.py cannot be loaded, or it or goal-tree.py ends the program in a function that `--add` or `--set-after` calls;
+and for two commands in one call.
 """
 
 from __future__ import annotations
@@ -400,23 +401,24 @@ class TreeUnreadable(Exception):
 
 
 class _NoExit:
-    """check-features.py as `--add` calls it (backlog #1151): a function of it that ends the program (SystemExit) is
-    `TreeUnreadable`, which `--add` says as CANNOT RUN. Left alone, such an exit with code 0 would end `--add` in silence, like
-    a success, with nothing stored. Every other raise, an interrupt included, and every name that is no function pass as they are."""
+    """check-features.py or goal-tree.py as this script calls it (backlog #1151): a function of it that ends the program
+    (SystemExit) is `TreeUnreadable`, which a command says as CANNOT RUN. Left alone, such an exit with code 0 would end
+    `--add` or `--set-after` in silence, like a success, with nothing stored. Every other raise, an interrupt included, a class,
+    and every name that cannot be called pass as they are."""
 
-    def __init__(self, mod):
-        self._mod = mod
+    def __init__(self, mod, script):
+        self._mod, self._script = mod, script
 
     def __getattr__(self, name):
         found = getattr(self._mod, name)
-        if not isinstance(found, types.FunctionType):
+        if isinstance(found, type) or not callable(found):
             return found
 
         def call(*args, **kwargs):
             try:
                 return found(*args, **kwargs)
             except SystemExit as exc:
-                raise TreeUnreadable(f"scripts/check-features.py ends the program in {name} (SystemExit: {clean(exc)})") from exc
+                raise TreeUnreadable(f"scripts/{self._script} ends the program in {name} (SystemExit: {clean(exc)})") from exc
         return call
 
 
@@ -433,7 +435,7 @@ def _check_features():
         spec.loader.exec_module(mod)
     except (Exception, SystemExit) as exc:
         raise TreeUnreadable(f"scripts/check-features.py cannot be loaded ({type(exc).__name__}: {clean(exc)})") from exc
-    return _NoExit(mod)
+    return _NoExit(mod, "check-features.py")
 
 
 def read_tree(root: Path) -> list:
@@ -843,7 +845,7 @@ def _goal_tree():
         spec.loader.exec_module(mod)
     except SystemExit as exc:
         raise ImportError(f"scripts/goal-tree.py exits while it is loaded (SystemExit: {clean(exc)})") from exc
-    return mod
+    return _NoExit(mod, "goal-tree.py")
 
 
 def thread_handoff(entry: dict, main: Path, run=_run, gt=None) -> str | None:
@@ -2080,6 +2082,50 @@ def _self_test_body(asked: list) -> int:
                 return _rc, "gone" in [e["id"] for e in read_ledger(_l1145)[0]]
             case("backlog #1145: an exit while goal-tree.py is loaded for the refs of --after or --done-when is a failure, never a silent exit 0",
                  [_exits1145("PR #5", "none"), _exits1145("none", "PR #5")], [("raised ImportError", False)] * 2)
+
+            def _tree1151(*argv):
+                """`main` with `argv` where every function of goal-tree.py ends the program with 0: (the exit code, or what
+                ended it, its stderr, whether the ledger's file changed, its ids)."""
+                from unittest import mock
+                _e, _was = io.StringIO(), _l1145.read_bytes()
+                (_r1145 / "scripts" / "goal-tree.py").write_text(
+                    "import re\nREF_RE = re.compile(r'(PR|backlog) #(\\d+)')\nREFS_RE = re.compile(REF_RE.pattern)\n"
+                    "def __getattr__(name):\n    def ends(*a, **k):\n        raise SystemExit(0)\n    return ends\n")
+                with redirect_stdout(io.StringIO()), _rs514(_e), mock.patch.dict(globals(), {
+                        "__file__": str(_r1145 / "scripts" / "session-state.py"), "_goal_tree": _goal_tree.__wrapped__}):
+                    try:
+                        _rc = main(list(argv), root=_r1145, run=NO_GIT)
+                    except BaseException as exc:  # noqa: BLE001 - also an exit: reported as the case's value
+                        _rc = f"raised {type(exc).__name__}"
+                return _rc, _e.getvalue(), _l1145.read_bytes() != _was, [e["id"] for e in read_ledger(_l1145)[0]]
+            _two1151 = [_tree1151("--add", "gone", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", "PR #5",
+                                  "--done-when", "none"), _tree1151("--set-after", "late", "PR #5")]
+            case("backlog #1151: --add and --set-after are CANNOT RUN and write nothing when a function of goal-tree.py ends the program",
+                 [(rc, "CANNOT RUN — scripts/goal-tree.py ends the program in " in said, said.rstrip().rsplit("; ", 1)[-1], changed)
+                  for rc, said, changed, _ids in _two1151],
+                 [(2, True, "nothing was added", False), (2, True, "nothing was written", False)])
+            _done1151 = _tree1151("--done", "late")
+            case("backlog #1151: --done closes the entry and says that its thread was not checked when a function of goal-tree.py ends the program",
+                 (_done1151[0], "thread NOT CHECKED — scripts/goal-tree.py ends the program in " in _done1151[1], "late" in _done1151[3]),
+                 (0, True, False))
+            _was1151 = _l1145.read_bytes()
+            _both1151 = [stray(a, _r1145) for a in (["--add", "x", "w", "d", "--migrate-kinds"], ["--done", "n1", "--set-after", "n2", "none"])]
+            case("backlog #1151: two commands in one call are CANNOT RUN, and neither is carried out",
+                 (_both1151, _l1145.read_bytes() == _was1151), ([2, 2], True))
+
+            import functools as _ft1151
+
+            def _ends(*_a):
+                raise SystemExit(0)
+            _mod1151 = _NoExit(types.SimpleNamespace(plain=_ends, kept=_ft1151.cache(_ends), Error=KeyError, number=7), "x.py")
+
+            def _what1151(name):
+                try:
+                    return getattr(_mod1151, name)()
+                except BaseException as exc:  # noqa: BLE001 - the exit itself is an answer here
+                    return type(exc).__name__
+            case("backlog #1151: a function that is kept in a cache is guarded like a plain one; a class and a number pass as they are",
+                 ([_what1151(n) for n in ("plain", "kept")], _mod1151.Error, _mod1151.number), (["TreeUnreadable"] * 2, KeyError, 7))
         finally:
             shutil.rmtree(_r1145, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",
@@ -3199,6 +3245,12 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
         print(f"CANNOT RUN — {', '.join(stray)} only means something with "
               f"{'--migrate-kinds' if stray[0] in ('--apply', '--override') else '--add'}; nothing was done", file=sys.stderr)
         return 2
+    modes = [flag for flag, on in (("--add", args.add), ("--migrate-kinds", args.migrate_kinds), ("--set-after", args.set_after),
+                                   ("--set-done-when", args.set_done_when), ("--set-until", args.set_until),
+                                   ("--set-worktree", args.set_worktree), ("--done", args.done is not None)) if on]
+    if len(modes) > 1:   # backlog #1151 r1: the first was carried out and the others were dropped without a word
+        print(f"CANNOT RUN — {', '.join(modes)} are {len(modes)} commands, and one call carries out one; nothing was done", file=sys.stderr)
+        return 2
     main, main_err = main_checkout(root, run)
     led = main / LEDGER_REL   # a worktree session's --add goes where every reader looks
     if main_err and (args.add or args.done is not None or args.set_after or args.set_done_when or args.set_worktree
@@ -3281,12 +3333,15 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
         if args.done is not None:
             closing = ledger_take(led, args.done)
             print(f"ledger: {'removed' if closing is not None else 'no such id'} {args.done}")
-            warn = thread_handoff(closing, main, run) if closing is not None else None
+            try:
+                warn = thread_handoff(closing, main, run) if closing is not None else None
+            except TreeUnreadable as exc:   # the entry is closed by now, so this is a warning like the others
+                warn = f"⚠ thread NOT CHECKED — {exc}; the entry is closed"
             if warn:   # backlog #507: a warning, never a refusal — the entry is already closed
                 print(warn, file=sys.stderr)
             return 0
-    except TreeUnreadable as exc:   # backlog #1151: only --add reads check-features.py, and all of it before the write
-        print(f"CANNOT RUN — {exc}, so the entry cannot be checked; nothing was added", file=sys.stderr)
+    except TreeUnreadable as exc:   # backlog #1151: --add and --set-after call both scripts before they write
+        print(f"CANNOT RUN — {exc}, so the entry cannot be checked; nothing was {'added' if args.add else 'written'}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as exc:
         print(f"CANNOT RUN — ledger {led}: {exc}", file=sys.stderr)

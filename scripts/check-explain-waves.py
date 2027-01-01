@@ -10886,7 +10886,7 @@ def _self_test_wave3(case):
         with tempfile.TemporaryDirectory(prefix="w3-child-") as d:
             tree = Path(d).resolve()
             exe = tree / "python3"
-            exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+            exe.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
             exe.chmod(0o755)
             world = types.SimpleNamespace(env=_env(tree), bindir=tree)
             argv = ["-c", code, str(tree / "pid")]

@@ -2924,11 +2924,77 @@
     "edits": [
       [
         "            try:\n                return found(*args, **kwargs)\n            except SystemExit as exc:",
-        "            try:\n                return found(*args, **kwargs)\n            except BaseException as exc:"
+        "            try:\n                return found(*args, **kwargs)\n            except (SystemExit, KeyboardInterrupt) as exc:"
       ]
     ],
     "expect": [
       "backlog #1151: an interrupt in a function of check-features.py is not taken for a failure"
+    ]
+  },
+  {
+    "name": "backlog #1151: goal-tree.py is handed out without the guard",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    return _NoExit(mod, \"goal-tree.py\")",
+        "    return mod"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add and --set-after are CANNOT RUN and write nothing when a function of goal-tree.py ends the program",
+      "backlog #1151: --done closes the entry and says that its thread was not checked when a function of goal-tree.py ends the program"
+    ]
+  },
+  {
+    "name": "backlog #1151: --set-after says that nothing was added",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "nothing was {'added' if args.add else 'written'}",
+        "nothing was added"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add and --set-after are CANNOT RUN and write nothing when a function of goal-tree.py ends the program"
+    ]
+  },
+  {
+    "name": "backlog #1151: --done says CANNOT RUN over an entry that it closed",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            except TreeUnreadable as exc:   # the entry is closed by now",
+        "            except ZeroDivisionError as exc:   # the entry is closed by now"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --done closes the entry and says that its thread was not checked when a function of goal-tree.py ends the program"
+    ]
+  },
+  {
+    "name": "backlog #1151: the second command of one call is dropped without a word",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if len(modes) > 1:",
+        "    if len(modes) > 9:"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: two commands in one call are CANNOT RUN, and neither is carried out"
+    ]
+  },
+  {
+    "name": "backlog #1151: only a plain function is guarded against an exit",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "        if isinstance(found, type) or not callable(found):",
+        "        if not isinstance(found, types.FunctionType):"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: a function that is kept in a cache is guarded like a plain one; a class and a number pass as they are"
     ]
   }
 ]
