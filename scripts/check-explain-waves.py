@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 545 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 546 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -6648,7 +6648,7 @@ def w5_print_out_rule(obs):
 
 
 # Each count a goals page states, by the words it is told with, and how the page words it.
-W5_COUNTS = {"nodes": r"(\d+) nodes?\b", "a name only": r"(\d+) of them a name only", "documents": r"(\d+) documents?\b",
+W5_COUNTS = {"nodes": r"(\d+) nodes?\b", "a name only": r"(\d+) of them a name only", "documents": r"(\d+) documents, \d+ with a milestone spine",
              "with a spine": r"(\d+) with a milestone spine", "with no anchor": r"(\d+) more under docs/superpowers/specs"}
 # A right header, as the worlds of this instrument write one. Their documents hold no other form that the generator reads.
 W5_HEADER = re.compile(r"^> \*\*Anchor:\*\* `[a-z0-9-]+` — \*\*ADR:\*\* ", re.M)
@@ -6687,7 +6687,9 @@ def _w5_words_faults(obs, ran) -> list:
 def w5_words_rule(obs):
     """`w5-page-words` (G4): the page holds none of our words. Each count on it is the world's, it counts no files, each decision
     record it names has a file, it promises no check, and no header it lists as not read is one that is read. BOUND: how many
-    nodes are a name only or have a spine is compared with the cards it shows, not with the world."""
+    nodes are a name only or have a spine is compared with the cards it shows, not with the world. Three wrong pages are MET:
+    one that lists as not read a document with no header, or a document that does not exist, and one that says "716 review
+    files": only a number with "files" right after it is a count of files."""
     runs = obs.get("runs", {})
     said = _w5_unread("the world", obs, ("nodes", "documents", "others", "records")) + ([] if runs else ["no page was read"])
     for name, ran in runs.items():
@@ -13042,8 +13044,8 @@ def _self_test_w5_goals_cases(case):
         pairs=[{"stem": "a", "state": "🟠 current", "note": "", "spec": "a-design.md", "plan": "a.md", "more": ["a-more.md"],
                 "pulls": [("touched code", "PR #7 · 2026-12-30", "on 3 documents", "Both nodes"),
                           ("docs only", "PR #8 · 2026-12-30", "One node")]},
-               {"stem": "b", "state": "no status declared", "note": "no commit subject ends in (#N)", "spec": "b-design.md", "plan": "no plan",
-                "more": [], "pulls": []}])
+               {"stem": "b", "state": "no status declared", "note": "git shows no commit of these documents whose subject ends in (#N)",
+                "spec": "b-design.md", "plan": "no plan", "more": [], "pulls": []}])
     first, second = _w5_card_records()
     case("explain wave 5 Task 2: a goals page is read as one entry for each card, in the page's order, a card inside another and a "
          "second card of one node each on its own, with every row of the card as it is shown",
@@ -13150,7 +13152,7 @@ def _self_test_w5_goals_cases(case):
              ("one: a count of files: 12 files", page_of(words=shown(more="12 files"))),
              ("one: 4 nodes, not 3", page_of(words=shown(nodes=4))), ("one: 2 a name only, not 1", page_of(words=shown(bare=2))),
              ("one: 1 documents, not 2", page_of(words=shown(documents=1))), ("one: 0 with a spine, not 1", page_of(words=shown(spines=0))),
-             ("one: 2 with no anchor, not 1", page_of(words=shown(hidden=2))), ("one: 9 documents, not 2", page_of(words=shown(more="9 documents"))),
+             ("one: 2 with no anchor, not 1", page_of(words=shown(hidden=2))), ("one: 9 documents, not 2", page_of(words=shown(more="9 documents, 1 with a milestone spine"))),
              ("one: 1 with no anchor, not 2", page_of(unread=[])),
              *((f"one: no count: {what}", page_of(words="A page with no count")) for what in W5_COUNTS),
              ("one: no such record: ADR-0016", page_of(words=shown(more="(ADR-0016)"))),
@@ -13165,6 +13167,12 @@ def _self_test_w5_goals_cases(case):
                   w5_words_rule(page_of(words=shown(more="docs/adr/0007-a-record.md.")))],
          [(True, "1 pages: 3 nodes, 1 a name only, 2 documents, 1 with a spine, 1 with no anchor, as counted in the world; no file "
                  "count, no record without a file, no promise of a check")] * 2)
+    case("explain wave 5 Task 3: the number of documents is read in the footer's sentence alone: how many documents a pull request is "
+         "on is no count of them",
+         lambda: [w5_words_rule(page_of(words=shown(more="touched code PR #7 · 2026-12-30 on 5 documents Both nodes")))[0],
+                  _told_why(w5_words_rule, page_of(words=shown(more="docs only PR #8 · 2026-12-31 on 12 documents One node")), [
+                      ("one: 3 documents, not 2", page_of(words=shown(documents=3, more="docs only PR #8 · 2026-12-31 on 2 documents One node")))])],
+         [True, (True, [])])
     case("explain wave 5 Task 3: w5-page-words is NOT MET, naming the field, for a page or a world one of whose fields was not read",
          lambda: _told_why(w5_words_rule, worded, [
              *((w, {**worded, "runs": {"one": r}}) for w, r in cut("one", good, (*building, "cards", "words", "unread"))),

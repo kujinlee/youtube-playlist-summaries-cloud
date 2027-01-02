@@ -4,7 +4,7 @@
     python3 scripts/gen-goals-page.py              # -> goals.html in the page root, served at /goals
     python3 scripts/gen-goals-page.py --print-out  # print the path that run would write, and build nothing
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 148 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 150 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -310,7 +310,7 @@ def pair_documents(docs: list[dict]) -> list[dict]:
     return sorted(by_stem.values(), key=lambda t: t["stem"], reverse=True)
 
 
-NO_COMMIT = "no commit yet"     # where the page names a commit or its day and the project has none
+NO_COMMIT = "no commit yet"     # where the page names a commit or its day and the project has none: `commit_words`
 PR_TAIL = re.compile(r"\(#(\d+)\)\s*$")
 # ⚠ THREE ROUNDS OF PLAN REVIEW ON THIS ONE REGEX, each fix narrower than the class:
 #   r1: `^docs/` alone missed CONTEXT.md and .agents/   -> 10 real mis-taggings
@@ -354,6 +354,23 @@ def files_are_code(files) -> bool:
     PR's document fan-out; it makes no implementation claim.
     """
     return any(f and not DOC_PATH.match(f) for f in files)
+
+
+def commit_words(*ask: str, run=subprocess.run) -> str:
+    """What `git <ask>` prints of the newest commit; else `NO_COMMIT` where git says that the branch has none, and "unknown"
+    where git gives no answer. Git says it with exit 1 of `rev-parse -q --verify HEAD`: in a folder it does not trust, one
+    it cannot read and one that is no repository it exits 128. BOUND: a branch file that holds junk exits 1 too, so there
+    the page says `NO_COMMIT` of a branch that may have commits."""
+    def git(*args):
+        try:
+            r = run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return None, ""
+        return r.returncode, r.stdout.strip()
+    code, said = git(*ask)
+    if code == 0 and said:
+        return said
+    return NO_COMMIT if git("rev-parse", "-q", "--verify", "HEAD")[0] == 1 else "unknown"
 
 
 def is_ancestor(old: str, new: str, run=subprocess.run) -> bool:
@@ -546,7 +563,10 @@ def requests_by_node(nodes: list, text: str) -> dict[str, list[tuple[str, str]]]
 
 def unread_headers(docs: pathlib.Path) -> list[str]:
     """The specs, plans and ADRs whose opening holds an `Anchor:` claim while `check-anchors` reads no header in it, in
-    file order. Both answers are that script's: `anchored_slugs` says what is read, `anchor_claims` what is claimed."""
+    file order. Both answers are that script's: `anchored_slugs` says what is read, `anchor_claims` what is claimed.
+
+    BOUND, both of `anchor_claims`: a document that only quotes a header in its opening is listed; a header with neither
+    backticks nor an `ADR:` part is not, and its document counts as one that declares no anchor."""
     ca = _check_anchors()
     read = {rel for rels in ca.anchored_slugs(docs).values() for rel in rels}
     return [rel for rel, text, _adr in ca._documents(docs, SUBDIRS)
@@ -656,13 +676,8 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
     # The page's SIXTH source is the git log, and `regen-goals-page.sh` can only watch
     # files. Merging a PR changes what the Work band should say and fires no hook, because
     # a merge is not a Write. Rendering the sha it was derived from lets a reader see the
-    # input rather than infer it. Guarded like every other git call here.
-    try:
-        _r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
-                            capture_output=True, text=True, timeout=20)
-        head = (_r.stdout.strip() if _r.returncode == 0 else "") or NO_COMMIT
-    except (OSError, subprocess.SubprocessError):
-        head = "unknown"
+    # input rather than infer it.
+    head = commit_words("rev-parse", "HEAD")
     for a in out:
         a["fanout"], a["head"] = fan, head
 
@@ -850,7 +865,7 @@ def render_threads(threads: list[dict], fanout: dict[str, int]) -> str:
         if t["pr_error"]:
             flag = '<span class="absent">history could not be read — treat as NOT MEASURED</span>'
         elif not t["prs"]:
-            flag = '<span class="absent">no commit subject ends in (#N)</span>'
+            flag = '<span class="absent">git shows no commit of these documents whose subject ends in (#N)</span>'
         else:
             flag = ""       # no count: activity counts are `/goal-tree`'s (spec §3, Task 19)
         # ⭐ THE STATE GOES IN THE SUMMARY, BEFORE THE STEM, because the summary is the only line
@@ -1573,7 +1588,7 @@ def _self_test_body() -> int:
     eq("a missing plan is drawn as absent, not omitted",
        "no plan" in render_threads(_empty, {}), True)
     eq("a thread git named no PR for says so",
-       "no commit subject ends in (#N)" in render_threads(_empty, {}), True)
+       "git shows no commit of these documents whose subject ends in (#N)" in render_threads(_empty, {}), True)
     # LOAD-BEARING PAIR. The negative below is an absence assertion and passes on an empty
     # string; the positive above it is what kills that. Neither may be deleted alone.
     _broken = [{"stem": "s", "spec": {"name": "s-design.md", "rel": "r"}, "plan": None,
@@ -1581,7 +1596,7 @@ def _self_test_body() -> int:
     eq("an unreadable history says so instead of showing nothing",
        "could not be read" in render_threads(_broken, {}), True)
     eq("and it does NOT also claim that no commit has a number",
-       "no commit subject ends in (#N)" in render_threads(_broken, {}), False)
+       "git shows no commit" in render_threads(_broken, {}), False)
 
     # ⭐ A collision's extra document must be RENDERED, not merely kept in the record.
     _sp = {"name": "s-design.md", "rel": "r"}
@@ -2564,14 +2579,21 @@ if __name__ == "__main__":
        ([True, False, False, False],
         [(["git", "merge-base", "--is-ancestor", a, b], True) for a, b in (("aaa", "bbb"), ("ccc", "ddd"), ("eee", "fff"))]))
     eq("backlog #1147: a pair with no numbered commit says what was looked for, and never that there is no pull request",
-       [(text.count("no commit subject ends in (#N)"), "no pull requests" in text) for text in
+       [(text.count("git shows no commit of these documents whose subject ends in (#N)"), "no pull requests" in text) for text in
         (_seen(_page_of({_spec: _doc()}, lambda: _history(*done))[1])
          for done in (((0, "No number", {_spec: _doc()}),), ((0, "Numbered (#8)", {_spec: _doc()}),)))],
        [(1, False), (0, False)])
 
-    def _commit_words(*done):
-        """The top line, then the commit on each card, and whether a reader sees the word "unknown"."""
-        text = _seen(_page_of({_spec: _doc()}, lambda: _history(*done))[1])
+    def _commit_words(*done, broken=None):
+        """The top line, then the commit on each card, and whether a reader sees the word "unknown". `broken`: a file of
+        the repository that holds a line git cannot read, written after the commits."""
+        @contextlib.contextmanager
+        def around():
+            with _history(*done):
+                if broken:
+                    pathlib.Path(".git", broken).write_text("[junk\n")
+                yield
+        text = _seen(_page_of({_spec: _doc()}, around)[1])
         return (re.findall(r"Generated from the node tree · (.*?) Goals", text),
                 sorted(set(re.findall(r"derived from git at (no commit yet|\S+)", text))), "unknown" in text)
     _none = _try_(lambda: _commit_words())
@@ -2581,6 +2603,36 @@ if __name__ == "__main__":
        (_none, [bool(re.fullmatch(p, s)) for p, s in zip((r"2026-09-21 · [0-9a-f]{7,}", r"[0-9a-f]{8}"), _one[0] + _one[1])],
         _one[2]),
        ((["no commit yet · no commit yet"], ["no commit yet"], False), [True, True], False))
+    eq("backlog #1147: of a repository that has a commit and that git cannot read (it exits 128), the top line and each card say "
+       "\"unknown\", and never that there is no commit",
+       [_try_(lambda: _commit_words((0, "First", {_spec: _doc()}), broken="HEAD")),
+        _try_(lambda: _commit_words((0, "One", {_spec: _doc()}), (5, "Two", {_spec: _doc(more="\nmore\n")}), broken="config"))],
+       [(["unknown · unknown"], ["unknown"], True)] * 2)
+
+    _ran, _late = [], subprocess.TimeoutExpired("git", 20)
+
+    def _git_gives(*answers):
+        """A `run` that gives `answers` in turn, a result or an error in place of one, and notes each command in `_ran`."""
+        left = list(answers)
+
+        def run(cmd, **kw):
+            _ran.append((" ".join(cmd), kw.get("cwd") == ROOT))
+            got = left.pop(0)
+            if isinstance(got, Exception):
+                raise got
+            return got
+        return run
+    eq("backlog #1147: what git prints is taken from a git that exits 0; else there is no commit yet only where git exits 1 when it "
+       "is asked for HEAD; any other exit, a git that cannot be started and one that gives no answer in time are \"unknown\"",
+       _try_(lambda: [commit_words("log", "-1", run=_git_gives(_R(0, "2026-09-21\n"))),
+                      commit_words("rev-parse", "HEAD", run=_git_gives(_R(128, "HEAD\n"), _R(1))),
+                      *(commit_words("rev-parse", "--short", "HEAD", run=_git_gives(_R(128), then))
+                        for then in (_R(128), _R(0, "abc\n"), OSError(), _late)),
+                      commit_words("log", "-2", run=_git_gives(OSError(), OSError())),
+                      commit_words("log", "-3", run=_git_gives(_late, _late)), _ran]),
+       ["2026-09-21", NO_COMMIT, *["unknown"] * 6,
+        [(f"git {ask}", True) for ask in ("log -1", *(a for first in ("rev-parse HEAD", *["rev-parse --short HEAD"] * 4, "log -2", "log -3")
+                                                      for a in (first, "rev-parse -q --verify HEAD")))]])
 
     def _ours(docs, records, sha, unread):
         with _docs_at(docs):
@@ -2640,10 +2692,8 @@ def main() -> int:
         print(f"CANNOT RUN — {e}. Treat this as NOT RUN.", file=sys.stderr)
         return 2
 
-    sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                         capture_output=True, text=True).stdout.strip() or NO_COMMIT
-    stamp = subprocess.run(["git", "log", "-1", "--format=%as"], cwd=ROOT,
-                           capture_output=True, text=True).stdout.strip() or NO_COMMIT
+    sha = commit_words("rev-parse", "--short", "HEAD")
+    stamp = commit_words("log", "-1", "--format=%as")
 
     # A `backlog #N` naming no row is marked text, not a link to nothing (backlog #470).
     import importlib.util

@@ -211,7 +211,7 @@ which stays unshipped but must agree here; the conventions page; and the wave's 
 | Left out | Reason |
 |---|---|
 | The Refresh button. On a served goals page it answers "no page runner is registered" with status 400 [T20]. | Wave 6 ships the runner. Wave 4 left the same button out for the same reason. |
-| Pull requests that were merged with a merge commit. The card reads only a commit subject that ends in `(#N)`; a document whose only pull request is "Merge pull request #7 …" says "no pull requests" [T12]. | **In this wave only the words change:** the card and the conventions page say what is counted ("no commit subject ends in `(#N)`"), and never that there are none. Reading merge commits is backlog #1149. |
+| Pull requests that were merged with a merge commit. The card reads only a commit subject that ends in `(#N)`; a document whose only pull request is "Merge pull request #7 …" says "no pull requests" [T12]. | **In this wave only the words change:** the card and the conventions page say what is counted ("git shows no commit of these documents whose subject ends in `(#N)`"), and never that there are none. Reading merge commits is backlog #1149. |
 | The hook `regen-goals-page.sh` and the rebuild after an edit. | Its closure holds components outside wave 4, the runner among them [T1]. That is wave 6. |
 | The last line the command prints, which names port 7391. | The backlog page and the features page print the same line in the world [T10]. One fix for all pages is a row for the plan to file, not a cut of one page. |
 | `check-anchors.py` and `check-goal-status.py` both fail in the world [T22]. | Question 2, and backlog #1148. No approved spec owns either: see question 2. |

@@ -5506,5 +5506,16 @@
       ]
     ],
     "expect": "explain wave 5 Task 3: a world is counted from its files: its nodes, its records, and its specs and plans, those with a right header apart from the rest"
+  },
+  {
+    "name": "explain wave 5 Task 3: how many documents a pull request is on is a count of the page's documents",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "r\"(\\d+) documents, \\d+ with a milestone spine\"",
+        "r\"(\\d+) documents?\\b\""
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: the number of documents is read in the footer's sentence alone: how many documents a pull request is on is no count of them"
   }
 ]

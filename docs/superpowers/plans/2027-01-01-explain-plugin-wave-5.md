@@ -169,12 +169,12 @@ given; W8 and W9 are build output too; the others are on the page, and W6 is on 
 | Row | When | Words |
 |---|---|---|
 | W1 | `docs/features.md`, `docs/goal-threads.md` or `scripts/gen-backlog-page.py` is missing (R1, R2) | exit 2: `CANNOT RUN — <each missing path, comma separated> is missing. Treat this as NOT RUN.` The data file is never named: absent, it means empty |
-| W2 | a project with no commit (R12) | the page says `no commit yet`, whole, where it said `unknown`, in three places: the commit and the day in the top line, and the commit on each card, which cuts a commit to eight characters but not these words. The bar every page shares is not one of them (M30) |
+| W2 | a project with no commit (R12) | the page says `no commit yet`, whole, where it said `unknown`, in three places: the commit and the day in the top line, and the commit on each card, which cuts a commit to eight characters but not these words. Only where git itself says that the branch has no commit (`git rev-parse -q --verify HEAD` exits 1): where git gives another answer or none, the three places say `unknown`. The bar every page shares is not one of them (M30) |
 | W3 | `git` is not on the path (R9) | exit 2: `CANNOT RUN — git is not on the path. Treat this as NOT RUN.` No traceback |
 | W4 | a node's `adrs:` names a record with no file (R7) | on the card: `ADR-<number> · no such record in docs/adr` |
 | W5 | a status line the page cannot read (R11) | on the card, in place of "no status declared": `status line not understood: <the line's text>`, the whole line as `status_line` (Task 3) gives it |
 | W6 | a header `anchor_claims` finds and `parse_header` does not read (R10) | build output, one line for each: `header not read: <path>`. On the page, under the cards: a list headed `Header not read`, one path a line. Such a spec or plan is not in the page's count of documents that declare no anchor |
-| W7 | a pair with no commit subject ending in `(#N)` | `no commit subject ends in (#N)` where the card said `no pull requests` |
+| W7 | a pair with no commit subject ending in `(#N)` | `git shows no commit of these documents whose subject ends in (#N)` where the card said `no pull requests` |
 | W8 | a page named in a link is not in the page root | build output: `not linked, no such page in <page root>: <names>`, the line the features page prints; the link is left out. A topic page is such a page too: then the card shows its name without a link |
 | W11 | a backlog number that is not a link | the title `no such backlog row` only when `missing_row` finds the row missing; else the number is plain text, as `key_html` does it |
 | W9 | the features page or the goal tree is in the page root and holds no link to `/goals#` | build output: `built before this page, build again to link to it: <names>` |
@@ -380,7 +380,7 @@ bookkeeping files.
 | generator suite, W5 | `**Status:** Draft`; no status line; a status line the parser reads | W5 with the whole line; "no status declared"; the state, as today |
 | generator suite, W6 | a header with no backticks; one with no `ADR:` part; a right one; a document with no header | the first two in the build output and the page's list; the other two in neither; only the last is in the count of documents that declare no anchor |
 | generator suite, W7 | a pair with no numbered commit; one where two commits of one day have one number, the older on spec and plan, the newer on the plan only | W7; the number once, with the newer commit's words (spec §9, CX4-4) |
-| generator suite, W2 | no commit | in the page's visible text, each of the three places says the whole words and none says "unknown" (not read over the HTML: the style sheet holds `.tag.unknown`) |
+| generator suite, W2 | no commit; a commit that git cannot read | in the page's visible text, each of the three places says the whole words and none says "unknown" (not read over the HTML: the style sheet holds `.tag.unknown`); with a commit and a git that exits 128, each says "unknown" and none says the words |
 
 - [x] First widen the pattern in its owner and move `check-goal-status.py`'s copy with it. Run `anchor_claims` on both nearly right headers of R10 in a scratch file, and the checks and suites of M17. If **either** form is not found, or a verdict of M17 differs, stop and report: no second reader is written.
 - [x] Write the cases, watch them fail, build each row of *The words*. A note needs a style rule only if the page has none that fits; spec G8 allows those rules.

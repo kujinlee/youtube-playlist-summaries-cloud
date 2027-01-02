@@ -991,19 +991,19 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "no commit subject ends in (#N)</span>",
+        "git shows no commit of these documents whose subject ends in (#N)</span>",
         "no pull requests</span>"
       ]
     ],
     "expect": "backlog #1147: a pair with no numbered commit says what was looked for, and never that there is no pull request"
   },
   {
-    "name": "backlog #1147: with no commit a card says unknown",
+    "name": "backlog #1147: with no commit a card shows what a failed git printed",
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "_r.returncode == 0 else \"\") or NO_COMMIT",
-        "_r.returncode == 0 else \"\") or \"unknown\""
+        "if code == 0 and said:",
+        "if said:"
       ]
     ],
     "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
@@ -1013,8 +1013,8 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "capture_output=True, text=True).stdout.strip() or NO_COMMIT\n    stamp",
-        "capture_output=True, text=True).stdout.strip() or \"unknown\"\n    stamp"
+        "sha = commit_words(\"rev-parse\", \"--short\", \"HEAD\")",
+        "sha = \"unknown\""
       ]
     ],
     "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
@@ -1024,11 +1024,33 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "\"--format=%as\"], cwd=ROOT,\n                           capture_output=True, text=True).stdout.strip() or NO_COMMIT",
-        "\"--format=%as\"], cwd=ROOT,\n                           capture_output=True, text=True).stdout.strip() or \"unknown\""
+        "stamp = commit_words(\"log\", \"-1\", \"--format=%as\")",
+        "stamp = \"unknown\""
       ]
     ],
     "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: any git that fails is a branch with no commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--verify\", \"HEAD\")[0] == 1 else",
+        "\"--verify\", \"HEAD\")[0] != 0 else"
+      ]
+    ],
+    "expect": "backlog #1147: of a repository that has a commit and that git cannot read (it exits 128), the top line and each card say \"unknown\", and never that there is no commit"
+  },
+  {
+    "name": "backlog #1147: a git that cannot be started is a branch with no commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "            return None, \"\"",
+        "            return 1, \"\""
+      ]
+    ],
+    "expect": "backlog #1147: what git prints is taken from a git that exits 0; else there is no commit yet only where git exits 1 when it is asked for HEAD; any other exit, a git that cannot be started and one that gives no answer in time are \"unknown\""
   },
   {
     "name": "backlog #1147: the words for no commit are cut like a commit",
