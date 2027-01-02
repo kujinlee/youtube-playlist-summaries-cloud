@@ -842,5 +842,225 @@
       ]
     ],
     "expect": "backlog #1147: a composer that is absent or will not load, asked for the page root, is one FAILED line that gives the reason, exit 1 and no traceback, for the plain command and for --print-out"
+  },
+  {
+    "name": "backlog #1147: the time of a commit is not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"at\": int(seconds)",
+        "\"at\": 0"
+      ]
+    ],
+    "expect": "backlog #1147: the commit's time travels with the PR, in whole seconds"
+  },
+  {
+    "name": "backlog #1158: a git that gives no answer is taken as a yes",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "timeout=20).returncode == 0\n    except (OSError, subprocess.SubprocessError):\n        return False\n\n\ndef thread_prs",
+        "timeout=20).returncode != 1\n    except (OSError, subprocess.SubprocessError):\n        return False\n\n\ndef thread_prs"
+      ]
+    ],
+    "expect": "backlog #1158: git is asked whether the one commit comes after the other, both as given; an answer of no, and a git that gives none, are not yes"
+  },
+  {
+    "name": "backlog #1158: git is asked the other way round",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--is-ancestor\", old, new]",
+        "\"--is-ancestor\", new, old]"
+      ]
+    ],
+    "expect": "backlog #1158: git is asked whether the one commit comes after the other, both as given; an answer of no, and a git that gives none, are not yes"
+  },
+  {
+    "name": "backlog #1147: the later of two commits with one number is not taken",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "p[\"at\"] > kept[\"at\"]",
+        "False"
+      ]
+    ],
+    "expect": "backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the newer, one second apart and in the same second"
+  },
+  {
+    "name": "backlog #1158: of two commits of one second the first read stays",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "and is_after(kept[\"sha\"], p[\"sha\"])",
+        "and False"
+      ]
+    ],
+    "expect": "backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the newer, one second apart and in the same second"
+  },
+  {
+    "name": "backlog #1158: the page's build does not ask git which commit is the newer",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "thread_prs(t, history, is_ancestor)",
+        "thread_prs(t, history)"
+      ]
+    ],
+    "expect": "backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the newer, one second apart and in the same second"
+  },
+  {
+    "name": "backlog #1147: a record with no file is left out of the card",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "{\"file\": None})} for n in r[\"adrs\"]]",
+        "{\"file\": None})} for n in r[\"adrs\"] if n in adrs]"
+      ]
+    ],
+    "expect": "backlog #1147: a node's record with no file in docs/adr is named on its card, without a link, beside the record that has one"
+  },
+  {
+    "name": "backlog #1147: a status line that is not understood is told as none",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "elif _sd.get(\"status_line\"):",
+        "elif False:"
+      ]
+    ],
+    "expect": "backlog #1147: a status line the page cannot read is shown whole, as text; a document with none says that none is declared; one it can read shows its state"
+  },
+  {
+    "name": "backlog #1147: a status line is put on the page as HTML",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "{esc(_sd[\"status_line\"])}",
+        "{_sd[\"status_line\"]}"
+      ]
+    ],
+    "expect": "backlog #1147: a status line the page cannot read is shown whole, as text; a document with none says that none is declared; one it can read shows its state"
+  },
+  {
+    "name": "backlog #1147: a header that is read is listed as not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "rel not in read and ca.anchor_claims(text)",
+        "ca.anchor_claims(text)"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a document with no header is listed as not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "rel not in read and ca.anchor_claims(text)]",
+        "rel not in read]"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a document listed as not read is counted again with those that declare no anchor",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "excluded_count(total_docs, docs + listed)",
+        "excluded_count(total_docs, docs)"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a decision record listed as not read is taken off the count of specs and plans",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "for rel in unread if not rel.startswith(f\"docs/{_check_anchors().ADR_SUB}/\"))",
+        "for rel in unread)"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: the build output does not name a header that is not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        print(f\"header not read: {rel}\")\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a pair with no numbered commit is told to have no pull request",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "no commit subject ends in (#N)</span>",
+        "no pull requests</span>"
+      ]
+    ],
+    "expect": "backlog #1147: a pair with no numbered commit says what was looked for, and never that there is no pull request"
+  },
+  {
+    "name": "backlog #1147: with no commit a card says unknown",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "_r.returncode == 0 else \"\") or NO_COMMIT",
+        "_r.returncode == 0 else \"\") or \"unknown\""
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: with no commit the top line has an unknown commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "capture_output=True, text=True).stdout.strip() or NO_COMMIT\n    stamp",
+        "capture_output=True, text=True).stdout.strip() or \"unknown\"\n    stamp"
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: with no commit the top line has an unknown day",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--format=%as\"], cwd=ROOT,\n                           capture_output=True, text=True).stdout.strip() or NO_COMMIT",
+        "\"--format=%as\"], cwd=ROOT,\n                           capture_output=True, text=True).stdout.strip() or \"unknown\""
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: the words for no commit are cut like a commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "esc(head if head == NO_COMMIT else head[:8])",
+        "esc(head[:8])"
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: the footer names a check that a new project may not have",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "Names: <code>docs/features.md</code> ·",
+        "Enforced by: <code>docs/features.md</code> ·"
+      ]
+    ],
+    "expect": "backlog #1147: the page's own text holds no count of this repository, no decision record and no promise of a check"
   }
 ]

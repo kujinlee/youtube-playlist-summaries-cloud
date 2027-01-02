@@ -2132,5 +2132,16 @@
       ]
     ],
     "expect": "explain wave 3 cut M: leaving an only_pages block, by its end or by an exception, puts back what held before it"
-  }
+  },
+ {
+  "name": "backlog #1147: the Status line is given without its first word",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "return m.group(0) if m else \"\"",
+    "return m.group(0)[2:] if m else \"\""
+   ]
+  ],
+  "expect": "backlog #1147: `status_line` is the whole Status line as it is written, one the grammar refuses too, and empty where the first `HEAD_LINES` lines hold none"
+ }
 ]

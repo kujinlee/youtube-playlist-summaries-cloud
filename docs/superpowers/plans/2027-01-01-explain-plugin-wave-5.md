@@ -383,10 +383,10 @@ bookkeeping files.
 | generator suite, W2 | no commit | in the page's visible text, each of the three places says the whole words and none says "unknown" (not read over the HTML: the style sheet holds `.tag.unknown`) |
 
 - [x] First widen the pattern in its owner and move `check-goal-status.py`'s copy with it. Run `anchor_claims` on both nearly right headers of R10 in a scratch file, and the checks and suites of M17. If **either** form is not found, or a verdict of M17 differs, stop and report: no second reader is written.
-- [ ] Write the cases, watch them fail, build each row of *The words*. A note needs a style rule only if the page has none that fits; spec G8 allows those rules.
-- [ ] Add `w5-page-words` (bare; Task 4 adds used 1), its rule cases and its id to the list and W5-2.
-- [ ] Build this repository's page before and after; every changed line is one of spec G8's kinds, and the pull request quotes them.
-- [ ] Footer. Commit: `Explain wave 5 Task 3: the goals page says what it could not read, and none of our own words (backlog #1147)`.
+- [x] Write the cases, watch them fail, build each row of *The words*. A note needs a style rule only if the page has none that fits; spec G8 allows those rules.
+- [x] Add `w5-page-words` (bare; Task 4 adds used 1), its rule cases and its id to the list and W5-2.
+- [x] Build this repository's page before and after; every changed line is one of spec G8's kinds, and the pull request quotes them.
+- [x] Footer. Commit: `Explain wave 5 Task 3: the goals page says what it could not read, and none of our own words (backlog #1147)`.
 
 **FAILS IF** the page names a count that the run did not make; or a header that is read is also listed as not read;
 or a changed line of this repository's page is outside spec G8's list.

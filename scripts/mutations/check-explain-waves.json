@@ -5341,5 +5341,170 @@
       ]
     ],
     "expect": "explain wave 5 Task 2: in new projects the plain command builds the page in the page root from each start, with the smallest data file too, and `--print-out` names the file it then writes; a run that builds no page is read as no page, no card and no box"
+  },
+  {
+    "name": "explain wave 5 Task 3: a count of files is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for x in re.findall(r\"\\d+ files?\\b\", words)]",
+        "for x in []]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a count that is not the world's is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for n in found if int(n) != want]",
+        "for n in found if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a count that cannot be read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "([] if found else [f\"no count: {what}\"])",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a record's number with no file is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if n not in [r[:4] for r in held]]",
+        "if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a record's path with no file is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "words) if x not in held]",
+        "words) if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: the promise of a check is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[\"Enforced by\"] if \"Enforced by\" in words else []",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a header listed as not read, and read, is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if x in obs.get(\"documents\", [])]",
+        "if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a document listed as not read is one that declares no anchor",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " - set(ran.get(\"unread\", []))",
+        ""
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a run that failed is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(\"cards\", \"words\", \"unread\")) + _w5_wrote_faults(name, ran, W5_PAGE)",
+        "(\"cards\", \"words\", \"unread\"))"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: no page at all is MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "([] if runs else [\"no page was read\"])",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a field of the page that was not read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_w5_unread(name, ran, (\"cards\", \"words\", \"unread\"))",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the field, for a page or a world one of whose fields was not read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a field of the world that was not read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_w5_unread(\"the world\", obs, (\"nodes\", \"documents\", \"others\", \"records\"))",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the field, for a page or a world one of whose fields was not read"
+  },
+  {
+    "name": "explain wave 5 Task 3: the style sheet of a page is read as its words",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "x.tag in (\"style\", \"script\")",
+        "x.tag == \"script\""
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: the words of a page are those a reader sees, one blank between two, and its list of headers not read is the paths under that heading alone"
+  },
+  {
+    "name": "explain wave 5 Task 3: any list of a page is its list of headers not read",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if [h.text for h in b.all(\"blab\")] == [\"Header not read\"]]",
+        "]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: the words of a page are those a reader sees, one blank between two, and its list of headers not read is the paths under that heading alone"
+  },
+  {
+    "name": "explain wave 5 Task 3: a header below the first ten lines is a right one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_read(p).split(\"\\n\")[:10]",
+        "_read(p).split(\"\\n\")"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: a world is counted from its files: its nodes, its records, and its specs and plans, those with a right header apart from the rest"
   }
 ]

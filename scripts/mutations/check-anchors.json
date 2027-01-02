@@ -180,5 +180,31 @@
     "expect": [
       "explain wave 3 cut N: outside this repository the case on the shipped data file is NOT RUN, by its whole name, with a data file there or without; in this repository it runs, and fails when the file is gone"
     ]
+  },
+  {
+    "name": "backlog #1147: a slug without backticks is no claim",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "|[ \\t]*([a-z0-9-]+)(?=",
+        "|[ \\t]*([A-Z]+)(?="
+      ]
+    ],
+    "expect": [
+      "backlog #1147: a header without the backticks, or without its `ADR:` part, is a claim that is not well formed, a right one is well formed, and prose after the word `Anchor:` is none"
+    ]
+  },
+  {
+    "name": "backlog #1147: a word with no `ADR:` part after it is a claim",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "(?=[ \\t]*—[ \\t]*\\*\\*ADR:\\*\\*))",
+        ")"
+      ]
+    ],
+    "expect": [
+      "backlog #1147: a header without the backticks, or without its `ADR:` part, is a claim that is not well formed, a right one is well formed, and prose after the word `Anchor:` is none"
+    ]
   }
 ]
