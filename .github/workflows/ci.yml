@@ -1061,7 +1061,7 @@ jobs:
         # step yet, and until one does the cap is W4-2's 12 min.
         # Will need the full history (fetch-depth: 0 above) for WAVE5_BASE, 715073fac, once `w5-here-unchanged` is in the list.
         timeout-minutes: 12
-        run: python3 scripts/check-explain-waves.py --wave 5 --run --require w5-closure,w5-plain-builds,w5-smallest-data-file,w5-print-out
+        run: python3 scripts/check-explain-waves.py --wave 5 --run --require w5-closure,w5-plain-builds,w5-smallest-data-file,w5-print-out,w5-page-words
       - name: Feature map, with both goal-tree files (W3-3)
         # This repository keeps a goal tree. A plain run passes where neither file is there; this one refuses, so a
         # change that deletes or moves one is caught here.

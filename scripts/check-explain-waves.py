@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 540 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 545 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -4330,7 +4330,7 @@ def fetch_w3_situations(ctx):
 # with no entry is NOT MET.
 W3_SUITE_LISTS: dict = {
     "scripts/check-anchors.py": {
-        "written": 40,
+        "written": 41,
         "not_run": ("G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends",),
         "must_run": (
             "explain wave 3 cut N: a passed case prints `  ok     <name>`, a failed one the line it always did, and a suite "
@@ -4338,6 +4338,8 @@ W3_SUITE_LISTS: dict = {
             "parse_header is STRICT: a bare line or one on lines 11-18 is no header, unless the window is widened",
             "anchor_claims: bare, short and lines 11-18 are claims, line 19+ is not; a wider window makes it well formed",
             "anchor_claims: every claim in ORDER, the well-formed one marked with its ADRs, no precedence",
+            "backlog #1147: a header without the backticks, or without its `ADR:` part, is a claim that is not well formed, a "
+            "right one is well formed, and prose after the word `Anchor:` is none",
             "parse_header reads the LAST well-formed claim and ignores loose ones",
             "clean tree passes",
             "R1 new doc without a header caught",
@@ -6541,16 +6543,26 @@ def w5_cards(text) -> list:
     return found
 
 
+def w5_page_words(text) -> dict:
+    """`words`, what a reader sees of a page, its style sheets and scripts left out, and `unread`, the paths of its list
+    "Header not read"."""
+    def seen(element):
+        return "".join(x if isinstance(x, str) else "" if x.tag in ("style", "script") else f" {seen(x)} " for x in element.inside)
+    top = ElementTree(text).top
+    lists = [b for b in top.all("band") if [h.text for h in b.all("blab")] == ["Header not read"]]
+    return {"words": " ".join(seen(top).split()), "unread": [a.text for b in lists for a in b.all("a")]}
+
+
 def w5_page_run(project, argv, **how) -> dict:
     """One run of the goals generator in a project: what `w4_run` gives; `page`, the page it says it wrote, as a path from the
     folder that holds the project and its home, or None, with `before`, `at` and `after` as `written_by_run` gives them; the
-    page's `cards`; and `boxes`, the count of its question boxes. BOUND: for a copy by `w4_copy` that folder has no home."""
+    page's `cards`, and its `words` and `unread` (`w5_page_words`); and `boxes`, the count of its question boxes. BOUND: for a copy by `w4_copy` that folder has no home."""
     folder = project.tree.parent
     seen = written_by_run(folder, lambda: w4_run(project, argv, **how), lambda ran: wrote_path(ran["out"]))
     page = seen["page"]
     text = "" if page is None else _read(Path(page))
     return {**seen.pop("ran"), **seen, "page": page and os.path.relpath(os.path.realpath(page), os.path.realpath(folder)),
-            "cards": w5_cards(text), "boxes": ShownPage(text).ids.count("qbox")}
+            "cards": w5_cards(text), "boxes": ShownPage(text).ids.count("qbox"), **w5_page_words(text)}
 
 
 # What the page root holds before a run, and whether an earlier goals page is there. spec §3 has the words.
@@ -6635,6 +6647,57 @@ def w5_print_out_rule(obs):
     return _w4_verdict(said, f"{W5_PAGE} with the variable set; {W5_HOME_PAGE} with it unset, and the plain run wrote it")
 
 
+# Each count a goals page states, by the words it is told with, and how the page words it.
+W5_COUNTS = {"nodes": r"(\d+) nodes?\b", "a name only": r"(\d+) of them a name only", "documents": r"(\d+) documents?\b",
+             "with a spine": r"(\d+) with a milestone spine", "with no anchor": r"(\d+) more under docs/superpowers/specs"}
+# A right header, as the worlds of this instrument write one. Their documents hold no other form that the generator reads.
+W5_HEADER = re.compile(r"^> \*\*Anchor:\*\* `[a-z0-9-]+` — \*\*ADR:\*\* ", re.M)
+
+
+def w5_world_counts(tree) -> dict:
+    """What a world holds that a goals page counts or names, read from its files: `nodes`; `records`, the file names of its
+    decision records; `documents`, its specs and plans with a right header in the first ten lines; `others`, the rest."""
+    docs = [p for sub in ("specs", "plans") for p in sorted((tree / "docs/superpowers" / sub).glob("*.md"))]
+    right = [p for p in docs if W5_HEADER.search("\n".join(_read(p).split("\n")[:10]))]
+    return {"nodes": tree_nodes(_read(tree / FEATURES)),
+            "records": sorted(p.name for p in (tree / "docs/adr").glob("[0-9][0-9][0-9][0-9]-*.md")),
+            "documents": [str(p.relative_to(tree)) for p in right], "others": [str(p.relative_to(tree)) for p in docs if p not in right]}
+
+
+def _w5_counts(obs, ran) -> dict:
+    """The value each count of `W5_COUNTS` is to have on the page of `ran`: from the world's files, or from the cards shown."""
+    cards = ran.get("cards", [])
+    return dict(zip(W5_COUNTS, (len(obs.get("nodes", [])), sum(c["a name only"] for c in cards), len(obs.get("documents", [])),
+                                sum(bool(c["milestones"]) for c in cards), len(set(obs.get("others", [])) - set(ran.get("unread", []))))))
+
+
+def _w5_words_faults(obs, ran) -> list:
+    """What one page says that the world does not hold: a count, a decision record, or the promise of a check."""
+    words, held, said = ran.get("words", ""), obs.get("records", []), []
+    for what, want in _w5_counts(obs, ran).items():
+        found = re.findall(W5_COUNTS[what], words)
+        said += [f"{n} {what}, not {want}" for n in found if int(n) != want] + ([] if found else [f"no count: {what}"])
+    said += [f"a count of files: {x}" for x in re.findall(r"\d+ files?\b", words)]
+    said += [f"no such record: ADR-{n}" for n in re.findall(r"ADR-(\d+)", words) if n not in [r[:4] for r in held]]
+    said += [f"no such record: docs/adr/{x}" for x in re.findall(r"docs/adr/(\d[\w-]*(?:\.md)?)", words) if x not in held]
+    said += ["Enforced by"] if "Enforced by" in words else []
+    return said + [f"under `Header not read`, and read: {x}" for x in ran.get("unread", []) if x in obs.get("documents", [])]
+
+
+def w5_words_rule(obs):
+    """`w5-page-words` (G4): the page holds none of our words. Each count on it is the world's, it counts no files, each decision
+    record it names has a file, it promises no check, and no header it lists as not read is one that is read. BOUND: how many
+    nodes are a name only or have a spine is compared with the cards it shows, not with the world."""
+    runs = obs.get("runs", {})
+    said = _w5_unread("the world", obs, ("nodes", "documents", "others", "records")) + ([] if runs else ["no page was read"])
+    for name, ran in runs.items():
+        said += _w5_unread(name, ran, ("cards", "words", "unread")) + _w5_wrote_faults(name, ran, W5_PAGE)
+        said += [f"{name}: {x}" for x in _w5_words_faults(obs, ran)]
+    counts = ", ".join(f"{n} {what}" for ran in [*runs.values()][:1] for what, n in _w5_counts(obs, ran).items())
+    return _w4_verdict(said, f"{len(runs)} pages: {counts}, as counted in the world; no file count, no record without a file, no "
+                             "promise of a check")
+
+
 def _w5_builds(project, states) -> dict:
     """The plain command run in the project once for each state of `states`, in order. The earlier page of a state that has
     one is the page that the run before it wrote: so such a state follows one that has none."""
@@ -6642,11 +6705,11 @@ def _w5_builds(project, states) -> dict:
 
 
 def w5_bare_runs(ctx) -> dict:
-    """The five runs in bare projects, made once a run of this instrument, and the nodes of their features tree."""
+    """The five runs in bare projects, made once a run of this instrument, and what such a project holds."""
     def build():
         absent, empty, alone, *_ = W5_STATES
         one, two, three = (wave5_world(ctx, f"w5-{root}", root=root) for root in ("absent", "empty", "full"))
-        return {"nodes": tree_nodes(_read(one.tree / FEATURES)),
+        return {**w5_world_counts(one.tree),
                 "runs": {**_w5_builds(one, (absent, alone)), **_w5_builds(two, (empty,)), **_w5_builds(three, W5_FULL)}}
     if "w5-bare" not in ctx.cache:
         ctx.cache["w5-bare"] = attempt(build)
@@ -6670,10 +6733,11 @@ WAVE5_TARGETS: list[Target] = [
     Target("w5-plain-builds", w5_bare_runs, w5_plain_rule),
     Target("w5-smallest-data-file", fetch_w5_small, w5_small_rule),
     Target("w5-print-out", fetch_w5_print_out, w5_print_out_rule),
+    Target("w5-page-words", w5_bare_runs, w5_words_rule),
 ]
 # W5-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). A target outside it
 # that reads MET exits 1 (the ratchet), so the task that turns one moves it here.
-WAVE5_REQUIRED = ("w5-closure", "w5-plain-builds", "w5-smallest-data-file", "w5-print-out")
+WAVE5_REQUIRED = ("w5-closure", "w5-plain-builds", "w5-smallest-data-file", "w5-print-out", "w5-page-words")
 W5_2 = "python3 scripts/check-explain-waves.py --wave 5 --run --require " + ",".join(WAVE5_REQUIRED)
 
 
@@ -12803,7 +12867,7 @@ def _self_test_wave5(case):
 
     # Typed whole as well: neither the wave's number nor a target may leave the step unseen.
     run_step = ("python3 scripts/check-explain-waves.py --wave 5 --run --require w5-closure,"
-                "w5-plain-builds,w5-smallest-data-file,w5-print-out")
+                "w5-plain-builds,w5-smallest-data-file,w5-print-out,w5-page-words")
 
     def without(old, new):
         """Whether the pin is red, naming the whole step, on a ci.yml whose run step has `new` for `old`."""
@@ -12978,7 +13042,7 @@ def _self_test_w5_goals_cases(case):
         pairs=[{"stem": "a", "state": "🟠 current", "note": "", "spec": "a-design.md", "plan": "a.md", "more": ["a-more.md"],
                 "pulls": [("touched code", "PR #7 · 2026-12-30", "on 3 documents", "Both nodes"),
                           ("docs only", "PR #8 · 2026-12-30", "One node")]},
-               {"stem": "b", "state": "no status declared", "note": "no pull requests", "spec": "b-design.md", "plan": "no plan",
+               {"stem": "b", "state": "no status declared", "note": "no commit subject ends in (#N)", "spec": "b-design.md", "plan": "no plan",
                 "more": [], "pulls": []}])
     first, second = _w5_card_records()
     case("explain wave 5 Task 2: a goals page is read as one entry for each card, in the page's order, a card inside another and a "
@@ -13065,8 +13129,70 @@ def _self_test_w5_goals_cases(case):
                       *((w, {**printed, "plain": r}) for w, r in cut("the plain run", printed["plain"], building))])],
          [(True, [])] * 3)
 
+    def shown(nodes=3, bare=1, documents=2, spines=1, hidden=1, more=""):
+        """The words of a goals page with these counts, as the generator puts them, and `more` at the end."""
+        return (f"One card per node of docs/features.md, laid out as the tree — {nodes} nodes, {bare} of them a name only (one line: no "
+                f"document, ADR or request), {documents} documents, {spines} with a milestone spine. {hidden} more under "
+                f"docs/superpowers/specs and /plans declare no anchor and are not shown. Requests: docs/goal-threads.md, rows: "
+                f"docs/backlog-page.json, decisions: docs/adr/ {more}")
+    read, odd, none = "docs/superpowers/specs/a.md", "docs/superpowers/plans/b.md", "docs/superpowers/plans/c.md"
+    three = [card("welcome"), card("site", **{"a name only": True}), card("inner", milestones=[("M1", "first", "done")])]
+    good = ran(cards=three, words=shown(), unread=[odd])
+    worded = {"nodes": ["welcome", "site", "inner"], "runs": {"one": good}, "records": ["0007-a-record.md"], "documents": [read, "docs/x.md"],
+              "others": [odd, none]}
+
+    def page_of(**how):
+        return {**worded, "runs": {"one": {**good, **how}}}
+    case("explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the "
+         "world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read",
+         lambda: _told_why(w5_words_rule, worded, [
+             ("one: a count of files: 716 files", page_of(words=shown(more="716 files named by round"))),
+             ("one: a count of files: 12 files", page_of(words=shown(more="12 files"))),
+             ("one: 4 nodes, not 3", page_of(words=shown(nodes=4))), ("one: 2 a name only, not 1", page_of(words=shown(bare=2))),
+             ("one: 1 documents, not 2", page_of(words=shown(documents=1))), ("one: 0 with a spine, not 1", page_of(words=shown(spines=0))),
+             ("one: 2 with no anchor, not 1", page_of(words=shown(hidden=2))), ("one: 9 documents, not 2", page_of(words=shown(more="9 documents"))),
+             ("one: 1 with no anchor, not 2", page_of(unread=[])),
+             *((f"one: no count: {what}", page_of(words="A page with no count")) for what in W5_COUNTS),
+             ("one: no such record: ADR-0016", page_of(words=shown(more="(ADR-0016)"))),
+             ("one: no such record: docs/adr/0010-documents.md", page_of(words=shown(more="docs/adr/0010-documents.md"))),
+             ("one: no such record: docs/adr/0007-other.md", page_of(words=shown(more="docs/adr/0007-other.md"))),
+             ("one: Enforced by", page_of(words=shown(more="Enforced by scripts/check-anchors.py"))),
+             (f"one: under `Header not read`, and read: {read}", page_of(unread=[odd, read])),
+             ("one: rc 1", page_of(rc=1)), ("no page was read", {**worded, "runs": {}})]), (True, []))
+    case("explain wave 5 Task 3: w5-page-words is MET, with its counts, for a page that names a record the world holds, by its number or "
+         "its path",
+         lambda: [w5_words_rule(page_of(words=shown(more=more))) for more in ("ADR-0007", "docs/adr/0007-a-record.md.")],
+         [(True, "1 pages: 3 nodes, 1 a name only, 2 documents, 1 with a spine, 1 with no anchor, as counted in the world; no file "
+                 "count, no record without a file, no promise of a check")] * 2)
+    case("explain wave 5 Task 3: w5-page-words is NOT MET, naming the field, for a page or a world one of whose fields was not read",
+         lambda: _told_why(w5_words_rule, worded, [
+             *((w, {**worded, "runs": {"one": r}}) for w, r in cut("one", good, (*building, "cards", "words", "unread"))),
+             *cut("the world", worded, ("nodes", "documents", "others", "records"))]), (True, []))
+    case("explain wave 5 Task 3: the words of a page are those a reader sees, one blank between two, and its list of headers not read is the "
+         "paths under that heading alone",
+         lambda: [w5_page_words(f"<title>T</title><style>.a{{x:716 files}}</style><p>12 <b>of</b>\n  nodes</p><script>var y='ADR-0016'</script>"
+                                f"<section class=\"band\"><h2 class=\"blab\">Other</h2><a>z.md</a></section>{generator.unread_html(paths)}")
+                  for paths in ([], [read, odd])],
+         [{"words": "T 12 of nodes Other z.md", "unread": []},
+          {"words": f"T 12 of nodes Other z.md Header not read {read} {odd}", "unread": [read, odd]}])
+
+    def counted(files):
+        with tempfile.TemporaryDirectory(prefix="w5-world-") as td:
+            for rel, text in files.items():
+                Path(td, rel).parent.mkdir(parents=True, exist_ok=True)
+                Path(td, rel).write_text(text, encoding="utf-8")
+            return w5_world_counts(Path(td))
+    header, loose = "# A\n\n> **Anchor:** `one` — **ADR:** none\n", "# A\n\n> **Anchor:** one — **ADR:** none\n"
+    case("explain wave 5 Task 3: a world is counted from its files: its nodes, its records, and its specs and plans, those with a right "
+         "header apart from the rest",
+         lambda: [counted({FEATURES: "### one\nstate: built\n", read: header, odd: loose, none: "# A\n" * 12 + header,
+                           "docs/superpowers/c.md": header, "docs/adr/0001-a.md": header, "docs/adr/notes.md": ""}),
+                  counted({FEATURES: "### one\nstate: built\n### two\nstate: built\n", odd: header})],
+         [{"nodes": ["one"], "records": ["0001-a.md"], "documents": [read], "others": [odd, none]},
+          {"nodes": ["one", "two"], "records": [], "documents": [odd], "others": []}])
+
     def real():
-        """The three targets, each in worlds of its own; then what is read of a run that builds the page, and of one that
+        """The four targets, each in worlds of its own; then what is read of a run that builds the page, and of one that
         only prints its path. To fill a page root, the three other generators only write a
         short text here, for speed: step W5-2 of ci.yml runs them as they are."""
         with tempfile.TemporaryDirectory(prefix="w5-goals-") as td:
@@ -13080,7 +13206,7 @@ def _self_test_w5_goals_cases(case):
                                           f"    raise SystemExit(print('a short text'))\n{tail}", encoding="utf-8")
             ctx = Ctx(_commit(src), d)
             judged = [(t.id, *t.rule(t.fetch(ctx))) for t in WAVES[5].targets if t.id in (
-                "w5-plain-builds", "w5-smallest-data-file", "w5-print-out")]
+                "w5-plain-builds", "w5-smallest-data-file", "w5-print-out", "w5-page-words")]
             seen = [w5_page_run(wave5_world(ctx, "one", data="min", root="empty"), ["scripts/gen-goals-page.py"]),
                     w5_page_run(wave5_world(ctx, "two"), ["scripts/gen-goals-page.py", "--print-out"], root=None)]
             return judged, [(r["rc"], r["page"], [c["name"] for c in r["cards"]], r["boxes"], r["home"], r["before"]) for r in seen]
@@ -13089,7 +13215,9 @@ def _self_test_w5_goals_cases(case):
          "file too, and `--print-out` names the file it then writes; a run that builds no page is read as no page, no card and no box",
          real, ([("w5-plain-builds", True, f"5 runs: rc 0, {page} written, one card for each of 4 nodes, one question box"),
                  ("w5-smallest-data-file", True, "2 runs with the smallest data file: the same 4 cards as with none"),
-                 ("w5-print-out", True, f"{page} with the variable set; {at_home} with it unset, and the plain run wrote it")],
+                 ("w5-print-out", True, f"{page} with the variable set; {at_home} with it unset, and the plain run wrote it"),
+                 ("w5-page-words", True, "5 pages: 4 nodes, 3 a name only, 0 documents, 0 with a spine, 0 with no anchor, as counted "
+                                         "in the world; no file count, no record without a file, no promise of a check")],
                 [(0, page, four, 1, [], None), (0, None, [], 0, [], None)]))
 
 
