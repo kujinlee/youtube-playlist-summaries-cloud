@@ -1154,9 +1154,10 @@ def write_page(fragment: str, out: pathlib.Path) -> str:
 
     The composer writes into a private folder beside the page, and only a page seen to have its tray is renamed into
     place, whatever the composer's exit code says. The folder's name starts with a dot, so nothing takes a half-made
-    page for a page. The fragment goes first: if the second rename fails, the page is as it was and the fragment
-    beside it is of the newer build. The reason then names that fragment, and the next build repairs the pair. A run
-    that is killed leaves its dot folder behind."""
+    page for a page. The fragment goes first: if the second rename fails, no page was put in place, whatever stands at
+    its path, and the fragment beside it is of this build. The reason says so in the same words in every state, with no
+    look at the disk, and the next build repairs the pair. A page that is a symlink is replaced by a file; what the link
+    named is left as it was. A run that is killed leaves its dot folder behind."""
     page = pathlib.Path(os.path.abspath(out))
     private = None
     try:
@@ -1183,8 +1184,7 @@ def write_page(fragment: str, out: pathlib.Path) -> str:
             try:
                 os.replace(built, page)
             except OSError as exc:
-                left = "is already of the newer build" if page.is_file() else "stands alone"
-                return f"{' '.join(str(exc).split())}; the fragment {beside} {left}"
+                return f"{' '.join(str(exc).split())}; the fragment {beside} is of this build, and the page is not"
         return ""
     except OSError as exc:
         return " ".join(str(exc).split())
@@ -2373,7 +2373,7 @@ if __name__ == "__main__":
            [_failed(_end, b, _said) for b in ({}, _old)], [(1, [], [], True)] * 2)
     _r = _run_in([], end="print('no room, no tray'); sys.exit(3)")
     eq("backlog #1147: a failed build names the page it did not write and holds the composer's words",
-       (_r["said"].startswith("FAILED — <w>/hm/explainers/goals.html was not written: "), "no room, no tray" in _r["said"],
+       (_r["said"].startswith("FAILED — this build put no page at <w>/hm/explainers/goals.html: "), "no room, no tray" in _r["said"],
         "wrote " in _r["said"]), (True, True, False))
 
     # The composer's first-page refusal names its remedy; with the seed page this project holds, the build runs it again.
@@ -2433,22 +2433,19 @@ if __name__ == "__main__":
        (_ok["rc"], _seen, _r["rc"], "no room for it" in _r["said"], _r["made"], _r["changed"]),
        (0, [("goals.fragment.html", True), ("goals.html", True)], 1, True, [], []))
 
+    _SAID_2 = ("FAILED — this build put no page at <w>/hm/explainers/goals.html: no room for it; the fragment "
+               "<w>/hm/explainers/goals.fragment.html is of this build, and the page is not")
+
     def _second_fails(before):
         r = _run_in([], before={"hm/explainers/x": "", **before}, around=lambda: _replaces([], 2))
         new = r["text"].get("hm/explainers/goals.fragment.html", "")
         return r["rc"], r["made"], r["changed"], 'id="goal-' in new, [
-            words for words in ("goals.html is kept as it was: no room for it; ", "goals.html was not written: no room for it; ",
-                                "the fragment <w>/hm/explainers/goals.fragment.html is already of the newer build",
-                                "the fragment <w>/hm/explainers/goals.fragment.html stands alone") if words in r["said"]]
-    eq("backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the "
-       "fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name",
+            words for words in (_SAID_2, "kept", "newer", "alone") if words in r["said"]]
+    eq("backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says the same "
+       "words whatever is at the page's path: no page was put there, and the fragment is of this build",
        [_second_fails(b) for b in (_old, {}, {"hm/explainers/goals.html/x": ""})],
-       [(1, [], ["hm/explainers/goals.fragment.html"], True,
-         ["goals.html is kept as it was: no room for it; ",
-          "the fragment <w>/hm/explainers/goals.fragment.html is already of the newer build"]),
-        *[(1, ["hm/explainers/goals.fragment.html"], [], True,
-           ["goals.html was not written: no room for it; ",
-            "the fragment <w>/hm/explainers/goals.fragment.html stands alone"])] * 2])
+       [(1, [], ["hm/explainers/goals.fragment.html"], True, [_SAID_2]),
+        *[(1, ["hm/explainers/goals.fragment.html"], [], True, [_SAID_2])] * 2])
 
     # ── the words on the page: backlog #1147, explain wave 5 Task 3 ──
     import fixture_git
@@ -2682,7 +2679,7 @@ def main() -> int:
     page_chrome.assert_wired(fragment, "gen-goals-page.py")
     failed = write_page(fragment, out)
     if failed:
-        print(f"FAILED — {out} {'is kept as it was' if out.is_file() else 'was not written'}: {failed}", file=sys.stderr)
+        print(f"FAILED — this build put no page at {out}: {failed}", file=sys.stderr)
         return 1
 
     spined = sum(1 for a in anchors if a["spine"])

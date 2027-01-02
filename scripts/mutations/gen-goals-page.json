@@ -793,22 +793,11 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "return f\"{' '.join(str(exc).split())}; the fragment {beside} {left}\"",
+        "return f\"{' '.join(str(exc).split())}; the fragment {beside} is of this build, and the page is not\"",
         "raise"
       ]
     ],
-    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name"
-  },
-  {
-    "name": "backlog #1147: a fragment that stands alone is said to be newer than its page",
-    "file": "scripts/gen-goals-page.py",
-    "edits": [
-      [
-        "\"is already of the newer build\" if page.is_file() else",
-        "\"is already of the newer build\" if page.exists() else"
-      ]
-    ],
-    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name"
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says the same words whatever is at the page's path: no page was put there, and the fragment is of this build"
   },
   {
     "name": "backlog #1147: a build removes the other pages of its folder",
@@ -822,15 +811,15 @@
     "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, the run names it there, and a file that was there is as it was"
   },
   {
-    "name": "backlog #1147: a folder with the page's name is called a page that was kept",
+    "name": "backlog #1147: a failed build's line is chosen by a look at the page's path",
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "'is kept as it was' if out.is_file() else",
-        "'is kept as it was' if out.exists() else"
+        "print(f\"FAILED — this build put no page at {out}: {failed}\", file=sys.stderr)",
+        "print(f\"FAILED — {out} {'is kept as it was' if out.is_file() else 'was not written'}: {failed}\", file=sys.stderr)"
       ]
     ],
-    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name"
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says the same words whatever is at the page's path: no page was put there, and the fragment is of this build"
   },
   {
     "name": "backlog #1147: a composer that will not load ends the plain command in a traceback",

@@ -581,7 +581,9 @@ EXPECTED_MUTATIONS = {
     # with the page's name told as a page that was kept.
     # 2027-01-01, backlog #1147, backlog #1158, explain wave 5 Task 3: 74 -> 94. The words for what was not read (a record,
     # a status line, a header, a commit), and which of two commits with one number is shown.
-    "scripts/gen-goals-page.py": 94,
+    # 2027-01-02, backlog #1147, backlog #1161, architecture review of the page writer: 94 -> 93. A failed build's line no
+    # longer looks at the disk, so the two mutations of that look are gone; one that brings the look back is added.
+    "scripts/gen-goals-page.py": 93,
     # ⟳ 2026-09-19, the feature hub. TEN. ⚠ The plan assumed this file would need the
     # `NO-MUTATIONS:` escape instead — "it renders; it decides nothing" — and that was wrong on
     # its own terms: seven of the ten revert a DECISION the renderer makes (which band a fragment
