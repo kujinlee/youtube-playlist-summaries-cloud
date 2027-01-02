@@ -337,7 +337,7 @@ the instrument and its list; `ci.yml`; the bookkeeping files.
 - [x] Server and runner: the set, then every case and comment that used `goals` as the page *not* under the page root. Four regenerable pages are now under it, so such a case takes a page name no generator owns. Re-bind the entries *Global Constraints* names.
 - [x] Add the three targets, their rule cases, and their ids to `WAVE5_REQUIRED` and W5-2.
 - [x] Build this repository's page before and after into one scratch page root; the diff must be empty in this task but for the line with the commit and the build time. The old generator needs `--out` to write there.
-- [ ] Footer. Commit: `Explain wave 5 Task 2: the plain command builds the goals page in the page root, with no data file (backlog #1147)`.
+- [x] Footer. Commit: `Explain wave 5 Task 2: the plain command builds the goals page in the page root, with no data file (backlog #1147)`.
 
 **FAILS IF** with the variable unset this repository's page is written to another file than before; or the
 generator holds its own copy of the page-root or first-page rule; or a refusal or a failed compose leaves or
