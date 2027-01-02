@@ -180,8 +180,8 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%s\", \"--follow\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)",
-        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%s\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)"
+        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%ct\\x01%s\", \"--follow\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)",
+        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%ct\\x01%s\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)"
       ]
     ],
     "expect": "the history query follows renames"
@@ -599,7 +599,7 @@
         "\"--out\", type=pathlib.Path"
       ]
     ],
-    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, and the run names it there"
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, the run names it there, and a file that was there is as it was"
   },
   {
     "name": "backlog #1092: a ~ in --fragment-only is a folder of that name",
@@ -610,6 +610,468 @@
         "\"--fragment-only\", type=pathlib.Path"
       ]
     ],
-    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, and the run names it there"
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, the run names it there, and a file that was there is as it was"
+  },
+  {
+    "name": "backlog #1147: the page root is the home folder's, whatever the variable says",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        ".served_root() / \"goals.html\"",
+        ".served_root({}) / \"goals.html\""
+      ]
+    ],
+    "expect": "backlog #1147: the plain command writes goals.html and its fragment in the page root, two roots, and in the home folder's explainers when no root is set"
+  },
+  {
+    "name": "backlog #1147: --print-out builds the page too",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    if args.print_out:\n        print(out)\n        return 0\n",
+        "    if args.print_out:\n        print(out)\n"
+      ]
+    ],
+    "expect": "backlog #1147: --print-out prints the path the plain command writes, two roots and none, and makes nothing"
+  },
+  {
+    "name": "backlog #1147: a refused page root is exit 2",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "            print(e, file=sys.stderr)\n            return 1\n",
+        "            print(e, file=sys.stderr)\n            return 2\n"
+      ]
+    ],
+    "expect": "backlog #1147: a page root that names no folder, or a file, is refused in served_root's words, exit 1, and nothing is made"
+  },
+  {
+    "name": "backlog #1147: --fragment-only asks for the page root",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "(args.print_out or not args.fragment_only)",
+        "True"
+      ]
+    ],
+    "expect": "backlog #1147: --fragment-only asks for no page root, so one that is refused does not stop it"
+  },
+  {
+    "name": "backlog #1147: no data file is refused",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    if not os.path.lexists(path):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "backlog #1147: with no data file the page is the one an empty data file builds, and not the one with a root"
+  },
+  {
+    "name": "backlog #1147: a data file that is a folder is read as none",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    if not os.path.lexists(path):",
+        "    if not path.is_file():"
+      ]
+    ],
+    "expect": "backlog #1147: a data file that is there and cannot be read is still refused"
+  },
+  {
+    "name": "backlog #1147: every input is named when one is missing",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "print(f\"CANNOT RUN — {', '.join(gone)}",
+        "print(f\"CANNOT RUN — {', '.join(NEEDED)}"
+      ]
+    ],
+    "expect": "backlog #1147: each missing input is refused by its own name, exit 2, the data file never named, and no file is written or changed"
+  },
+  {
+    "name": "backlog #1147: a composer that failed is believed by the page it left",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        if ran.returncode != 0:\n            why =",
+        "        if False:\n            why ="
+      ]
+    ],
+    "expect": "backlog #1147: a composer that writes both files and exits 3 leaves no page and no fragment, and an earlier pair byte for byte"
+  },
+  {
+    "name": "backlog #1147: a composer that wrote no page is not seen",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        if not built.is_file():",
+        "        if False:"
+      ]
+    ],
+    "expect": "backlog #1147: a composer that exits 0 and writes no page leaves no page and no fragment, and an earlier pair byte for byte"
+  },
+  {
+    "name": "backlog #1147: a page without the question box is put in place",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        if not _composer().has_tray(",
+        "        if False and not _composer().has_tray("
+      ]
+    ],
+    "expect": "backlog #1147: a composer that exits 0 and writes a page without the question box leaves no page and no fragment, and an earlier pair byte for byte"
+  },
+  {
+    "name": "backlog #1147: no first-page retry",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "            if source:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "backlog #1147: a first page takes its question box from the seed page of the project; with no seed page it is not written, and the run says so"
+  },
+  {
+    "name": "backlog #1147: a composer that will not load ends the build in a traceback",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    except (Exception, SystemExit) as exc:      #",
+        "    except OSError as exc:      #"
+      ]
+    ],
+    "expect": "backlog #1147: a composer that will not load, or has no seed_retry, is a failed build and no traceback"
+  },
+  {
+    "name": "backlog #1147: the composer may lift the question box from the page it writes",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--exclude\", str(page)",
+        "\"--exclude\", \"\""
+      ]
+    ],
+    "expect": "backlog #1147: the page being written is no source of its own question box: the composer is told to leave it out"
+  },
+  {
+    "name": "backlog #1147: the pair is put in place without the lock",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        fcntl.flock(fd, fcntl.LOCK_EX)\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #1147: the page and its fragment are put in place together, under the folder's lock; when the first rename fails, the build fails, changes nothing and leaves no folder"
+  },
+  {
+    "name": "backlog #1147: the private folder is left behind",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "            shutil.rmtree(private, ignore_errors=True)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "backlog #1147: the page and its fragment are put in place together, under the folder's lock; when the first rename fails, the build fails, changes nothing and leaves no folder"
+  },
+  {
+    "name": "backlog #1147: the page root is not made",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        page.parent.mkdir(parents=True, exist_ok=True)\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #1147: the project's own docs/explainers, absent, is made for the page"
+  },
+  {
+    "name": "backlog #1147: a second rename that fails does not name the fragment",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "return f\"{' '.join(str(exc).split())}; the fragment {beside} is of this build, and the page is not\"",
+        "raise"
+      ]
+    ],
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says the same words whatever is at the page's path: no page was put there, and the fragment is of this build"
+  },
+  {
+    "name": "backlog #1147: a build removes the other pages of its folder",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        with _folder_locked(page.parent):\n",
+        "        with _folder_locked(page.parent):\n            [p.unlink() for p in page.parent.glob(\"*.html\") if p.is_file()]\n"
+      ]
+    ],
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, the run names it there, and a file that was there is as it was"
+  },
+  {
+    "name": "backlog #1147: a failed build's line is chosen by a look at the page's path",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "print(f\"FAILED — this build put no page at {out}: {failed}\", file=sys.stderr)",
+        "print(f\"FAILED — {out} {'is kept as it was' if out.is_file() else 'was not written'}: {failed}\", file=sys.stderr)"
+      ]
+    ],
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says the same words whatever is at the page's path: no page was put there, and the fragment is of this build"
+  },
+  {
+    "name": "backlog #1147: a composer that will not load ends the plain command in a traceback",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        except Exception as e:      #",
+        "        except OSError as e:      #"
+      ]
+    ],
+    "expect": "backlog #1147: a composer that is absent or will not load, asked for the page root, is one FAILED line that gives the reason, exit 1 and no traceback, for the plain command and for --print-out"
+  },
+  {
+    "name": "backlog #1147: the time of a commit is not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"at\": int(seconds)",
+        "\"at\": 0"
+      ]
+    ],
+    "expect": "backlog #1147: the commit's time travels with the PR, in whole seconds"
+  },
+  {
+    "name": "backlog #1158: a git that gives no answer is taken as a yes",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "timeout=20).returncode == 0\n    except (OSError, subprocess.SubprocessError):\n        return False\n\n\ndef thread_prs",
+        "timeout=20).returncode != 1\n    except (OSError, subprocess.SubprocessError):\n        return False\n\n\ndef thread_prs"
+      ]
+    ],
+    "expect": "backlog #1158: git is asked whether the one commit comes after the other, both as given; an answer of no, and a git that gives none, are not yes"
+  },
+  {
+    "name": "backlog #1158: git is asked the other way round",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--is-ancestor\", old, new]",
+        "\"--is-ancestor\", new, old]"
+      ]
+    ],
+    "expect": "backlog #1158: git is asked whether the one commit comes after the other, both as given; an answer of no, and a git that gives none, are not yes"
+  },
+  {
+    "name": "backlog #1147: the later of two commits with one number is not taken",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "p[\"at\"] > kept[\"at\"]",
+        "False"
+      ]
+    ],
+    "expect": "backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the newer, one second apart and in the same second"
+  },
+  {
+    "name": "backlog #1158: of two commits of one second the first read stays",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "and is_after(kept[\"sha\"], p[\"sha\"])",
+        "and False"
+      ]
+    ],
+    "expect": "backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the newer, one second apart and in the same second"
+  },
+  {
+    "name": "backlog #1158: the page's build does not ask git which commit is the newer",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "thread_prs(t, history, is_ancestor)",
+        "thread_prs(t, history)"
+      ]
+    ],
+    "expect": "backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the newer, one second apart and in the same second"
+  },
+  {
+    "name": "backlog #1147: a record with no file is left out of the card",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "{\"file\": None})} for n in r[\"adrs\"]]",
+        "{\"file\": None})} for n in r[\"adrs\"] if n in adrs]"
+      ]
+    ],
+    "expect": "backlog #1147: a node's record with no file in docs/adr is named on its card, without a link, beside the record that has one"
+  },
+  {
+    "name": "backlog #1147: a status line that is not understood is told as none",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "elif _sd.get(\"status_line\"):",
+        "elif False:"
+      ]
+    ],
+    "expect": "backlog #1147: a status line the page cannot read is shown whole, as text; a document with none says that none is declared; one it can read shows its state"
+  },
+  {
+    "name": "backlog #1147: a status line is put on the page as HTML",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "{esc(_sd[\"status_line\"])}",
+        "{_sd[\"status_line\"]}"
+      ]
+    ],
+    "expect": "backlog #1147: a status line the page cannot read is shown whole, as text; a document with none says that none is declared; one it can read shows its state"
+  },
+  {
+    "name": "backlog #1147: a header that is read is listed as not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "rel not in read and ca.anchor_claims(text)",
+        "ca.anchor_claims(text)"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a document with no header is listed as not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "rel not in read and ca.anchor_claims(text)]",
+        "rel not in read]"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a document listed as not read is counted again with those that declare no anchor",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "excluded_count(total_docs, docs + listed)",
+        "excluded_count(total_docs, docs)"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a decision record listed as not read is taken off the count of specs and plans",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "for rel in unread if not rel.startswith(f\"docs/{_check_anchors().ADR_SUB}/\"))",
+        "for rel in unread)"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: the build output does not name a header that is not read",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        print(f\"header not read: {rel}\")\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is not counted with those that declare no anchor; a header that is read and a document with none are in neither"
+  },
+  {
+    "name": "backlog #1147: a pair with no numbered commit is told to have no pull request",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "git shows no commit of these documents whose subject ends in (#N)</span>",
+        "no pull requests</span>"
+      ]
+    ],
+    "expect": "backlog #1147: a pair with no numbered commit says what was looked for, and never that there is no pull request"
+  },
+  {
+    "name": "backlog #1147: with no commit a card shows what a failed git printed",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "if code == 0 and said:",
+        "if said:"
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: with no commit the top line has an unknown commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "sha = commit_words(\"rev-parse\", \"--short\", \"HEAD\")",
+        "sha = \"unknown\""
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: with no commit the top line has an unknown day",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "stamp = commit_words(\"log\", \"-1\", \"--format=%as\")",
+        "stamp = \"unknown\""
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: any git that fails is a branch with no commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"--verify\", \"HEAD\")[0] == 1 else",
+        "\"--verify\", \"HEAD\")[0] != 0 else"
+      ]
+    ],
+    "expect": "backlog #1147: of a repository that has a commit and that git cannot read (it exits 128), the top line and each card say \"unknown\", and never that there is no commit"
+  },
+  {
+    "name": "backlog #1147: a git that cannot be started is a branch with no commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "            return None, \"\"",
+        "            return 1, \"\""
+      ]
+    ],
+    "expect": "backlog #1147: what git prints is taken from a git that exits 0; else there is no commit yet only where git exits 1 when it is asked for HEAD; any other exit, a git that cannot be started and one that gives no answer in time are \"unknown\""
+  },
+  {
+    "name": "backlog #1147: the words for no commit are cut like a commit",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "esc(head if head == NO_COMMIT else head[:8])",
+        "esc(head[:8])"
+      ]
+    ],
+    "expect": "backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they name it"
+  },
+  {
+    "name": "backlog #1147: the footer names a check that a new project may not have",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "Names: <code>docs/features.md</code> ·",
+        "Enforced by: <code>docs/features.md</code> ·"
+      ]
+    ],
+    "expect": "backlog #1147: the page's own text holds no count of this repository, no decision record and no promise of a check"
   }
 ]

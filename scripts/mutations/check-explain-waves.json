@@ -5055,5 +5055,467 @@
       ]
     ],
     "expect": "explain wave 5 Task 1: w5-closure is NOT MET, and names the gap or the member, for a command that exits 1, one that exits 0 without `0 gaps`, and a closed subset that is wave 4's, that holds a component more, or that holds another in place of one"
+  },
+  {
+    "name": "explain wave 5 Task 2: a card inside another is read as part of the outer one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if not isinstance(x, str) and \"goal\" not in x.classes:",
+        "if not isinstance(x, str):"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: a goals page is read as one entry for each card, in the page's order, a card inside another and a second card of one node each on its own, with every row of the card as it is shown"
+  },
+  {
+    "name": "explain wave 5 Task 2: only the first card of a page is read",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "found.extend([_w5_card(element)] if \"goal\" in element.classes else [])",
+        "found.extend([_w5_card(element)] if \"goal\" in element.classes and not found else [])"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: a goals page is read as one entry for each card, in the page's order, a card inside another and a second card of one node each on its own, with every row of the card as it is shown"
+  },
+  {
+    "name": "explain wave 5 Task 2: the address of a topic page is not read",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[(x.text, x.at.get(\"href\") or \"\") for x in found]",
+        "[(x.text, \"\") for x in found]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: a goals page is read as one entry for each card, in the page's order, a card inside another and a second card of one node each on its own, with every row of the card as it is shown"
+  },
+  {
+    "name": "explain wave 5 Task 2: a run that was not made is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        return [f\"{name}: not run\"]\n    said = []\n",
+        "        return []\n    said = []\n"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: the start state of a run is not looked at",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if (ran.get(\"before\") is not None) != W5_STATES[name]:",
+        "if False:"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: a node without a card is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "mine = [c[\"name\"] for c in ran.get(\"cards\", []) if c[\"id\"] == f\"goal-{n}\"]",
+        "mine = [c[\"name\"] for c in ran.get(\"cards\", []) if c[\"id\"] == f\"goal-{n}\"] or [n]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: a second card for one node is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[] if len(mine) == 1 else",
+        "[] if mine else"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: a card with another node's name is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for x in mine if x != n]",
+        "for x in mine if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: a card for no node is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for i in ids if i not in [f\"goal-{n}\" for n in nodes]]",
+        "for i in ids if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: two question boxes are not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[] if ran.get(\"boxes\") == 1 else",
+        "[] if ran.get(\"boxes\") else"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: a file under the home folder is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for x in said + _wrote_faults(ran, tree=False)]",
+        "for x in said]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: the exit code of a build is not looked at",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "+ _run_faults(name, ran) + ([f\"{name}: it wrote",
+        "+ ([f\"{name}: it wrote"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: a page written at another place is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "other = ran.get(\"page\") not in (None, page)",
+        "other = False"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: an earlier page is taken for a new one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if other else []) + _page_age_faults(name, ran)",
+        "if other else [])"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: a features tree of no node is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "([] if nodes else [\"no node was read\"]) + [x for s",
+        "[x for s"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
+  },
+  {
+    "name": "explain wave 5 Task 2: cards that differ from the bare project's are not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if cards != bare:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-smallest-data-file is NOT MET, naming the clause, for each thing that can be wrong with one page, for a run left out, for one card that is not the bare one's, for no bare card, and for a world without the data file"
+  },
+  {
+    "name": "explain wave 5 Task 2: a world without the data file is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[] if obs.get(\"data\") == W5_MIN_DATA else [\"no data file in the world\"]",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-smallest-data-file is NOT MET, naming the clause, for each thing that can be wrong with one page, for a run left out, for one card that is not the bare one's, for no bare card, and for a world without the data file"
+  },
+  {
+    "name": "explain wave 5 Task 2: another printed path is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[] if out == want else [f\"printed",
+        "[] if out else [f\"printed"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-print-out is NOT MET, naming the path, for another path printed with the variable set or unset, a run that only prints and yet writes, a plain run that writes another file than the printed one or one more, and an earlier page"
+  },
+  {
+    "name": "explain wave 5 Task 2: a file that --print-out wrote is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "not `{want}`\"]) + _wrote_faults(ran)]",
+        "not `{want}`\"])]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-print-out is NOT MET, naming the path, for another path printed with the variable set or unset, a run that only prints and yet writes, a plain run that writes another file than the printed one or one more, and an earlier page"
+  },
+  {
+    "name": "explain wave 5 Task 2: one more file of the plain run is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for x in new if x not in due]",
+        "for x in new if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-print-out is NOT MET, naming the path, for another path printed with the variable set or unset, a run that only prints and yet writes, a plain run that writes another file than the printed one or one more, and an earlier page"
+  },
+  {
+    "name": "explain wave 5 Task 2: a plain run without its fragment is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for x in sorted(due - set(plain.get(\"home\", [])))]",
+        "for x in ()]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-print-out is NOT MET, naming the path, for another path printed with the variable set or unset, a run that only prints and yet writes, a plain run that writes another file than the printed one or one more, and an earlier page"
+  },
+  {
+    "name": "explain wave 5 Task 2: a field of a build that was not read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return _w5_unread(name, ran, W5_PAGE_FIELDS) + ",
+        "return "
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: each of the three goals rules is NOT MET, naming the run and the field, for a run without one of the fields that say what it wrote, what it asked `gh` for, and which page was there"
+  },
+  {
+    "name": "explain wave 5 Task 2: a field of a run that only prints, not read, is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        said += _w5_unread(f\"the variable {name}\", ran, W5_RUN_FIELDS)\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: each of the three goals rules is NOT MET, naming the run and the field, for a run without one of the fields that say what it wrote, what it asked `gh` for, and which page was there"
+  },
+  {
+    "name": "explain wave 5 Task 2: the plain run's own page is not looked at",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said += _w5_wrote_faults(\"the plain run\", plain, W5_HOME_PAGE)\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: w5-print-out is NOT MET, naming the path, for another path printed with the variable set or unset, a run that only prints and yet writes, a plain run that writes another file than the printed one or one more, and an earlier page"
+  },
+  {
+    "name": "explain wave 5 Task 2: one question box is counted on any page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ShownPage(text).ids.count(\"qbox\")",
+        "1"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: in new projects the plain command builds the page in the page root from each start, with the smallest data file too, and `--print-out` names the file it then writes; a run that builds no page is read as no page, no card and no box"
+  },
+  {
+    "name": "explain wave 5 Task 2: the smallest data file is left out of its world",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "wave5_world(ctx, \"w5-small\", data=\"min\", root=\"full\")",
+        "wave5_world(ctx, \"w5-small\", root=\"full\")"
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: in new projects the plain command builds the page in the page root from each start, with the smallest data file too, and `--print-out` names the file it then writes; a run that builds no page is read as no page, no card and no box"
+  },
+  {
+    "name": "explain wave 5 Task 3: a count of files is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for x in re.findall(r\"\\d+ files?\\b\", words)]",
+        "for x in []]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a count that is not the world's is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for n in found if int(n) != want]",
+        "for n in found if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a count that cannot be read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "([] if found else [f\"no count: {what}\"])",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a record's number with no file is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if n not in [r[:4] for r in held]]",
+        "if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a record's path with no file is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "words) if x not in held]",
+        "words) if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: the promise of a check is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[\"Enforced by\"] if \"Enforced by\" in words else []",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a header listed as not read, and read, is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if x in obs.get(\"documents\", [])]",
+        "if False]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a document listed as not read is one that declares no anchor",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " - set(ran.get(\"unread\", []))",
+        ""
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a run that failed is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(\"cards\", \"words\", \"unread\")) + _w5_wrote_faults(name, ran, W5_PAGE)",
+        "(\"cards\", \"words\", \"unread\"))"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: no page at all is MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "([] if runs else [\"no page was read\"])",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the word or the count, for a count of files, a count that is not the world's or cannot be read, a record with no file, the promise of a check, and a listed header that is read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a field of the page that was not read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_w5_unread(name, ran, (\"cards\", \"words\", \"unread\"))",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the field, for a page or a world one of whose fields was not read"
+  },
+  {
+    "name": "explain wave 5 Task 3: a field of the world that was not read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_w5_unread(\"the world\", obs, (\"nodes\", \"documents\", \"others\", \"records\"))",
+        "[]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: w5-page-words is NOT MET, naming the field, for a page or a world one of whose fields was not read"
+  },
+  {
+    "name": "explain wave 5 Task 3: the style sheet of a page is read as its words",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "x.tag in (\"style\", \"script\")",
+        "x.tag == \"script\""
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: the words of a page are those a reader sees, one blank between two, and its list of headers not read is the paths under that heading alone"
+  },
+  {
+    "name": "explain wave 5 Task 3: any list of a page is its list of headers not read",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if [h.text for h in b.all(\"blab\")] == [\"Header not read\"]]",
+        "]"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: the words of a page are those a reader sees, one blank between two, and its list of headers not read is the paths under that heading alone"
+  },
+  {
+    "name": "explain wave 5 Task 3: a header below the first ten lines is a right one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "_read(p).split(\"\\n\")[:10]",
+        "_read(p).split(\"\\n\")"
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: a world is counted from its files: its nodes, its records, and its specs and plans, those with a right header apart from the rest"
+  },
+  {
+    "name": "explain wave 5 Task 3: how many documents a pull request is on is a count of the page's documents",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "r\"(\\d+) documents, \\d+ with a milestone spine\"",
+        "r\"(\\d+) documents?\\b\""
+      ]
+    ],
+    "expect": "explain wave 5 Task 3: the number of documents is read in the footer's sentence alone: how many documents a pull request is on is no count of them"
   }
 ]

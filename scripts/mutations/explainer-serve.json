@@ -1283,19 +1283,19 @@
     "file": "scripts/explainer-serve.py",
     "edits": [
       [
-        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", \"features\", \"goal-tree\"})",
-        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", \"goal-tree\"})"
+        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", \"features\", ",
+        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", "
       ]
     ],
-    "expect": "explain wave 3 cut J: generated_page names the features page under the served root, at two roots, while the goals page still answers GENERATED_DIR"
+    "expect": "explain wave 3 cut J: generated_page names the features page under the served root, at two roots, while a page outside SERVED_ROOT_PAGES still answers GENERATED_DIR"
   },
   {
     "name": "explain wave 4 cut 1: the server looks for the goal tree page in the home folder again",
     "file": "scripts/explainer-serve.py",
     "edits": [
       [
-        "\"features\", \"goal-tree\"})",
-        "\"features\"})"
+        "\"features\", \"goal-tree\", ",
+        "\"features\", "
       ]
     ],
     "expect": "explain wave 4 cut 1: the server reads the goal tree page from the page root"
@@ -1365,5 +1365,16 @@
       ]
     ],
     "expect": "⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) runs — and the signal is still re-raised"
+  },
+  {
+    "name": "backlog #1147: the server looks for the goals page in the home folder again",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "\"goal-tree\", \"goals\"})",
+        "\"goal-tree\"})"
+      ]
+    ],
+    "expect": "backlog #1147: the server reads the goals page from the page root: a failed rebuild leaves its record beside the page there, and /_stale answers failed"
   }
 ]

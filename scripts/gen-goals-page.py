@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """One always-visible page: every GOAL this project is pursuing, and where each one stands.
 
-    python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
+    python3 scripts/gen-goals-page.py              # -> goals.html in the page root, served at /goals
+    python3 scripts/gen-goals-page.py --print-out  # print the path that run would write, and build nothing
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 118 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 150 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -45,10 +46,14 @@ hid it would be a report about its best subject rather than a dashboard over all
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
+import fcntl
 import json
+import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -108,7 +113,7 @@ DOCS = ROOT / "docs"
 DATA = DOCS / "backlog-page.json"   # the backlog page's data file: `roots` and `depends` (plan Task 9)
 EXPLAINERS = DOCS / "explainers"   # the topic pages whose `subject` names a node (backlog #475)
 SUBDIRS = ("superpowers/specs", "superpowers/plans")
-DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goals.html"
+NEEDED = ("docs/features.md", "docs/goal-threads.md", "scripts/gen-backlog-page.py")   # no page without each of these
 
 ANCHOR = re.compile(r"^>\s*\*\*Anchor:\*\*\s*`([a-z0-9-]+)`\s*—\s*\*\*ADR:\*\*\s*(none|[\d,\s]+?)\s*$")
 GOAL = re.compile(r"^>\s*\*\*Goal:\*\*\s*(\S.*)$")
@@ -195,15 +200,15 @@ ROW_KEY = re.compile(r"[1-9][0-9]{0,5}")
 
 
 class RootsDataUnreadable(Exception):
-    """The data file is missing, is not JSON, or lacks `roots` or `depends`: no backlog band can be drawn."""
+    """The data file is there and is not JSON, or lacks `roots` or `depends`: no backlog band can be drawn."""
 
 
 def load_roots_data(path: pathlib.Path) -> dict:
     """`roots` (slug -> object) and `depends` (row -> [relation, root, note]) of the data file at `path`, read with
-    `json.load`, and nothing else of it (plan Task 9, cut F′). Raises `RootsDataUnreadable` naming the file, and the
-    key when a key is what is missing or malformed."""
-    if not path.is_file():
-        raise RootsDataUnreadable(f"{path} is missing")
+    `json.load`, and nothing else of it (plan Task 9, cut F′). No file is a project with no roots: both are empty.
+    Raises `RootsDataUnreadable` naming the file, and the key when a key is what is missing or malformed."""
+    if not os.path.lexists(path):
+        return {"roots": {}, "depends": {}}
     try:
         with path.open(encoding="utf-8") as f:
             data = json.load(f)
@@ -305,6 +310,7 @@ def pair_documents(docs: list[dict]) -> list[dict]:
     return sorted(by_stem.values(), key=lambda t: t["stem"], reverse=True)
 
 
+NO_COMMIT = "no commit yet"     # where the page names a commit or its day and the project has none: `commit_words`
 PR_TAIL = re.compile(r"\(#(\d+)\)\s*$")
 # ⚠ THREE ROUNDS OF PLAN REVIEW ON THIS ONE REGEX, each fix narrower than the class:
 #   r1: `^docs/` alone missed CONTEXT.md and .agents/   -> 10 real mis-taggings
@@ -318,7 +324,7 @@ DOC_PATH = re.compile(
 
 
 def prs_from_log(lines) -> list[dict]:
-    """`%H\\x01%as\\x01%s` lines -> PR records, newest first, deduped by number. PURE.
+    """`%H\\x01%as\\x01%ct\\x01%s` lines -> PR records, newest first, deduped by number. PURE.
 
     ⚠ ANCHORED AT THE SUBJECT TAIL. `check-backlog-closure.py:107` already paid for this:
     an any-occurrence match fired on 10 of 18 ids, the tail rule on 1, a true positive.
@@ -327,14 +333,14 @@ def prs_from_log(lines) -> list[dict]:
     out, seen = [], set()
     for line in lines:
         parts = line.split("\x01")
-        if len(parts) != 3:
+        if len(parts) != 4:
             continue
-        sha, date, subject = parts
+        sha, date, seconds, subject = parts
         m = PR_TAIL.search(subject)
         if not m or m.group(1) in seen:
             continue
         seen.add(m.group(1))
-        out.append({"sha": sha, "num": m.group(1), "date": date, "subject": subject})
+        out.append({"sha": sha, "num": m.group(1), "date": date, "at": int(seconds), "subject": subject})
     return out
 
 
@@ -350,10 +356,37 @@ def files_are_code(files) -> bool:
     return any(f and not DOC_PATH.match(f) for f in files)
 
 
-def thread_prs(thread: dict, history) -> dict:
+def commit_words(*ask: str, run=subprocess.run) -> str:
+    """What `git <ask>` prints of the newest commit; else `NO_COMMIT` where git says that the branch has none, and "unknown"
+    where git gives no answer. Git says it with exit 1 of `rev-parse -q --verify HEAD`: in a folder it does not trust, one
+    it cannot read and one that is no repository it exits 128. BOUND: a branch file that holds junk exits 1 too, so there
+    the page says `NO_COMMIT` of a branch that may have commits."""
+    def git(*args):
+        try:
+            r = run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return None, ""
+        return r.returncode, r.stdout.strip()
+    code, said = git(*ask)
+    if code == 0 and said:
+        return said
+    return NO_COMMIT if git("rev-parse", "-q", "--verify", "HEAD")[0] == 1 else "unknown"
+
+
+def is_ancestor(old: str, new: str, run=subprocess.run) -> bool:
+    """True when git says that commit `new` comes after commit `old`. A git that gives no answer is not a yes."""
+    try:
+        return run(["git", "merge-base", "--is-ancestor", old, new], cwd=ROOT, capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def thread_prs(thread: dict, history, is_after=lambda old, new: False) -> dict:
     """Thread + a rel->PRs lookup -> the thread with `prs` and `pr_error`. PURE.
 
-    The union over the thread's documents, deduped by PR number, newest first. `history`
+    The union over the thread's documents, newest first, with one record for each PR number: that of its newest
+    commit over ALL the documents. Commit times are whole seconds, so on two commits of one second `is_after(old, new)`
+    is asked which is the newer (backlog #1158); with no answer the first one read stays. `history`
     returns None when that document could not be read; ONE such document sets `pr_error`,
     because a shorter list that looks complete is worse than a stated gap.
     """
@@ -374,7 +407,10 @@ def thread_prs(thread: dict, history) -> dict:
             error = True
             continue
         for p in got:
-            merged.setdefault(p["num"], p)
+            kept = merged.get(p["num"])
+            if (kept is None or p["at"] > kept["at"]
+                    or p["at"] == kept["at"] and p["sha"] != kept["sha"] and is_after(kept["sha"], p["sha"])):
+                merged[p["num"]] = p
     prs = sorted(merged.values(), key=lambda p: (p["date"], p["num"]), reverse=True)
     return {**thread, "prs": prs, "pr_error": error}
 
@@ -439,7 +475,7 @@ def git_pr_history(path: pathlib.Path, run=subprocess.run) -> list[dict] | None:
     None IS NOT [] — lived on the wrong side of that line.
     """
     try:
-        r = run(["git", "log", "--format=%H\x01%as\x01%s", "--follow", "--", str(path)],
+        r = run(["git", "log", "--format=%H\x01%as\x01%ct\x01%s", "--follow", "--", str(path)],
                 cwd=ROOT, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -525,6 +561,26 @@ def requests_by_node(nodes: list, text: str) -> dict[str, list[tuple[str, str]]]
     return out
 
 
+def unread_headers(docs: pathlib.Path) -> list[str]:
+    """The specs, plans and ADRs whose opening holds an `Anchor:` claim while `check-anchors` reads no header in it, in
+    file order. Both answers are that script's: `anchored_slugs` says what is read, `anchor_claims` what is claimed.
+
+    BOUND, both of `anchor_claims`: a document that only quotes a header in its opening is listed; a header with neither
+    backticks nor an `ADR:` part is not, and its document counts as one that declares no anchor."""
+    ca = _check_anchors()
+    read = {rel for rels in ca.anchored_slugs(docs).values() for rel in rels}
+    return [rel for rel, text, _adr in ca._documents(docs, SUBDIRS)
+            if text is not None and rel not in read and ca.anchor_claims(text)]
+
+
+def unread_html(unread: list[str]) -> str:
+    """The list of `unread_headers` under the cards, or nothing when every header was read."""
+    if not unread:
+        return ""
+    rows = "\n".join(f'<div class="prline"><a href="/src/{esc(rel)}">{esc(rel)}</a></div>' for rel in unread)
+    return f'<section class="band"><h2 class="blab">Header not read</h2>\n<div class="docs">\n{rows}\n</div></section>\n'
+
+
 def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> list[dict]:
     """One record per node (`goal_nodes`), in tree order. Reads the documents; parsing itself is pure
     above. `threads_text` is `docs/goal-threads.md`, the home of the owner's requests (spec §2.2); `data` holds the
@@ -574,9 +630,9 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
             sub = rel[len("docs/"):].rsplit("/", 1)[0]
             _text = f.read_text()
             h = parse_header(_text)
-            # ⛔ THE GRAMMAR IS IMPORTED, NOT RESTATED — see `_load_status_parser`. A malformed
-            # declaration renders as the absence it is; the GATE is what refuses it, because a
-            # generator that also judged would be a second place the rule lives.
+            # ⛔ THE GRAMMAR IS IMPORTED, NOT RESTATED — see `_load_status_parser`. A line it does
+            # not read is shown as written; the GATE is what refuses it, because a generator that
+            # also judged would be a second place the rule lives.
             _state, _why = _status_of(_text)
             dm = DATED.match(f.name)
             by_anchor[slug].append({
@@ -584,7 +640,7 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
                 "dated": dm.group(1) if dm else "", "touched": last_touched(f),
                 "kind": "plan" if "plans" in sub else "spec",
                 "milestones": parse_milestones(_text),
-                "state": _state, "state_why": _why,
+                "state": _state, "state_why": _why, "status_line": page_markup.status_line(_text),
             })
 
     # ⚠ MEASURED COST. This is NOT "double last_touched". `last_touched` is `git log -1`;
@@ -606,9 +662,9 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
         out.append({
             **r,
             "docs": ds,
-            "threads": [thread_prs(t, history) for t in pair_documents(ds)],
+            "threads": [thread_prs(t, history, is_ancestor) for t in pair_documents(ds)],
             "spine": spine,
-            "adrs": [{"num": n, **adrs[n]} for n in r["adrs"] if n in adrs],
+            "adrs": [{"num": n, **adrs.get(n, {"file": None})} for n in r["adrs"]],
             "backlog": [(i, rel) for i, rel, root in depends if root == r["slug"]],
         })
     # ⚠ NO SORT: the records stay in TREE order, which `render_cards` nests (spec §3.1). The old
@@ -620,13 +676,8 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
     # The page's SIXTH source is the git log, and `regen-goals-page.sh` can only watch
     # files. Merging a PR changes what the Work band should say and fires no hook, because
     # a merge is not a Write. Rendering the sha it was derived from lets a reader see the
-    # input rather than infer it. Guarded like every other git call here.
-    try:
-        _r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
-                            capture_output=True, text=True, timeout=20)
-        head = (_r.stdout.strip() if _r.returncode == 0 else "") or "unknown"
-    except (OSError, subprocess.SubprocessError):
-        head = "unknown"
+    # input rather than infer it.
+    head = commit_words("rev-parse", "HEAD")
     for a in out:
         a["fanout"], a["head"] = fan, head
 
@@ -814,7 +865,7 @@ def render_threads(threads: list[dict], fanout: dict[str, int]) -> str:
         if t["pr_error"]:
             flag = '<span class="absent">history could not be read — treat as NOT MEASURED</span>'
         elif not t["prs"]:
-            flag = '<span class="absent">no pull requests</span>'
+            flag = '<span class="absent">git shows no commit of these documents whose subject ends in (#N)</span>'
         else:
             flag = ""       # no count: activity counts are `/goal-tree`'s (spec §3, Task 19)
         # ⭐ THE STATE GOES IN THE SUMMARY, BEFORE THE STEM, because the summary is the only line
@@ -826,6 +877,8 @@ def render_threads(threads: list[dict], fanout: dict[str, int]) -> str:
         _st = _sd.get("state")
         if _st:
             badge = f'<span class="st st-{esc(_st)}">{esc(STATE_MARK.get(_st, ""))} {esc(_st)}</span>'
+        elif _sd.get("status_line"):
+            badge = f'<span class="absent">status line not understood: {esc(_sd["status_line"])}</span>'
         else:
             badge = '<span class="absent">no status declared</span>'
         parts.append(f'<details class="thread"><summary>{badge} {esc(t["stem"])} '
@@ -924,6 +977,9 @@ def render_goal(a: dict, kids: str = "") -> str:
     parts.append('<div class="band"><span class="blab">Decisions</span><div class="chips">')
     if a["adrs"]:
         for adr in a["adrs"]:
+            if adr["file"] is None:         # the node names a record that is not there: marked text, like a missing row
+                parts.append(f'<span class="chip {page_markup.MISSING_CLASS}">ADR-{adr["num"]} · no such record in docs/adr</span>')
+                continue
             s = adr["status"].lower()
             cls = "acc" if s.startswith("accepted") else "pro" if s.startswith("proposed") else ""
             # PASSIVE ("superseded by") vs ACTIVE ("supersedes X") — the chip must not drop the
@@ -981,8 +1037,9 @@ def render_goal(a: dict, kids: str = "") -> str:
     # it reprinted the goal sentence under every document, identical each time, because a
     # document's `Goal:` line is by construction the same for every document under an
     # anchor. On the status-visibility card that was 20 copies of one sentence.
+    head = a.get("head", "?")
     parts.append(f'<div class="band"><span class="blab">Work</span>'
-                 f'<span class="t">derived from git at {esc(a.get("head", "?")[:8])}</span>'
+                 f'<span class="t">derived from git at {esc(head if head == NO_COMMIT else head[:8])}</span>'
                  f'<div class="docs">')
     parts.append(render_threads(a["threads"], a.get("fanout", {})))
     parts.append("</div></div>")
@@ -1005,7 +1062,7 @@ def render_cards(records: list[dict]) -> str:
     return "\n".join(card(r) for r in kids.get(None, []))
 
 
-def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> str:
+def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "", unread: tuple | list = ()) -> str:
     spined = sum(1 for a in anchors if a["spine"])
     docs = sum(len(a["docs"]) for a in anchors)
     # ⚠ `total_docs` counts SUBDIRS — superpowers/specs and superpowers/plans — not all of
@@ -1013,7 +1070,9 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     # saying "under docs/superpowers/" would be true by coincidence of the tree's shape.
     # The rendered text names both directories instead.
     total_docs = sum(1 for sub in SUBDIRS for _ in (DOCS / sub).glob("*.md"))
-    hidden = excluded_count(total_docs, docs)
+    # A spec or plan whose header was not read is listed by name, so it is not one that declares no anchor.
+    listed = sum(1 for rel in unread if not rel.startswith(f"docs/{_check_anchors().ADR_SUB}/"))
+    hidden = excluded_count(total_docs, docs + listed)
     body = render_cards(anchors)
     bare = sum(1 for a in anchors if a.get("bare"))
     explained_rule = EXPLAINED_RULE if any(a.get("explained") for a in anchors) else ""
@@ -1038,21 +1097,115 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     <code>git log</code>. Regenerate to update it; there is nothing else to edit.</p>
 </header>
 {body}
-<footer>
+{unread_html(unread)}<footer>
   <p class="legend"><strong>What this page will not show:</strong> a review count per goal. Reviews
-    are not anchored — 716 files named by round and subject, in three vocabularies — so counting them
-    means keyword matching, which is the method that failed and caused the anchor system to exist. A
-    number that is a lower bound of unknowable size is worse than an empty cell.</p>
+    declare no anchor, so counting them means keyword matching, and a number that is a lower bound of
+    unknowable size is worse than an empty cell.</p>
   <p class="legend"><strong>“No milestone plan” is information, not a gap.</strong> It marks a goal
     being worked without a spine to read state from, and it is deliberately given a fixed slot rather
     than left blank.</p>
-  <p class="legend">Decision: <code>docs/adr/0010-documents-declare-their-anchor.md</code> ·
-    Names: <code>docs/features.md</code> (ADR-0016) · Enforced by
-    <code>scripts/check-anchors.py</code>.</p>
+  <p class="legend">Names: <code>docs/features.md</code> · Requests: <code>docs/goal-threads.md</code> ·
+    Decisions: <code>docs/adr/</code>.</p>
 </footer>
 </div>
 <script>{page_chrome.chrome_script()}</script>
 """
+
+
+# ---------------------------------------------------------------- writing the page
+def _composer():
+    """`brief-compose`, which owns the page root, the Ask tray's marks and the first-page retry."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_gg_composer", ROOT / "scripts" / "brief-compose.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def default_out() -> pathlib.Path:
+    """Where a run with no `--out` writes: `goals.html` under the page root, asked of `served_root` when a run needs it
+    and never at import. It raises `SystemExit` with its message for a root it refuses. The one root it returns
+    missing, this project's own `docs/explainers`, is made by `write_page`."""
+    return _composer().served_root() / "goals.html"
+
+
+@contextlib.contextmanager
+def _folder_locked(folder: pathlib.Path):
+    """Hold the lock under which pages are put in `folder`. It is on the folder itself, so it leaves no file."""
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _compose(content: pathlib.Path, private: pathlib.Path, page: pathlib.Path, *source: str) -> subprocess.CompletedProcess:
+    """One run of brief-compose.py: the fragment `content` with the Ask tray, written to `private` and not to `page`,
+    the page it is meant for, which is no source of its own tray. It runs from the caller's folder, so both programs
+    mean one place by the page root."""
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "brief-compose.py"),
+         "--content", str(content), "--slug", "goals", "--out", str(private), "--exclude", str(page),
+         # Without a title the composer names the browser tab "Brief".
+         "--title", "Goals — what this project is pursuing, and where each stands", *source],
+        capture_output=True, text=True)
+
+
+def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
+    """`brief-compose.seed_retry` for a compose that ended `rc` and printed `output`: (one retry's arguments, a note).
+    A note alone when the composer will not load in this process or lacks the function: a file that will not load
+    cannot guard its own load."""
+    try:
+        return _composer().seed_retry(rc, output, ROOT)
+    except (Exception, SystemExit) as exc:      # noqa: BLE001 - reported with the page's own outcome
+        return [], (f"(no first-page retry: scripts/brief-compose.py would not load, or lacks seed_retry "
+                    f"({exc.__class__.__name__}: {' '.join(str(exc).split())}))")
+
+
+def write_page(fragment: str, out: pathlib.Path) -> str:
+    """Write the page at `out`, `fragment` with the Ask tray, and its fragment beside it. Returns why it failed, "" when
+    it did not. A build that fails before the first rename leaves the page and its fragment as they were.
+
+    The composer writes into a private folder beside the page, and only a page seen to have its tray is renamed into
+    place, whatever the composer's exit code says. The folder's name starts with a dot, so nothing takes a half-made
+    page for a page. The fragment goes first: if the second rename fails, no page was put in place, whatever stands at
+    its path, and the fragment beside it is of this build. The reason says so in the same words in every state, with no
+    look at the disk, and the next build repairs the pair. A page that is a symlink is replaced by a file; what the link
+    named is left as it was. A run that is killed leaves its dot folder behind."""
+    page = pathlib.Path(os.path.abspath(out))
+    private = None
+    try:
+        page.parent.mkdir(parents=True, exist_ok=True)
+        private = pathlib.Path(tempfile.mkdtemp(prefix=".goals-", dir=page.parent))
+        content, built = private / ".content", private / page.name
+        content.write_text(fragment, encoding="utf-8")
+        ran, note = _compose(content, built, page), ""
+        if ran.returncode != 0:
+            source, note = _seed_retry(ran.returncode, ran.stderr + ran.stdout)
+            if source:
+                ran = _compose(content, built, page, *source)
+                note = f"(re-run once with {' '.join(source)}; that failed too)"
+        if ran.returncode != 0:
+            why = ran.stderr.strip() or ran.stdout.strip() or "no output"
+            return f"brief-compose.py exited {ran.returncode}: {' '.join(why.split())} {note.strip()}".rstrip()
+        if not built.is_file():
+            return "brief-compose.py exited 0 and wrote no page"
+        if not _composer().has_tray(built.read_text(encoding="utf-8", errors="replace")):
+            return "brief-compose.py exited 0 and wrote a page without the Ask tray"
+        beside = page.with_name(f"{page.stem}.fragment.html")
+        with _folder_locked(page.parent):
+            os.replace(private / beside.name, beside)
+            try:
+                os.replace(built, page)
+            except OSError as exc:
+                return f"{' '.join(str(exc).split())}; the fragment {beside} is of this build, and the page is not"
+        return ""
+    except OSError as exc:
+        return " ".join(str(exc).split())
+    finally:
+        if private is not None:
+            shutil.rmtree(private, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- self-test
@@ -1189,17 +1342,18 @@ def _self_test_body() -> int:
     eq("a second document in a slot is kept, not dropped",
        len(pair_documents([_s, _p, _s2])[0]["docs"]), 3)
 
-    _lg = ["aaa\x012026-08-29\x01Retire the plan dependency (#176)",
-           "bbb\x012026-08-31\x01Asks state their choices (#186)",
-           "ccc\x012026-08-31\x01Asks state their choices (#186)",
-           "ddd\x012026-07-01\x01a direct commit with no PR"]
+    _lg = ["aaa\x012026-08-29\x0140\x01Retire the plan dependency (#176)",
+           "bbb\x012026-08-31\x0130\x01Asks state their choices (#186)",
+           "ccc\x012026-08-31\x0120\x01Asks state their choices (#186)",
+           "ddd\x012026-07-01\x0110\x01a direct commit with no PR"]
     eq("a squash subject yields its PR number",
        [p["num"] for p in prs_from_log(_lg)], ["176", "186"])
     eq("the date travels with the PR", prs_from_log(_lg)[0]["date"], "2026-08-29")
+    eq("backlog #1147: the commit's time travels with the PR, in whole seconds", [p.get("at") for p in prs_from_log(_lg)], [40, 30])
     eq("a commit with no PR tail is dropped", len(prs_from_log(_lg)), 2)
     eq("a malformed line is skipped, not crashed on", prs_from_log(["garbage"]), [])
     eq("a PR-looking number mid-subject is not the PR",
-       prs_from_log(["e\x012026-01-01\x01mentions (#99) in passing, no tail"]), [])
+       prs_from_log(["e\x012026-01-01\x015\x01mentions (#99) in passing, no tail"]), [])
 
     eq("a script path is code", files_are_code(["scripts/gen-goals-page.py"]), True)
     eq("one code file among docs makes it a code PR",
@@ -1254,7 +1408,7 @@ def _self_test_body() -> int:
 
     def _run_ok(cmd, **kw):
         _argv.append(cmd)
-        return _R(0, "abc\x012026-09-01\x01a subject (#42)\n")
+        return _R(0, "abc\x012026-09-01\x0177\x01a subject (#42)\n")
 
     def _run_rc1(cmd, **kw):
         return _R(1, "")
@@ -1280,7 +1434,7 @@ def _self_test_body() -> int:
     # constant makes every document on the page inherit one document's history.
     eq("a readable git log becomes PRs",
        git_pr_history(pathlib.Path("docs/superpowers/specs/a-design.md"), run=_run_ok),
-       [{"sha": "abc", "num": "42", "date": "2026-09-01", "subject": "a subject (#42)"}])
+       [{"sha": "abc", "num": "42", "date": "2026-09-01", "at": 77, "subject": "a subject (#42)"}])
     # ⛔ TWO PATHS, EACH COMPARED TO ITS OWN INPUT. This asserted ONE recorded argv against
     # ONE literal, which proves only that the code does not hardcode some OTHER value —
     # hardcoding THIS fixture's own path passed 75/75, measured in round 2 as a Blocking via
@@ -1349,9 +1503,9 @@ def _self_test_body() -> int:
     # ⚠ REAL DATES. The plan's first draft used "d" and "e"; the sort is (date, num)
     # reverse=True, so "e" > "d" put PR 2 first while the case asserted ["1","2"]. With
     # real dates the ordering is observable and the case also dies if `sorted` is deleted.
-    _hist = {"a": [{"sha": "x", "num": "1", "date": "2026-08-29", "subject": "u"}],
-             "b": [{"sha": "x", "num": "1", "date": "2026-08-29", "subject": "u"},
-                   {"sha": "y", "num": "2", "date": "2026-08-31", "subject": "v"}]}
+    _hist = {"a": [{"sha": "x", "num": "1", "date": "2026-08-29", "at": 1, "subject": "u"}],
+             "b": [{"sha": "x", "num": "1", "date": "2026-08-29", "at": 1, "subject": "u"},
+                   {"sha": "y", "num": "2", "date": "2026-08-31", "at": 2, "subject": "v"}]}
     eq("a thread's PRs are the union over its documents, deduped, NEWEST FIRST",
        [p["num"] for p in thread_prs(_t, _hist.get)["prs"]], ["2", "1"])
     eq("one unreadable document poisons the thread's verdict",
@@ -1378,7 +1532,7 @@ def _self_test_body() -> int:
            "docs": [{"name": "a-design.md", "rel": "a"}, {"name": "a.md", "rel": "b"},
                     {"name": "a-plan.md", "rel": "c"}]}
     _h3 = {"a": [], "b": [],
-           "c": [{"sha": "z", "num": "7", "date": "2026-09-01", "subject": "w"}]}
+           "c": [{"sha": "z", "num": "7", "date": "2026-09-01", "at": 3, "subject": "w"}]}
     eq("a PR reachable only through a collision's extra document is still found",
        [p["num"] for p in thread_prs(_t3, _h3.get)["prs"]], ["7"])
 
@@ -1434,15 +1588,15 @@ def _self_test_body() -> int:
     eq("a missing plan is drawn as absent, not omitted",
        "no plan" in render_threads(_empty, {}), True)
     eq("a thread git named no PR for says so",
-       "no pull requests" in render_threads(_empty, {}), True)
+       "git shows no commit of these documents whose subject ends in (#N)" in render_threads(_empty, {}), True)
     # LOAD-BEARING PAIR. The negative below is an absence assertion and passes on an empty
     # string; the positive above it is what kills that. Neither may be deleted alone.
     _broken = [{"stem": "s", "spec": {"name": "s-design.md", "rel": "r"}, "plan": None,
                 "docs": [], "prs": [], "pr_error": True}]
     eq("an unreadable history says so instead of showing nothing",
        "could not be read" in render_threads(_broken, {}), True)
-    eq("and it does NOT also claim there are no pull requests",
-       "no pull requests" in render_threads(_broken, {}), False)
+    eq("and it does NOT also claim that no commit has a number",
+       "git shows no commit" in render_threads(_broken, {}), False)
 
     # ⭐ A collision's extra document must be RENDERED, not merely kept in the record.
     _sp = {"name": "s-design.md", "rel": "r"}
@@ -1595,7 +1749,8 @@ def _self_test_body() -> int:
            _planted_band(), ([(987654, "survives")], True))
 
     def _main_over(data_body):
-        """`main` with `DATA` pointed at a file written here (`None`: no file), building only a fragment."""
+        """`main` with `DATA` pointed at a file written here (`None`: no file), building only a fragment: the exit code
+        and the refusal's line."""
         import contextlib
         import io
         g = globals()
@@ -1618,9 +1773,7 @@ def _self_test_body() -> int:
         return rc, "backlog-page.json" in line and f"lacks {key}" in line
     check_("behaviour 5: a data file without roots, or without depends, is a printed refusal, rc 2, naming the key",
            [_refusal("roots"), _refusal("depends")], [(2, True), (2, True)])
-    _rc6, _line6 = _main_over(None)
-    check_("behaviour 6: no data file is the missing-input refusal, rc 2, renamed to name docs/backlog-page.json",
-           (_rc6, "docs/backlog-page.json" in _line6 and "missing" in _line6), (2, True))
+    check_("behaviour 6: no data file is no refusal", _main_over(None), (0, ""))
 
     _bad = {}
     for _name, _body in (("not JSON", "{"), ("roots a list", '{"roots": [], "depends": {}}'),
@@ -2088,52 +2241,405 @@ def _self_test_body() -> int:
     eq("4.10: a page whose <title> says X is linked from its node's card by its file name, never X",
        _try_(_c410), ([(_nid("alpha"), ["/c.html"])], ["c.html"], [False], []))
 
-    def _at_home():
-        """`main` once with `--fragment-only` and once with `--out`, each a path in `~`, over a small project whose home
-        folder is its own: per run its exit code, the line naming the file, and the files in that home folder."""
+    # A composer's stand-in: loaded, it answers what the real one answers; run, it does `end`, where `write` puts the
+    # page and its fragment where the real one puts them.
+    _STAND_IN = """import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("real_composer", {real!r})
+real = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(real)
+served_root, has_tray = real.served_root, real.has_tray
+if {retry}:
+    seed_retry = real.seed_retry
+if __name__ == "__main__":
+    told = lambda flag: sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else ""
+    out, fragment = pathlib.Path(told("--out")), pathlib.Path(told("--content")).read_text()
+    def write(page):
+        out.write_text(page)
+        out.with_name(out.stem + ".fragment.html").write_text(fragment)
+    {end}
+"""
+    _TRAY = '<i id="tray"></i><i id="qbox"></i>/questions'
+    _WRITES = f"write(fragment + {_TRAY!r})"
+
+    def _run_in(argv, *, serve=None, data=_NO_ROOTS, missing=(), before=None, end=_WRITES, retry=True, composer=None,
+                around=contextlib.nullcontext):
+        """`main` once over a small project in a folder of its own, run from the project, its home folder `home` beside
+        it: the exit code, what it said with that folder written `<w>`, every path it made, every file there before it
+        that it changed or removed, and the text of each file it left. `serve`: EXPLAINER_SERVE_ROOT below the folder;
+        `before`: files to make first; `data`: the data file, or None for none; `composer`: the whole text of
+        brief-compose.py in place of the stand-in."""
         import io
         import os
-        g, runs = globals(), []
+        g, here = globals(), pathlib.Path(__file__).resolve().parent
         saved = {k: g[k] for k in ("ROOT", "DOCS", "DATA", "EXPLAINERS")}
-        kept, cwd = (sys.argv, os.environ.get("HOME"), page_markup.REPO, page_markup.ROWS), os.getcwd()
-        with tempfile.TemporaryDirectory() as td_:
-            top = pathlib.Path(td_)
-            docs, home = _world(td_, {}), top / "home"
+        kept, cwd, said = (sys.argv, dict(os.environ), page_markup.REPO, page_markup.ROWS), os.getcwd(), io.StringIO()
+        with tempfile.TemporaryDirectory(prefix="a box ") as td_:
+            box = pathlib.Path(td_).resolve()
+            top = box / "tree"
+            docs = _world(str(top), {})
+            (box / "hm").mkdir()
+            (top / "scripts").mkdir()
             (docs / "features.md").write_text(_tree)
             (docs / "goal-threads.md").write_text("")
             (docs / "backlog.md").write_text("")
-            (docs / "backlog-page.json").write_text(_json.dumps(_NO_ROOTS))
-            home.mkdir()
-            (top / "scripts").mkdir()
+            if data is not None:
+                (docs / "backlog-page.json").write_text(_json.dumps(data))
             for script in ("gen-backlog-page.py", "check-goal-status.py", "check-anchors.py"):   # those `main` loads
-                (top / "scripts" / script).symlink_to(saved["ROOT"] / "scripts" / script)
-            # The composer's stand-in expands `~` itself, as brief-compose.py does.
+                (top / "scripts" / script).symlink_to(here / script)
             (top / "scripts/brief-compose.py").write_text(
-                "import pathlib, sys\n"
-                "pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).expanduser().write_text('composed')\n")
+                _STAND_IN.format(real=str(here / "brief-compose.py"), end=end, retry=retry) if composer is None else composer)
+            for rel, text in (before or {}).items():
+                (box / rel).parent.mkdir(parents=True, exist_ok=True)
+                (box / rel).write_text(text)
+            for rel in missing:
+                (top / rel).unlink()
+            there = {p: p.read_bytes() if p.is_file() else None for p in box.rglob("*")}
             g.update(ROOT=top, DOCS=docs, DATA=docs / "backlog-page.json", EXPLAINERS=docs / "explainers")
-            os.environ["HOME"] = str(home)
+            os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+            os.environ.update(HOME=str(box / "hm"), PYTHONDONTWRITEBYTECODE="1",
+                              **({} if serve is None else {"EXPLAINER_SERVE_ROOT": str(box / serve)}))
             try:
                 os.chdir(top)                       # a path whose `~` is not expanded stays in this fixture
-                for option, name in (("--fragment-only", "f.html"), ("--out", "g.html")):
-                    sys.argv, said = ["gen-goals-page.py", f"{option}=~/{name}"], io.StringIO()
+                sys.argv = ["gen-goals-page.py", *argv]
+                with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said), around():
                     try:
-                        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-                            rc = main()
-                    except Exception as e:  # noqa: BLE001 - one run's result, so the other is still made
+                        rc = main()
+                    except (Exception, SystemExit) as e:  # noqa: BLE001 - this run's result, never the suite's end
                         rc = type(e).__name__
-                    named = [ln.split("  (")[0].replace(str(home), "<home>") for ln in said.getvalue().splitlines()
-                             if name in ln]
-                    runs.append((rc, named, sorted(p.name for p in home.iterdir())))
             finally:
                 g.update(saved)
                 sys.argv, page_markup.REPO, page_markup.ROWS = kept[0], kept[2], kept[3]
-                os.environ.pop("HOME") if kept[1] is None else os.environ.update(HOME=kept[1])
+                os.environ.clear()
+                os.environ.update(kept[1])
                 os.chdir(cwd)                       # last: it can fail, and the rest is given back by then
-        return runs
+            rel = lambda p: p.relative_to(box).as_posix()
+            now = {p for p in box.rglob("*") if not {"__pycache__", ".git"} & set(p.parts)}
+            return {"rc": rc, "said": said.getvalue().replace(str(box), "<w>"), "made": sorted(map(rel, now - set(there))),
+                    "changed": sorted(rel(p) for p, was in there.items()
+                                      if was is not None and (not p.is_file() or p.read_bytes() != was)),
+                    "text": {rel(p): p.read_text() for p in now if p.is_file() and p not in there
+                             or p.is_file() and p.read_bytes() != there.get(p)}}
+
+    def _at_home(option, name, before=None):
+        r = _run_in([f"{option}=~/{name}"], before=before)
+        return r["rc"], [ln.split("  (")[0] for ln in r["said"].splitlines() if name in ln], r["made"], r["changed"]
     eq("backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is "
-       "written there, and the run names it there", _try_(_at_home),
-       [(0, ["wrote fragment <home>/f.html"], ["f.html"]), (0, ["wrote <home>/g.html"], ["f.html", "g.html"])])
+       "written there, the run names it there, and a file that was there is as it was",
+       [_try_(lambda: _at_home("--fragment-only", "f.html")),
+        _try_(lambda: _at_home("--out", "g.html", {"hm/f.html": "an earlier fragment"}))],
+       [(0, ["wrote fragment <w>/hm/f.html"], ["hm/f.html"], []),
+        (0, ["wrote <w>/hm/g.html"], ["hm/g.fragment.html", "hm/g.html"], [])])
+
+    # ── the page root: backlog #1147, explain wave 5 Task 2 ──
+    def _wrote(r):
+        return r["rc"], [ln.split("  (")[0] for ln in r["said"].splitlines() if ln.startswith("wrote ")], r["made"]
+    eq("backlog #1147: the plain command writes goals.html and its fragment in the page root, two roots, and in the home "
+       "folder's explainers when no root is set",
+       [_wrote(_run_in([], serve=s, before={f"{f}/x.txt": ""})) for s, f in
+        (("pages-a", "pages-a"), ("pages-b", "pages-b"), (None, "hm/explainers"))],
+       [(0, [f"wrote <w>/{f}/goals.html"], [f"{f}/goals.fragment.html", f"{f}/goals.html"])
+        for f in ("pages-a", "pages-b", "hm/explainers")])
+    eq("backlog #1147: the project's own docs/explainers, absent, is made for the page",
+       _wrote(_run_in([], serve="tree/docs/explainers")),
+       (0, ["wrote <w>/tree/docs/explainers/goals.html"],
+        ["tree/docs/explainers", "tree/docs/explainers/goals.fragment.html", "tree/docs/explainers/goals.html"]))
+    eq("backlog #1147: --print-out prints the path the plain command writes, two roots and none, and makes nothing",
+       [(r["rc"], r["said"], r["made"]) for r in
+        (_run_in(["--print-out"], serve=s, before={"pages-a/x": "", "pages-b/x": ""}) for s in ("pages-a", "pages-b", None))],
+       [(0, f"<w>/{f}/goals.html\n", []) for f in ("pages-a", "pages-b", "hm/explainers")])
+    eq("backlog #1147: a page root that names no folder, or a file, is refused in served_root's words, exit 1, and nothing "
+       "is made",
+       [(r["rc"], r["said"].startswith(f"brief-compose: EXPLAINER_SERVE_ROOT names {why}: <w>/{s}"), r["made"])
+        for s, why in (("nope", "no directory"), ("afile", "a file, not a directory"))
+        for argv in ([], ["--print-out"]) for r in [_run_in(argv, serve=s, before={"afile": "x"})]], [(1, True, [])] * 4)
+    eq("backlog #1147: --fragment-only asks for no page root, so one that is refused does not stop it",
+       (lambda r: (r["rc"], r["made"]))(_run_in(["--fragment-only=~/f.html"], serve="nope")), (0, ["hm/f.html"]))
+    eq("backlog #1147: no page root is read at import: the file holds no DEFAULT_OUT", "DEFAULT_OUT" in globals(), False)
+
+    def _body_of(data):
+        r = _run_in([], data=data)
+        return r["rc"], re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d", "<when>", r["text"].get("hm/explainers/goals.html", ""))
+    _absent, _empty = _body_of(None), _body_of(_NO_ROOTS)
+    _rooted = _body_of({"roots": {"probe-adr": {"label": "p", "detail": ""}}, "depends": {"987654": ["survives", "probe-adr", ""]}})
+    eq("backlog #1147: with no data file the page is the one an empty data file builds, and not the one with a root",
+       (_absent[0], "probe-adr" in _absent[1], _absent == _empty, _absent == _rooted), (0, True, True, False))
+    eq("backlog #1147: a data file that is there and cannot be read is still refused",
+       _try_(lambda: [(lambda r: (r["rc"], "is not readable JSON" in r["said"], r["made"]))(_run_in([], data=None, before=b))
+                      for b in ({"tree/docs/backlog-page.json": "{"}, {"tree/docs/backlog-page.json/x": ""})]),
+       [(2, True, [])] * 2)
+
+    _old = {"hm/explainers/goals.html": "<p>earlier</p>", "hm/explainers/goals.fragment.html": "earlier"}
+    _need = ("docs/features.md", "docs/goal-threads.md", "scripts/gen-backlog-page.py")
+    eq("backlog #1147: each missing input is refused by its own name, exit 2, the data file never named, and no file is "
+       "written or changed",
+       [(r["rc"], r["said"], r["made"], r["changed"]) for gone in (_need[:1], _need[1:2], _need[2:], _need[:2], _need)
+        for b in ({}, _old) for r in [_run_in([], data=None, missing=gone, before=b)]],
+       [(2, f"CANNOT RUN — {', '.join(gone)} is missing. Treat this as NOT RUN.\n", [], [])
+        for gone in (_need[:1], _need[1:2], _need[2:], _need[:2], _need) for _ in range(2)])
+
+    def _failed(end, before, said):
+        r = _run_in([], end=end, before={"hm/explainers/x": "", **before})
+        return r["rc"], r["made"], r["changed"], said in r["said"]
+    for _what, _end, _said in (
+            ("writes both files and exits 3", f"{_WRITES}; sys.exit(3)", "exited 3"),
+            ("exits 0 and writes no page", "pass", "exited 0 and wrote no page"),
+            ("exits 0 and writes a page without the question box", "write('<p>half a page</p>')", "without the Ask tray")):
+        eq(f"backlog #1147: a composer that {_what} leaves no page and no fragment, and an earlier pair byte for byte",
+           [_failed(_end, b, _said) for b in ({}, _old)], [(1, [], [], True)] * 2)
+    _r = _run_in([], end="print('no room, no tray'); sys.exit(3)")
+    eq("backlog #1147: a failed build names the page it did not write and holds the composer's words",
+       (_r["said"].startswith("FAILED — this build put no page at <w>/hm/explainers/goals.html: "), "no room, no tray" in _r["said"],
+        "wrote " in _r["said"]), (True, True, False))
+
+    # The composer's first-page refusal names its remedy; with the seed page this project holds, the build runs it again.
+    _first = ("s = told('--source')\n    if not s: sys.exit(f'no page; pass {real.SEED_REMEDY}')\n"
+              f"    write(fragment + {_TRAY!r} + pathlib.Path(s).read_text())")
+    _seed = {"tree/.agents/skills/explain-topic/seed-page.html": "<p>the seed</p>"}
+    _r = [_run_in([], end=_first, before=b) for b in (_seed, {})]
+    eq("backlog #1147: a first page takes its question box from the seed page of the project; with no seed page it is not "
+       "written, and the run says so",
+       [(r["rc"], "<p>the seed</p>" in r["text"].get("hm/explainers/goals.html", ""), "so no first-page retry was made" in r["said"])
+        for r in _r], [(0, True, False), (1, False, True)])
+    eq("backlog #1147: a retry that fails too is a failed build",
+       _failed(_first + "; sys.exit(4)", _seed, "; that failed too)"), (1, [], [], True))
+    _broken, _lost = {"composer": "raise RuntimeError('broken')\n"}, {"missing": ("scripts/brief-compose.py",)}
+    eq("backlog #1147: a composer that will not load, or has no seed_retry, is a failed build and no traceback",
+       [(r["rc"], "no first-page retry" in r["said"], r["made"]) for r in
+        (_run_in(["--out=~/g.html"], **_broken), _run_in(["--out=~/g.html"], **_lost),
+         _run_in(["--out=~/g.html"], retry=False, end="sys.exit(3)"))], [(1, True, [])] * 3)
+    eq("backlog #1147: a composer that is absent or will not load, asked for the page root, is one FAILED line that gives the "
+       "reason, exit 1 and no traceback, for the plain command and for --print-out",
+       [(r["rc"], [(ln.startswith("FAILED — the page root is not known: "), why in ln) for ln in r["said"].splitlines()], r["made"])
+        for how, why in ((_lost, "FileNotFoundError"), (_broken, "RuntimeError: broken"))
+        for argv in ([], ["--print-out"]) for r in [_run_in(argv, **how)]], [(1, [(True, True)], [])] * 4)
+    eq("backlog #1147: the page being written is no source of its own question box: the composer is told to leave it out",
+       _run_in([], end="print(told('--exclude')); sys.exit(3)")["said"].count("<w>/hm/explainers/goals.html"), 2)
+
+    @contextlib.contextmanager
+    def _replaces(seen, fail=0):
+        """Note, at each rename, the name it makes and whether the folder is locked; rename number `fail` raises."""
+        import fcntl
+        import os
+        real = os.replace
+
+        def spy(a, b):
+            fd = os.open(pathlib.Path(b).parent, os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = False
+            except BlockingIOError:
+                held = True
+            finally:
+                os.close(fd)
+            seen.append((pathlib.Path(b).name, held))
+            if len(seen) == fail:
+                raise OSError("no room for it")
+            return real(a, b)
+        os.replace = spy
+        try:
+            yield
+        finally:
+            os.replace = real
+    _seen, _bad_seen = [], []
+    _ok = _run_in([], around=lambda: _replaces(_seen))
+    _r = _run_in([], before=_old, around=lambda: _replaces(_bad_seen, 1))
+    eq("backlog #1147: the page and its fragment are put in place together, under the folder's lock; when the "
+       "first rename fails, the build fails, changes nothing and leaves no folder",
+       (_ok["rc"], _seen, _r["rc"], "no room for it" in _r["said"], _r["made"], _r["changed"]),
+       (0, [("goals.fragment.html", True), ("goals.html", True)], 1, True, [], []))
+
+    _SAID_2 = ("FAILED — this build put no page at <w>/hm/explainers/goals.html: no room for it; the fragment "
+               "<w>/hm/explainers/goals.fragment.html is of this build, and the page is not")
+
+    def _second_fails(before):
+        r = _run_in([], before={"hm/explainers/x": "", **before}, around=lambda: _replaces([], 2))
+        new = r["text"].get("hm/explainers/goals.fragment.html", "")
+        return r["rc"], r["made"], r["changed"], 'id="goal-' in new, [
+            words for words in (_SAID_2, "kept", "newer", "alone") if words in r["said"]]
+    eq("backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says the same "
+       "words whatever is at the page's path: no page was put there, and the fragment is of this build",
+       [_second_fails(b) for b in (_old, {}, {"hm/explainers/goals.html/x": ""})],
+       [(1, [], ["hm/explainers/goals.fragment.html"], True, [_SAID_2]),
+        *[(1, ["hm/explainers/goals.fragment.html"], [], True, [_SAID_2])] * 2])
+
+    # ── the words on the page: backlog #1147, explain wave 5 Task 3 ──
+    import fixture_git
+
+    def _seen(page: str) -> str:
+        """The text a reader sees: no tag, no style sheet, no script, and white space as one blank."""
+        said, hidden = [], False
+        for t in page_markup.page_tokens(page)[0]:
+            if t.tag in ("style", "script"):
+                hidden = t.kind == "start"
+            elif t.kind == "data" and not hidden:
+                said.append(t.text)
+        return " ".join("".join(said).split())
+
+    def _page_of(files=None, around=contextlib.nullcontext):
+        """(what one run of `main` said, the page's HTML) over `_run_in`'s project with `files` in its docs folder."""
+        r = _run_in(["--fragment-only", "f.html"], around=around,
+                    before={f"tree/docs/{rel}": text for rel, text in (files or {}).items()})
+        return r["said"], r["text"].get("tree/f.html", r["said"])
+
+    def _doc(header="> **Anchor:** `probe-doc` — **ADR:** none", more=""):
+        return f"# A document\n\n{header}\n> **Goal:** a goal line.\n{more}\n"
+
+    @contextlib.contextmanager
+    def _history(*commits):
+        """A repository in the folder the run starts in, one commit for each (time in seconds, subject, {path: text})."""
+        def git(*args, at=0):
+            who = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in
+                   (("NAME", "t"), ("EMAIL", "t@example.com"), ("DATE", f"@{1790000000 + at} +0000"))}
+            subprocess.run(["git", *args], check=True, capture_output=True, env=fixture_git.env(**who))
+        git("init", "-q")
+        for at, subject, files in commits:
+            for rel, text in files.items():
+                pathlib.Path("docs", rel).write_text(text)
+                git("add", f"docs/{rel}")
+            git("commit", "-q", "-m", subject, at=at)
+        yield
+
+    def _decisions(slug, listed):
+        """The Decisions chips, (tag, words) each, of the card of node `slug` whose `adrs:` is `listed`."""
+        nodes = _check_features().parse_features(
+            f"# Feature map\n## PRODUCT\n### {slug}\nstate: built\nfor: A purpose.\nadrs: {listed}\n")[0]
+        with tempfile.TemporaryDirectory() as td_:
+            card = render_goal(collect(_world(td_, {}), _NO_ROOTS, nodes, "")[0])
+        return re.findall(r'<(a|span) class="chip[^>]*>([^<]*ADR[^<]*)</', card)
+    eq("backlog #1147: a node's record with no file in docs/adr is named on its card, without a link, beside the record that "
+       "has one",
+       [_try_(lambda: _decisions("probe-two", "0010, 0099")), _try_(lambda: _decisions("probe-one", "0042"))],
+       [[("a", "ADR-0010 · accepted"), ("span", f"ADR-{'0099'} · no such record in docs/adr")],
+        [("span", f"ADR-{'0042'} · no such record in docs/adr")]])
+
+    def _badges(lines):
+        """What each pair's line says before its name, one spec for each of `lines` below its header."""
+        page = _page_of({f"superpowers/specs/2026-01-0{i}-x{i}-design.md": _doc(more=f"\n{ln}\n")
+                         for i, ln in enumerate(lines, 1)})[1]
+        said = [_seen(s) for s in re.findall(r"<summary>(.*?)</summary>", page, re.S)]
+        return [s.split(" 2026-01-0")[0] for s in reversed(said)]
+    eq("backlog #1147: a status line the page cannot read is shown whole, as text; a document with none says that none is "
+       "declared; one it can read shows its state",
+       _try_(lambda: _badges(["**Status:** Draft", "no such line", "**Status:** ✅ shipped", "**Status:** <b>half</b> & done"])),
+       ["status line not understood: **Status:** Draft", "no status declared", "✅ shipped",
+        "status line not understood: **Status:** <b>half</b> & done"])
+
+    def _not_read(files):
+        """(the paths the run names, the paths the page lists, the page's count of documents with no anchor)."""
+        said, page = _page_of(files)
+        text = _seen(page)
+        listed = re.search(r"Header not read (.*?) What this page will not show", text)
+        none = re.search(r"(\d+) more under", text)
+        return ([ln.split(": ", 1)[1] for ln in said.splitlines() if ln.startswith("header not read: ")],
+                listed.group(1).split() if listed else [], none and none.group(1))
+    _near = {"superpowers/specs/2026-01-01-a.md": _doc("> **Anchor:** probe-doc — **ADR:** none"),
+             "superpowers/plans/2026-01-01-b.md": _doc("> **Anchor:** `probe-doc`"),
+             "adr/0011-c.md": _doc("> **Anchor:** probe-doc — **ADR:** none")}
+    _fine = {"superpowers/specs/2026-01-02-d.md": _doc(),
+             "superpowers/specs/2026-01-03-e.md": _doc(more="\nA line on **Anchor:** `another-name` in its text.\n"),
+             "superpowers/plans/2026-01-04-f.md": "# No header\n"}
+    _paths = ["docs/superpowers/specs/2026-01-01-a.md", "docs/superpowers/plans/2026-01-01-b.md", "docs/adr/0011-c.md"]
+    eq("backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is "
+       "not counted with those that declare no anchor; a header that is read and a document with none are in neither",
+       [_try_(lambda: _not_read({**_near, **_fine})), _try_(lambda: _not_read(_fine))],
+       [(_paths, _paths, "1"), ([], [], "1")])
+
+    _spec, _plan = "superpowers/specs/2026-01-01-pair-design.md", "superpowers/plans/2026-01-01-pair.md"
+
+    def _numbered(newer_on, gap):
+        """Which of two commits with one number the card shows: the older on both documents, the newer on `newer_on`."""
+        text = _seen(_page_of({_spec: _doc(), _plan: _doc()}, lambda: _history(
+            (0, "Older words (#7)", {_spec: _doc(), _plan: _doc()}),
+            (gap, "Newer words (#7)", {newer_on: _doc(more="\nmore\n")})))[1])
+        return [w for w in ("Older words", "Newer words") if w in text], text.count("PR #7 ")
+    eq("backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the "
+       "newer, one second apart and in the same second",
+       [_try_(lambda: _numbered(on, gap)) for on in (_plan, _spec) for gap in (1, 0)], [(["Newer words"], 1)] * 4)
+    _first, _second = ({"sha": sha, "num": "7", "date": "2026-09-01", "at": 5, "subject": sha} for sha in ("first", "second"))
+
+    def _kept(one, two, is_after):
+        """The commit shown of one number with `one` on the first document read and `two` on the next."""
+        return [p["sha"] for p in thread_prs(_t, {"a": [one], "b": [two]}.get, is_after=is_after)["prs"]]
+    eq("backlog #1158: of two commits of one second the one that git says comes after the other is shown, whichever is read first; "
+       "with no such answer the first one read stays",
+       [_kept(_first, _second, lambda old, new: (old, new) == ("first", "second")),
+        _kept(_second, _first, lambda old, new: (old, new) == ("first", "second")),
+        _kept(_first, _second, lambda old, new: False)], [["second"], ["second"], ["first"]])
+    _asked: list = []
+
+    def _answers(rc):
+        def run(cmd, **kw):
+            _asked.append((cmd, kw.get("cwd") == ROOT))
+            return _R(rc)
+        return run
+    eq("backlog #1158: git is asked whether the one commit comes after the other, both as given; an answer of no, and a git "
+       "that gives none, are not yes",
+       _try_(lambda: ([is_ancestor("aaa", "bbb", run=_answers(0)), is_ancestor("ccc", "ddd", run=_answers(1)),
+                       is_ancestor("eee", "fff", run=_answers(128)), is_ancestor("ggg", "hhh", run=_run_boom)], _asked)),
+       ([True, False, False, False],
+        [(["git", "merge-base", "--is-ancestor", a, b], True) for a, b in (("aaa", "bbb"), ("ccc", "ddd"), ("eee", "fff"))]))
+    eq("backlog #1147: a pair with no numbered commit says what was looked for, and never that there is no pull request",
+       [(text.count("git shows no commit of these documents whose subject ends in (#N)"), "no pull requests" in text) for text in
+        (_seen(_page_of({_spec: _doc()}, lambda: _history(*done))[1])
+         for done in (((0, "No number", {_spec: _doc()}),), ((0, "Numbered (#8)", {_spec: _doc()}),)))],
+       [(1, False), (0, False)])
+
+    def _commit_words(*done, broken=None):
+        """The top line, then the commit on each card, and whether a reader sees the word "unknown". `broken`: a file of
+        the repository that holds a line git cannot read, written after the commits."""
+        @contextlib.contextmanager
+        def around():
+            with _history(*done):
+                if broken:
+                    pathlib.Path(".git", broken).write_text("[junk\n")
+                yield
+        text = _seen(_page_of({_spec: _doc()}, around)[1])
+        return (re.findall(r"Generated from the node tree · (.*?) Goals", text),
+                sorted(set(re.findall(r"derived from git at (no commit yet|\S+)", text))), "unknown" in text)
+    _none = _try_(lambda: _commit_words())
+    _one = _try_(lambda: _commit_words((0, "First", {_spec: _doc()})))
+    eq("backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they "
+       "name it",
+       (_none, [bool(re.fullmatch(p, s)) for p, s in zip((r"2026-09-21 · [0-9a-f]{7,}", r"[0-9a-f]{8}"), _one[0] + _one[1])],
+        _one[2]),
+       ((["no commit yet · no commit yet"], ["no commit yet"], False), [True, True], False))
+    eq("backlog #1147: of a repository that has a commit and that git cannot read (it exits 128), the top line and each card say "
+       "\"unknown\", and never that there is no commit",
+       [_try_(lambda: _commit_words((0, "First", {_spec: _doc()}), broken="HEAD")),
+        _try_(lambda: _commit_words((0, "One", {_spec: _doc()}), (5, "Two", {_spec: _doc(more="\nmore\n")}), broken="config"))],
+       [(["unknown · unknown"], ["unknown"], True)] * 2)
+
+    _ran, _late = [], subprocess.TimeoutExpired("git", 20)
+
+    def _git_gives(*answers):
+        """A `run` that gives `answers` in turn, a result or an error in place of one, and notes each command in `_ran`."""
+        left = list(answers)
+
+        def run(cmd, **kw):
+            _ran.append((" ".join(cmd), kw.get("cwd") == ROOT))
+            got = left.pop(0)
+            if isinstance(got, Exception):
+                raise got
+            return got
+        return run
+    eq("backlog #1147: what git prints is taken from a git that exits 0; else there is no commit yet only where git exits 1 when it "
+       "is asked for HEAD; any other exit, a git that cannot be started and one that gives no answer in time are \"unknown\"",
+       _try_(lambda: [commit_words("log", "-1", run=_git_gives(_R(0, "2026-09-21\n"))),
+                      commit_words("rev-parse", "HEAD", run=_git_gives(_R(128, "HEAD\n"), _R(1))),
+                      *(commit_words("rev-parse", "--short", "HEAD", run=_git_gives(_R(128), then))
+                        for then in (_R(128), _R(0, "abc\n"), OSError(), _late)),
+                      commit_words("log", "-2", run=_git_gives(OSError(), OSError())),
+                      commit_words("log", "-3", run=_git_gives(_late, _late)), _ran]),
+       ["2026-09-21", NO_COMMIT, *["unknown"] * 6,
+        [(f"git {ask}", True) for ask in ("log -1", *(a for first in ("rev-parse HEAD", *["rev-parse --short HEAD"] * 4, "log -2", "log -3")
+                                                      for a in (first, "rev-parse -q --verify HEAD")))]])
+
+    def _ours(docs, records, sha, unread):
+        with _docs_at(docs):
+            text = _seen(build(records, sha, "2026-01-01", unread=unread))
+        return re.findall(r"716|ADR-\d+|docs/adr/\d\S*|Enforced by", text), "What this page will not show" in text
+    eq("backlog #1147: the page's own text holds no count of this repository, no decision record and no promise of a check",
+       [_ours(0, [], "abc1234", []), _ours(2, [_rec("probe-doc")], "def5678", ["docs/superpowers/specs/2026-01-01-a.md"])], [([], True)] * 2)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
@@ -2142,7 +2648,8 @@ def _self_test_body() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=page_chrome.home_path, default=DEFAULT_OUT)
+    ap.add_argument("--out", type=page_chrome.home_path, help="the page to write (default: goals.html in the page root)")
+    ap.add_argument("--print-out", action="store_true", help="print the page's path and build nothing")
     ap.add_argument("--fragment-only", type=page_chrome.home_path,
                     help="write the bare fragment here and skip composing the tray")
     ap.add_argument("--self-test", action="store_true")
@@ -2150,15 +2657,29 @@ def main() -> int:
 
     if args.self_test:
         return self_test()
+    out = args.out
+    if out is None and (args.print_out or not args.fragment_only):
+        try:
+            out = default_out()
+        except SystemExit as e:     # a page root that is refused, in `served_root`'s words
+            print(e, file=sys.stderr)
+            return 1
+        except Exception as e:      # noqa: BLE001 - a composer that is absent, will not load, or lacks served_root
+            print(f"FAILED — the page root is not known: scripts/brief-compose.py did not give it ({e.__class__.__name__}: "
+                  f"{' '.join(str(e).split())})", file=sys.stderr)
+            return 1
+    if args.print_out:
+        print(out)
+        return 0
     # Every `PR #N` this page renders links to GitHub (backlog #470); no GitHub remote -> plain text.
     page_markup.use_repo(page_markup.origin_repo(ROOT))
 
     # The generator stays an input for `publish_rows` only; the roots and depends come from the data file.
     gen = ROOT / "scripts" / "gen-backlog-page.py"
     threads = DOCS / "goal-threads.md"
-    if not all(p.is_file() for p in (DOCS / "features.md", threads, DATA, gen)):
-        print("CANNOT RUN — docs/features.md, docs/goal-threads.md, docs/backlog-page.json or "
-              "scripts/gen-backlog-page.py is missing. Treat this as NOT RUN.", file=sys.stderr)
+    gone = [rel for rel in NEEDED if not (ROOT / rel).is_file()]
+    if gone:
+        print(f"CANNOT RUN — {', '.join(gone)} is missing. Treat this as NOT RUN.", file=sys.stderr)
         return 2
     try:
         data = load_roots_data(DATA)
@@ -2171,10 +2692,8 @@ def main() -> int:
         print(f"CANNOT RUN — {e}. Treat this as NOT RUN.", file=sys.stderr)
         return 2
 
-    sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                         capture_output=True, text=True).stdout.strip() or "unknown"
-    stamp = subprocess.run(["git", "log", "-1", "--format=%as"], cwd=ROOT,
-                           capture_output=True, text=True).stdout.strip() or "unknown"
+    sha = commit_words("rev-parse", "--short", "HEAD")
+    stamp = commit_words("log", "-1", "--format=%as")
 
     # A `backlog #N` naming no row is marked text, not a link to nothing (backlog #470).
     import importlib.util
@@ -2191,9 +2710,12 @@ def main() -> int:
     found, notes = page_markup.subject_pages(EXPLAINERS)
     for line in notes + attach_explainers(anchors, found):
         print(f"⚠ {line}")
+    unread = unread_headers(DOCS)
+    for rel in unread:
+        print(f"header not read: {rel}")
     fragment = build(anchors, sha, stamp,
                      page_chrome.provenance(
-                         _dt.datetime.now().strftime('%Y-%m-%d %H:%M'), ROOT))
+                         _dt.datetime.now().strftime('%Y-%m-%d %H:%M'), ROOT), unread)
     # Every key left as TEXT by whichever path rendered it becomes a link (backlog #470).
     fragment = page_markup.link_html(fragment, page_markup.REPO)
 
@@ -2203,27 +2725,15 @@ def main() -> int:
         print(f"wrote fragment {args.fragment_only}")
         return 0
 
-    # The Ask tray is LIFTED by brief-compose.py, never re-implemented here — one tray, four
-    # page-producing callers. Restating it would be the third copy the delivery-loop extraction
-    # (2026-08-24) exists to prevent.
-    with tempfile.TemporaryDirectory() as td:
-        frag = pathlib.Path(td) / "goals-fragment.html"
-        page_chrome.assert_wired(fragment, "gen-goals-page.py")
-        frag.write_text(fragment)
-        r = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "brief-compose.py"),
-             "--content", str(frag), "--slug", "goals", "--out", str(args.out),
-             # Without this the composer defaults the document title to "Brief". MEASURED on the
-             # first served run — the tab read "Brief" while the page was the goals index.
-             "--title", "Goals — what this project is pursuing, and where each stands"],
-            cwd=ROOT, capture_output=True, text=True)
-    if r.returncode != 0 or not args.out.is_file():
-        print(f"FAILED — brief-compose did not write {args.out}:\n{r.stdout}{r.stderr}",
-              file=sys.stderr)
+    # The Ask tray is lifted by brief-compose.py, never re-implemented here.
+    page_chrome.assert_wired(fragment, "gen-goals-page.py")
+    failed = write_page(fragment, out)
+    if failed:
+        print(f"FAILED — this build put no page at {out}: {failed}", file=sys.stderr)
         return 1
 
     spined = sum(1 for a in anchors if a["spine"])
-    print(f"wrote {args.out}  ({len(anchors)} node cards, "
+    print(f"wrote {out}  ({len(anchors)} node cards, "
           f"{sum(len(a['docs']) for a in anchors)} docs, {spined} with a spine)")
     print("     http://127.0.0.1:7391/goals   (start: python3 scripts/explainer-serve.py)")
     return 0

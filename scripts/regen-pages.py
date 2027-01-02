@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 177 cases
+    python3 scripts/regen-pages.py --self-test             # 179 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -628,10 +628,9 @@ def mark_pages(results: list[dict], pages_dir: pathlib.Path | None = None, since
     """backlog #493: leave the server's failed-rebuild marker beside every page that was NOT rebuilt, and remove it
     beside every page that was, so `/_stale` raises a banner on the stale page itself without the failing generator
     running again. ⟳ fix-493 r1 (Codex M1, Claude L6): "beside the page" means beside the file the GENERATOR writes —
-    the server's `generated_page`. That is GENERATED_DIR (the hard-coded DEFAULT_OUT directory) for the goals
-    generator; gen-backlog-page, gen-features-page and goal-tree write under the SERVED root (`SERVED_ROOT_PAGES`),
-    so their marker goes beside the served page, where `/_stale` reads. `pages_dir` replaces
-    both (the suite). `since_ns`: back-date each failure marker — for a caller that no longer holds the tree lock (see
+    the server's `generated_page`. Every generator here writes under the SERVED root (`SERVED_ROOT_PAGES`), so the
+    marker goes beside the served page, where `/_stale` reads; any other page's goes to GENERATED_DIR. `pages_dir`
+    replaces both (the suite). `since_ns`: back-date each failure marker — for a caller that no longer holds the tree lock (see
     `mark_failed`). ⛔ Inside this suite, the real directories are REFUSED — GENERATED_DIR's and the served root's
     as this process found them: a case that forgets `pages_dir` is told so, never writes beside the owner's pages
     (Claude L4). NEVER RAISES: a marker that cannot be written or removed is RETURNED as a ⚠ line for the caller to
@@ -1228,10 +1227,9 @@ def _self_test_cases() -> int:
     # ⛔ ...and the rule's premise, from an INDEPENDENT literal: every generator's default destination, and the
     # server's GENERATED_DIR, are `pathlib.Path.home() / "explainers"` — if a generator moves its output, the marker
     # would be written beside a page nothing serves, and this goes red.
-    # gen-backlog-page, gen-features-page and goal-tree have no DEFAULT_OUT — their destination is `default_out()`,
-    # brief-compose's `served_root`, read when they run. So each is ASKED (`--print-out`, EXPLAINER_SERVE_ROOT removed, this process's
-    # HOME), and must answer the same literal. With EXPLAINER_SERVE_ROOT SET they write under that root, and the
-    # server's `generated_page` (SERVED_ROOT_PAGES) says so — held by the next two cases, which ask with it set.
+    # Each generator is ASKED (`--print-out`, EXPLAINER_SERVE_ROOT removed, this process's HOME): its destination is
+    # `default_out()`, brief-compose's `served_root`, read when it runs. With EXPLAINER_SERVE_ROOT SET it writes under that
+    # root, and the server's `generated_page` (SERVED_ROOT_PAGES) says so — held by the next cases, which ask with it set.
     def _assigned(path, name):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         return [ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
@@ -1241,16 +1239,13 @@ def _self_test_cases() -> int:
         r = subprocess.run([sys.executable, str(SCRIPTS / script), "--print-out"], capture_output=True, text=True,
                            timeout=60, env={k: v for k, v in os.environ.items() if k != "EXPLAINER_SERVE_ROOT"})
         return [r.stdout.strip() if r.returncode == 0 else f"rc {r.returncode}: {r.stderr.strip()[-200:]}"]
-    _home_lit = {pg: [str(pathlib.Path.home() / "explainers" / f"{pg}.html")] for pg in ("backlog-table", "features", "goal-tree")}
-    case("⛔ fix-493 r1 (Codex M1): every generator writes its page into the directory the markers go to — each "
-         "DEFAULT_OUT is `pathlib.Path.home() / 'explainers' / '<page>.html'` (gen-backlog-page, "
-         "gen-features-page and goal-tree, which have none, answer that path to --print-out with EXPLAINER_SERVE_ROOT unset), and so "
-         "is the server's GENERATED_DIR",
-         ({pg: (_assigned(SCRIPTS / sc, "DEFAULT_OUT") or _asked_default(sc)) for pg, sc in sorted(REGENERABLE.items())},
+    case("⛔ fix-493 r1 (Codex M1): every generator writes its page into the directory the markers go to — each answers "
+         "`<home>/explainers/<page>.html` to --print-out with EXPLAINER_SERVE_ROOT unset, and the server's GENERATED_DIR "
+         "is that folder",
+         ({pg: _asked_default(sc) for pg, sc in sorted(REGENERABLE.items())},
           _assigned(SCRIPTS / "explainer-serve.py", "GENERATED_DIR")),
-         ({pg: _home_lit[pg] if pg in _home_lit else [f"pathlib.Path.home() / 'explainers' / '{pg}.html'"]
-           for pg in sorted(REGENERABLE)},
-          ["pathlib.Path.home() / 'explainers'"]))
+         ({pg: [str(pathlib.Path.home() / "explainers" / f"{pg}.html")]
+           for pg in ("backlog-table", "features", "goal-tree", "goals")}, ["pathlib.Path.home() / 'explainers'"]))
     # ⛔ explain wave 2 Task 11 r1 (Codex CX-M2): the marker writer's answer and the generator's own, with the variable
     # SET to a scratch root — they must name ONE file. (A generator that stops honouring the root, or a server that
     # sends backlog-table's marker to GENERATED_DIR, turns this red.) Unset is the case above.
@@ -1280,6 +1275,20 @@ def _self_test_cases() -> int:
          "gen-features-page --print-out name the SAME file, under that root",
          (_j_gen.returncode, _j_gen.stdout.strip(), _j_marker_page),
          (0, str(_t11_root / "features.html"), str(_t11_root / "features.html")))
+
+    def _goals_named(served):
+        """(the goals generator's own answer, the server's), with the page root set to `served`."""
+        r = subprocess.run([sys.executable, str(SCRIPTS / "gen-goals-page.py"), "--print-out"], capture_output=True,
+                           text=True, timeout=60, env={**os.environ, "EXPLAINER_SERVE_ROOT": str(served)})
+        try:
+            _srv.ROOT = served
+            return r.stdout.strip(), str(_srv.generated_page("goals"))
+        finally:
+            _srv.ROOT = _saved_root
+    _g_roots = [_t11_root, pathlib.Path(tempfile.mkdtemp()).resolve()]
+    case("backlog #1147: with EXPLAINER_SERVE_ROOT set, the server's generated_page for goals and gen-goals-page "
+         "--print-out name the SAME file, under that root, two roots",
+         [_goals_named(d) for d in _g_roots], [(str(d / "goals.html"),) * 2 for d in _g_roots])
 
     # ⛔ fix-493 r1 (Claude L4): a self-test call that names no `pages_dir` is REFUSED beside the real pages — said,
     # and nothing is written there. The "real" directory is itself a scratch dir for the case, so a mutant that drops
@@ -2270,7 +2279,7 @@ def _self_test_cases() -> int:
                 "root = bc.served_root(os.environ)\n"
                 "if int(os.environ.get('PROBE_RC', '0')): sys.exit(int(os.environ['PROBE_RC']))\n"
                 "root.mkdir(parents=True, exist_ok=True); (root / 'backlog-table.html').write_text('page')\n")
-    for _g in ("gen-backlog-page.py", "gen-goals-page.py"):
+    for _g in ("gen-backlog-page.py", "gen-goals-page.py", "zz-other.py"):
         (tmp / "gt11" / "scripts" / _g).write_text(_probe11)
 
     def own_root_run(serve, script="gen-backlog-page.py", probe_rc=0):
@@ -2297,8 +2306,12 @@ def _self_test_cases() -> int:
          "(its failure markers live there); a typo is refused and nothing is made; a generator that does not write "
          "under the served root makes nothing",
          [own_root_run("docs/explainers"), own_root_run("docs/explainers", probe_rc=1),
-          own_root_run("docs/explaners")[1], own_root_run("docs/explainers", script="gen-goals-page.py")[1]],
+          own_root_run("docs/explaners")[1], own_root_run("docs/explainers", script="zz-other.py")[1]],
          [(0, ["docs/explainers", "docs/explainers/backlog-table.html"]), (1, ["docs/explainers"]), [], []])
+    case("backlog #1147: the runner makes the project's own missing docs/explainers for the goals generator too, whether "
+         "it then builds or fails",
+         [own_root_run("docs/explainers", "gen-goals-page.py"), own_root_run("docs/explainers", "gen-goals-page.py", 1)],
+         [(0, ["docs/explainers", "docs/explainers/backlog-table.html"]), (1, ["docs/explainers"])])
     # backlog #1115: the goal tree page THROUGH THE RUNNER. The tree's generator runs the real goal-tree.py's `main`, over
     # that script's own fixture project, with the arguments and the environment `launch` hands it: the page and its
     # fragment are written where the real one writes them. Two roots, so a fixed answer fails.

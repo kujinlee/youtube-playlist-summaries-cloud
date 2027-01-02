@@ -819,5 +819,16 @@
       ]
     ],
     "expect": "⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) runs — and the signal is still re-raised"
+  },
+  {
+    "name": "backlog #1147: make_own_root makes no page root for the goals generator",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "for p in srv.SERVED_ROOT_PAGES}:",
+        "for p in srv.SERVED_ROOT_PAGES if p != \"goals\"}:"
+      ]
+    ],
+    "expect": "backlog #1147: the runner makes the project's own missing docs/explainers for the goals generator too, whether it then builds or fails"
   }
 ]

@@ -169,12 +169,12 @@ given; W8 and W9 are build output too; the others are on the page, and W6 is on 
 | Row | When | Words |
 |---|---|---|
 | W1 | `docs/features.md`, `docs/goal-threads.md` or `scripts/gen-backlog-page.py` is missing (R1, R2) | exit 2: `CANNOT RUN — <each missing path, comma separated> is missing. Treat this as NOT RUN.` The data file is never named: absent, it means empty |
-| W2 | a project with no commit (R12) | the page says `no commit yet`, whole, where it said `unknown`, in three places: the commit and the day in the top line, and the commit on each card, which cuts a commit to eight characters but not these words. The bar every page shares is not one of them (M30) |
+| W2 | a project with no commit (R12) | the page says `no commit yet`, whole, where it said `unknown`, in three places: the commit and the day in the top line, and the commit on each card, which cuts a commit to eight characters but not these words. Only where git itself says that the branch has no commit (`git rev-parse -q --verify HEAD` exits 1): where git does not answer, or not in 20 seconds, the place whose question it was says `unknown`. With a damaged commit git can still name the commit and not its day: then the day alone is `unknown`. The bar every page shares is not one of them (M30) |
 | W3 | `git` is not on the path (R9) | exit 2: `CANNOT RUN — git is not on the path. Treat this as NOT RUN.` No traceback |
 | W4 | a node's `adrs:` names a record with no file (R7) | on the card: `ADR-<number> · no such record in docs/adr` |
 | W5 | a status line the page cannot read (R11) | on the card, in place of "no status declared": `status line not understood: <the line's text>`, the whole line as `status_line` (Task 3) gives it |
 | W6 | a header `anchor_claims` finds and `parse_header` does not read (R10) | build output, one line for each: `header not read: <path>`. On the page, under the cards: a list headed `Header not read`, one path a line. Such a spec or plan is not in the page's count of documents that declare no anchor |
-| W7 | a pair with no commit subject ending in `(#N)` | `no commit subject ends in (#N)` where the card said `no pull requests` |
+| W7 | a pair with no commit subject ending in `(#N)` | `git shows no commit of these documents whose subject ends in (#N)` where the card said `no pull requests` |
 | W8 | a page named in a link is not in the page root | build output: `not linked, no such page in <page root>: <names>`, the line the features page prints; the link is left out. A topic page is such a page too: then the card shows its name without a link |
 | W11 | a backlog number that is not a link | the title `no such backlog row` only when `missing_row` finds the row missing; else the number is plain text, as `key_html` does it |
 | W9 | the features page or the goal tree is in the page root and holds no link to `/goals#` | build output: `built before this page, build again to link to it: <names>` |
@@ -333,11 +333,11 @@ the instrument and its list; `ci.yml`; the bookkeeping files.
 | server suite | a failed rebuild of the goals page, the variable set | the record lies beside the page in the page root and `/_stale` answers `failed` for it (G5, third clause) |
 | runner suite | `--print-out` of each generator, the variable unset | four answers under `<home>/explainers`; `make_own_root` makes the root for the goals generator too |
 
-- [ ] Write the generator's cases, watch them fail, then build: `default_out()`, `--print-out`, the private folder and `_seed_retry` as the features page has them, the data file optional, the refusal of W1.
-- [ ] Server and runner: the set, then every case and comment that used `goals` as the page *not* under the page root. Four regenerable pages are now under it, so such a case takes a page name no generator owns. Re-bind the entries *Global Constraints* names.
-- [ ] Add the three targets, their rule cases, and their ids to `WAVE5_REQUIRED` and W5-2.
-- [ ] Build this repository's page before and after into one scratch page root; the diff must be empty in this task but for the line with the commit and the build time. The old generator needs `--out` to write there.
-- [ ] Footer. Commit: `Explain wave 5 Task 2: the plain command builds the goals page in the page root, with no data file (backlog #1147)`.
+- [x] Write the generator's cases, watch them fail, then build: `default_out()`, `--print-out`, the private folder and `_seed_retry` as the features page has them, the data file optional, the refusal of W1.
+- [x] Server and runner: the set, then every case and comment that used `goals` as the page *not* under the page root. Four regenerable pages are now under it, so such a case takes a page name no generator owns. Re-bind the entries *Global Constraints* names.
+- [x] Add the three targets, their rule cases, and their ids to `WAVE5_REQUIRED` and W5-2.
+- [x] Build this repository's page before and after into one scratch page root; the diff must be empty in this task but for the line with the commit and the build time. The old generator needs `--out` to write there.
+- [x] Footer. Commit: `Explain wave 5 Task 2: the plain command builds the goals page in the page root, with no data file (backlog #1147)`.
 
 **FAILS IF** with the variable unset this repository's page is written to another file than before; or the
 generator holds its own copy of the page-root or first-page rule; or a refusal or a failed compose leaves or
@@ -380,13 +380,13 @@ bookkeeping files.
 | generator suite, W5 | `**Status:** Draft`; no status line; a status line the parser reads | W5 with the whole line; "no status declared"; the state, as today |
 | generator suite, W6 | a header with no backticks; one with no `ADR:` part; a right one; a document with no header | the first two in the build output and the page's list; the other two in neither; only the last is in the count of documents that declare no anchor |
 | generator suite, W7 | a pair with no numbered commit; one where two commits of one day have one number, the older on spec and plan, the newer on the plan only | W7; the number once, with the newer commit's words (spec §9, CX4-4) |
-| generator suite, W2 | no commit | in the page's visible text, each of the three places says the whole words and none says "unknown" (not read over the HTML: the style sheet holds `.tag.unknown`) |
+| generator suite, W2 | no commit; a commit that git cannot read | in the page's visible text, each of the three places says the whole words and none says "unknown" (not read over the HTML: the style sheet holds `.tag.unknown`); with a commit and a git that exits 128, each says "unknown" and none says the words |
 
-- [ ] First widen the pattern in its owner and move `check-goal-status.py`'s copy with it. Run `anchor_claims` on both nearly right headers of R10 in a scratch file, and the checks and suites of M17. If **either** form is not found, or a verdict of M17 differs, stop and report: no second reader is written.
-- [ ] Write the cases, watch them fail, build each row of *The words*. A note needs a style rule only if the page has none that fits; spec G8 allows those rules.
-- [ ] Add `w5-page-words` (bare; Task 4 adds used 1), its rule cases and its id to the list and W5-2.
-- [ ] Build this repository's page before and after; every changed line is one of spec G8's kinds, and the pull request quotes them.
-- [ ] Footer. Commit: `Explain wave 5 Task 3: the goals page says what it could not read, and none of our own words (backlog #1147)`.
+- [x] First widen the pattern in its owner and move `check-goal-status.py`'s copy with it. Run `anchor_claims` on both nearly right headers of R10 in a scratch file, and the checks and suites of M17. If **either** form is not found, or a verdict of M17 differs, stop and report: no second reader is written.
+- [x] Write the cases, watch them fail, build each row of *The words*. A note needs a style rule only if the page has none that fits; spec G8 allows those rules.
+- [x] Add `w5-page-words` (bare; Task 4 adds used 1), its rule cases and its id to the list and W5-2.
+- [x] Build this repository's page before and after; every changed line is one of spec G8's kinds, and the pull request quotes them.
+- [x] Footer. Commit: `Explain wave 5 Task 3: the goals page says what it could not read, and none of our own words (backlog #1147)`.
 
 **FAILS IF** the page names a count that the run did not make; or a header that is read is also listed as not read;
 or a changed line of this repository's page is outside spec G8's list.
@@ -458,7 +458,7 @@ Cuts H and I. Done items G5 (first and second clause) and G6.
 | `w5-links-full` | used 1, page root full, then goals, then the features page and the goal tree again; served | the goals build prints W9 naming both; after the rebuild each node's card on each of the three pages links to `/<other page>#goal-<slug>`; each `depends` row links to `/backlog-table`; every such link answers 200 and its target holds the id |
 | … NOT MET, each alone | W9 absent; W9 with one of the two names; one card without its link, on each of the three pages; a `depends` row without its link; a link that answers 404; a target page without the id | NOT MET, naming the page and the node |
 
-- [ ] Write the generator's cases, watch them fail, build W3 (one guarded place for the two git calls of `main`), then the link rule by calling `pages_beside` and `only_pages` as `pages_here` of `scripts/goal-tree.py` does, but with the topic pages in the list beside the generated ones, then W9 and W11. `subject_pages` is called before `only_pages` is entered, for it asks the same link rule (M26); `pages_beside` takes names without `.html`, the list takes a topic page's name with it.
+- [ ] Write the generator's cases, watch them fail, build W3 (one look for `git` on the path at the start of `main`, before anything is read or written; `commit_words`, built in Task 3, catches a git that cannot be started and answers `unknown`, so it is not the place that ends the run), then the link rule by calling `pages_beside` and `only_pages` as `pages_here` of `scripts/goal-tree.py` does, but with the topic pages in the list beside the generated ones, then W9 and W11. `subject_pages` is called before `only_pages` is entered, for it asks the same link rule (M26); `pages_beside` takes names without `.html`, the list takes a topic page's name with it.
 - [ ] Run the closure: the generator now loads `scripts/gen-features-page.py`, a member of the subset.
 - [ ] Write `W5_ROWS` from spec G6's table, one entry a row, and the rule's cases; add the fifteen targets, the list, W5-2.
 - [ ] Build this repository's page before and after into a full page root: no link may be lost.

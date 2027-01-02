@@ -683,3 +683,16 @@ Coordinating session: `bcea923d-6296-4809-b143-f4fea45866ab`.
 | Task 1 r1 review, Codex | 1 | review | `explain-w5-t1-r1-codex` | 2027-01-01 15:37 | 2027-01-01 15:42 | task 1 |
 | Task 1 r1 review, Claude | 1 | review | `arev-w5-t1-r1-abc89ea26d7eb266` | 2027-01-01 15:37 | 2027-01-01 16:04 | task 1 |
 | Task 1 r1 fold | 1 | fold | `afold-w5-t1-r1-483c918a2ac01f6e` | 2027-01-01 16:37 | 2027-01-01 16:55 | task 1 |
+| Task 2 build | 2 | build | `abuild-w5-t2-2d571725d7e92793` | 2027-01-01 17:47 | 2027-01-01 19:54 | task 2 |
+| Task 2 r1 review, Codex | 2 | review | `explain-w5-task2-r1-codex` | 2027-01-01 20:09 | 2027-01-01 20:15 | task 2 |
+| Task 2 r1 review, Claude | 2 | review | `arev-w5-t2-r1-116d1314af8f0310` | 2027-01-01 20:09 | 2027-01-01 20:46 | task 2 |
+| Task 2 r1 fold | 2 | fold | `afold-w5-t2-r1-e5253544db028bff` | 2027-01-01 20:48 | 2027-01-01 21:09 | task 2 |
+| Task 2 r2 review, Codex | 2 | review | `explain-w5-task2-r2-codex` | 2027-01-01 21:42 | 2027-01-01 21:48 | task 2 |
+| Task 2 r2 fold | 2 | fold | `afold-w5-t2-r2-53a735e6c75df3d9` | 2027-01-01 21:52 | 2027-01-01 21:57 | task 2 |
+| Task 2 r3 review, Claude | 2 | review | `arev-w5-t2-r3-f6cb964136e911e3` | 2027-01-01 22:08 | 2027-01-01 22:43 | task 2 |
+| Task 2 architecture review of the page writer | 2 | review | `aarch-page-writer-e111a19224d7d40b` | 2027-01-01 22:47 | 2027-01-01 23:02 | task 2 |
+| Task 3 build | 3 | build | `abuild-w5-t3-19f893de34b59660` | 2027-01-01 22:47 | 2027-01-02 01:12 | task 3 |
+| Task 2 page writer build | 2 | build | `abuild-w5-writer-b-e9f121f2b82a7019` | 2027-01-02 01:21 | 2027-01-02 01:32 | task 2 |
+| Task 3 r1 review, Codex | 3 | review | `explain-w5-task3-r1-codex` | 2027-01-02 01:34 | 2027-01-02 01:44 | task 3 |
+| Task 3 r1 review, Claude | 3 | review | `arev-w5-t3-r1-657c09605f18ea18` | 2027-01-02 01:34 | 2027-01-02 02:08 | task 3 |
+| Task 3 r1 fold | 3 | fold | `afold-w5-t3-r1-1737a8db8b50da7e` | 2027-01-02 02:11 | 2027-01-02 02:51 | task 3 |
