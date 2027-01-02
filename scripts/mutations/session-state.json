@@ -2293,7 +2293,7 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "[goal_refusal(s, nodes, \"--also\") for s in args.also]",
+        "[(\"--also\", s) for s in args.also]",
         "[]"
       ]
     ],
@@ -2306,8 +2306,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "            if args.goal is not None and args.goal in args.also:",
-        "            if False:"
+        "in dict.fromkeys(others) if s == args.goal]",
+        "in dict.fromkeys(others) if False]"
       ]
     ],
     "expect": [
@@ -2676,6 +2676,364 @@
     ],
     "expect": [
       "explain wave 4 cut 5: the printed repair, obeyed, ends the refusal in each state"
+    ]
+  },
+  {
+    "name": "backlog #1145: a thread the parser refuses is stored",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if why:\n        raise ValueError(f\"the goal tree cannot",
+        "    if False:\n        raise ValueError(f\"the goal tree cannot"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add refuses a thread the goal tree cannot read, and no ledger is written"
+    ]
+  },
+  {
+    "name": "backlog #1145: the refusal leaves the parser's reason out",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "cannot read --thread: {why}. A right",
+        "cannot read --thread. A right"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: the refusal gives the parser's own reason for that thread"
+    ]
+  },
+  {
+    "name": "backlog #1145: the refusal shows no right thread",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "A right one: --thread '{THREAD_EXAMPLE}'; nothing was added",
+        "nothing was added"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: the refusal shows one right thread, and the goal tree reads it"
+    ]
+  },
+  {
+    "name": "backlog #1145: a thread written with its dash is refused",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "thread.removeprefix(\"- \"))\n\n\ndef refuse_unread",
+        "thread)\n\n\ndef refuse_unread"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a right thread is stored, with or without its dash, and no word is said of it"
+    ]
+  },
+  {
+    "name": "backlog #1145: --add reads the thread through goal-tree.py",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "return _check_features().parse_thread_line(",
+        "return _goal_tree().parse_thread_line("
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add stores a right thread and refuses a wrong one without asking for goal-tree.py"
+    ]
+  },
+  {
+    "name": "backlog #1145: the names in the thread's own `· also` are not checked",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "[(\"--thread `· also`\", s) for s in own]",
+        "[]"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: the `· also` of --thread is checked as --also is: no node, a former slug and the goal itself"
+    ]
+  },
+  {
+    "name": "backlog #1145: an entry with no thread asks for the thread's parser",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if thread:   # backlog #1145: also refused BEFORE the lock\n        refuse_unread_thread(thread)",
+        "    refuse_unread_thread(thread or \"fix · PR #1 · x\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: an entry with no thread is stored without asking for the thread's parser"
+    ]
+  },
+  {
+    "name": "backlog #1145: --add says nothing of a goal with no heading",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "return f\"note: the goal tree page does not hang this entry under its goal until {heading}\"",
+        "return None"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page does not hang it under its goal"
+    ]
+  },
+  {
+    "name": "backlog #1145: any heading in the threads file passes for the goal's own",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "if goal in cf.requests_by_goal(cf.read_threads_text(threads)):",
+        "if cf.requests_by_goal(cf.read_threads_text(threads)):"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page does not hang it under its goal"
+    ]
+  },
+  {
+    "name": "backlog #1145: a project with no threads file is told of the heading",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if not os.path.lexists(threads):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add says nothing of the heading where no threads file is kept"
+    ]
+  },
+  {
+    "name": "backlog #1145: a threads file that cannot be read is passed over in silence",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "return f\"note: NOT CHECKED whether {heading}, without which the goal tree page does not hang this entry under its goal: the file {exc}\"",
+        "return None"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a threads file that cannot be read does not stop --add, which says that the check was not made"
+    ]
+  },
+  {
+    "name": "backlog #1145: an exit while check-features.py is loaded ends --add with that exit's code",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "except (Exception, SystemExit) as exc:",
+        "except Exception as exc:"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add is CANNOT RUN and stores nothing when check-features.py exits or fails as it is loaded"
+    ]
+  },
+  {
+    "name": "backlog #1145: the cause of a failed load is left out",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "cannot be loaded ({type(exc).__name__}: {clean(exc)})",
+        "cannot be loaded ()"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: --add names the cause when check-features.py cannot be loaded"
+    ]
+  },
+  {
+    "name": "backlog #1145: an exit while goal-tree.py is loaded ends the command with that exit's code",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "raise ImportError(f\"scripts/goal-tree.py exits while it is loaded (SystemExit: {clean(exc)})\") from exc",
+        "raise"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: an exit while goal-tree.py is loaded for the refs of --after or --done-when is a failure, never a silent exit 0"
+    ]
+  },
+  {
+    "name": "backlog #1145: the note of --add is worked out after the write",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            unhung = unhung_note(root, args.goal)   # before the write: a failure in it stores nothing\n",
+        ""
+      ],
+      [
+        "            print(f\"ledger: added {args.add[0]}\")\n            if unhung:\n",
+        "            print(f\"ledger: added {args.add[0]}\")\n            unhung = unhung_note(root, args.goal)\n            if unhung:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1145: a failure while the note of --add is worked out stores nothing; the same call without it stores the entry"
+    ]
+  },
+  {
+    "name": "backlog #1151: a function of check-features.py that ends the program ends --add with it, in silence",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            except SystemExit as exc:\n                raise TreeUnreadable(",
+        "            except ZeroDivisionError as exc:\n                raise TreeUnreadable("
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add is CANNOT RUN and stores nothing when a function of check-features.py ends the program, whichever it is",
+      "backlog #1151: --add names the function of check-features.py that ended the program, and what it raised"
+    ]
+  },
+  {
+    "name": "backlog #1151: the function that ended the program is not named",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "ends the program in {name} (",
+        "ends the program ("
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add names the function of check-features.py that ended the program, and what it raised"
+    ]
+  },
+  {
+    "name": "backlog #1151: main does not say CANNOT RUN for a failure after the tree was read",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    except TreeUnreadable as exc:   # backlog #1151",
+        "    except ZeroDivisionError as exc:   # backlog #1151"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add is CANNOT RUN and stores nothing when a function of check-features.py ends the program, whichever it is",
+      "backlog #1151: --add names the function of check-features.py that ended the program, and what it raised"
+    ]
+  },
+  {
+    "name": "backlog #1151: an interrupt in a function of check-features.py is swallowed as a failure",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            try:\n                return found(*args, **kwargs)\n            except SystemExit as exc:",
+        "            try:\n                return found(*args, **kwargs)\n            except (SystemExit, KeyboardInterrupt) as exc:"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: an interrupt in a function of check-features.py is not taken for a failure"
+    ]
+  },
+  {
+    "name": "backlog #1151: goal-tree.py is handed out without the guard",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    return _NoExit(mod, \"goal-tree.py\")",
+        "    return mod"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add and --set-after are CANNOT RUN and write nothing when a function of goal-tree.py ends the program",
+      "backlog #1151: --done closes the entry and says that its thread was not checked when a function of goal-tree.py ends the program"
+    ]
+  },
+  {
+    "name": "backlog #1151: --set-after says that nothing was added",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "nothing was {'added' if args.add else 'written'}",
+        "nothing was added"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --add and --set-after are CANNOT RUN and write nothing when a function of goal-tree.py ends the program"
+    ]
+  },
+  {
+    "name": "backlog #1151: --done says CANNOT RUN over an entry that it closed",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            except Exception as exc:  # noqa: BLE001 - the entry is closed by now",
+        "            except ZeroDivisionError as exc:  # noqa: BLE001 - the entry is closed by now"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --done closes the entry and says that its thread was not checked when a function of goal-tree.py ends the program"
+    ]
+  },
+  {
+    "name": "backlog #1151: the second command of one call is dropped without a word",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if len(modes) > 1:",
+        "    if len(modes) > 9:"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: two commands in one call are CANNOT RUN, and neither is carried out"
+    ]
+  },
+  {
+    "name": "backlog #1151: only a plain function is guarded against an exit",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "        if isinstance(found, type) or not callable(found):",
+        "        if not isinstance(found, types.FunctionType):"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: a function that is kept in a cache is guarded like a plain one; a class and a number pass as they are"
+    ]
+  },
+  {
+    "name": "backlog #1151: the first of one flag given twice is dropped without a word",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    ap.register(\"action\", None, _Once)",
+        "    _Once"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: the same flag given twice is a usage error, and neither is carried out"
+    ]
+  },
+  {
+    "name": "backlog #1151: --self-test beside a ledger command drops it without a word",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "((\"--self-test\", args.self_test), (\"--add\", args.add),",
+        "((\"--add\", args.add),"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --self-test beside a ledger command is CANNOT RUN; alone it starts the suite"
+    ]
+  },
+  {
+    "name": "backlog #1151: only an exit is a warning after --done closed the entry",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}; the entry is closed\"\n",
+        "clean(exc)}; the entry is closed\"\n                if not isinstance(exc, TreeUnreadable):\n                    raise\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1151: --done where goal-tree.py is missing closes the entry and says that its thread was not checked"
     ]
   }
 ]

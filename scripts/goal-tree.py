@@ -14,7 +14,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree
     python3 scripts/goal-tree.py --print-out                 # the path the page is written to, and nothing else
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1236 cases
+    python3 scripts/goal-tree.py --self-test                 # 1243 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -163,12 +163,10 @@ NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")
 # backlog #900: the `errors` key of the ANSWERED-ask read. Not a NEEDS source: it adds no item, only the mark on a row an
 # ask has answered, so its failure is a line of its own (`_mark_fact`) and leaves no group NOT READ.
 ANSWERED_KEY = "answered asks"
-RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 OPEN_LIMIT = 100
 ALL_LIMIT = 300
 MERGED_DEPTH = 500
 
-REFS_RE = re.compile(r"(?:backlog|PR) #\d+(?:, (?:backlog|PR) #\d+)*")
 REF_RE = page_markup.KEY_REF      # one key grammar, owned by the link function
 # A merged subject ends `… (backlog #N) (#PR)` or `… (#PR)`; the PR number is the LAST parenthesis.
 SUBJECT_PR_RE = re.compile(r"\(#(\d+)\)\s*$")
@@ -280,11 +278,11 @@ _CHECK_FEATURES = _sibling("check-features")
 # negation rule (`NEGATED`) — loaded the way `_CHECK_FEATURES` is, never a second parser.
 _CHECK_GOAL_STATUS = _sibling("check-goal-status")
 GOAL_RE = _CHECK_FEATURES.GOAL_HEADING
-REQUEST_RE = _CHECK_FEATURES.REQUEST
-# ⛔ The optional ` · also <slug>, <slug>` field (goal node tree Task 14) is check-features' `ALSO_FIELD`, never a copy:
-# one pattern, so the gate that checks an `also` slug and the reader that hangs the thread cannot disagree on where
-# the field ends. It sits before ` · waits on `; `parse_thread_line` refuses the other order.
-THREAD_RE = re.compile(rf"^- (\S+) · (.+?) · (.+?)(?:{_CHECK_FEATURES.ALSO_FIELD.pattern})?(?: · waits on (.+))?$")
+# ⛔ The thread line's grammar (backlog #1145), there for the same reason: the quick check of the threads file refuses what
+# this page cannot read. `parse_threads` below calls its reader of the whole file.
+RELATIONS = _CHECK_FEATURES.RELATIONS
+REFS_RE = _CHECK_FEATURES.REFS_RE
+parse_thread_line = _CHECK_FEATURES.parse_thread_line
 FEATURES_REL = "docs/features.md"
 
 
@@ -653,89 +651,18 @@ class Malformed(ValueError):
 
 # ── the declared input ────────────────────────────────────────────────────────────────────────
 def parse_threads(text: str, nodes=None) -> list[dict]:
-    """PURE. The threads file -> goals. Raises Malformed naming EVERY bad line, not just the first.
-
-    Above the first `## GOAL` is prose and is ignored; inside a goal every non-blank line must be a
-    request or a thread. ⛔ Any other `## ` heading is refused rather than read as the end of a goal: a
-    typo in `GOAL` would otherwise turn a whole goal's threads into silently ignored prose.
-
-    With `nodes` (goal node tree Task 14), a heading must be a current node of `docs/features.md` — check-features'
-    own G2 message, one owner. Without, as before: a self-test builds its own world. A goal may quote no request.
-    """
-    goals: list[dict] = []
-    problems: list[str] = []
-    cur = None
-    seen_slugs: set = set()
-    for i, raw in enumerate(text.split("\n"), 1):
-        line = raw.rstrip()
-        if line.startswith("## "):
-            m = GOAL_RE.match(line)
-            if not m:
-                problems.append(f"line {i}: a `## ` heading that is not `## GOAL <slug>`: {line!r}")
-                cur = None
-                continue
-            if m.group(1) in seen_slugs:
-                problems.append(f"line {i}: goal `{m.group(1)}` is declared twice")
-            seen_slugs.add(m.group(1))
-            bad = None if nodes is None else _CHECK_FEATURES._name_problem(f"line {i}", "the heading", m.group(1), nodes)
-            if bad:
-                problems.append(bad)
-            cur = {"slug": m.group(1), "requests": [], "threads": [], "line": i}
-            goals.append(cur)
-            continue
-        if cur is None or not line.strip():
-            continue
-        if line.startswith(">"):
-            m = REQUEST_RE.match(line)
-            if not m:
-                problems.append(f'line {i}: a request must be `> YYYY-MM-DD HH:MM "<quote>"`: {line!r}')
-                continue
-            cur["requests"].append({"when": m.group(1), "quote": m.group(2)})
-        elif line.startswith("-"):
-            t, bad = parse_thread_line(line)
-            if bad:
-                problems.append(f"line {i}: {bad}")
-                continue
-            if any(x["key"] == t["key"] for x in cur["threads"]):
-                problems.append(f"line {i}: thread `{t['key']}` is declared twice in goal `{cur['slug']}`")
-                continue
-            cur["threads"].append(t)
-        else:
-            problems.append(f"line {i}: inside goal `{cur['slug']}` a line must be a `> ` request or a "
-                            f"`- ` thread: {line!r}")
+    """PURE. The threads file -> goals, by check-features' `parse_goals`. Raises Malformed naming EVERY bad line, not just
+    the first. A file with no `## GOAL` is refused here alone: a project may keep one before its first goal, and it
+    draws no tree."""
+    goals, problems = _CHECK_FEATURES.parse_goals(text, nodes)
     if not goals and not problems:
-        problems.append("no `## GOAL <slug>` is declared, so there is no tree to draw")
+        problems = ["no `## GOAL <slug>` is declared, so there is no tree to draw"]
     if problems:
         raise Malformed("\n".join(problems))
-    for g in goals:
-        g.pop("line")
     return goals
 
 
 # ── the derived states ────────────────────────────────────────────────────────────────────────
-
-def parse_thread_line(line: str):
-    """PURE. One `- <relation> · <refs> · <what>` line -> (thread, None) or (None, why). The ONE reader of the
-    grammar: the threads file and a ledger entry's `thread` (backlog #505) both go through it."""
-    m = THREAD_RE.match(line)
-    if not m:
-        return None, f"a thread must be `- <relation> · <refs> · <what>`: {line!r}"
-    rel, refs_text, what, also, waits = m.groups()
-    if waits and " · also " in waits:
-        return None, f"the `· also` field comes BEFORE `· waits on`: {line!r}"
-    if " · also " in what:
-        return None, f"an `· also` field lists slugs joined by `, `: {line!r}"
-    if rel not in RELATIONS:
-        return None, f"relation {rel!r} is not one of {', '.join(RELATIONS)}"
-    if not REFS_RE.fullmatch(refs_text):
-        return None, (f"refs {refs_text!r} must be `backlog #N` / `PR #N`, "
-                      f"joined by `, ` — a thread names a backlog row or a PR")
-    thread = {"key": f"{rel} · {refs_text}", "relation": rel,
-            "refs": [[k, int(n)] for k, n in REF_RE.findall(refs_text)],
-            "what": what.strip(), "waits": waits.strip() if waits else None}
-    # `also` is set only on a thread that HAS one, so every line written before it parses — and fingerprints — as before
-    return (dict(thread, also=[s.strip() for s in also.split(",")]) if also else thread), None
-
 
 def ledger_threads(goals: list[dict], ledger: list[dict]) -> tuple[list[dict], list[str]]:
     """PURE. Hang each ledger entry's DECLARED thread (`goal` + `thread`, backlog #505) under its goal, so work in
@@ -2732,6 +2659,37 @@ def _status_paths(text: str) -> set:
     return {rec[3:] for rec in text.split("\0") if len(rec) > 3}
 
 
+REFS_VERIFY_SINCE = (2, 47)
+# A call of `run` gives stderr only for a command that fails, and this one warns on stderr and exits 0.
+LIST_REFS_WARNINGS = ["/bin/sh", "-c", "git for-each-ref 2>&1 >/dev/null"]
+
+
+def refs_problem(run, cwd, given) -> str | None:
+    """backlog #1144. What is wrong with the refs of `cwd`, or None: `git refs verify`, and for a git that is too old to have
+    it, what `git for-each-ref` warns of as it skips a ref. The version decides which one is believed, never git's words,
+    and it is asked only when `refs verify` fails. A version that cannot be read is not taken for an old one.
+    ⚠ BOUND: `git refs verify` names three things that `for-each-ref` passes over in silence: a symbolic ref that points to a
+    name git refuses (it has no commit of its own), a ref file whose own name begins with a dot, and the private refs of
+    another worktree. Git makes none of them. The other way round, `for-each-ref` also names a ref file of zeros, a ref whose
+    object is missing and a packed ref with a bad name, which `git refs verify` of git 2.49 passes. And any word on stderr
+    counts as a warning, `GIT_TRACE`'s too."""
+    rc, out = run(["git", "refs", "verify"], cwd, given())
+    if rc == 0:
+        return None
+    told = f"a ref git cannot parse is NOT READ (git refs verify exited {rc}: {_SS.clean(out, 200)})"
+    rc, said = run(["git", "version"], cwd, given())
+    version = re.match(r"git version (\d+)\.(\d+)", said) if rc == 0 else None
+    if version is None:
+        return f"{told}; the version of git could not be read either: {_SS.clean(said, 80) if rc == 0 else f'git version exited {rc}'}"
+    if (int(version[1]), int(version[2])) >= REFS_VERIFY_SINCE:
+        return told
+    rc, out = run(LIST_REFS_WARNINGS, cwd, given())
+    if rc == 0 and not out.strip():
+        return None
+    return (f"a ref git cannot parse is NOT READ (git for-each-ref exited {rc}: {_SS.clean(out, 200)}); asked of "
+            f"{_SS.clean(said, 80)}, which has no `git refs verify`")
+
+
 # What the ask pass decides (backlog #862 Phase 6, architecture-review-2026-12-07-asks-reader, its items 1, 3, 4 and 5;
 # item 2 is above the pass in `collect`) — written here because a later reader finds this first:
 # 1. WHAT THE 30 s MEANS: the pass adds at most ASKS_BUDGET_S to a run. Its clock starts when the pass starts, and it
@@ -2848,9 +2806,9 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
 
     # ── the refs: their TIP trees, then every blob in ONE batch
     sources: list[tuple[str, str, tuple]] = []      # (commit, where, order)
-    rc, out = run(["git", "refs", "verify"], cwd, max(left(), 0.01))
-    if rc != 0:
-        problems.append(f"a ref git cannot parse is NOT READ (git refs verify exited {rc}: {_SS.clean(out, 200)})")
+    broken = refs_problem(run, cwd, lambda: max(left(), 0.01))
+    if broken:
+        problems.append(broken)
     tip = None
     if left() <= 0:
         problems.append(late("the branches' asks"))
@@ -11989,6 +11947,105 @@ def _cases_1115_c5(case) -> None:
           f"a1 ({t1})", no_merge("master", "main")])
 
 
+def _cases_1144(case) -> None:
+    """backlog #1144: a git older than 2.47 has no `git refs verify`. A stand-in `git` refuses `refs` with git 2.43's own
+    words and exit code, answers `git version`, and hands every other command to the real git over a repository of its own.
+    FAILS IF: such a git builds no page, or a ref it cannot parse is passed over in silence."""
+    import shutil
+    import subprocess as sp
+    import tempfile
+    from unittest import mock
+    refuses = ("printf \"git: 'refs' is not a git command. See 'git --help'.\\n\\nThe most similar commands are\\n"
+               "\\trebase\\n\\treflog\\n\" >&2; exit 1")
+
+    def git(where, *args):
+        p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args], cwd=where,
+                   capture_output=True, text=True, timeout=60, stdin=sp.DEVNULL)
+        if p.returncode:
+            raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:200]}")
+
+    @_self_test_real_git
+    def real(cmd, cwd, timeout):
+        if cmd[:1] == ["gh"]:
+            return (0, '{"nameWithOwner": "o/r"}') if cmd[:2] == ["gh", "repo"] else (0, "[]")
+        return _SS._run(cmd, cwd, timeout)
+
+    with tempfile.TemporaryDirectory() as d:
+        base = pathlib.Path(d).resolve()
+        origin, m, bins, log = base / "origin", base / "clone", base / "bin", base / "asked"
+        origin.mkdir()
+        git(origin, "init", "-q", "-b", "master")
+        git(origin, "commit", "-q", "--allow-empty", "-m", "base (#1)")
+        git(base, "clone", "-q", str(origin), str(m))
+        (m / ".claude").mkdir()
+        (m / ".claude" / "inflight.jsonl").write_text("")
+        (m / ASKS_REL).mkdir(parents=True)
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        _write_world(m, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+        bins.mkdir()
+
+        def under(version, refs, act):
+            """(what `act` gives with that `git` first on PATH, the questions about the refs as a whole it was asked)."""
+            (bins / "git").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(log))}\ncase "$1" in\n'
+                                      f"refs) {refs};;\nversion) {version};;\nesac\n"
+                                      f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
+            (bins / "git").chmod(0o755)
+            log.write_text("")
+            with mock.patch.dict(os.environ, {"PATH": f"{bins}{os.pathsep}{os.environ['PATH']}"}):
+                got = act()
+            return got, [x for x in log.read_text().splitlines() if x in ("refs verify", "version", "for-each-ref")]
+
+        def page(name):
+            out = base / name
+            rc, _said = _t8_main(["--snapshot", "--page", "--out", str(out)], m, real)
+            return rc, out.is_file()
+        says = lambda v: f"echo {shlex.quote(v)}; exit 0"
+        problems = lambda: ask_copies(m, m, [], None, real, "master")[1]
+        old, whole = says("git version 2.43.0"), ["refs verify", "version", "for-each-ref"]
+        case("backlog #1144: a git of 2.43 builds the page", under(old, refuses, lambda: page("old.html")), ((0, True), whole))
+
+        broken = {"garbled": "not a commit id\n", "empty": "", "bad..name": "1234567890" * 4 + "\n"}
+        got = []
+        for version in ("git version 2.43.0", "git version 2.46.2", "git version 2.39.5 (Apple Git-154)"):
+            named = []
+            for name, text in broken.items():
+                ref = m / ".git" / "refs" / "heads" / name
+                ref.write_text(text)
+                said = under(says(version), refuses, problems)[0]
+                named.append((len(said), all(w in " ".join(said) for w in ("NOT READ", f"refs/heads/{name}", version))))
+                ref.unlink()
+            got.append((named, under(says(version), refuses, problems)[0]))
+        case("backlog #1144: a git before 2.47 names a ref it cannot parse, garbage, empty or badly named, and no other",
+             got, [([(1, True)] * 3, [])] * 3)
+        packed = m / ".git" / "packed-refs"
+        held = packed.read_text() if packed.is_file() else None
+        packed.write_text((held or "# pack-refs with: peeled fully-peeled sorted \n") + "junk\n")
+        said = under(old, refuses, problems)[0]
+        packed.unlink() if held is None else packed.write_text(held)
+        case("backlog #1144: a git before 2.47 that cannot list the refs at all says so, with its exit code",
+             [s.startswith("a ref git cannot parse is NOT READ (git for-each-ref exited 128: ") for s in said][:1], [True])
+        mute = {"refs": (1, "no such command"), "version": (0, "git version 2.43.0")}
+        case("backlog #1144: a listing of the refs that fails without a word is not taken for a clean one",
+             [refs_problem(lambda cmd, cwd, timeout: mute.get(cmd[1], (124, "")), m, lambda: 5),
+              refs_problem(lambda cmd, cwd, timeout: mute.get(cmd[1], (0, "")), base, lambda: 6)],
+             ["a ref git cannot parse is NOT READ (git for-each-ref exited 124: ); asked of git version 2.43.0, which has no "
+              "`git refs verify`", None])
+
+        fault = "echo 'error: refs/heads/x: badRefContent: y' >&2; exit 255"
+        verdict = "a ref git cannot parse is NOT READ (git refs verify exited 255: error: refs/heads/x: badRefContent: y)"
+        case("backlog #1144: from 2.47 on `git refs verify` has the last word, and its words are unchanged",
+             [under(says(f"git version {v}"), fault, problems) for v in ("2.47.0", "2.47.0.rc1", "2.56.1", "3.0.0")],
+             [([verdict], ["refs verify", "version"])] * 4)
+        case("backlog #1144: where `git refs verify` finds nothing, no version is asked and nothing else is listed",
+             under(old, "exit 0", problems), ([], ["refs verify"]))
+        case("backlog #1144: a git whose version cannot be read is not taken for an old one, and the message says so",
+             [under(v, refuses, problems) for v in (says("git version unknown"), "echo 'git version 2.43.0'; exit 3")],
+             [(["a ref git cannot parse is NOT READ (git refs verify exited 1: git: 'refs' is not a git command. See 'git "
+                "--help'. The most similar commands are rebase reflog); the version of git could not be read either: "
+                f"{why}"], ["refs verify", "version"])
+              for why in ("git version unknown", "git version exited 3")])
+
+
 def _write_world(root: pathlib.Path, threads_text: str) -> None:
     """A self-test world: `root`'s threads file holds `threads_text`, and its `docs/features.md` declares one node per
     `## GOAL` heading in it — the ONE helper every fixture root goes through, so no check is loosened for a world
@@ -19243,6 +19300,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _self_test_cases_1131(case)      # backlog #1131: the home folder's page is one project's
     _self_test_cases_1115_c4(case)   # backlog #1115 cut 4: the page names and links only what the project has
     _cases_1115_c5(case)   # backlog #1115 cut 5: the project's branch is read, never assumed
+    _cases_1144(case)   # backlog #1144: a git that has no `git refs verify`
 
 
 if __name__ == "__main__":

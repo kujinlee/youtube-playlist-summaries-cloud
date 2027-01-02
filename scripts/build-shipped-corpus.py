@@ -523,6 +523,8 @@ def _raised(exc: BaseException) -> str:
 
 
 def _self_test_body() -> int:
+    import fixture_git
+
     ok = fail = 0
 
     def case(name, got_fn, want):
@@ -909,10 +911,14 @@ def _self_test_body() -> int:
         f.write_text(body)
         f.chmod(0o755)
         return str(f)
+
+    def fake_python_node(name, body):
+        fixture_git.python_stub(base / f"fake-node-{name}", body)
+        return str(base / f"fake-node-{name}")
     real_node = shutil.which(NODE) or NODE
-    empty = fake_node("empty", f"#!{sys.executable}\nimport json, sys\nr = json.load(sys.stdin)\n"
+    empty = fake_python_node("empty", "import json, sys\nr = json.load(sys.stdin)\n"
                                "print(json.dumps({'docs': [''] * len(r['docs']), 'inline': [''] * len(r['inline'])}))\n")
-    echo = fake_node("echo", f"#!{sys.executable}\nimport html, json, sys\nr = json.load(sys.stdin)\n"
+    echo = fake_python_node("echo", "import html, json, sys\nr = json.load(sys.stdin)\n"
                              "print(json.dumps({'docs': ['<p>' + html.escape(t) + '</p>' for t in r['docs']],\n"
                              "                  'inline': [html.escape(t) for _, t in r['inline']]}))\n")
     noisy = fake_node("noisy", f"#!/bin/sh\n\"{real_node}\" \"$@\"\necho 'renderer error' >&2\n")

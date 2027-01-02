@@ -1859,5 +1859,38 @@
       ]
     ],
     "expect": "explain wave 4 cut 3: the refusal says what to write, for a cell in an older form, an empty one and a word with a comma"
+  },
+  {
+    "name": "backlog #1146: the suite's temp folder has no space in its path",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "prefix=\"backlog page with a space-\"",
+        "prefix=\"backlog-page-suite-\""
+      ]
+    ],
+    "expect": "backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one"
+  },
+  {
+    "name": "backlog #1146: the path a run says it wrote is cut at its first space",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "^wrote (.+?)(?:  \\(\\d+ rows",
+        "^wrote (\\S+)(?:.*  \\(\\d+ rows"
+      ]
+    ],
+    "expect": "explain wave 2 Task 11 behaviour 1: EXPLAINER_SERVE_ROOT set — the page is written under it and nothing under <HOME>/explainers"
+  },
+  {
+    "name": "backlog #1146: the path of a `wrote` line is cut at two spaces and a bracket inside it",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "r\"^wrote (.+?)(?:  \\(\\d+ rows, [^()]*\\))?$\"",
+        "r\"^wrote (.+?)(?:  \\(|$)\""
+      ]
+    ],
+    "expect": "backlog #1146: the path of a `wrote` line is read whole, with two spaces and a bracket inside it, with the count of rows behind it and without"
   }
 ]

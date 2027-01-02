@@ -67,12 +67,15 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 222 cases
+    python3 scripts/session-state.py --self-test  # 249 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
-text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
-node, an `--also` repeating `--goal`; `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger
-command that cannot write.
+text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
+the thread's own `· also` that is no current node, or one of the last two repeating `--goal`;
+`--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger command that cannot
+write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date;
+where check-features.py cannot be loaded, or it or goal-tree.py ends the program in a function that `--add` or `--set-after` calls;
+and for two commands, or one flag twice, in one call.
 """
 
 from __future__ import annotations
@@ -389,20 +392,61 @@ ADD_NEEDS_GOAL = ("--add needs --goal <slug> and --thread <line>: name the node 
                   "(ADR-0016: a goal is a node). When no goal fits, propose a new goal named for its objective — a node "
                   "carrying a `proposed:` line (the owner picks the name or counter-proposes) — and add it under that slug")
 FEATURES_REL = "docs/features.md"
+THREAD_EXAMPLE = "fix · backlog #12 · the first page opens without an error"
+
+
+class _Once(argparse.Action):
+    """A flag that may be given once. argparse keeps the last of two and drops the first without a word, so
+    `--done a --done b` closed only b, with exit 0 (backlog #1151 r3). Here the second one is a usage error, exit 2."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "given twice, and one call carries out one; nothing was done")
+        setattr(namespace, self.dest, values)
 
 
 class TreeUnreadable(Exception):
-    """docs/features.md cannot be read, or declares no node: `--add` cannot check the goal it names (CANNOT RUN)."""
+    """docs/features.md cannot be read or declares no node, or its parser cannot be loaded: `--add` cannot check the goal it
+    names (CANNOT RUN)."""
+
+
+class _NoExit:
+    """check-features.py or goal-tree.py as this script calls it (backlog #1151): a function of it that ends the program
+    (SystemExit) is `TreeUnreadable`: CANNOT RUN from `--add` and `--set-after`, and from `--done`, which has closed the
+    entry by then, a warning. Left alone, such an exit with code 0 would end
+    `--add` or `--set-after` in silence, like a success, with nothing stored. Every other raise, an interrupt included, a class,
+    and every name that cannot be called pass as they are."""
+
+    def __init__(self, mod, script):
+        self._mod, self._script = mod, script
+
+    def __getattr__(self, name):
+        found = getattr(self._mod, name)
+        if isinstance(found, type) or not callable(found):
+            return found
+
+        def call(*args, **kwargs):
+            try:
+                return found(*args, **kwargs)
+            except SystemExit as exc:
+                raise TreeUnreadable(f"scripts/{self._script} ends the program in {name} (SystemExit: {clean(exc)})") from exc
+        return call
 
 
 def _check_features():
     """check-features.py, loaded by path at CALL time — only the `--add` path reads the tree, so a read-only
-    invocation never needs it (goal node tree Task 15)."""
+    invocation never needs it (goal node tree Task 15). Where it cannot be loaded, for any reason, an exit while it loads
+    included, it is `TreeUnreadable`: `--add` says CANNOT RUN with the cause and stores nothing, since no goal can be
+    checked. An interrupt is let through. Nor does `--add` store an entry without goal-tree.py when `--after` or `--done-when` holds a ref, which `parse_after` reads
+    there; with `none` in both, `--add` does not load that script."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("_check_features_for_add", Path(__file__).with_name("check-features.py"))
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    try:
+        spec.loader.exec_module(mod)
+    except (Exception, SystemExit) as exc:
+        raise TreeUnreadable(f"scripts/check-features.py cannot be loaded ({type(exc).__name__}: {clean(exc)})") from exc
+    return _NoExit(mod, "check-features.py")
 
 
 def read_tree(root: Path) -> list:
@@ -539,6 +583,36 @@ def declared_worktree(worktree: str, ledger: "Path | None" = None) -> str:
     return path
 
 
+def read_thread(thread: str) -> tuple:
+    """`thread`, with or without its dash, read by the one parser, in check-features.py: (the thread, None) or (None, why)."""
+    return _check_features().parse_thread_line("- " + thread.removeprefix("- "))
+
+
+def refuse_unread_thread(thread: str) -> None:
+    """backlog #1145: ValueError, with the parser's reason, when `thread` does not read. The goal tree page is still built
+    with such a thread in the ledger, but names it as a problem and does not hang it under its goal; once the line is
+    copied into docs/goal-threads.md it stops the build."""
+    _thread, why = read_thread(thread)
+    if why:
+        raise ValueError(f"the goal tree cannot read --thread: {why}. A right one: --thread '{THREAD_EXAMPLE}'; nothing was added")
+
+
+def unhung_note(root: Path, goal: str) -> str | None:
+    """What `--add` says of an entry whose `goal` has no heading in `root`'s docs/goal-threads.md: the goal tree page
+    shows it among the entries under no goal. None when the heading is there, or no such file is kept. Never a refusal: the heading often lands with the
+    work itself. A file that cannot be read is said as a check that was not made."""
+    threads, heading = root / THREADS_REL, f"`## GOAL {goal}` is in {THREADS_REL}"
+    if not os.path.lexists(threads):
+        return None
+    cf = _check_features()
+    try:
+        if goal in cf.requests_by_goal(cf.read_threads_text(threads)):
+            return None
+    except cf.ThreadsUnreadable as exc:
+        return f"note: NOT CHECKED whether {heading}, without which the goal tree page does not hang this entry under its goal: the file {exc}"
+    return f"note: the goal tree page does not hang this entry under its goal until {heading}"
+
+
 def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: str | None = None,
                goal: str | None = None, thread: str | None = None, waits: str | None = None,
                after: list | None = None, worktree: str | None = None, until: str | None = None,
@@ -557,6 +631,8 @@ def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: st
     # tree would only flag it after the fact
     if goal is not None and (not goal.strip() or goal != goal.strip()):
         raise ValueError(f"goal {goal!r} is blank or carries surrounding whitespace: name a `## GOAL` slug")
+    if thread:   # backlog #1145: also refused BEFORE the lock
+        refuse_unread_thread(thread)
     what = normalise_what(what)
     if kind is None:
         kind = guess_kind({"what": what, "on_done": on_done})
@@ -771,12 +847,16 @@ THREADS_REL = "docs/goal-threads.md"
 
 
 def _goal_tree():
-    """goal-tree.py, loaded by path at CALL time (it imports this file at load time, so not at ours)."""
+    """goal-tree.py, loaded by path at CALL time (it imports this file at load time, so not at ours). An exit while it
+    loads is an ImportError (backlog #1145): passed on, an exit with 0 would read as a command that did its work."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("_goal_tree_for_handoff", Path(__file__).with_name("goal-tree.py"))
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    try:
+        spec.loader.exec_module(mod)
+    except SystemExit as exc:
+        raise ImportError(f"scripts/goal-tree.py exits while it is loaded (SystemExit: {clean(exc)})") from exc
+    return _NoExit(mod, "goal-tree.py")
 
 
 def thread_handoff(entry: dict, main: Path, run=_run, gt=None) -> str | None:
@@ -1315,8 +1395,10 @@ def _self_test_run() -> int:
     import functools
     from unittest import mock
     asked: list = []
-    # backlog #1140: goal-tree.py is loaded once in this suite; no case writes to it, and compiling it takes most of a second
-    with _self_test_watched(asked), mock.patch.dict(globals(), {"_goal_tree": functools.cache(_goal_tree)}):
+    # backlog #1140: goal-tree.py is loaded once in this suite; no case writes to it, and compiling it takes most of a second.
+    # check-features.py too: every entry with a thread reads it (backlog #1145)
+    with _self_test_watched(asked), mock.patch.dict(globals(), {"_goal_tree": functools.cache(_goal_tree),
+                                                                "_check_features": functools.cache(_check_features)}):
         return _self_test_body(asked)
 
 
@@ -1857,6 +1939,235 @@ def _self_test_body(asked: list) -> int:
                  ("--goal" in _msg, "propose" in _msg and "objective" in _msg and "owner picks" in _msg), (True, True))
         finally:
             shutil.rmtree(_r514, ignore_errors=True)
+        # ── backlog #1145: a thread is read by the one parser before it is stored ─────────────────────────────
+        _r1145 = Path(tempfile.mkdtemp(prefix="ss-1145-"))
+        _tree_world(_r1145)
+        try:
+            _l1145 = _r1145 / LEDGER_REL
+
+            def _add1145(id_, thread):
+                """`--add` of `id_` with `thread`: (exit code or the error raised, what it said on stderr, the ids and
+                threads stored after it)."""
+                _e = io.StringIO()
+                with redirect_stdout(io.StringIO()), _rs514(_e):
+                    _rc = stray(["--add", id_, "w", "d", "--goal", "g", "--thread", thread, "--after", "none",
+                                 "--done-when", "none"], _r1145)
+                return _rc, _e.getvalue(), [(e["id"], e["thread"]) for e in read_ledger(_l1145)[0]] if _l1145.exists() else []
+            _refs1145 = _add1145("a", "side · no row yet · tidy the page")
+            _rel1145 = _add1145("a", "chore · PR #4 · tidy the page")
+            case("backlog #1145: --add refuses a thread the goal tree cannot read, and no ledger is written",
+                 [(rc, held) for rc, _said, held in (_refs1145, _rel1145)], [(2, []), (2, [])])
+            case("backlog #1145: the refusal gives the parser's own reason for that thread",
+                 ["refs 'no row yet' must be `backlog #N` / `PR #N`" in _refs1145[1],
+                  "relation 'chore' is not one of fix, blocker, bookkeeping, side" in _rel1145[1]], [True, True])
+            case("backlog #1145: the refusal shows one right thread, and the goal tree reads it",
+                 [f"--thread '{THREAD_EXAMPLE}'" in said for _rc, said, _held in (_refs1145, _rel1145)]
+                 + [_goal_tree().parse_thread_line("- " + THREAD_EXAMPLE)[1]], [True, True, None])
+            _add1145("a", "side · PR #4 · tidy the page")
+            case("backlog #1145: a second --add of an id with a refused thread leaves the stored thread as it was",
+                 _add1145("a", "side · later · tidy the page")[::2], (2, [("a", "side · PR #4 · tidy the page")]))
+            case("backlog #1145: a right thread is stored, with or without its dash, and no word is said of it",
+                 [(rc, "thread" in said, held) for rc, said, held in
+                  (_add1145("a", "fix · backlog #7 · one"), _add1145("a", "- blocker · PR #8 · two"))],
+                 [(0, False, [("a", "fix · backlog #7 · one")]), (0, False, [("a", "- blocker · PR #8 · two")])])
+
+            def _asks1145(name, asked):
+                """`name`, a loader of this script, still loads, and each call of it is put on `asked`."""
+                from unittest import mock
+                _real = globals()[name]
+                return mock.patch.dict(globals(), {name: lambda: (asked.append(name), _real())[1]})
+            _tree1145, _cf1145 = [], []
+            with _asks1145("_goal_tree", _tree1145):
+                _rcs1145 = [_add1145(i_, t_)[0] for i_, t_ in (("b", "side · PR #5 · three"), ("c", "side · later · four"))]
+            case("backlog #1145: --add stores a right thread and refuses a wrong one without asking for goal-tree.py",
+                 (_rcs1145, _tree1145), ([0, 2], []))
+            with _asks1145("_check_features", _cf1145):
+                for _i in ("n1", "n2"):
+                    ledger_add(_l1145, _i, "w", "d", "T")
+            case("backlog #1145: an entry with no thread is stored without asking for the thread's parser",
+                 ([e["id"] for e in read_ledger(_l1145)[0]][-2:], _cf1145), (["n1", "n2"], []))
+
+            def _told1145(goal, threads):
+                """`--add` under `goal` where the threads file holds the bytes `threads` (None: there is no such file):
+                (exit code, its lines on stdout, whether the entry is stored)."""
+                _file, _o = _r1145 / THREADS_REL, io.StringIO()
+                _file.unlink(missing_ok=True)
+                if threads is not None:
+                    _file.write_bytes(threads)
+                ledger_done(_l1145, "t")
+                with redirect_stdout(_o), _rs514(io.StringIO()):
+                    _rc = stray(["--add", "t", "w", "d", "--goal", goal, "--thread", "fix · PR #9 · x", "--after", "none",
+                                 "--done-when", "none"], _r1145)
+                return _rc, _o.getvalue().splitlines(), "t" in [e["id"] for e in read_ledger(_l1145)[0]]
+            _off1145 = ["ledger: added t", "note: the goal tree page does not hang this entry under its goal until `## GOAL h` is in docs/goal-threads.md"]
+            case("backlog #1145: --add stores an entry whose goal has no heading in the threads file, and says the page does not hang it under its goal",
+                 [_told1145(g, b"# T\n## GOAL g\n") for g in ("g", "h")] + [_told1145("h", b"no goal yet\n")],
+                 [(0, ["ledger: added t"], True), (0, _off1145, True), (0, _off1145, True)])
+            case("backlog #1145: --add says nothing of the heading where no threads file is kept",
+                 [_told1145(g, None) for g in ("g", "h")], [(0, ["ledger: added t"], True)] * 2)
+            case("backlog #1145: a threads file that cannot be read does not stop --add, which says that the check was not made",
+                 [_told1145(g, b"## GOAL g\n\xff") for g in ("g", "h")],
+                 [(0, ["ledger: added t", f"note: NOT CHECKED whether `## GOAL {g}` is in docs/goal-threads.md, without which the goal "
+                       "tree page does not hang this entry under its goal: the file cannot be read (UnicodeDecodeError)"], True) for g in ("g", "h")])
+
+            def _damaged1145(body, goal="g"):
+                """`--add` of `lost` under `goal` where check-features.py is `body`: (the exit code, or what ended it, its stderr, whether
+                `lost` is stored)."""
+                import importlib.util
+                from unittest import mock
+                _e, _where = io.StringIO(), _r1145 / "scripts"
+                _where.mkdir(exist_ok=True)
+                (_where / "check-features.py").write_text(body)
+                # Python takes a compiled copy for current by the source's size and second: two bodies of one length would share it
+                Path(importlib.util.cache_from_source(str(_where / "check-features.py"))).unlink(missing_ok=True)
+                with redirect_stdout(io.StringIO()), _rs514(_e), mock.patch.dict(globals(), {
+                        "__file__": str(_where / "session-state.py"), "_check_features": _check_features.__wrapped__}):
+                    try:
+                        _rc = main(["--add", "lost", "w", "d", "--goal", goal, "--thread", "fix · PR #9 · x", "--after", "none",
+                                    "--done-when", "none"], root=_r1145, run=NO_GIT)
+                    except BaseException as exc:  # noqa: BLE001 - also an exit at load: reported as the case's value
+                        _rc = f"raised {type(exc).__name__}"
+                return _rc, _e.getvalue(), "lost" in [e["id"] for e in read_ledger(_l1145)[0]]
+            _loads1145 = [_damaged1145(b) for b in ("raise SystemExit(0)\n", "raise SystemExit('bye')\n", "def (\n",
+                                                    "raise RuntimeError('no tree')\n")]
+            case("backlog #1145: --add is CANNOT RUN and stores nothing when check-features.py exits or fails as it is loaded",
+                 [(rc, said.count("CANNOT RUN — scripts/check-features.py cannot be loaded ("), held)
+                  for rc, said, held in _loads1145], [(2, 1, False)] * 4)
+            case("backlog #1145: --add names the cause when check-features.py cannot be loaded",
+                 [w in said for (_rc, said, _held), w in zip(_loads1145, (
+                     "(SystemExit: 0)", "(SystemExit: bye)", "(SyntaxError: ", "(RuntimeError: no tree)"))], [True] * 4)
+            case("backlog #1145: an interrupt while check-features.py is loaded is not taken for a failure",
+                 _damaged1145("raise KeyboardInterrupt\n")[::2], ("raised KeyboardInterrupt", False))
+
+            # backlog #1151: check-features.py loads, and one of its functions ends the program when --add calls it
+            _whole1151 = Path(__file__).with_name("check-features.py").read_text(encoding="utf-8")
+            (_r1145 / THREADS_REL).write_text("## GOAL g\n")
+            _names1151 = ("parse_features", "current_slugs", "resolve", "parse_thread_line", "read_threads_text",
+                          "requests_by_goal")
+
+            def _ends1151(name, error):
+                _goal = "gone-goal" if name == "resolve" else "g"   # `resolve` is asked only of a goal that is no current node
+                return _damaged1145(f"{_whole1151}\n\ndef {name}(*a, **k):\n    raise {error}\n", _goal)
+            _got1151 = {n: _ends1151(n, "SystemExit(0)") for n in _names1151}
+            case("backlog #1151: --add is CANNOT RUN and stores nothing when a function of check-features.py ends the program, whichever it is",
+                 {n: (rc, said.count("CANNOT RUN — "), said.count("; nothing was added"), held) for n, (rc, said, held) in _got1151.items()},
+                 {n: (2, 1, 1, False) for n in _names1151})
+            case("backlog #1151: --add names the function of check-features.py that ended the program, and what it raised",
+                 [n for n, (_rc, said, _held) in _got1151.items()
+                  if f"scripts/check-features.py ends the program in {n} (SystemExit: 0)" not in said], [])
+            case("backlog #1151: an interrupt in a function of check-features.py is not taken for a failure",
+                 _ends1151("requests_by_goal", "KeyboardInterrupt")[::2], ("raised KeyboardInterrupt", False))
+
+            def _late1145(fails):
+                """`--add` of `late` where check-features.py cannot be loaded for the note alone, if `fails`: whether an
+                error ended it, and whether `late` is stored."""
+                from unittest import mock
+                _real = unhung_note
+
+                def _note(*a):
+                    if fails:
+                        raise TreeUnreadable("a fixture")
+                    return _real(*a)
+                with redirect_stdout(io.StringIO()), _rs514(io.StringIO()), mock.patch.dict(globals(), {"unhung_note": _note}):
+                    try:
+                        _ended = main(["--add", "late", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", "none",
+                                       "--done-when", "none"], root=_r1145, run=NO_GIT) != 0
+                    except TreeUnreadable:
+                        _ended = True
+                return _ended, "late" in [e["id"] for e in read_ledger(_l1145)[0]]
+            case("backlog #1145: a failure while the note of --add is worked out stores nothing; the same call without it stores the entry",
+                 [_late1145(True), _late1145(False)], [(True, False), (False, True)])
+
+            def _exits1145(after, done_when):
+                """`--add` of `gone` where goal-tree.py exits with 0 as it is loaded: (the exit code, or what ended it,
+                whether `gone` is stored)."""
+                from unittest import mock
+                (_r1145 / "scripts" / "goal-tree.py").write_text("raise SystemExit(0)\n")
+                with redirect_stdout(io.StringIO()), _rs514(io.StringIO()), mock.patch.dict(globals(), {
+                        "__file__": str(_r1145 / "scripts" / "session-state.py"), "_goal_tree": _goal_tree.__wrapped__}):
+                    try:
+                        _rc = main(["--add", "gone", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", after,
+                                    "--done-when", done_when], root=_r1145, run=NO_GIT)
+                    except BaseException as exc:  # noqa: BLE001 - also an exit at load: reported as the case's value
+                        _rc = f"raised {type(exc).__name__}"
+                return _rc, "gone" in [e["id"] for e in read_ledger(_l1145)[0]]
+            case("backlog #1145: an exit while goal-tree.py is loaded for the refs of --after or --done-when is a failure, never a silent exit 0",
+                 [_exits1145("PR #5", "none"), _exits1145("none", "PR #5")], [("raised ImportError", False)] * 2)
+
+            def _tree1151(*argv):
+                """`main` with `argv` where every function of goal-tree.py ends the program with 0: (the exit code, or what
+                ended it, its stderr, whether the ledger's file changed, its ids)."""
+                from unittest import mock
+                _e, _was = io.StringIO(), _l1145.read_bytes()
+                (_r1145 / "scripts" / "goal-tree.py").write_text(
+                    "import re\nREF_RE = re.compile(r'(PR|backlog) #(\\d+)')\nREFS_RE = re.compile(REF_RE.pattern)\n"
+                    "def __getattr__(name):\n    def ends(*a, **k):\n        raise SystemExit(0)\n    return ends\n")
+                with redirect_stdout(io.StringIO()), _rs514(_e), mock.patch.dict(globals(), {
+                        "__file__": str(_r1145 / "scripts" / "session-state.py"), "_goal_tree": _goal_tree.__wrapped__}):
+                    try:
+                        _rc = main(list(argv), root=_r1145, run=NO_GIT)
+                    except BaseException as exc:  # noqa: BLE001 - also an exit: reported as the case's value
+                        _rc = f"raised {type(exc).__name__}"
+                return _rc, _e.getvalue(), _l1145.read_bytes() != _was, [e["id"] for e in read_ledger(_l1145)[0]]
+            _two1151 = [_tree1151("--add", "gone", "w", "d", "--goal", "g", "--thread", "fix · PR #9 · x", "--after", "PR #5",
+                                  "--done-when", "none"), _tree1151("--set-after", "late", "PR #5")]
+            case("backlog #1151: --add and --set-after are CANNOT RUN and write nothing when a function of goal-tree.py ends the program",
+                 [(rc, "CANNOT RUN — scripts/goal-tree.py ends the program in " in said, said.rstrip().rsplit("; ", 1)[-1], changed)
+                  for rc, said, changed, _ids in _two1151],
+                 [(2, True, "nothing was added", False), (2, True, "nothing was written", False)])
+            _done1151 = _tree1151("--done", "late")
+            case("backlog #1151: --done closes the entry and says that its thread was not checked when a function of goal-tree.py ends the program",
+                 (_done1151[0], "thread NOT CHECKED — scripts/goal-tree.py ends the program in " in _done1151[1], "late" in _done1151[3]),
+                 (0, True, False))
+            _was1151 = _l1145.read_bytes()
+            _both1151 = [stray(a, _r1145) for a in (["--add", "x", "w", "d", "--migrate-kinds"], ["--done", "n1", "--set-after", "n2", "none"])]
+            case("backlog #1151: two commands in one call are CANNOT RUN, and neither is carried out",
+                 (_both1151, _l1145.read_bytes() == _was1151), ([2, 2], True))
+
+            def _twice1151(*argv):
+                """What `argv` ends with, the suite's own start replaced (a --self-test let through would start it again)."""
+                from unittest import mock
+                with redirect_stdout(io.StringIO()), _rs514(io.StringIO()), mock.patch.dict(globals(), {"self_test": lambda: 0}):
+                    try:
+                        return main(list(argv), root=_r1145, run=NO_GIT)
+                    except SystemExit as exc:
+                        return f"usage error {exc.code}"
+            case("backlog #1151: the same flag given twice is a usage error, and neither is carried out",
+                 ([_twice1151("--done", "n1", "--done", "n2"), _twice1151("--set-after", "n1", "PR #1", "--set-after", "n2", "PR #2"),
+                   _twice1151("--set-after", "n1", "none", "--goal", "a", "--goal", "b")], _l1145.read_bytes() == _was1151),
+                 (["usage error 2"] * 3, True))
+            case("backlog #1151: --self-test beside a ledger command is CANNOT RUN; alone it starts the suite",
+                 ([_twice1151("--done", "n1", "--self-test"), _twice1151("--self-test")], _l1145.read_bytes() == _was1151), ([2, 0], True))
+
+            def _without1151():
+                """`--done` of an entry with a thread where there is no goal-tree.py: (exit code, its stderr, whether the entry is left)."""
+                from unittest import mock
+                ledger_add(_l1145, "last", "w", "d", "T", goal="g", thread="fix · PR #9 · x")
+                (_r1145 / "scripts" / "goal-tree.py").unlink()
+                _e = io.StringIO()
+                with redirect_stdout(io.StringIO()), _rs514(_e), mock.patch.dict(globals(), {
+                        "__file__": str(_r1145 / "scripts" / "session-state.py"), "_goal_tree": _goal_tree.__wrapped__}):
+                    _rc = main(["--done", "last"], root=_r1145, run=NO_GIT)
+                return _rc, _e.getvalue(), "last" in [e["id"] for e in read_ledger(_l1145)[0]]
+            _gone1151 = _without1151()
+            case("backlog #1151: --done where goal-tree.py is missing closes the entry and says that its thread was not checked",
+                 (_gone1151[0], "thread NOT CHECKED — FileNotFoundError: " in _gone1151[1], "CANNOT RUN" in _gone1151[1], _gone1151[2]), (0, True, False, False))
+
+            import functools as _ft1151
+
+            def _ends(*_a):
+                raise SystemExit(0)
+            _mod1151 = _NoExit(types.SimpleNamespace(plain=_ends, kept=_ft1151.cache(_ends), Error=KeyError, number=7), "x.py")
+
+            def _what1151(name):
+                try:
+                    return getattr(_mod1151, name)()
+                except BaseException as exc:  # noqa: BLE001 - the exit itself is an answer here
+                    return type(exc).__name__
+            case("backlog #1151: a function that is kept in a cache is guarded like a plain one; a class and a number pass as they are",
+                 ([_what1151(n) for n in ("plain", "kept")], _mod1151.Error, _mod1151.number), (["TreeUnreadable"] * 2, KeyError, 7))
+        finally:
+            shutil.rmtree(_r1145, ignore_errors=True)
         case("backlog #514 r1: --waits outside --add is a stray flag, CANNOT RUN",
              stray(["--waits", "x"], root), 2)
         case("backlog #505: --goal outside --add is a stray flag, CANNOT RUN", stray(["--goal", "g"], root), 2)
@@ -1869,10 +2180,10 @@ def _self_test_body(asked: list) -> int:
                                              "proposed: 2026-11-27 09:00\n")
             _l15 = _r15 / LEDGER_REL
 
-            def _add15(id_, goal, *extra, where=_r15):
+            def _add15(id_, goal, *extra, thread="fix · PR #4 · x", where=_r15):
                 _e = io.StringIO()
                 with redirect_stdout(io.StringIO()), _rs514(_e):
-                    _rc = main(["--add", id_, "w", "d", "--goal", goal, "--thread", "fix · PR #4 · x", "--after", "none", "--done-when", "none",
+                    _rc = main(["--add", id_, "w", "d", "--goal", goal, "--thread", thread, "--after", "none", "--done-when", "none",
                                 *extra], root=where, run=NO_GIT)
                 return _rc, _e.getvalue()
 
@@ -1896,6 +2207,16 @@ def _self_test_body(asked: list) -> int:
                  ([1, 1], [False, True], ["cur", "prop", "two"]))
             _rep = _add15("rep", "picked", "--also", "token-usage", "--also", "picked")
             case("also: may not repeat the goal", (_rep[0], "repeats --goal" in _rep[1], "rep" in _ids15()), (1, True, False))
+            _own15 = [_add15("own", "token-usage", thread=f"side · PR #4 · x · also {s}")
+                      for s in ("picked, nope", "dev-speed-first", "token-usage")]
+            case("backlog #1145: the `· also` of --thread is checked as --also is: no node, a former slug and the goal itself",
+                 ([r for r, _ in _own15], [w in e for (_, e), w in zip(_own15, (
+                     "--thread `· also` `nope` names no node", "--thread `· also` `dev-speed-first` is a former slug",
+                     "--thread `· also` `token-usage` repeats --goal"))], "own" in _ids15()), ([1] * 3, [True] * 3, False))
+            case("backlog #1145: a thread whose `· also` names other current nodes is stored as it was written",
+                 [(_add15("own", "token-usage", thread=t)[0], read_ledger(_l15)[0][-1]["thread"])
+                  for t in ("side · PR #4 · x · also picked, dev-speed", "fix · PR #5 · y · also picked")],
+                 [(0, "side · PR #4 · x · also picked, dev-speed"), (0, "fix · PR #5 · y · also picked")])
             with redirect_stdout(io.StringIO()), _rs514(io.StringIO()):
                 _stray15 = stray(["--also", "token-usage"], _r15)
             case("also: outside --add is a stray flag", _stray15, 2)
@@ -2888,6 +3209,7 @@ def _self_test_body(asked: list) -> int:
 
 def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.register("action", None, _Once)   # every flag below that takes a value and names no action of its own
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--add", nargs=3, metavar=("ID", "WHAT", "ON_DONE"),
                     help="record a background job (re-adding an ID replaces it). Declare what the owner has to do with it "
@@ -2947,6 +3269,13 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
     ap.add_argument("--override", action="append", default=[], metavar="ID=KIND",
                     help="with --migrate-kinds: this entry's kind, in place of the heuristic's proposal")
     args = ap.parse_args(argv)
+    modes = [flag for flag, on in (("--self-test", args.self_test), ("--add", args.add), ("--migrate-kinds", args.migrate_kinds),
+                                   ("--set-after", args.set_after), ("--set-done-when", args.set_done_when),
+                                   ("--set-until", args.set_until), ("--set-worktree", args.set_worktree),
+                                   ("--done", args.done is not None)) if on]
+    if len(modes) > 1:   # backlog #1151 r1: the first was carried out and the others were dropped without a word
+        print(f"CANNOT RUN — {', '.join(modes)} are {len(modes)} commands, and one call carries out one; nothing was done", file=sys.stderr)
+        return 2
     if args.self_test:
         return self_test()
     stray = [flag for flag, on in (("--apply", args.apply and not args.migrate_kinds),
@@ -2999,17 +3328,23 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             except TreeUnreadable as exc:
                 print(f"CANNOT RUN — {exc}, so the goal cannot be checked; nothing was added", file=sys.stderr)
                 return 2
+            # backlog #1145: the thread's own `· also` too; a thread that does not read is refused by `ledger_add`
+            own = (read_thread(args.thread)[0] or {}).get("also", []) if args.thread else []
+            others = [("--also", s) for s in args.also] + [("--thread `· also`", s) for s in own]
             why = [w for w in ([goal_refusal(args.goal, nodes)] if args.goal is not None else []) +
-                   [goal_refusal(s, nodes, "--also") for s in args.also] if w]
-            if args.goal is not None and args.goal in args.also:
-                why.append(f"--also `{args.goal}` repeats --goal: `also` lists the OTHER nodes the work serves")
+                   [goal_refusal(s, nodes, flag) for flag, s in others] if w]
+            why += [f"{flag} `{s}` repeats --goal: `also` lists the OTHER nodes the work serves"
+                    for flag, s in dict.fromkeys(others) if s == args.goal]
             if why:
                 print(f"REFUSED — {'; '.join(why)}; nothing was added", file=sys.stderr)
                 return 1
+            unhung = unhung_note(root, args.goal)   # before the write: a failure in it stores nothing
             ledger_add(led, args.add[0], args.add[1], args.add[2], time.strftime("%m-%d %H:%M"), args.kind,
                        args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
                        also=args.also, done_when=parse_done_when(args.done_when))
             print(f"ledger: added {args.add[0]}")
+            if unhung:
+                print(unhung)
             return 0
         if args.set_after:
             if not ledger_set_after(led, args.set_after[0], parse_after(args.set_after[1])):
@@ -3040,10 +3375,16 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
         if args.done is not None:
             closing = ledger_take(led, args.done)
             print(f"ledger: {'removed' if closing is not None else 'no such id'} {args.done}")
-            warn = thread_handoff(closing, main, run) if closing is not None else None
+            try:
+                warn = thread_handoff(closing, main, run) if closing is not None else None
+            except Exception as exc:  # noqa: BLE001 - the entry is closed by now, so whatever stops the check is a warning
+                warn = f"⚠ thread NOT CHECKED — {clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}; the entry is closed"
             if warn:   # backlog #507: a warning, never a refusal — the entry is already closed
                 print(warn, file=sys.stderr)
             return 0
+    except TreeUnreadable as exc:   # backlog #1151: --add and --set-after call both scripts before they write
+        print(f"CANNOT RUN — {exc}, so the entry cannot be checked; nothing was {'added' if args.add else 'written'}", file=sys.stderr)
+        return 2
     except (OSError, ValueError) as exc:
         print(f"CANNOT RUN — ledger {led}: {exc}", file=sys.stderr)
         return 2

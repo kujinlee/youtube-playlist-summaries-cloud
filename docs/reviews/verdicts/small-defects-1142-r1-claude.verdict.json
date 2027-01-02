@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/small-defects-1142-r1-claude.md": "100644 52d9e93667a3b2a6a290271c20753d7b0bcd7856",
+    "docs/reviews/codex/small-defects-1142-r1-codex.md": "100644 7f50608183126a44a6f2a71e7a396c875ed0b649",
+    "docs/reviews/verdicts/small-defects-1142-r1-codex.verdict.json": "100644 157b3f2e24f49db2dd6a8158b1124e69dc14d49a"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "11a5011f984bd978dc07987a54e13691ab4ddee8",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/929248238034/scratchpad/brief-rev-small-defects-1142-r1.txt",
+  "reason": "claude half filed: 7579 chars, names 11a5011f984b",
+  "refused": false,
+  "review": "small-defects-1142-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/small-defects-1142",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

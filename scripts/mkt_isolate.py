@@ -30,6 +30,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import socket
 import stat
@@ -1002,7 +1003,7 @@ def _self_test_body() -> int:
 
     def no_venv():
         """A world whose files are all its own and whose python3 starts the caller's, so `pyvenv.cfg` never acts."""
-        return given(f'#!/bin/sh\nexec "{os.path.abspath(shutil.which("python3"))}" "$@"\n')
+        return given(f'#!/bin/sh\nexec {shlex.quote(os.path.abspath(shutil.which("python3")))} "$@"\n')
     case("preflight refuses a world whose Python sees site-packages (its python3 starts the caller's)",
          lambda: any("sys.path" in r and "site-packages" in r for r in preflight(no_venv(), port=free_port())), True)
     case("foreign_paths: site-packages and dist-packages INSIDE the prefix are foreign; the stdlib, the world and "

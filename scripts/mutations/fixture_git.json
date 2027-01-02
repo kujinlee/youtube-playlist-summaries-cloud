@@ -701,5 +701,31 @@
     "expect": [
       "backlog #991: a raise in the isolated() block's own statement, or in a library it called, stays located at that statement"
     ]
+  },
+  {
+    "name": "backlog #908, backlog #1053: a python stand-in names its interpreter unquoted, so a path with a space cannot start it",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "exec {shlex.quote(python)} ",
+        "exec {python} "
+      ]
+    ],
+    "expect": [
+      "backlog #908, backlog #1053: a python stand-in starts under an interpreter whose path holds a space or a quote"
+    ]
+  },
+  {
+    "name": "backlog #1053: a stand-in whose interpreter is not named is not given the one running now",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "os.fspath(path), python or sys.executable",
+        "os.fspath(path), python or ''"
+      ]
+    ],
+    "expect": [
+      "backlog #1053: a stand-in written without naming an interpreter runs under the one running now"
+    ]
   }
 ]

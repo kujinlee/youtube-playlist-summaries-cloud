@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 518 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 534 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -185,11 +185,23 @@ def free_port(bind=None, answers=None) -> int:
 port_finder = free_port
 
 
-def _commit(tree: Path) -> Path:
+# A repository with these settings starts no maintenance of its own. Without them `git commit` leaves one running behind it,
+# whose lock file comes and goes while the files of the tree are listed (backlog #1154), and which can outlive the run.
+GIT_QUIET = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
+
+
+def _commit(tree: Path, trace: "Path | None" = None) -> Path:
+    """`tree`, made a repository that starts no maintenance, with all its files in one commit more. Git's own trace of the
+    programs it starts goes to the file `trace`, when one is given."""
     fg = _fixture_git()
     env = fg.env(GIT_AUTHOR_NAME="wave1", GIT_AUTHOR_EMAIL="wave1@example.invalid",
                  GIT_COMMITTER_NAME="wave1", GIT_COMMITTER_EMAIL="wave1@example.invalid")
+    if trace is not None:
+        env["GIT_TRACE"] = str(trace)
     for argv in (["git", "init", "-q"], ["git", "add", "-A"], ["git", "commit", "-qm", "tree", "--allow-empty"]):
+        if argv[1] == "add":
+            with (tree / ".git/config").open("a") as f:
+                f.write(GIT_QUIET)
         r = subprocess.run(argv, cwd=tree, env=env, capture_output=True, text=True)
         if r.returncode:
             raise NotRun(f"`{' '.join(argv)}` failed in the built tree: {r.stderr.strip()[:200]}")
@@ -1652,15 +1664,18 @@ def no_backlog_rule(obs):
 def under_root_rule(obs):
     """`w2-page-under-project-root`: the page's resolved path is inside the world's page root, a file IS at that path
     (`made`, the caller's observation: a `wrote <path>` line with nothing written is not a page, r1 CX-3), and nothing
-    is at the old default destination `<HOME>/explainers/backlog-table.html`."""
+    is at the old default destination `<HOME>/explainers/backlog-table.html`. The run wrote the page: one that was there
+    before it is not taken for its page (`_page_age_faults`, backlog #1150)."""
     rc, out, page, made = obs["rc"], obs["out"], obs["page"], obs["made"]
     if cut_e(out):
         return False, f"rc {rc} — {CUT_E}"
     inside = page is not None and Path(os.path.realpath(page)).is_relative_to(os.path.realpath(obs["root"]))
-    ok = rc == 0 and inside and made and not obs["home_page"]
+    old = _page_age_faults("the generator", obs) if made else []
+    ok = rc == 0 and inside and made and not obs["home_page"] and not old
     return ok, (f"rc {rc}, page {page or 'not named'} " + ("inside" if inside else "NOT inside") + " the page root"
                 + ("" if made or page is None else ", and no file is at it")
-                + (", <HOME>/explainers/backlog-table.html EXISTS" if obs["home_page"] else ""))
+                + (", <HOME>/explainers/backlog-table.html EXISTS" if obs["home_page"] else "")
+                + "".join(f", {fault}" for fault in old))
 
 
 W2_MARK = "w2mark-"
@@ -1977,7 +1992,15 @@ def world_child(world, tree, argv, timeout=120, port=None):
     return _child(world.bindir / "python3", argv, tree, env, timeout, " in the wave-2 world")
 
 
-WROTE = re.compile(r"^wrote (\S+)", re.M)
+def wrote_path(out: str) -> "str | None":
+    """The path that the first `wrote` line of a generator's output names, or None when no line does. The path may hold
+    spaces and brackets. The generators put their note after it, two spaces and then brackets to the line's end: so the path
+    ends at the LAST two spaces and a `(` of a line that ends with `)`, and any other line is the path to its end.
+    BOUND: a path that itself ends in such a part, with no note after it, is cut there; the two page generators always
+    print a note for a page. `wrote fragment <path>`, a line of `--fragment-only`, is not one of a page: do not read it here."""
+    m = re.search(r"^wrote (.+)$", out, re.M)
+    line = m and m.group(1)
+    return line.rpartition("  (")[0] or line if line and line.endswith(")") else line
 
 
 def fetch_closure2(ctx):
@@ -1992,13 +2015,13 @@ def fetch_no_backlog(ctx):
     return {"rc": rc, "out": out}
 
 
-def fetch_under_root(ctx):
+def fetch_under_root(ctx, begin=lambda tree: None):
+    """What `under_root_rule` reads of one run of the generator in a new tree, to which `begin` was given before the run."""
     world, tree = wave2_world(ctx, "under", files={BACKLOG: fixture_backlog(*FOREIGN_SETS[0])})
-    rc, out = world_child(world, tree, [GENERATOR])
-    m = WROTE.search(out)
-    page = None if m is None else str((tree / m.group(1)) if not Path(m.group(1)).is_absolute() else m.group(1))
-    return {"rc": rc, "out": out, "page": page, "root": str(tree / PAGE_ROOT),
-            "made": page is not None and Path(page).is_file(),
+    begin(tree)
+    seen = written_by_run(tree, lambda: world_child(world, tree, [GENERATOR]), wrote_page)
+    rc, out = seen["ran"]
+    return {**seen, "rc": rc, "out": out, "root": str(tree / PAGE_ROOT), "made": seen["after"] is not None,
             "home_page": (world.home / "explainers" / "backlog-table.html").exists()}
 
 
@@ -2821,11 +2844,12 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     # Each observation is a value carrying its own NOT RUN (§3.2): an item `need`s what it reads, so a generator that
     # did not finish is items 2, 3 AND 7 NOT RUN (r1 CX-5, r3 CL-2), a page that could not be served items 7 and 3,
     # a scratch that could not be made items 1, 4, 5 and 6 (r2 CX-4) — each named, never a traceback.
-    ran = attempt(lambda: (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree),
-                  "the generator could not be run: ")
-    page = attempt(lambda: (lambda m: None if m is None else str(tree / m.group(1)))(WROTE.search(need(ran)[1])))
-    item(2, lambda: under_root_rule({      # an absolute page stays itself: `tree / "/x"` is "/x"
-        "rc": need(ran)[0], "out": need(ran)[1], "page": need(page), "root": str(tree / PAGE_ROOT),
+    seen = attempt(lambda: written_by_run(
+        tree, lambda: (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree), wrote_page),
+        "the generator could not be run: ")
+    ran, page = attempt(lambda: need(seen)["ran"]), attempt(lambda: need(seen)["page"])
+    item(2, lambda: under_root_rule({
+        **need(seen), "rc": need(ran)[0], "out": need(ran)[1], "page": need(page), "root": str(tree / PAGE_ROOT),
         "made": need(page) is not None and Path(need(page)).is_file(),
         "home_page": (world.home / "explainers" / f"{PAGE_SLUG}.html").exists()}))
     obs = attempt(lambda: serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src),
@@ -3118,9 +3142,14 @@ def w3_closure_rule(obs):
     return ok and not said, "; ".join([text] + (said or [f"{len(ids)} components, the plan's list"]))
 
 
+def fetch_closure_of(subset, ctx):
+    """The closure over the map's `subset`, and the components the map lists for it."""
+    obs = subset_fetch(ctx.src, subset)
+    return {**obs, "components": _css().load_map(ctx.src / MAP, ctx.src).subsets[subset]["components"]}
+
+
 def fetch_w3_closure(ctx):
-    obs = subset_fetch(ctx.src, WAVE3)
-    return {**obs, "components": _css().load_map(ctx.src / MAP, ctx.src).subsets[WAVE3]["components"]}
+    return fetch_closure_of(WAVE3, ctx)
 
 
 def w3_template_rule(obs):
@@ -3252,8 +3281,7 @@ def fetch_nine(ctx, printing: bool):
             before = _paths(box)
             rc, out = w3_child(world, tree, [str(tree / gen), *(["--print-out"] if printing else [])], root=root,
                                home=box / "home", cwd=cwd)
-            m = WROTE.search(out)
-            said = out if printing or rc or not m else m.group(1)
+            said = out if printing or rc else wrote_path(out) or out
             runs[name][slug] = {"rc": rc, "said": _as_page(said, slug).strip(),
                                 "made": sorted(_as_page(p, slug) for p in _paths(box) - before)}
     return {"runs": runs}
@@ -3293,23 +3321,13 @@ def nine_rule(printing: bool):
 
 
 # --- P2 (a)-(c), (e) and P3: the first page, the two output options, the missing tree
-def wrote_path(out: str, want: str) -> "str | None":
-    """The path the first `wrote` line names: `want` when the line is `wrote <want>` and then a space or its end (a path may hold
-    a space, so it is compared whole), else its first word. None: no such line."""
-    line = next((ln for ln in out.split("\n") if ln.startswith("wrote ")), "")
-    if f"{line} ".startswith(f"wrote {want} "):
-        return want
-    m = WROTE.search(line)
-    return m and m.group(1)
-
-
 def first_page(world, tree, run=w3_child) -> dict:
     """One build by the generator's own default, and what P2 (a)-(c) and P6 read of it. `run`, here and in the
     functions below, runs the world's generators: `w3_child`, or a case's stand-in."""
     rc, out = run(world, tree, [FEATURES_GEN])
     root = tree / PAGE_ROOT
     want = str(root / f"{FEATURES_SLUG}.html")
-    return {"rc": rc, "out": out, "said": wrote_path(out, want), "want": want,
+    return {"rc": rc, "out": out, "said": wrote_path(out), "want": want,
             "html": _read(root / f"{FEATURES_SLUG}.html"), "nodes": tree_nodes(_read(tree / FEATURES)),
             "home": _files_under(world.home / "explainers")}
 
@@ -4360,7 +4378,7 @@ W3_SUITE_LISTS: dict = {
         ),
     },
     "scripts/check-features.py": {
-        "written": 157,
+        "written": 167,
         "not_run": (
             "a decorated row inside a copy of the REAL `## Items` table fails the gate, naming it",
             "explain wave 3 cut N: without its trunks' `slug:` lines the feature tree has no level-2 node (this "
@@ -4533,6 +4551,17 @@ W3_SUITE_LISTS: dict = {
             "number, spacing or place in the file, and with no such row the case names the file and the table",
             "explain wave 3 cut N: the suite's total is over the cases that ran, and it exits 1 when one failed, 4 "
             "when none failed and one is NOT RUN, 0 when all ran and passed",
+            "backlog #1145: a thread line gives each of its refs as a pair, its text, its `also` and what it waits on",
+            "backlog #1145: a thread's refs are matched whole, and its fields are read in one order",
+            "backlog #1145: a thread whose text is only spaces is refused, alone and before its other fields",
+            "backlog #1145: a `waits on` that is only spaces is refused, with an `also` before it or none",
+            "backlog #1145: every other bad line of a threads file is named, and the good lines beside it are read",
+            "backlog #1145: given the tree, a heading that is no node is refused, and without it no name is checked",
+            "backlog #1145: `--goal-tree` refuses each thread line no page can read, all in one run, by its line "
+            "number and the parser's reason",
+            "backlog #1145: `--goal-tree` refuses one key twice in a goal, and passes it in two goals",
+            "backlog #1145: `--goal-tree` names the line of a reference number that is too long, and reads one of 640 digits",
+            "backlog #1145: a threads file with no goal yet still passes, empty or prose alone",
         ),
     },
     FEATURES_GEN: {
@@ -5059,28 +5088,30 @@ esac
 @dataclass(frozen=True)
 class Project:
     """Wave 4's new project: its `world`, its `tree`, and the log of the `gh` calls the world has no answer for. `root` is
-    the `root` its children get (`w3_child`), and `page` its goal tree page where that is not in the tree's own page root."""
+    the `root` its children get (`w3_child`), and `page` its goal tree page where that is not in the tree's own page root.
+    `wave` is the wave it ships, which an error names."""
     world: typing.Any
     tree: Path
     gh_log: Path
     root: str | None = "own"
     page: Path | None = None
+    wave: int = 4
 
 
-def wave4_world(ctx, name, *, branch="master", files=None) -> Project:
-    """A new project that ships wave 4: the subset's files, the three template documents and an empty folder
+def wave4_world(ctx, name, *, branch="master", files=None, wave=4) -> Project:
+    """A new project that ships wave `wave`: the subset's files, the three template documents and an empty folder
     of asks, with `files` over them (`{path: text}`), in one commit on `branch`; its bare origin, fetched, so that
     `origin/<branch>` is there; and a `gh` of its own. All of it is in a new folder of the scratch."""
     threads = (ctx.src / THREADS_TEMPLATE).read_text(encoding="utf-8")
     given = {**two_documents(ctx.src), THREADS: threads, f"{ASKS}/.gitkeep": "", **(files or {})}
-    world, tree = new_project(ctx, name, 4, given, WAVE3_ALLOW)
+    world, tree = new_project(ctx, name, wave, given, WAVE3_ALLOW)
     log, origin = tree.parent / "gh.log", str(tree.parent / "origin.git")
     for argv in (["branch", "-M", branch], ["clone", "-q", "--bare", str(tree), origin], ["remote", "add", "origin", origin],
                  ["fetch", "-q", "origin"]):
         r = subprocess.run(["git", *argv], cwd=tree, env=_fixture_git().env(), capture_output=True, text=True)
         if r.returncode:
-            raise NotRun(f"`git {argv[0]}` failed in the wave-4 world: {r.stderr.strip()[:200]}")
-    return Project(world, tree, stand_in_gh(world, log))
+            raise NotRun(f"`git {argv[0]}` failed in the wave-{wave} world: {r.stderr.strip()[:200]}")
+    return Project(world, tree, stand_in_gh(world, log), wave=wave)
 
 
 def stand_in_gh(world, log) -> Path:
@@ -5094,12 +5125,12 @@ def stand_in_gh(world, log) -> Path:
 def w4_child(project, argv, **how) -> tuple:
     """(exit code, output, start time) of the project's `python3 <argv>`; `how` is `w3_child`'s."""
     started = time.time()
-    return (*w3_child(project.world, project.tree, argv, wave=4, **{"root": project.root, **how}), started)
+    return (*w3_child(project.world, project.tree, argv, wave=project.wave, **{"root": project.root, **how}), started)
 
 
-def no_acceptance_run(world_dir, port, judged):
-    raise NotRun("wave 4 has no acceptance run: every target runs in CI under pin W4-2, and the record is "
-                 "docs/marketplace/wave-4-acceptance.md")
+def no_acceptance_run(wave, world_dir, port, judged):
+    raise NotRun(f"wave {wave} has no acceptance run: every target runs in CI under pin W{wave}-2, and the record is "
+                 f"docs/marketplace/wave-{wave}-acceptance.md")
 
 
 # --- wave 4: one run of a program in the new project, and what is wrong with it
@@ -5115,8 +5146,36 @@ def _files_now(d: Path) -> dict:
         dirs[:] = [x for x in dirs if x not in (".git", "__pycache__")]
         for p in (Path(at, n) for n in names):
             if p.is_file():
-                now[str(p.relative_to(d))] = (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
+                now[str(p.relative_to(d))] = _file_now(p)
     return now
+
+
+def _file_now(p: Path):
+    """(the digest of the file's contents, its time in nanoseconds), or None where no file is."""
+    return (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns) if p.is_file() else None
+
+
+def written_by_run(folder, run, named) -> dict:
+    """What tells whether `run()` wrote the page it names: `ran`, what it gives; `page`, the path that `named(ran)` reads in
+    it, from `folder`, or None when it names none; and the three that `_page_age_faults` judges: `before`, the page as it
+    was before the run, None for one that `_files_now(folder)` did not reach; `at`, the moment the run started; and `after`,
+    the page as it is now. The files are noted first, because the page is known only after the run.
+    BOUNDS: on a file system that keeps whole seconds, a page that the run wrote can have a time before `at`: that is a false
+    NOT MET, never a false pass. And an old page that `_files_now(folder)` does not reach, and that is dated ahead, is taken
+    for a new one. So give it a folder whose walk reaches every place the page can be in."""
+    there = {os.path.realpath(folder / f): was for f, was in _files_now(folder).items()}
+    at = time.time_ns()
+    time.sleep(0.02)    # the clock of a file's time may be some milliseconds behind: a page written at once is still later
+    ran = run()
+    path = named(ran)
+    page = None if path is None else str(folder / path)     # an absolute path stays itself: `folder / "/x"` is "/x"
+    return {"ran": ran, "page": page, "at": at, "before": None if page is None else there.get(os.path.realpath(page)),
+            "after": None if page is None else _file_now(Path(page))}
+
+
+def wrote_page(ran) -> "str | None":
+    """The page that the output of a run, `(exit code, output)`, names."""
+    return wrote_path(ran[1])
 
 
 def _unanswered(project) -> list:
@@ -5492,7 +5551,7 @@ def w4_copy(project, name) -> Project:
         shutil.copytree(d, new / to, symlinks=True)
     _w4_git(new / "tree", "remote", "set-url", "origin", str(new / "origin.git"))
     world = dataclasses.replace(project.world, bindir=new / "bin", env={**project.world.env, "PATH": str(new / "bin")})
-    return Project(world, new / "tree", project.gh_log)
+    return Project(world, new / "tree", project.gh_log, wave=project.wave)
 
 
 def _w4_there(p: Path):
@@ -6121,12 +6180,10 @@ def wave4_clone(ctx) -> Project:
             world = iso.build_world(base / "world", list(WAVE3_ALLOW))
         except iso.CannotRun as e:
             raise NotRun(f"the clone's world cannot be built: {e}") from e
-        # Git starts no maintenance of its own in either repository: it could outlive the run.
-        quiet = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
-        (world.home / ".gitconfig").write_text(quiet)
+        (world.home / ".gitconfig").write_text(GIT_QUIET)
         _w4_git(base, "init", "-q", "--bare", str(bare))
         with (bare / "config").open("a") as f:
-            f.write(quiet)
+            f.write(GIT_QUIET)
         _w4_git(bare, "fetch", "-q", "--no-tags", str(Path(ctx.src).resolve()), "HEAD:refs/heads/master")
         _w4_git(bare, "symbolic-ref", "HEAD", "refs/heads/master")
         _w4_git(base, "clone", "-q", str(bare), str(tree))
@@ -6340,11 +6397,63 @@ WAVE4_REQUIRED = ("w4-closure", "w4-plain-builds", "w4-print-out", "w4-here-refu
 W4_2 = "python3 scripts/check-explain-waves.py --wave 4 --run --require " + ",".join(WAVE4_REQUIRED)
 
 
+# ------------------------------------------------------------------------------------------------- wave 5: the goals page
+WAVE5_SUBSET = "explain-wave-5"
+# The commit wave 5's new mutations are counted from: origin/master as Task 1 starts from it, which holds no cut of wave 5.
+WAVE5_BASE = "715073fac3997414ca54a31c26b25a4fe8f59385"
+# The subset, WRITTEN OUT and never derived from the map: wave 4's components, and the goals page's generator.
+WAVE5_COMPONENTS = (*WAVE4_COMPONENTS, "gen-goals-page")
+W5_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
+        "docs/marketplace/components.json --subset " + WAVE5_SUBSET)
+
+# The smallest data file of the backlog page that its generator reads: each key it asks for, and nothing in it.
+W5_MIN_DATA = '{"version": 1, "summaries": {}, "groups": [], "answers": {}, "roots": {}, "depends": {}, "notes": {}}\n'
+
+
+def wave5_world(ctx, name, *, data=None, root="absent") -> Project:
+    """A new project that ships wave 5, built as `wave4_world` builds wave 4's. `data` is None, or "min" for the smallest data
+    file, written after the commit, so that git lists it as not committed. `root` is the page root: "absent"; "empty"; or
+    "full", with the features page, the backlog page and the goal tree page, each built in the project."""
+    if data not in (None, "min") or root not in ("absent", "empty", "full"):
+        raise ValueError(f"no such world: data={data!r}, root={root!r}")
+    p = wave4_world(ctx, name, wave=5)
+    if data == "min":
+        (p.tree / DATA_FILE).write_text(W5_MIN_DATA, encoding="utf-8")
+    if root != "absent":
+        (p.tree / PAGE_ROOT).mkdir()
+    if root == "full":
+        for script, page in ((FEATURES_GEN, FEATURES_PAGE), (GENERATOR, f"{PAGE_ROOT}/{PAGE_SLUG}.html"), (GOAL_TREE, GOAL_TREE_PAGE)):
+            said = _run_faults(script, w4_run(p, [script]), page=page)
+            if said:
+                raise NotRun(f"the page root of the wave-5 world is not full: {'; '.join(said)}")
+    return p
+
+
+def w5_closure_rule(obs):
+    """`w5-closure`: the closure over the subset exits 0 and its last line is `0 gaps`, and the map's subset is exactly
+    `WAVE5_COMPONENTS`, each id once: one that closes with a component more or fewer is still a red."""
+    ids = obs.get("components") or []
+    ok, text = subset_closed_rule({"rc": None, "lines": [], **obs})
+    said = subset_differs(ids, WAVE5_COMPONENTS)
+    return ok and not said, "; ".join([text] + (said or [f"{len(ids)} components, the plan's list"]))
+
+
+WAVE5_TARGETS: list[Target] = [
+    Target("w5-closure", lambda ctx: fetch_closure_of(WAVE5_SUBSET, ctx), w5_closure_rule),
+]
+# W5-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). A target outside it
+# that reads MET exits 1 (the ratchet), so the task that turns one moves it here.
+WAVE5_REQUIRED = ("w5-closure",)
+W5_2 = "python3 scripts/check-explain-waves.py --wave 5 --run --require " + ",".join(WAVE5_REQUIRED)
+
+
 WAVES: dict[int, Wave] = {
     1: Wave(SUBSET, tuple(TARGETS), functools.partial(wave_tree, 1), _accept_wave1),
     2: Wave(WAVE2, tuple(WAVE2_TARGETS), functools.partial(wave_tree, 2), _accept_wave2),
     3: Wave(WAVE3, tuple(WAVE3_TARGETS), functools.partial(wave_tree, 3), _accept_wave3),
-    4: Wave(WAVE4_SUBSET, tuple(WAVE4_TARGETS), functools.partial(wave_tree, 4), no_acceptance_run),
+    4: Wave(WAVE4_SUBSET, tuple(WAVE4_TARGETS), functools.partial(wave_tree, 4),
+            functools.partial(no_acceptance_run, 4)),
+    5: Wave(WAVE5_SUBSET, tuple(WAVE5_TARGETS), functools.partial(wave_tree, 5), functools.partial(no_acceptance_run, 5)),
 }
 
 
@@ -6665,7 +6774,7 @@ def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_
     that is not `declared` (the docstring's, whether or not the parts gave a total of their own). Then the exit is 2, or 1
     when a case was red. The last line counts each such problem, and each case NOT RUN, as a case that did not pass, so
     it never reads as a full pass. The parts' temp folders are all inside one, `run`, which this removes when they have
-    ended.
+    ended. Its name holds spaces, so a case that cuts a path of its own at one is red on every machine (backlog #1142).
 
     BOUND: no process is looked for. One that a killed part had started in a session of its own can outlive it when it
     holds no lifeline: which do is said at `Lifeline`. A whole run that is itself SIGKILLed removes nothing."""
@@ -6688,7 +6797,7 @@ def _self_test_whole(parts=None, argv_for=_part_argv, deadline_s=SELF_TEST_PART_
             problem(f"two cases have the name {name!r}, so one may stand in the place of another")
         names.add(name)
 
-    run = Path(tempfile.mkdtemp(prefix="waves-")).resolve()
+    run = Path(tempfile.mkdtemp(prefix="waves with a space-")).resolve()
     try:
         outcome = suite_parts.run_parts(tuple(parts or _suite_parts()), argv_for, record, deadline_s=deadline_s,
                                         env={**os.environ, "TMPDIR": str(run)})
@@ -6797,25 +6906,79 @@ def _wave2_cases(case):
                       {"rc": 1, "out": refusal}, {"rc": 0, "out": "wrote x.html"},
                       {"rc": REFUSED_NO_BACKLOG, "out": "Traceback (most recent call last):\n" + refusal})],
                   no_backlog_rule({"rc": 1, "out": tb})), (True, [False] * 5, (False, f"rc 1 — {CUT_E}")))
+    this_run = {"before": None, "at": 10, "after": ("its digest", 20)}      # a page the run wrote, where there was none
     case("w2-page-under-project-root: a page inside the root with nothing at <HOME>/explainers is MET; the old default "
          "destination (DEFAULT_OUT restored) is NOT MET; a page outside the root is NOT MET; a page inside it while "
          "<HOME>/explainers/backlog-table.html is also written is NOT MET; cut E is named",
          lambda: (under_root_rule({"rc": 0, "out": "wrote /w/t/docs/explainers/backlog-table.html", "root": "/w/t/docs/explainers",
-                                   "page": "/w/t/docs/explainers/backlog-table.html", "made": True, "home_page": False})[0],
-                  under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers",
+                                   **this_run, "page": "/w/t/docs/explainers/backlog-table.html", "made": True, "home_page": False})[0],
+                  under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers", **this_run,
                                    "page": "/w/h/explainers/backlog-table.html", "made": True, "home_page": True})[0],
                   under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers", "page": "/w/t/docs/x.html",
-                                   "made": True, "home_page": False})[0],
-                  under_root_rule({"rc": 1, "out": tb, "root": "/r", "page": None, "made": False, "home_page": False})[1],
-                  under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers",
+                                   **this_run, "made": True, "home_page": False})[0],
+                  under_root_rule({"rc": 1, "out": tb, "root": "/r", "page": None, "made": False, "home_page": False,
+                                   **this_run, "after": None})[1],
+                  under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers", **this_run,
                                    "page": "/w/t/docs/explainers/backlog-table.html", "made": True, "home_page": True})[0]),
          (True, False, False, f"rc 1 — {CUT_E}", False))
     case("r1 CX-3: w2-page-under-project-root — a page named inside the root with NO file at it is NOT MET, said; the "
          "same page with its file is MET",
          lambda: [under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers", "made": made, "home_page": False,
+                                   **this_run, "after": this_run["after"] if made else None,
                                    "page": "/w/t/docs/explainers/backlog-table.html"}) for made in (False, True)],
          [(False, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root, and no file is at it"),
           (True, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root")])
+
+    def under_root_fetched(*ends):
+        """The verdict on the target's own fetch. With no `ends`, this repository's generator runs in a folder whose name
+        holds single spaces, and two spaces and a bracket. Each pair of `ends` is a run of a stand-in that leaves an old
+        page where the page belongs, writes its own at that path with the first text added, and adds the second to its line."""
+        with tempfile.TemporaryDirectory(prefix="w2-under-") as td:
+            at = Path(td) / ("plain" if ends else "one two  (b) x")
+            src = _commit(_map_files(at / "src"))
+            if not ends:
+                return under_root_rule(fetch_under_root(Ctx(src, at)))[0]
+            met = []
+            for more, note in ends:
+                (src / GENERATOR).write_text(
+                    "import os, pathlib\nold = pathlib.Path(os.environ['EXPLAINER_SERVE_ROOT'], 'backlog-table.html')\n"
+                    f"new = pathlib.Path(str(old) + {more!r})\nfor p in (old, new):\n    os.makedirs(p.parent, exist_ok=True)\n"
+                    f"    p.write_text('a page')\nprint('wrote ' + str(new) + {note!r})\n", encoding="utf-8")
+                met.append(under_root_rule(fetch_under_root(Ctx(src, Path(tempfile.mkdtemp(dir=at)))))[0])
+            return met
+    case("backlog #1142: the fetch of w2-page-under-project-root reads the page's path whole: MET for our own generator in a "
+         "folder whose name holds spaces and a bracket", under_root_fetched, True)
+    case("backlog #1142: a page written outside the page root is NOT MET when its path goes on, after two spaces and a bracket, "
+         "from that of an old page inside it, with a note on the line and without one",
+         lambda: under_root_fetched(("", "  (40 rows)"), ("  (b/../../out.html", "  (40 rows)"), ("  (b/../../out.html", "")),
+         [True, False, False])
+
+    def under_root_again(*runs):
+        """(MET, the age faults named) of the target's own fetch, once for each of `runs`: whether the stand-in writes its
+        page or only prints the line, and the time of an earlier page at that path, in seconds from now; None is no page."""
+        with tempfile.TemporaryDirectory(prefix="w2-again-") as td:
+            src, got = _commit(_map_files(Path(td) / "src")), []
+            for writes, age in runs:
+                (src / GENERATOR).write_text(
+                    "import os, pathlib\np = pathlib.Path(os.environ['EXPLAINER_SERVE_ROOT'], 'backlog-table.html')\n"
+                    + ("p.parent.mkdir(parents=True, exist_ok=True)\np.write_text('a page')\n" if writes else "")
+                    + "print('wrote ' + str(p) + '  (40 rows)')\n", encoding="utf-8")
+
+                def earlier(tree, age=age):
+                    if age is not None:
+                        p = tree / PAGE_ROOT / f"{PAGE_SLUG}.html"
+                        p.parent.mkdir(parents=True)
+                        p.write_text("a page", encoding="utf-8")
+                        os.utime(p, (time.time() + age,) * 2)
+                ok, text = under_root_rule(fetch_under_root(Ctx(src, Path(tempfile.mkdtemp(dir=td))), begin=earlier))
+                got.append((ok, text.partition(" page root, ")[2]))
+            return got
+    case("backlog #1150: an earlier page at the path, and a generator that only prints its line, is NOT MET and says so: a page "
+         "of a moment ago, one whose time was set back, and one dated after the run",
+         lambda: under_root_again((False, 0), (False, -86400), (False, 86400)),
+         [(False, "the generator: this run did not write the page")] * 3)
+    case("backlog #1150: a generator that writes its page is MET, with no page there before and with the same page there already",
+         lambda: under_root_again((True, None), (True, 0), (True, 86400)), [(True, "")] * 3)
 
     def page(rows, extra=""):
         return "".join(f'<tr id="i{n}"><td>Kestrel item {n}</td></tr>' for n in rows) + extra
@@ -7023,7 +7186,7 @@ def _wave2_cases(case):
     case("r1 R4: a generator run that SUCCEEDED but breaks the target's own condition is NOT MET naming that "
          "condition, not cut E (page root, foreign content, first-page tray)",
          lambda: [(ok, CUT_E in why, why) for ok, why in (
-             under_root_rule({"rc": 0, "out": "wrote /w/h/explainers/backlog-table.html", "root": "/w/t/docs/explainers",
+             under_root_rule({"rc": 0, "out": "wrote /w/h/explainers/backlog-table.html", "root": "/w/t/docs/explainers", **this_run,
                               "page": "/w/h/explainers/backlog-table.html", "made": True, "home_page": True}),
              foreign_rule(varied(0, html=page((1, 2), f"<p>x {W2_MARK}SUMMARIES</p>"))),
              tray_rule({"gen": (0, "wrote x"), "qbox": False}))],
@@ -8265,6 +8428,16 @@ def _tray_accept_cases(case):
              lambda: (am.rc, am.lines[3], am.lines[4], am.lines[-1]),
              (2, f"ITEM 4 {WAVE2_ITEMS[4]}: NOT MET — a planted marker leaked",
               f"ITEM 5 {WAVE2_ITEMS[5]}: NOT RUN — no world for it", "acceptance: rc 2 — NOT RUN: item 5; NOT MET: item 4"))
+        def with_page(dst, world):
+            tree = stub_tree()(dst, world)
+            gen_at("root")(world, tree)
+            return tree
+        prints = lambda w, t: (0, f"wrote {t / PAGE_ROOT / PAGE_SLUG}.html  (0 rows)")      # noqa: E731
+        a_old, a_again = acc("old-page", tree=with_page, gen=prints), acc("page-again", tree=with_page)
+        case("backlog #1150: in the acceptance, a generator that only prints its line over an earlier page is item 2 NOT MET and "
+             "says so, rc 1; one that writes its page over an earlier one is MET, rc 0",
+             lambda: [(a.rc, a.lines[1].endswith(", the generator: this run did not write the page"), ": MET — " in a.lines[1])
+                      for a in (a_old, a_again)], [(1, True, False), (0, False, True)])
         ah = acc("home", gen=gen_at("home"))
         case("behaviour 9: a generator that writes to <HOME>/explainers is item 2 NOT MET naming the old destination, "
              "and items 3 and 7 NOT MET (nothing was served); the run is rc 1",
@@ -9065,27 +9238,27 @@ def _self_test_rules(case):
             return rc, err.getvalue().strip(), out.getvalue()
         case("wave 2 Task 5 behaviour 3: --run or --acceptance without --wave is rc 2 naming the flag, and runs nothing",
              lambda: [main_io(*a) for a in (["--run"], ["--run", "--require", "a"], ["--acceptance"])],
-             [(2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3, 4)", ""),
-              (2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3, 4)", ""),
-              (2, "CANNOT RUN: --acceptance needs --wave N first (the waves are 1, 2, 3, 4)", "")])
+             [(2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3, 4, 5)", ""),
+              (2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3, 4, 5)", ""),
+              (2, "CANNOT RUN: --acceptance needs --wave N first (the waves are 1, 2, 3, 4, 5)", "")])
         case("wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves",
              lambda: [main_io(*a) for a in (["--wave", "9", "--run"], ["--wave", "x", "--run"],
                                             ["--wave", "9", "--acceptance", "--world", str(work / "never")])],
-             [(2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3, 4)", ""),
-              (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1, 2, 3, 4)", ""),
-              (2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3, 4)", "")])
+             [(2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3, 4, 5)", ""),
+              (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1, 2, 3, 4, 5)", ""),
+              (2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3, 4, 5)", "")])
         case("wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic "
              "digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run",
              lambda: [main_io("--wave", w, "--run", "--require", "a")[:2] for w in ("01", "١", " 1", "0_1")],
-             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1, 2, 3, 4)") for w in ("١", " 1", "0_1")])
+             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1, 2, 3, 4, 5)") for w in ("١", " 1", "0_1")])
         nines = "9" * 5000
         case("wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and "
              "--acceptance; '00' is no wave 0",
              lambda: [main_io(*a)[:2] for a in (["--wave", nines, "--run"],
                                                 ["--wave", nines, "--acceptance", "--world", str(work / "never")],
                                                 ["--wave", "00", "--run"])],
-             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2, 3, 4)")] * 2
-             + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2, 3, 4)")])
+             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2, 3, 4, 5)")] * 2
+             + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2, 3, 4, 5)")])
 
         def accept_io(rc, raises=None):
             """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
@@ -9127,11 +9300,11 @@ def _self_test_rules(case):
              lambda: [seam(SystemExit(1)), seam(KeyboardInterrupt()), seam(GeneratorExit("closed"))],
              [(2, ["CANNOT RUN: SystemExit: 1"], [(True, 50123)]), (2, ["CANNOT RUN: KeyboardInterrupt"], [(True, 50123)]),
               (2, ["CANNOT RUN: GeneratorExit: closed"], [(True, 50123)])])
-        case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and waves 2, 3 "
-             "and 4; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
+        case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and waves 2 "
+             "to 5; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
              lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
                       len(WAVES[1].targets), str(_raises(lambda: wave_tree(9, src, work / "w9")))),
-             ([1, 2, 3, 4], "explain-wave-1", True, 18, "no wave 9 (the waves are 1, 2, 3, 4)"))
+             ([1, 2, 3, 4, 5], "explain-wave-1", True, 18, "no wave 9 (the waves are 1, 2, 3, 4, 5)"))
 
         def old_name_in():
             """Every live file that named the instrument before the rename, and the instrument and its manifest: the
@@ -10455,13 +10628,17 @@ def _self_test_wave3(case):
              "unasked": {**first, "nodes": ["site"]}, "no nodes": {**first, "nodes": [], "html": _self_test_w3_page(nodes=("x",))},
              "twice": {**first, "html": _self_test_w3_page(nodes=("site", "alpha-node", "alpha-node"))},
              "home": {**first, "home": ["features.html"]}}), READS)
-    case("explain wave 3 P2: the `wrote` line is read as the whole path asked for, a space in it included, and another path, a "
-         "longer one or a later line is not that path",
-         lambda: [wrote_path("⚠ x\nwrote /t/my pages/f.html  (3 nodes)\n", "/t/my pages/f.html"),
-                  wrote_path("wrote /t/f.html", "/t/f.html"), wrote_path("wrote /h/f.html  (3 nodes)", "/t/f.html"),
-                  wrote_path("wrote /t/f.html.bak", "/t/f.html"), wrote_path("wrote /h/f.html\nwrote /t/f.html", "/t/f.html"),
-                  wrote_path("done", "/t/f.html")],
-         ["/t/my pages/f.html", "/t/f.html", "/h/f.html", "/t/f.html.bak", "/h/f.html", None])
+    case("explain wave 3 P2, backlog #1142: the first `wrote` line is read as the whole path it names, spaces in it included, "
+         "without the note after it; a later line is not read, and with no such line there is no path",
+         lambda: [wrote_path("⚠ x\nwrote /t/my pages/f.html  (3 nodes)\n"), wrote_path("wrote /t/a (b) c/f.html"),
+                  wrote_path("wrote /h/f.html  (3 nodes)\nnote"), wrote_path("wrote /t/f.html.bak\n"),
+                  wrote_path("wrote /h/f.html\nwrote /t/f.html"), wrote_path("done")],
+         ["/t/my pages/f.html", "/t/a (b) c/f.html", "/h/f.html", "/t/f.html.bak", "/h/f.html", None])
+    case("backlog #1142, backlog #1083: a path ends at the last two spaces and a bracket, and only in a line that ends with the "
+         "closing one, so one that holds such a part, or goes on after the page asked for, is read whole",
+         lambda: [wrote_path(f"wrote {at}{note}") for at in ("/t/two  (b) x/f.html", "/t/f.html  (elsewhere", "/t/f.html backup")
+                  for note in ("  (3 nodes)", "")],
+         [at for at in ("/t/two  (b) x/f.html", "/t/f.html  (elsewhere", "/t/f.html backup") for _ in range(2)])
     one = {"rc": 0, "out": "", "html": _self_test_w3_page(), "at": "/s/x.html", "root": [], "home": []}
     outs = {"nodes": ["site", "alpha-node"], "--out": one, "--fragment-only": one}
     case("explain wave 3 P2: w3-out-flags is MET when both options write where told and nowhere else, and NOT MET when either "
@@ -10861,7 +11038,7 @@ def _self_test_wave3(case):
         with tempfile.TemporaryDirectory(prefix="w3-child-") as d:
             tree = Path(d).resolve()
             exe = tree / "python3"
-            exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+            exe.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
             exe.chmod(0o755)
             world = types.SimpleNamespace(env=_env(tree), bindir=tree)
             argv = ["-c", code, str(tree / "pid")]
@@ -10965,7 +11142,7 @@ def _self_test_wave3(case):
     keyed = lambda cmd, key, after=False: re.sub(  # noqa: E731
         rf"^( *)run: {re.escape(cmd)}$",
         lambda m: f"{m[0]}\n{m[1]}{key}" if after else f"{m[1]}{key}\n{m[0]}", ci, flags=re.M)
-    case("pins W3-1 to W3-3, W4-1 and W4-2: none of the steps carries a key that lets its failure pass; with `continue-on-error` or `if` among a "
+    case("pins W3-1 to W3-3, W4-1, W4-2, W5-1 and W5-2: none of the steps carries a key that lets its failure pass; with `continue-on-error` or `if` among a "
          "step's own keys, before its command or after it or on its first line, the pin is red; a key of the next step, "
          "or the text in a comment, is not the step's",
          lambda: [[step_excused(ci, cmd), *(step_excused(keyed(cmd, key, after), cmd) for after in (False, True)
@@ -10973,8 +11150,8 @@ def _self_test_wave3(case):
                    step_excused(keyed(cmd, "env:\n          NOTE: x\n      - if: always()\n        name: next", True), cmd),
                    step_excused(f"    steps:\n      - if: false\n        run: {cmd}\n", cmd),
                    step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
-                  for cmd in (W3_1, W3_2, W3_3, W4_1, W4_2)],
-         [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 5)
+                  for cmd in (W3_1, W3_2, W3_3, W4_1, W4_2, W5_1, W5_2)],
+         [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 7)
 
 
 def _self_test_w4_world_cases(case):
@@ -11017,10 +11194,10 @@ def _self_test_w4_world_cases(case):
                                   files={f"{ASKS}/2026-12-29-x.md": "# x?\n", THREADS: "## GOAL site-pages\n"})
                 same.append(beside(d, d / "two") == before and list((d / "two").iterdir()) == [two.tree.parent])
                 t0 = time.time()
-                rc, out, at = w4_child(one, ["-c", "import os; print(os.environ['HOME'], os.environ['EXPLAINER_SERVE_ROOT'])"])
+                rc, out, at = w4_child(one, ["-c", "import os; print(os.environ['HOME'], os.environ['EXPLAINER_SERVE_ROOT'], sep=chr(10))"])
                 asked = w4_child(two, ["-c", "import os; print(os.getcwd()); raise SystemExit(3)"], cwd=two.world.tmpdir)
-                child = [(rc, out.split() == [str(one.world.home), str(one.tree / PAGE_ROOT)], t0 <= at <= time.time()),
-                         (asked[0], asked[1].split() == [str(two.world.tmpdir)])]
+                child = [(rc, out.splitlines() == [str(one.world.home), str(one.tree / PAGE_ROOT)], t0 <= at <= time.time()),
+                         (asked[0], asked[1].splitlines() == [str(two.world.tmpdir)])]
                 return same, child, holds(one, "master"), holds(two, "trunk")
             finally:
                 os.environ.pop("HOME") if home is None else os.environ.update(HOME=home)
@@ -12315,6 +12492,19 @@ def _self_test_w4_target_cases(case):
          lambda: (",".join(WAVE4_REQUIRED), sorted(WAVE4_REQUIRED) == sorted(t.id for t in WAVE4_TARGETS)), (listed, True))
 
 
+def _ids_without(name, *gone) -> list:
+    """The ids of the map's subset `name`, read by the map's own loader from a copy of the map whose subset lacks `gone`."""
+    data = json.loads(_read(REPO / MAP))
+    if name not in data["subsets"]:
+        return []
+    subset = data["subsets"][name]
+    subset["components"] = [c for c in subset["components"] if c not in gone]
+    with tempfile.TemporaryDirectory() as t:
+        copy = Path(t) / "components.json"
+        copy.write_text(json.dumps(data))
+        return _css().load_map(copy, REPO).subsets[name]["components"]
+
+
 def _self_test_wave4(case):
     """Explain wave 4, plan Task 1: the closure step of ci.yml, and the map's subset."""
     # ---- P1
@@ -12346,17 +12536,7 @@ def _self_test_wave4(case):
          lambda: (pin_red(ci, W4_2), without(run_step, "true"), without("--wave 4", "--wave 3"),
                   without(",w4-missing-input-R13", ""), without("w4-closure,", "")), (None, True, True, True, True))
 
-    def subset_without(*gone):
-        """The ids of the subset, read by the map's own loader from a copy of the map whose subset lacks `gone`."""
-        data = json.loads(_read(REPO / MAP))
-        if WAVE4_SUBSET not in data["subsets"]:
-            return []
-        subset = data["subsets"][WAVE4_SUBSET]
-        subset["components"] = [c for c in subset["components"] if c not in gone]
-        with tempfile.TemporaryDirectory() as t:
-            copy = Path(t) / "components.json"
-            copy.write_text(json.dumps(data))
-            return _css().load_map(copy, REPO).subsets[WAVE4_SUBSET]["components"]
+    subset_without = functools.partial(_ids_without, WAVE4_SUBSET)
     case("explain wave 4 P1: the subset holds wave 3 and the ten",
          lambda: (len(subset_without()), subset_differs(subset_without(), WAVE4_COMPONENTS),
                   subset_differs(subset_without(), WAVE3_COMPONENTS),
@@ -12370,6 +12550,148 @@ def _self_test_wave4(case):
     _self_test_w4_world_cases(case)
     _w4_row_cases(case)
     _self_test_w4_target_cases(case)
+
+
+def _self_test_wave5(case):
+    """Explain wave 5, plan Task 1: the steps of ci.yml, the map's subset, the world, and the page a run wrote."""
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    # Typed whole, never read from `W5_1`: a pin that names another wave's step is red here.
+    step = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
+            "docs/marketplace/components.json --subset explain-wave-5")
+    removed = re.sub(rf"^ *run: {re.escape(step)}\n", "", ci, flags=re.M)
+    other = ci.replace(step, step.replace("explain-wave-5", "explain-wave-4"))
+    names_it = lambda wf: (pin_red(wf, W5_1) or "").startswith(f"no step runs `{step}`: ")  # noqa: E731
+    case("explain wave 5 Task 1: the closure step is pinned",
+         lambda: (pin_red(ci, W5_1), names_it(removed), names_it(other)), (None, True, True))
+    case("explain wave 5 Task 1: the subset holds wave 4 and the goals page's generator",
+         lambda: (len(_ids_without(WAVE5_SUBSET)), subset_differs(_ids_without(WAVE5_SUBSET), WAVE5_COMPONENTS),
+                  subset_differs(_ids_without(WAVE5_SUBSET), WAVE4_COMPONENTS),
+                  subset_differs(_ids_without(WAVE5_SUBSET, "gen-goals-page"), WAVE5_COMPONENTS),
+                  subset_differs(_ids_without(WAVE5_SUBSET, "goal-tree"), WAVE5_COMPONENTS)),
+         (25, [], ["not in the plan's list: gen-goals-page"], ["missing from the map: gen-goals-page"],
+          ["missing from the map: goal-tree"]))
+
+    # Typed whole as well: neither the wave's number nor a target may leave the step unseen.
+    run_step = "python3 scripts/check-explain-waves.py --wave 5 --run --require w5-closure"
+
+    def without(old, new):
+        """Whether the pin is red, naming the whole step, on a ci.yml whose run step has `new` for `old`."""
+        wf = re.sub(rf"^( *run: ){re.escape(run_step)}$", lambda m: m[1] + run_step.replace(old, new), ci, flags=re.M)
+        return wf != ci and (pin_red(wf, W5_2) or "").startswith(f"no step runs `{run_step}`: ")
+    case("explain wave 5 Task 1: the run step is pinned, and every target of the wave is required, each once",
+         lambda: (pin_red(ci, W5_2), without(run_step, "true"), without("--wave 5", "--wave 4"), without("w5-closure", "w4-closure"),
+                  sorted(WAVE5_REQUIRED) == sorted(t.id for t in WAVES[5].targets)), (None, True, True, True, True))
+
+    good = {"rc": 0, "lines": ["0 gaps"], "components": list(WAVE5_COMPONENTS)}
+    gap = "explain-wave-5: gap: scripts/x.py — the package's own text reaches it"
+    of = lambda ids: {**good, "components": list(ids)}      # noqa: E731
+    case("explain wave 5 Task 1: w5-closure is NOT MET, and names the gap or the member, for a command that exits 1, one that "
+         "exits 0 without `0 gaps`, and a closed subset that is wave 4's, that holds a component more, or that holds another "
+         "in place of one",
+         lambda: _told_why(w5_closure_rule, good, [
+             ("rc 1", {**good, "rc": 1}), (gap, {**good, "lines": [gap, "1 gaps"]}), ("rc 0 — no output", {**good, "lines": []}),
+             ("missing from the map: gen-goals-page", of(WAVE4_COMPONENTS)),
+             ("not in the plan's list: page-types", of([*WAVE5_COMPONENTS, "page-types"])),
+             ("not in the plan's list: page-types; missing from the map: gen-goals-page", of([*WAVE4_COMPONENTS, "page-types"])),
+             ("rc None", {"components": list(WAVE5_COMPONENTS)}), ("missing from the map: agent-watchdog", {"rc": 0, "lines": ["0 gaps"]})]),
+         (True, []))
+    case("explain wave 5 Task 1: the closure of the repository's own map is MET", lambda: [
+        (t.id, *t.rule(t.fetch(Ctx(REPO, REPO)))) for t in WAVES[5].targets if t.id == "w5-closure"],
+        [("w5-closure", True, "rc 0 — 0 gaps; 25 components, the plan's list")])
+    case("explain wave 5 Task 1: the acceptance of wave 5 is CANNOT RUN, exit 2, and names the record",
+         lambda: said_by("--wave", "5", "--acceptance", "--world", "/nowhere/w5"),
+         (2, "CANNOT RUN: NotRun: wave 5 has no acceptance run: every target runs in CI under pin W5-2, and the record is "
+             "docs/marketplace/wave-5-acceptance.md"))
+    _self_test_w5_world_cases(case)
+
+
+def _self_test_w5_world_cases(case):
+    """Explain wave 5, plan Task 1: the new project of wave 5, and the page that a run wrote."""
+    root_of = lambda p: sorted(f.name for f in (p.tree / PAGE_ROOT).iterdir()) if (p.tree / PAGE_ROOT).is_dir() else None  # noqa: E731
+
+    def holds(p):
+        """What the project `p` holds: wave 5's generator, its page root, its data file, what git says is not committed, the
+        calls to `gh` that had no answer, and the wave that an error of one of its programs names."""
+        said = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=p.tree, env=_fixture_git().env(),
+                              capture_output=True, text=True, check=True).stdout.splitlines()
+        silent = str(_raised_by(lambda: w4_child(p, ["-c", "pass"])))
+        return {"goals": (p.tree / "scripts/gen-goals-page.py").is_file(), "root": root_of(p), "data": _read(p.tree / DATA_FILE),
+                "not committed": [s for s in said if PAGE_ROOT not in s], "calls": _unanswered(p),
+                "names": re.findall(r"wave-\d world", silent)}
+
+    def worlds():
+        with tempfile.TemporaryDirectory(prefix="w5-world-") as td:
+            d = Path(td).resolve()
+            ctx = Ctx(_commit(_map_files(d / "src")), d)
+            own, four = wave5_world(ctx, "bare"), wave4_world(ctx, "four")
+            return [holds(own), holds(wave5_world(ctx, "small", data="min", root="empty")),
+                    {k: v for k, v in holds(wave5_world(ctx, "full", data="min", root="full")).items() if k in ("root", "calls")},
+                    holds(four), holds(wave4_world(ctx, "five", wave=5)),
+                    [holds(w4_copy(own, "own-copy"))["names"], holds(w4_copy(four, "four-copy"))["names"]]]
+    bare = {"goals": True, "root": None, "data": "", "not committed": [], "calls": [], "names": ["wave-5 world"]}
+    least = '{"version": 1, "summaries": {}, "groups": [], "answers": {}, "roots": {}, "depends": {}, "notes": {}}\n'
+    case("explain wave 5 Task 1: the new project is wave 5's, with no page root; with the smallest data file, which is there and "
+         "not committed, and an empty page root; or with the three other pages in a full one; wave 4's project is as it was; and a copy "
+         "of either names the wave it was copied from",
+         worlds, [bare, {**bare, "root": [], "data": least, "not committed": [f"?? {DATA_FILE}"]},
+                  {"root": sorted(f"{page}.{kind}" for page in ("backlog-table", "features", "goal-tree") for kind in ("fragment.html", "html")),
+                   "calls": []},
+                  {**bare, "goals": False, "names": ["wave-4 world"]}, bare, [["wave-5 world"], ["wave-4 world"]]])
+
+    def refused():
+        """What is raised for a word the world does not know, with nothing built; and for a generator that fails or writes no
+        page while the page root is filled."""
+        with tempfile.TemporaryDirectory(prefix="w5-refused-") as td:
+            d = Path(td).resolve()
+            src, box = _commit(_map_files(d / "src")), d / "box"
+            box.mkdir()
+            got = [_raised_by(lambda: wave5_world(Ctx(src, box), "x", data="max")),
+                   _raised_by(lambda: wave5_world(Ctx(src, box), "x", root="fill"))]
+            left = [p.name for p in box.iterdir()]
+            for name, text in (("y", "print('stopped')\nraise SystemExit(3)\n"), ("z", "print('wrote nothing')\n")):
+                (src / FEATURES_GEN).write_text(text, encoding="utf-8")
+                got.append(_raised_by(lambda: wave5_world(Ctx(src, box), name, root="full")))
+            return [f"{type(e).__name__}: {e}" for e in got], left
+    case("explain wave 5 Task 1: a world asked for with a word it does not know is refused with nothing built, and one whose page "
+         "root cannot be filled is NOT RUN, naming the generator", refused,
+         (["ValueError: no such world: data='max', root='absent'", "ValueError: no such world: data=None, root='fill'",
+           f"NotRun: the page root of the wave-5 world is not full: {FEATURES_GEN}: rc 3 — stopped; "
+           f"{FEATURES_GEN}: the page was not written",
+           f"NotRun: the page root of the wave-5 world is not full: {FEATURES_GEN}: the page was not written"], []))
+
+    def noted():
+        """(the page named from `d`, whether there was one before, its contents now, the exit code, the faults) of five runs: a
+        new page; the same page written again as it was; one that only names it; one that puts an older page in its place; and
+        one that names a page outside the folder. Then of a run that names none, and of one noted from a folder inside `d`."""
+        with tempfile.TemporaryDirectory(prefix="w5-noted-") as td:
+            d, out = Path(td).resolve() / "in", Path(td).resolve() / "out.html"
+            d.mkdir()
+
+            def wrote(path, text, back=0):
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+                if back:
+                    os.utime(path, (time.time() - back,) * 2)
+                return 0, f"wrote {path}"
+
+            def read(seen):
+                return (seen["page"] and os.path.relpath(seen["page"], d), seen["before"] is not None,
+                        seen["page"] and _read(Path(seen["page"])), seen["ran"][0], _page_age_faults("it", seen))
+            page = d / "pages" / "a.html"
+            return [read(written_by_run(d, lambda: wrote(page, "one"), wrote_page)),
+                    read(written_by_run(d, lambda: wrote(page, "one"), wrote_page)),
+                    read(written_by_run(d, lambda: (0, "wrote pages/a.html"), wrote_page)),
+                    read(written_by_run(d, lambda: wrote(page, "old", back=3600), wrote_page)),
+                    read(written_by_run(d, lambda: wrote(out, "two"), wrote_page)),
+                    read(written_by_run(d, lambda: (1, "no page"), wrote_page)),
+                    read(written_by_run(d / "pages", lambda: wrote(page, "three"), lambda ran: "a.html"))]
+    old = ["it: this run did not write the page"]
+    case("explain wave 5 Task 1: a page is the run's when its time is after the start of the run and is not the time it had "
+         "before, be it new, written again as it was, or outside the folder; a page that was only named, or that an older one "
+         "replaced, is not", noted,
+         [("pages/a.html", False, "one", 0, []), ("pages/a.html", True, "one", 0, []), ("pages/a.html", True, "one", 0, old),
+          ("pages/a.html", True, "old", 0, old), ("../out.html", False, "two", 0, []), (None, False, None, 1, ["it: no page"]),
+          ("pages/a.html", True, "three", 0, [])])
 
 
 def _standin_told(names, missing=(), extra="", why="no such file here", count=None, total=None):
@@ -12642,6 +12964,29 @@ def _w3_checker_cases(case):
          ((0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept"]),
           (0, f"{anchors} --self-test", ["tree/kept"], ["tree/kept", "world/left/page.html"]),
           (1, checker, ["tree/gone"], [])))
+
+    def maintenance_started():
+        """Whether git starts maintenance after a commit: (the one `_commit` makes, the next one in that repository, one in
+        a repository without `GIT_QUIET`), by git's own trace."""
+        with tempfile.TemporaryDirectory(prefix="w3-maint-") as td:
+            d, fg = Path(td).resolve(), _fixture_git()
+
+            def traced(name, tree):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty",
+                                "-m", "x"], cwd=tree, env=fg.env() | {"GIT_TRACE": str(d / name)}, check=True, capture_output=True)
+                return told(name)
+
+            def told(name):
+                said = _read(d / name)
+                return ("git commit" in said, "maintenance run" in said)
+            tree, plain = _map_files(d / "tree"), d / "plain"
+            plain.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=plain, env=fg.env(), check=True, capture_output=True)
+            _commit(tree, d / "first")
+            return told("first"), traced("next", tree), traced("other", plain)
+    case("explain wave 3 C3: git starts no maintenance in a built tree, neither after the commit that makes it nor after a later "
+         "one, as it does in any other repository: its lock would come and go in the list of the tree's files",
+         maintenance_started, ((True, False), (True, False), (True, True)))
 
     def copied_to_a_new_folder():
         """(exit code, output, whether the file is there) of the command a refusal prints for a project with no docs folder,
@@ -13528,15 +13873,16 @@ def _harness_cases(case):
 
         def left_behind():
             """A part that makes a temp folder and ends without a word: (the exit status, the folder was made in the run's
-            own, and is gone)."""
+            own, whose name holds a space, and is gone)."""
             told = d / "left"
             rc, _ = whole(a=f"pathlib.Path({str(told)!r}).write_text(tempfile.mkdtemp())\nos._exit(0)\n")
             folder = Path(told.read_text())
             try:
-                return rc, folder.parent.name.startswith("waves-"), folder.exists()
+                return rc, folder.parent.name.startswith("waves with a space-"), folder.exists()
             finally:
                 shutil.rmtree(folder, ignore_errors=True)
-        case("backlog #1107: a part that ends early is exit 2, and its temp folder is removed", left_behind, (2, True, False))
+        case("backlog #1107, backlog #1142: a part that ends early is exit 2, and its temp folder, in a folder whose name holds a "
+             "space, is removed", left_behind, (2, True, False))
 
         def two(case):
             case("fine case", lambda: 1, 1)
@@ -13594,7 +13940,7 @@ def _harness_cases(case):
         def groups_run():
             """(the parts, the groups of cases they run between them), each group replaced by one that only says its name."""
             names = ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
-                     "_self_test_wave4", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]
+                     "_self_test_wave4", "_self_test_wave5", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]
             real, ran = {n: globals()[n] for n in names}, []
             globals().update({n: lambda _case, n=n: ran.append(n) for n in names})
             try:
@@ -13606,7 +13952,7 @@ def _harness_cases(case):
         case("backlog #1107: the four parts hold every group of cases, each once", groups_run,
              (["rules", "accept", "tray", "wave3"],
               ["_claim_cases", "_harness_cases", "_self_test_accept", "_self_test_rules", "_self_test_wave3",
-               "_self_test_wave4", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]))
+               "_self_test_wave4", "_self_test_wave5", "_tray_accept_cases", "_tray_serve_cases", "_wave2_cases"]))
 
         def blocks():
             """Two blocks asked for at the same place: (their ports are in the range, no port is in both, one round of the first
@@ -13632,12 +13978,12 @@ def _harness_cases(case):
             then whether the second child is gone by itself."""
             program, code, seen = d / "program.py", d / "program.code", []
             for line in (Lifeline(), None):
-                program.write_text("import os, sys, time\npid = os.fork()\nif pid:\n    print(pid, __name__, __file__, *sys.argv[1:])"
+                program.write_text("import os, sys, time\npid = os.fork()\nif pid:\n    print(pid, __name__, __file__, *sys.argv[1:], sep=chr(10))"
                                    "\n    sys.exit(3)\nos.close(1)\ntime.sleep(60)\n")
                 precompiled(program, code, line.port if line else _closed_port())
                 p = subprocess.run([sys.executable, str(program), "an-argument"], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30)
-                pid, *saw = p.stdout.split()
+                pid, *saw = p.stdout.splitlines()
                 try:
                     if line:
                         seen += [(p.returncode, saw), not _gone_soon(int(pid), 0.3), line.end() and _gone_soon(int(pid))]
@@ -13667,7 +14013,8 @@ def _suite_parts():
         "rules": (lambda case: _self_test_rules(case), lambda case: _tray_serve_cases(case)),
         "accept": (lambda case: _self_test_accept(case), lambda case: _claim_cases(case)),
         "tray": (lambda case: _wave2_cases(case), lambda case: _harness_cases(case), lambda case: _tray_accept_cases(case)),
-        "wave3": (lambda case: _self_test_wave3(case), lambda case: _self_test_wave4(case)),
+        "wave3": (lambda case: _self_test_wave3(case), lambda case: _self_test_wave4(case),
+                  lambda case: _self_test_wave5(case)),
     }
 
 

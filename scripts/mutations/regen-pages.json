@@ -775,5 +775,49 @@
       ]
     ],
     "expect": "backlog #1136: a build of all pages repeats what the goal tree said of its snapshot, logged or unchanged, a failed build's too, and a failed build's words are not repeated twice"
+  },
+  {
+    "name": "backlog #1146: the suite's temp folder has no space in its path",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "prefix=\"regen suite with a space-\"",
+        "prefix=\"regen-suite-\""
+      ]
+    ],
+    "expect": "backlog #1146: the suite's temp folder is in a folder whose name holds a space, and its children get the same one"
+  },
+  {
+    "name": "backlog #1146: the fake git names its clean-up mark by a whole path, unquoted",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "cleaned > {_lockmark.name}",
+        "cleaned > {_lockmark}"
+      ]
+    ],
+    "expect": "⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) runs — and the signal is still re-raised"
+  },
+  {
+    "name": "backlog #1146: the fake git names its pid file by a whole path, unquoted",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "$! > {_pids.name}",
+        "$! > {_pids}"
+      ]
+    ],
+    "expect": "⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a child of git — are drained for a BOUNDED time, not until that child exits"
+  },
+  {
+    "name": "backlog #1146: the fake git names its ready file by a whole path, unquoted: it is never seen ready, and the signal goes out after 30 s",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "echo > {_ready.name}",
+        "echo > {_ready}"
+      ]
+    ],
+    "expect": "⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) runs — and the signal is still re-raised"
   }
 ]

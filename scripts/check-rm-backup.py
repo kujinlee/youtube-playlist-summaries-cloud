@@ -875,7 +875,7 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                 except Refuse:
                     here = None
                 if here is not None and os.path.isdir(dest) and not os.path.isdir(here):
-                    here = None      # a symbolic link before `..`: the shell goes to a third folder (backlog #1068)
+                    here = None      # a link before `..`: bash goes to a third folder, zsh stays (backlog #1068)
                 if here is not None and (risky or not os.path.isdir(dest)):
                     cond_cd = True   # r2 R2-4: it may fail or not run; the shell is there only inside its `&&` chain.
                     # `dest` is as written (backlog #1068): `cd none/..` fails, though its collapsed path exists

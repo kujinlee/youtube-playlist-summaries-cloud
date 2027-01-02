@@ -240,6 +240,8 @@ def self_test() -> int:
 
 
 def _self_test_body() -> int:
+    import shlex
+
     cases: list[tuple[str, Callable[[], object]]] = []
 
     def case(name, fn):
@@ -531,7 +533,7 @@ def _self_test_body() -> int:
     case("a chatty interpreter does not make the hook block another tool",
          lambda: _hook_rc(_OTHER_TOOL.encode(),
                           _shim("#!/bin/sh\necho 'pyenv: shim banner'\nexec %s \"$@\"\n"
-                                % sys.executable)) == 0)
+                                % shlex.quote(sys.executable))) == 0)
     # ⚠ r1 H-3: a broken interpreter exited 0 in silence, disarming the guard for a whole session.
     case("a broken interpreter warns and exits 1 — never a silent 0",
          lambda: _hook_rc(_GOOD_CARD.encode(), _shim("#!/bin/sh\nexit 1\n")) == 1)

@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/thread-grammar-1145-r1-claude.md": "100644 fbe907ab6d0160269e13c10c9d79ad30b3901dc7",
+    "docs/reviews/codex/thread-grammar-1145-r1-codex.md": "100644 f46f04c814147e0603fac53dd694f778786321da",
+    "docs/reviews/coordinator/thread-grammar-1145-r1-coordinator.md": "100644 710965be7360ab9fda2f80c657cd72f4362f1167",
+    "docs/reviews/verdicts/thread-grammar-1145-r1-codex.verdict.json": "100644 7a296754955875a0ea1729b9aae15d0b20b07fff"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4d43f4ffef9bfd9a1f7fa20905931849b1a3d447",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/929248238034/scratchpad/brief-rev-thread-grammar-1145-r1.txt",
+  "reason": "claude half filed: 9099 chars, names 4d43f4ffef9b",
+  "refused": false,
+  "review": "thread-grammar-1145-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/thread-grammar-1145",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

@@ -1695,7 +1695,7 @@ def _self_test_body() -> int:
     bin_dir.mkdir()
     _SUITE_BIN_DIR = bin_dir
     fake = bin_dir / "claude"
-    fake.write_text(f"""#!{sys.executable}
+    fixture_git.python_stub(fake, f"""\
 import json, os, pathlib, sys, time
 here = pathlib.Path(__file__).resolve().parent
 mode = json.loads((here / "mode.json").read_text())
@@ -1717,7 +1717,6 @@ sys.stdout.write(mode.get("stdout", ""))
 sys.stderr.write(mode.get("stderr", ""))
 sys.exit(mode.get("rc", 0))
 """)
-    fake.chmod(0o755)
 
     def result(text: str, **over: object) -> str:
         d = {"type": "result", "subtype": "success", "is_error": False, "result": text, "num_turns": 2,
