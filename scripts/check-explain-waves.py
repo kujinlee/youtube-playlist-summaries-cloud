@@ -5158,12 +5158,11 @@ def _file_now(p: Path):
 def written_by_run(folder, run, named) -> dict:
     """What tells whether `run()` wrote the page it names: `ran`, what it gives; `page`, the path that `named(ran)` reads in
     it, from `folder`, or None when it names none; and the three that `_page_age_faults` judges: `before`, the page as it
-    was before the run, None for one that is not under `folder`; `at`, the moment the run started; and `after`, the page as
-    it is now. Every file under `folder` is noted first, because the page is known only after the run.
+    was before the run, None for one that `_files_now(folder)` did not reach; `at`, the moment the run started; and `after`,
+    the page as it is now. The files are noted first, because the page is known only after the run.
     BOUNDS: on a file system that keeps whole seconds, a page that the run wrote can have a time before `at`: that is a false
-    NOT MET, never a false pass. And `before` is known only for a file that the walk of `folder` reaches, and the walk does
-    not follow a symlinked folder: an old page outside `folder`, or behind such a link, that is dated ahead is taken for a
-    new one. So give it a folder that holds every place the page can be in."""
+    NOT MET, never a false pass. And an old page that `_files_now(folder)` does not reach, and that is dated ahead, is taken
+    for a new one. So give it a folder whose walk reaches every place the page can be in."""
     there = {os.path.realpath(folder / f): was for f, was in _files_now(folder).items()}
     at = time.time_ns()
     time.sleep(0.02)    # the clock of a file's time may be some milliseconds behind: a page written at once is still later
