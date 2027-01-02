@@ -333,8 +333,8 @@ the instrument and its list; `ci.yml`; the bookkeeping files.
 | server suite | a failed rebuild of the goals page, the variable set | the record lies beside the page in the page root and `/_stale` answers `failed` for it (G5, third clause) |
 | runner suite | `--print-out` of each generator, the variable unset | four answers under `<home>/explainers`; `make_own_root` makes the root for the goals generator too |
 
-- [ ] Write the generator's cases, watch them fail, then build: `default_out()`, `--print-out`, the private folder and `_seed_retry` as the features page has them, the data file optional, the refusal of W1.
-- [ ] Server and runner: the set, then every case and comment that used `goals` as the page *not* under the page root. Four regenerable pages are now under it, so such a case takes a page name no generator owns. Re-bind the entries *Global Constraints* names.
+- [x] Write the generator's cases, watch them fail, then build: `default_out()`, `--print-out`, the private folder and `_seed_retry` as the features page has them, the data file optional, the refusal of W1.
+- [x] Server and runner: the set, then every case and comment that used `goals` as the page *not* under the page root. Four regenerable pages are now under it, so such a case takes a page name no generator owns. Re-bind the entries *Global Constraints* names.
 - [ ] Add the three targets, their rule cases, and their ids to `WAVE5_REQUIRED` and W5-2.
 - [ ] Build this repository's page before and after into one scratch page root; the diff must be empty in this task but for the line with the commit and the build time. The old generator needs `--out` to write there.
 - [ ] Footer. Commit: `Explain wave 5 Task 2: the plain command builds the goals page in the page root, with no data file (backlog #1147)`.

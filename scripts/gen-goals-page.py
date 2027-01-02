@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """One always-visible page: every GOAL this project is pursuing, and where each one stands.
 
-    python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
+    python3 scripts/gen-goals-page.py              # -> goals.html in the page root, served at /goals
+    python3 scripts/gen-goals-page.py --print-out  # print the path that run would write, and build nothing
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 118 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 136 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -45,10 +46,14 @@ hid it would be a report about its best subject rather than a dashboard over all
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
+import fcntl
 import json
+import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -108,7 +113,7 @@ DOCS = ROOT / "docs"
 DATA = DOCS / "backlog-page.json"   # the backlog page's data file: `roots` and `depends` (plan Task 9)
 EXPLAINERS = DOCS / "explainers"   # the topic pages whose `subject` names a node (backlog #475)
 SUBDIRS = ("superpowers/specs", "superpowers/plans")
-DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goals.html"
+NEEDED = ("docs/features.md", "docs/goal-threads.md", "scripts/gen-backlog-page.py")   # no page without each of these
 
 ANCHOR = re.compile(r"^>\s*\*\*Anchor:\*\*\s*`([a-z0-9-]+)`\s*—\s*\*\*ADR:\*\*\s*(none|[\d,\s]+?)\s*$")
 GOAL = re.compile(r"^>\s*\*\*Goal:\*\*\s*(\S.*)$")
@@ -195,15 +200,15 @@ ROW_KEY = re.compile(r"[1-9][0-9]{0,5}")
 
 
 class RootsDataUnreadable(Exception):
-    """The data file is missing, is not JSON, or lacks `roots` or `depends`: no backlog band can be drawn."""
+    """The data file is there and is not JSON, or lacks `roots` or `depends`: no backlog band can be drawn."""
 
 
 def load_roots_data(path: pathlib.Path) -> dict:
     """`roots` (slug -> object) and `depends` (row -> [relation, root, note]) of the data file at `path`, read with
-    `json.load`, and nothing else of it (plan Task 9, cut F′). Raises `RootsDataUnreadable` naming the file, and the
-    key when a key is what is missing or malformed."""
-    if not path.is_file():
-        raise RootsDataUnreadable(f"{path} is missing")
+    `json.load`, and nothing else of it (plan Task 9, cut F′). No file is a project with no roots: both are empty.
+    Raises `RootsDataUnreadable` naming the file, and the key when a key is what is missing or malformed."""
+    if not os.path.lexists(path):
+        return {"roots": {}, "depends": {}}
     try:
         with path.open(encoding="utf-8") as f:
             data = json.load(f)
@@ -1055,6 +1060,97 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
 """
 
 
+# ---------------------------------------------------------------- writing the page
+def _composer():
+    """`brief-compose`, which owns the page root, the Ask tray's marks and the first-page retry."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_gg_composer", ROOT / "scripts" / "brief-compose.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def default_out() -> pathlib.Path:
+    """Where a run with no `--out` writes: `goals.html` under the page root, asked of `served_root` when a run needs it
+    and never at import. It raises `SystemExit` with its message for a root it refuses. The one root it returns
+    missing, this project's own `docs/explainers`, is made by `write_page`."""
+    return _composer().served_root() / "goals.html"
+
+
+@contextlib.contextmanager
+def _folder_locked(folder: pathlib.Path):
+    """Hold the lock under which pages are put in `folder`. It is on the folder itself, so it leaves no file."""
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _compose(content: pathlib.Path, private: pathlib.Path, page: pathlib.Path, *source: str) -> subprocess.CompletedProcess:
+    """One run of brief-compose.py: the fragment `content` with the Ask tray, written to `private` and not to `page`,
+    the page it is meant for, which is no source of its own tray. It runs from the caller's folder, so both programs
+    mean one place by the page root."""
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "brief-compose.py"),
+         "--content", str(content), "--slug", "goals", "--out", str(private), "--exclude", str(page),
+         # Without a title the composer names the browser tab "Brief".
+         "--title", "Goals — what this project is pursuing, and where each stands", *source],
+        capture_output=True, text=True)
+
+
+def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
+    """`brief-compose.seed_retry` for a compose that ended `rc` and printed `output`: (one retry's arguments, a note).
+    A note alone when the composer will not load in this process or lacks the function: a file that will not load
+    cannot guard its own load."""
+    try:
+        return _composer().seed_retry(rc, output, ROOT)
+    except (Exception, SystemExit) as exc:      # noqa: BLE001 - reported with the page's own outcome
+        return [], (f"(no first-page retry: scripts/brief-compose.py would not load, or lacks seed_retry "
+                    f"({exc.__class__.__name__}: {' '.join(str(exc).split())}))")
+
+
+def write_page(fragment: str, out: pathlib.Path) -> str:
+    """Write the page at `out`, `fragment` with the Ask tray, and its fragment beside it. Returns why it failed, "" when
+    it did not; a failed build writes and changes no file.
+
+    The composer writes into a private folder beside the page, and only a page seen to have its tray is renamed into
+    place, whatever the composer's exit code says. The folder's name starts with a dot, so nothing takes a half-made
+    page for a page. The fragment goes first: if the second rename fails, the page is the old one and the next build
+    repairs the pair. A run that is killed leaves its dot folder behind."""
+    page = pathlib.Path(os.path.abspath(out))
+    private = None
+    try:
+        page.parent.mkdir(parents=True, exist_ok=True)
+        private = pathlib.Path(tempfile.mkdtemp(prefix=".goals-", dir=page.parent))
+        content, built = private / ".content", private / page.name
+        content.write_text(fragment, encoding="utf-8")
+        ran, note = _compose(content, built, page), ""
+        if ran.returncode != 0:
+            source, note = _seed_retry(ran.returncode, ran.stderr + ran.stdout)
+            if source:
+                ran = _compose(content, built, page, *source)
+                note = f"(re-run once with {' '.join(source)}; that failed too)"
+        if ran.returncode != 0:
+            why = ran.stderr.strip() or ran.stdout.strip() or "no output"
+            return f"brief-compose.py exited {ran.returncode}: {' '.join(why.split())} {note.strip()}".rstrip()
+        if not built.is_file():
+            return "brief-compose.py exited 0 and wrote no page"
+        if not _composer().has_tray(built.read_text(encoding="utf-8", errors="replace")):
+            return "brief-compose.py exited 0 and wrote a page without the Ask tray"
+        name = f"{page.stem}.fragment.html"
+        with _folder_locked(page.parent):
+            os.replace(private / name, page.with_name(name))
+            os.replace(built, page)
+        return ""
+    except OSError as exc:
+        return " ".join(str(exc).split())
+    finally:
+        if private is not None:
+            shutil.rmtree(private, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- self-test
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
@@ -1595,7 +1691,8 @@ def _self_test_body() -> int:
            _planted_band(), ([(987654, "survives")], True))
 
     def _main_over(data_body):
-        """`main` with `DATA` pointed at a file written here (`None`: no file), building only a fragment."""
+        """`main` with `DATA` pointed at a file written here (`None`: no file), building only a fragment: the exit code
+        and the refusal's line."""
         import contextlib
         import io
         g = globals()
@@ -1618,9 +1715,7 @@ def _self_test_body() -> int:
         return rc, "backlog-page.json" in line and f"lacks {key}" in line
     check_("behaviour 5: a data file without roots, or without depends, is a printed refusal, rc 2, naming the key",
            [_refusal("roots"), _refusal("depends")], [(2, True), (2, True)])
-    _rc6, _line6 = _main_over(None)
-    check_("behaviour 6: no data file is the missing-input refusal, rc 2, renamed to name docs/backlog-page.json",
-           (_rc6, "docs/backlog-page.json" in _line6 and "missing" in _line6), (2, True))
+    check_("behaviour 6: no data file is no refusal", _main_over(None), (0, ""))
 
     _bad = {}
     for _name, _body in (("not JSON", "{"), ("roots a list", '{"roots": [], "depends": {}}'),
@@ -2088,52 +2183,205 @@ def _self_test_body() -> int:
     eq("4.10: a page whose <title> says X is linked from its node's card by its file name, never X",
        _try_(_c410), ([(_nid("alpha"), ["/c.html"])], ["c.html"], [False], []))
 
-    def _at_home():
-        """`main` once with `--fragment-only` and once with `--out`, each a path in `~`, over a small project whose home
-        folder is its own: per run its exit code, the line naming the file, and the files in that home folder."""
+    # A composer's stand-in: loaded, it answers what the real one answers; run, it does `end`, where `write` puts the
+    # page and its fragment where the real one puts them.
+    _STAND_IN = """import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("real_composer", {real!r})
+real = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(real)
+served_root, has_tray = real.served_root, real.has_tray
+if {retry}:
+    seed_retry = real.seed_retry
+if __name__ == "__main__":
+    told = lambda flag: sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else ""
+    out, fragment = pathlib.Path(told("--out")), pathlib.Path(told("--content")).read_text()
+    def write(page):
+        out.write_text(page)
+        out.with_name(out.stem + ".fragment.html").write_text(fragment)
+    {end}
+"""
+    _TRAY = '<i id="tray"></i><i id="qbox"></i>/questions'
+    _WRITES = f"write(fragment + {_TRAY!r})"
+
+    def _run_in(argv, *, serve=None, data=_NO_ROOTS, missing=(), before=None, end=_WRITES, retry=True, composer=None,
+                around=contextlib.nullcontext):
+        """`main` once over a small project in a folder of its own, run from the project, its home folder `home` beside
+        it: the exit code, what it said with that folder written `<w>`, every path it made, every file there before it
+        that it changed or removed, and the text of each file it left. `serve`: EXPLAINER_SERVE_ROOT below the folder;
+        `before`: files to make first; `data`: the data file, or None for none; `composer`: the whole text of
+        brief-compose.py in place of the stand-in."""
         import io
         import os
-        g, runs = globals(), []
+        g, here = globals(), pathlib.Path(__file__).resolve().parent
         saved = {k: g[k] for k in ("ROOT", "DOCS", "DATA", "EXPLAINERS")}
-        kept, cwd = (sys.argv, os.environ.get("HOME"), page_markup.REPO, page_markup.ROWS), os.getcwd()
-        with tempfile.TemporaryDirectory() as td_:
-            top = pathlib.Path(td_)
-            docs, home = _world(td_, {}), top / "home"
+        kept, cwd, said = (sys.argv, dict(os.environ), page_markup.REPO, page_markup.ROWS), os.getcwd(), io.StringIO()
+        with tempfile.TemporaryDirectory(prefix="a box ") as td_:
+            box = pathlib.Path(td_).resolve()
+            top = box / "tree"
+            docs = _world(str(top), {})
+            (box / "hm").mkdir()
+            (top / "scripts").mkdir()
             (docs / "features.md").write_text(_tree)
             (docs / "goal-threads.md").write_text("")
             (docs / "backlog.md").write_text("")
-            (docs / "backlog-page.json").write_text(_json.dumps(_NO_ROOTS))
-            home.mkdir()
-            (top / "scripts").mkdir()
+            if data is not None:
+                (docs / "backlog-page.json").write_text(_json.dumps(data))
             for script in ("gen-backlog-page.py", "check-goal-status.py", "check-anchors.py"):   # those `main` loads
-                (top / "scripts" / script).symlink_to(saved["ROOT"] / "scripts" / script)
-            # The composer's stand-in expands `~` itself, as brief-compose.py does.
+                (top / "scripts" / script).symlink_to(here / script)
             (top / "scripts/brief-compose.py").write_text(
-                "import pathlib, sys\n"
-                "pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).expanduser().write_text('composed')\n")
+                _STAND_IN.format(real=str(here / "brief-compose.py"), end=end, retry=retry) if composer is None else composer)
+            for rel, text in (before or {}).items():
+                (box / rel).parent.mkdir(parents=True, exist_ok=True)
+                (box / rel).write_text(text)
+            for rel in missing:
+                (top / rel).unlink()
+            there = {p: p.read_bytes() if p.is_file() else None for p in box.rglob("*")}
             g.update(ROOT=top, DOCS=docs, DATA=docs / "backlog-page.json", EXPLAINERS=docs / "explainers")
-            os.environ["HOME"] = str(home)
+            os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+            os.environ.update(HOME=str(box / "hm"), PYTHONDONTWRITEBYTECODE="1",
+                              **({} if serve is None else {"EXPLAINER_SERVE_ROOT": str(box / serve)}))
             try:
                 os.chdir(top)                       # a path whose `~` is not expanded stays in this fixture
-                for option, name in (("--fragment-only", "f.html"), ("--out", "g.html")):
-                    sys.argv, said = ["gen-goals-page.py", f"{option}=~/{name}"], io.StringIO()
+                sys.argv = ["gen-goals-page.py", *argv]
+                with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said), around():
                     try:
-                        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-                            rc = main()
-                    except Exception as e:  # noqa: BLE001 - one run's result, so the other is still made
+                        rc = main()
+                    except (Exception, SystemExit) as e:  # noqa: BLE001 - this run's result, never the suite's end
                         rc = type(e).__name__
-                    named = [ln.split("  (")[0].replace(str(home), "<home>") for ln in said.getvalue().splitlines()
-                             if name in ln]
-                    runs.append((rc, named, sorted(p.name for p in home.iterdir())))
             finally:
                 g.update(saved)
                 sys.argv, page_markup.REPO, page_markup.ROWS = kept[0], kept[2], kept[3]
-                os.environ.pop("HOME") if kept[1] is None else os.environ.update(HOME=kept[1])
+                os.environ.clear()
+                os.environ.update(kept[1])
                 os.chdir(cwd)                       # last: it can fail, and the rest is given back by then
-        return runs
+            rel = lambda p: p.relative_to(box).as_posix()
+            now = {p for p in box.rglob("*") if "__pycache__" not in p.parts}
+            return {"rc": rc, "said": said.getvalue().replace(str(box), "<w>"), "made": sorted(map(rel, now - set(there))),
+                    "changed": sorted(rel(p) for p, was in there.items()
+                                      if was is not None and (not p.is_file() or p.read_bytes() != was)),
+                    "text": {rel(p): p.read_text() for p in now if p.is_file() and p not in there
+                             or p.is_file() and p.read_bytes() != there.get(p)}}
+
+    def _at_home(option, name):
+        r = _run_in([f"{option}=~/{name}"])
+        return r["rc"], [ln.split("  (")[0] for ln in r["said"].splitlines() if name in ln], r["made"]
     eq("backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is "
-       "written there, and the run names it there", _try_(_at_home),
-       [(0, ["wrote fragment <home>/f.html"], ["f.html"]), (0, ["wrote <home>/g.html"], ["f.html", "g.html"])])
+       "written there, and the run names it there",
+       [_try_(lambda: _at_home("--fragment-only", "f.html")), _try_(lambda: _at_home("--out", "g.html"))],
+       [(0, ["wrote fragment <w>/hm/f.html"], ["hm/f.html"]),
+        (0, ["wrote <w>/hm/g.html"], ["hm/g.fragment.html", "hm/g.html"])])
+
+    # ── the page root: backlog #1147, explain wave 5 Task 2 ──
+    def _wrote(r):
+        return r["rc"], [ln.split("  (")[0] for ln in r["said"].splitlines() if ln.startswith("wrote ")], r["made"]
+    eq("backlog #1147: the plain command writes goals.html and its fragment in the page root, two roots, and in the home "
+       "folder's explainers when no root is set",
+       [_wrote(_run_in([], serve=s, before={f"{f}/x.txt": ""})) for s, f in
+        (("pages-a", "pages-a"), ("pages-b", "pages-b"), (None, "hm/explainers"))],
+       [(0, [f"wrote <w>/{f}/goals.html"], [f"{f}/goals.fragment.html", f"{f}/goals.html"])
+        for f in ("pages-a", "pages-b", "hm/explainers")])
+    eq("backlog #1147: the project's own docs/explainers, absent, is made for the page",
+       _wrote(_run_in([], serve="tree/docs/explainers")),
+       (0, ["wrote <w>/tree/docs/explainers/goals.html"],
+        ["tree/docs/explainers", "tree/docs/explainers/goals.fragment.html", "tree/docs/explainers/goals.html"]))
+    eq("backlog #1147: --print-out prints the path the plain command writes, two roots and none, and makes nothing",
+       [(r["rc"], r["said"], r["made"]) for r in
+        (_run_in(["--print-out"], serve=s, before={"pages-a/x": "", "pages-b/x": ""}) for s in ("pages-a", "pages-b", None))],
+       [(0, f"<w>/{f}/goals.html\n", []) for f in ("pages-a", "pages-b", "hm/explainers")])
+    eq("backlog #1147: a page root that names no folder, or a file, is refused in served_root's words, exit 1, and nothing "
+       "is made",
+       [(r["rc"], r["said"].startswith(f"brief-compose: EXPLAINER_SERVE_ROOT names {why}: <w>/{s}"), r["made"])
+        for s, why in (("nope", "no directory"), ("afile", "a file, not a directory"))
+        for argv in ([], ["--print-out"]) for r in [_run_in(argv, serve=s, before={"afile": "x"})]], [(1, True, [])] * 4)
+    eq("backlog #1147: --fragment-only asks for no page root, so one that is refused does not stop it",
+       (lambda r: (r["rc"], r["made"]))(_run_in(["--fragment-only=~/f.html"], serve="nope")), (0, ["hm/f.html"]))
+    eq("backlog #1147: no page root is read at import: the file holds no DEFAULT_OUT", "DEFAULT_OUT" in globals(), False)
+
+    def _body_of(data):
+        r = _run_in([], data=data)
+        return r["rc"], re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d", "<when>", r["text"].get("hm/explainers/goals.html", ""))
+    _absent, _empty = _body_of(None), _body_of(_NO_ROOTS)
+    _rooted = _body_of({"roots": {"probe-adr": {"label": "p", "detail": ""}}, "depends": {"987654": ["survives", "probe-adr", ""]}})
+    eq("backlog #1147: with no data file the page is the one an empty data file builds, and not the one with a root",
+       (_absent[0], "probe-adr" in _absent[1], _absent == _empty, _absent == _rooted), (0, True, True, False))
+    eq("backlog #1147: a data file that is there and cannot be read is still refused",
+       _try_(lambda: [(lambda r: (r["rc"], "is not readable JSON" in r["said"], r["made"]))(_run_in([], data=None, before=b))
+                      for b in ({"tree/docs/backlog-page.json": "{"}, {"tree/docs/backlog-page.json/x": ""})]),
+       [(2, True, [])] * 2)
+
+    _old = {"hm/explainers/goals.html": "<p>earlier</p>", "hm/explainers/goals.fragment.html": "earlier"}
+    _need = ("docs/features.md", "docs/goal-threads.md", "scripts/gen-backlog-page.py")
+    eq("backlog #1147: each missing input is refused by its own name, exit 2, the data file never named, and no file is "
+       "written or changed",
+       [(r["rc"], r["said"], r["made"], r["changed"]) for gone in (_need[:1], _need[1:2], _need[2:], _need[:2], _need)
+        for b in ({}, _old) for r in [_run_in([], data=None, missing=gone, before=b)]],
+       [(2, f"CANNOT RUN — {', '.join(gone)} is missing. Treat this as NOT RUN.\n", [], [])
+        for gone in (_need[:1], _need[1:2], _need[2:], _need[:2], _need) for _ in range(2)])
+
+    def _failed(end, before, said):
+        r = _run_in([], end=end, before={"hm/explainers/x": "", **before})
+        return r["rc"], r["made"], r["changed"], said in r["said"]
+    for _what, _end, _said in (
+            ("writes both files and exits 3", f"{_WRITES}; sys.exit(3)", "exited 3"),
+            ("exits 0 and writes no page", "pass", "exited 0 and wrote no page"),
+            ("exits 0 and writes a page without the question box", "write('<p>half a page</p>')", "without the Ask tray")):
+        eq(f"backlog #1147: a composer that {_what} leaves no page and no fragment, and an earlier pair byte for byte",
+           [_failed(_end, b, _said) for b in ({}, _old)], [(1, [], [], True)] * 2)
+    _r = _run_in([], end="print('no room, no tray'); sys.exit(3)")
+    eq("backlog #1147: a failed build names the page it did not write and holds the composer's words",
+       (_r["said"].startswith("FAILED — <w>/hm/explainers/goals.html was not written: "), "no room, no tray" in _r["said"],
+        "wrote " in _r["said"]), (True, True, False))
+
+    # The composer's first-page refusal names its remedy; with the seed page this project holds, the build runs it again.
+    _first = ("s = told('--source')\n    if not s: sys.exit(f'no page; pass {real.SEED_REMEDY}')\n"
+              f"    write(fragment + {_TRAY!r} + pathlib.Path(s).read_text())")
+    _seed = {"tree/.agents/skills/explain-topic/seed-page.html": "<p>the seed</p>"}
+    _r = [_run_in([], end=_first, before=b) for b in (_seed, {})]
+    eq("backlog #1147: a first page takes its question box from the seed page of the project; with no seed page it is not "
+       "written, and the run says so",
+       [(r["rc"], "<p>the seed</p>" in r["text"].get("hm/explainers/goals.html", ""), "so no first-page retry was made" in r["said"])
+        for r in _r], [(0, True, False), (1, False, True)])
+    eq("backlog #1147: a retry that fails too is a failed build",
+       _failed(_first + "; sys.exit(4)", _seed, "; that failed too)"), (1, [], [], True))
+    eq("backlog #1147: a composer that will not load, or has no seed_retry, is a failed build and no traceback",
+       [(r["rc"], "no first-page retry" in r["said"], r["made"]) for r in
+        (_run_in(["--out=~/g.html"], composer="raise RuntimeError('broken')\n"),
+         _run_in(["--out=~/g.html"], retry=False, end="sys.exit(3)"))], [(1, True, [])] * 2)
+    eq("backlog #1147: the page being written is no source of its own question box: the composer is told to leave it out",
+       _run_in([], end="print(told('--exclude')); sys.exit(3)")["said"].count("<w>/hm/explainers/goals.html"), 2)
+
+    @contextlib.contextmanager
+    def _replaces(seen, fail=0):
+        """Note, at each rename, the name it makes and whether the folder is locked; rename number `fail` raises."""
+        import fcntl
+        import os
+        real = os.replace
+
+        def spy(a, b):
+            fd = os.open(pathlib.Path(b).parent, os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = False
+            except BlockingIOError:
+                held = True
+            finally:
+                os.close(fd)
+            seen.append((pathlib.Path(b).name, held))
+            if len(seen) == fail:
+                raise OSError("no room for it")
+            return real(a, b)
+        os.replace = spy
+        try:
+            yield
+        finally:
+            os.replace = real
+    _seen, _bad_seen = [], []
+    _ok = _run_in([], around=lambda: _replaces(_seen))
+    _r = _run_in([], before=_old, around=lambda: _replaces(_bad_seen, 1))
+    eq("backlog #1147: the page and its fragment are put in place together, under the folder's lock; a rename that fails is "
+       "a failed build that changes nothing and leaves no folder",
+       (_ok["rc"], _seen, _r["rc"], "no room for it" in _r["said"], _r["made"], _r["changed"]),
+       (0, [("goals.fragment.html", True), ("goals.html", True)], 1, True, [], []))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
@@ -2142,7 +2390,8 @@ def _self_test_body() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=page_chrome.home_path, default=DEFAULT_OUT)
+    ap.add_argument("--out", type=page_chrome.home_path, help="the page to write (default: goals.html in the page root)")
+    ap.add_argument("--print-out", action="store_true", help="print the page's path and build nothing")
     ap.add_argument("--fragment-only", type=page_chrome.home_path,
                     help="write the bare fragment here and skip composing the tray")
     ap.add_argument("--self-test", action="store_true")
@@ -2150,15 +2399,25 @@ def main() -> int:
 
     if args.self_test:
         return self_test()
+    out = args.out
+    if out is None and (args.print_out or not args.fragment_only):
+        try:
+            out = default_out()
+        except SystemExit as e:     # a page root that is refused, in `served_root`'s words
+            print(e, file=sys.stderr)
+            return 1
+    if args.print_out:
+        print(out)
+        return 0
     # Every `PR #N` this page renders links to GitHub (backlog #470); no GitHub remote -> plain text.
     page_markup.use_repo(page_markup.origin_repo(ROOT))
 
     # The generator stays an input for `publish_rows` only; the roots and depends come from the data file.
     gen = ROOT / "scripts" / "gen-backlog-page.py"
     threads = DOCS / "goal-threads.md"
-    if not all(p.is_file() for p in (DOCS / "features.md", threads, DATA, gen)):
-        print("CANNOT RUN — docs/features.md, docs/goal-threads.md, docs/backlog-page.json or "
-              "scripts/gen-backlog-page.py is missing. Treat this as NOT RUN.", file=sys.stderr)
+    gone = [rel for rel in NEEDED if not (ROOT / rel).is_file()]
+    if gone:
+        print(f"CANNOT RUN — {', '.join(gone)} is missing. Treat this as NOT RUN.", file=sys.stderr)
         return 2
     try:
         data = load_roots_data(DATA)
@@ -2203,27 +2462,15 @@ def main() -> int:
         print(f"wrote fragment {args.fragment_only}")
         return 0
 
-    # The Ask tray is LIFTED by brief-compose.py, never re-implemented here — one tray, four
-    # page-producing callers. Restating it would be the third copy the delivery-loop extraction
-    # (2026-08-24) exists to prevent.
-    with tempfile.TemporaryDirectory() as td:
-        frag = pathlib.Path(td) / "goals-fragment.html"
-        page_chrome.assert_wired(fragment, "gen-goals-page.py")
-        frag.write_text(fragment)
-        r = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "brief-compose.py"),
-             "--content", str(frag), "--slug", "goals", "--out", str(args.out),
-             # Without this the composer defaults the document title to "Brief". MEASURED on the
-             # first served run — the tab read "Brief" while the page was the goals index.
-             "--title", "Goals — what this project is pursuing, and where each stands"],
-            cwd=ROOT, capture_output=True, text=True)
-    if r.returncode != 0 or not args.out.is_file():
-        print(f"FAILED — brief-compose did not write {args.out}:\n{r.stdout}{r.stderr}",
-              file=sys.stderr)
+    # The Ask tray is lifted by brief-compose.py, never re-implemented here.
+    page_chrome.assert_wired(fragment, "gen-goals-page.py")
+    failed = write_page(fragment, out)
+    if failed:
+        print(f"FAILED — {out} {'is kept as it was' if out.exists() else 'was not written'}: {failed}", file=sys.stderr)
         return 1
 
     spined = sum(1 for a in anchors if a["spine"])
-    print(f"wrote {args.out}  ({len(anchors)} node cards, "
+    print(f"wrote {out}  ({len(anchors)} node cards, "
           f"{sum(len(a['docs']) for a in anchors)} docs, {spined} with a spine)")
     print("     http://127.0.0.1:7391/goals   (start: python3 scripts/explainer-serve.py)")
     return 0
