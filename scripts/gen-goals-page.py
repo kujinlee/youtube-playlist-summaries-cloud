@@ -4,7 +4,7 @@
     python3 scripts/gen-goals-page.py              # -> goals.html in the page root, served at /goals
     python3 scripts/gen-goals-page.py --print-out  # print the path that run would write, and build nothing
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 138 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 147 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -310,6 +310,7 @@ def pair_documents(docs: list[dict]) -> list[dict]:
     return sorted(by_stem.values(), key=lambda t: t["stem"], reverse=True)
 
 
+NO_COMMIT = "no commit yet"     # where the page names a commit or its day and the project has none
 PR_TAIL = re.compile(r"\(#(\d+)\)\s*$")
 # ⚠ THREE ROUNDS OF PLAN REVIEW ON THIS ONE REGEX, each fix narrower than the class:
 #   r1: `^docs/` alone missed CONTEXT.md and .agents/   -> 10 real mis-taggings
@@ -323,7 +324,7 @@ DOC_PATH = re.compile(
 
 
 def prs_from_log(lines) -> list[dict]:
-    """`%H\\x01%as\\x01%s` lines -> PR records, newest first, deduped by number. PURE.
+    """`%H\\x01%as\\x01%ct\\x01%s` lines -> PR records, newest first, deduped by number. PURE.
 
     ⚠ ANCHORED AT THE SUBJECT TAIL. `check-backlog-closure.py:107` already paid for this:
     an any-occurrence match fired on 10 of 18 ids, the tail rule on 1, a true positive.
@@ -332,14 +333,14 @@ def prs_from_log(lines) -> list[dict]:
     out, seen = [], set()
     for line in lines:
         parts = line.split("\x01")
-        if len(parts) != 3:
+        if len(parts) != 4:
             continue
-        sha, date, subject = parts
+        sha, date, seconds, subject = parts
         m = PR_TAIL.search(subject)
         if not m or m.group(1) in seen:
             continue
         seen.add(m.group(1))
-        out.append({"sha": sha, "num": m.group(1), "date": date, "subject": subject})
+        out.append({"sha": sha, "num": m.group(1), "date": date, "at": int(seconds), "subject": subject})
     return out
 
 
@@ -355,10 +356,20 @@ def files_are_code(files) -> bool:
     return any(f and not DOC_PATH.match(f) for f in files)
 
 
-def thread_prs(thread: dict, history) -> dict:
+def is_ancestor(old: str, new: str, run=subprocess.run) -> bool:
+    """True when git says that commit `new` comes after commit `old`. A git that gives no answer is not a yes."""
+    try:
+        return run(["git", "merge-base", "--is-ancestor", old, new], cwd=ROOT, capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def thread_prs(thread: dict, history, is_after=lambda old, new: False) -> dict:
     """Thread + a rel->PRs lookup -> the thread with `prs` and `pr_error`. PURE.
 
-    The union over the thread's documents, deduped by PR number, newest first. `history`
+    The union over the thread's documents, newest first, with one record for each PR number: that of its newest
+    commit over ALL the documents. Commit times are whole seconds, so on two commits of one second `is_after(old, new)`
+    is asked which is the newer (backlog #1158); with no answer the first one read stays. `history`
     returns None when that document could not be read; ONE such document sets `pr_error`,
     because a shorter list that looks complete is worse than a stated gap.
     """
@@ -379,7 +390,10 @@ def thread_prs(thread: dict, history) -> dict:
             error = True
             continue
         for p in got:
-            merged.setdefault(p["num"], p)
+            kept = merged.get(p["num"])
+            if (kept is None or p["at"] > kept["at"]
+                    or p["at"] == kept["at"] and p["sha"] != kept["sha"] and is_after(kept["sha"], p["sha"])):
+                merged[p["num"]] = p
     prs = sorted(merged.values(), key=lambda p: (p["date"], p["num"]), reverse=True)
     return {**thread, "prs": prs, "pr_error": error}
 
@@ -444,7 +458,7 @@ def git_pr_history(path: pathlib.Path, run=subprocess.run) -> list[dict] | None:
     None IS NOT [] — lived on the wrong side of that line.
     """
     try:
-        r = run(["git", "log", "--format=%H\x01%as\x01%s", "--follow", "--", str(path)],
+        r = run(["git", "log", "--format=%H\x01%as\x01%ct\x01%s", "--follow", "--", str(path)],
                 cwd=ROOT, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -530,6 +544,23 @@ def requests_by_node(nodes: list, text: str) -> dict[str, list[tuple[str, str]]]
     return out
 
 
+def unread_headers(docs: pathlib.Path) -> list[str]:
+    """The specs, plans and ADRs whose opening holds an `Anchor:` claim while `check-anchors` reads no header in it, in
+    file order. Both answers are that script's: `anchored_slugs` says what is read, `anchor_claims` what is claimed."""
+    ca = _check_anchors()
+    read = {rel for rels in ca.anchored_slugs(docs).values() for rel in rels}
+    return [rel for rel, text, _adr in ca._documents(docs, SUBDIRS)
+            if text is not None and rel not in read and ca.anchor_claims(text)]
+
+
+def unread_html(unread: list[str]) -> str:
+    """The list of `unread_headers` under the cards, or nothing when every header was read."""
+    if not unread:
+        return ""
+    rows = "\n".join(f'<div class="prline"><a href="/src/{esc(rel)}">{esc(rel)}</a></div>' for rel in unread)
+    return f'<section class="band"><h2 class="blab">Header not read</h2>\n<div class="docs">\n{rows}\n</div></section>\n'
+
+
 def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> list[dict]:
     """One record per node (`goal_nodes`), in tree order. Reads the documents; parsing itself is pure
     above. `threads_text` is `docs/goal-threads.md`, the home of the owner's requests (spec §2.2); `data` holds the
@@ -579,9 +610,9 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
             sub = rel[len("docs/"):].rsplit("/", 1)[0]
             _text = f.read_text()
             h = parse_header(_text)
-            # ⛔ THE GRAMMAR IS IMPORTED, NOT RESTATED — see `_load_status_parser`. A malformed
-            # declaration renders as the absence it is; the GATE is what refuses it, because a
-            # generator that also judged would be a second place the rule lives.
+            # ⛔ THE GRAMMAR IS IMPORTED, NOT RESTATED — see `_load_status_parser`. A line it does
+            # not read is shown as written; the GATE is what refuses it, because a generator that
+            # also judged would be a second place the rule lives.
             _state, _why = _status_of(_text)
             dm = DATED.match(f.name)
             by_anchor[slug].append({
@@ -589,7 +620,7 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
                 "dated": dm.group(1) if dm else "", "touched": last_touched(f),
                 "kind": "plan" if "plans" in sub else "spec",
                 "milestones": parse_milestones(_text),
-                "state": _state, "state_why": _why,
+                "state": _state, "state_why": _why, "status_line": page_markup.status_line(_text),
             })
 
     # ⚠ MEASURED COST. This is NOT "double last_touched". `last_touched` is `git log -1`;
@@ -611,9 +642,9 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
         out.append({
             **r,
             "docs": ds,
-            "threads": [thread_prs(t, history) for t in pair_documents(ds)],
+            "threads": [thread_prs(t, history, is_ancestor) for t in pair_documents(ds)],
             "spine": spine,
-            "adrs": [{"num": n, **adrs[n]} for n in r["adrs"] if n in adrs],
+            "adrs": [{"num": n, **adrs.get(n, {"file": None})} for n in r["adrs"]],
             "backlog": [(i, rel) for i, rel, root in depends if root == r["slug"]],
         })
     # ⚠ NO SORT: the records stay in TREE order, which `render_cards` nests (spec §3.1). The old
@@ -629,7 +660,7 @@ def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> l
     try:
         _r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
                             capture_output=True, text=True, timeout=20)
-        head = (_r.stdout.strip() if _r.returncode == 0 else "") or "unknown"
+        head = (_r.stdout.strip() if _r.returncode == 0 else "") or NO_COMMIT
     except (OSError, subprocess.SubprocessError):
         head = "unknown"
     for a in out:
@@ -819,7 +850,7 @@ def render_threads(threads: list[dict], fanout: dict[str, int]) -> str:
         if t["pr_error"]:
             flag = '<span class="absent">history could not be read — treat as NOT MEASURED</span>'
         elif not t["prs"]:
-            flag = '<span class="absent">no pull requests</span>'
+            flag = '<span class="absent">no commit subject ends in (#N)</span>'
         else:
             flag = ""       # no count: activity counts are `/goal-tree`'s (spec §3, Task 19)
         # ⭐ THE STATE GOES IN THE SUMMARY, BEFORE THE STEM, because the summary is the only line
@@ -831,6 +862,8 @@ def render_threads(threads: list[dict], fanout: dict[str, int]) -> str:
         _st = _sd.get("state")
         if _st:
             badge = f'<span class="st st-{esc(_st)}">{esc(STATE_MARK.get(_st, ""))} {esc(_st)}</span>'
+        elif _sd.get("status_line"):
+            badge = f'<span class="absent">status line not understood: {esc(_sd["status_line"])}</span>'
         else:
             badge = '<span class="absent">no status declared</span>'
         parts.append(f'<details class="thread"><summary>{badge} {esc(t["stem"])} '
@@ -929,6 +962,9 @@ def render_goal(a: dict, kids: str = "") -> str:
     parts.append('<div class="band"><span class="blab">Decisions</span><div class="chips">')
     if a["adrs"]:
         for adr in a["adrs"]:
+            if adr["file"] is None:         # the node names a record that is not there: marked text, like a missing row
+                parts.append(f'<span class="chip {page_markup.MISSING_CLASS}">ADR-{adr["num"]} · no such record in docs/adr</span>')
+                continue
             s = adr["status"].lower()
             cls = "acc" if s.startswith("accepted") else "pro" if s.startswith("proposed") else ""
             # PASSIVE ("superseded by") vs ACTIVE ("supersedes X") — the chip must not drop the
@@ -986,8 +1022,9 @@ def render_goal(a: dict, kids: str = "") -> str:
     # it reprinted the goal sentence under every document, identical each time, because a
     # document's `Goal:` line is by construction the same for every document under an
     # anchor. On the status-visibility card that was 20 copies of one sentence.
+    head = a.get("head", "?")
     parts.append(f'<div class="band"><span class="blab">Work</span>'
-                 f'<span class="t">derived from git at {esc(a.get("head", "?")[:8])}</span>'
+                 f'<span class="t">derived from git at {esc(head if head == NO_COMMIT else head[:8])}</span>'
                  f'<div class="docs">')
     parts.append(render_threads(a["threads"], a.get("fanout", {})))
     parts.append("</div></div>")
@@ -1010,7 +1047,7 @@ def render_cards(records: list[dict]) -> str:
     return "\n".join(card(r) for r in kids.get(None, []))
 
 
-def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> str:
+def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "", unread: tuple | list = ()) -> str:
     spined = sum(1 for a in anchors if a["spine"])
     docs = sum(len(a["docs"]) for a in anchors)
     # ⚠ `total_docs` counts SUBDIRS — superpowers/specs and superpowers/plans — not all of
@@ -1018,7 +1055,9 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     # saying "under docs/superpowers/" would be true by coincidence of the tree's shape.
     # The rendered text names both directories instead.
     total_docs = sum(1 for sub in SUBDIRS for _ in (DOCS / sub).glob("*.md"))
-    hidden = excluded_count(total_docs, docs)
+    # A spec or plan whose header was not read is listed by name, so it is not one that declares no anchor.
+    listed = sum(1 for rel in unread if not rel.startswith(f"docs/{_check_anchors().ADR_SUB}/"))
+    hidden = excluded_count(total_docs, docs + listed)
     body = render_cards(anchors)
     bare = sum(1 for a in anchors if a.get("bare"))
     explained_rule = EXPLAINED_RULE if any(a.get("explained") for a in anchors) else ""
@@ -1043,17 +1082,15 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     <code>git log</code>. Regenerate to update it; there is nothing else to edit.</p>
 </header>
 {body}
-<footer>
+{unread_html(unread)}<footer>
   <p class="legend"><strong>What this page will not show:</strong> a review count per goal. Reviews
-    are not anchored — 716 files named by round and subject, in three vocabularies — so counting them
-    means keyword matching, which is the method that failed and caused the anchor system to exist. A
-    number that is a lower bound of unknowable size is worse than an empty cell.</p>
+    declare no anchor, so counting them means keyword matching, and a number that is a lower bound of
+    unknowable size is worse than an empty cell.</p>
   <p class="legend"><strong>“No milestone plan” is information, not a gap.</strong> It marks a goal
     being worked without a spine to read state from, and it is deliberately given a fixed slot rather
     than left blank.</p>
-  <p class="legend">Decision: <code>docs/adr/0010-documents-declare-their-anchor.md</code> ·
-    Names: <code>docs/features.md</code> (ADR-0016) · Enforced by
-    <code>scripts/check-anchors.py</code>.</p>
+  <p class="legend">Names: <code>docs/features.md</code> · Requests: <code>docs/goal-threads.md</code> ·
+    Decisions: <code>docs/adr/</code>.</p>
 </footer>
 </div>
 <script>{page_chrome.chrome_script()}</script>
@@ -1290,17 +1327,18 @@ def _self_test_body() -> int:
     eq("a second document in a slot is kept, not dropped",
        len(pair_documents([_s, _p, _s2])[0]["docs"]), 3)
 
-    _lg = ["aaa\x012026-08-29\x01Retire the plan dependency (#176)",
-           "bbb\x012026-08-31\x01Asks state their choices (#186)",
-           "ccc\x012026-08-31\x01Asks state their choices (#186)",
-           "ddd\x012026-07-01\x01a direct commit with no PR"]
+    _lg = ["aaa\x012026-08-29\x0140\x01Retire the plan dependency (#176)",
+           "bbb\x012026-08-31\x0130\x01Asks state their choices (#186)",
+           "ccc\x012026-08-31\x0120\x01Asks state their choices (#186)",
+           "ddd\x012026-07-01\x0110\x01a direct commit with no PR"]
     eq("a squash subject yields its PR number",
        [p["num"] for p in prs_from_log(_lg)], ["176", "186"])
     eq("the date travels with the PR", prs_from_log(_lg)[0]["date"], "2026-08-29")
+    eq("backlog #1147: the commit's time travels with the PR, in whole seconds", [p.get("at") for p in prs_from_log(_lg)], [40, 30])
     eq("a commit with no PR tail is dropped", len(prs_from_log(_lg)), 2)
     eq("a malformed line is skipped, not crashed on", prs_from_log(["garbage"]), [])
     eq("a PR-looking number mid-subject is not the PR",
-       prs_from_log(["e\x012026-01-01\x01mentions (#99) in passing, no tail"]), [])
+       prs_from_log(["e\x012026-01-01\x015\x01mentions (#99) in passing, no tail"]), [])
 
     eq("a script path is code", files_are_code(["scripts/gen-goals-page.py"]), True)
     eq("one code file among docs makes it a code PR",
@@ -1355,7 +1393,7 @@ def _self_test_body() -> int:
 
     def _run_ok(cmd, **kw):
         _argv.append(cmd)
-        return _R(0, "abc\x012026-09-01\x01a subject (#42)\n")
+        return _R(0, "abc\x012026-09-01\x0177\x01a subject (#42)\n")
 
     def _run_rc1(cmd, **kw):
         return _R(1, "")
@@ -1381,7 +1419,7 @@ def _self_test_body() -> int:
     # constant makes every document on the page inherit one document's history.
     eq("a readable git log becomes PRs",
        git_pr_history(pathlib.Path("docs/superpowers/specs/a-design.md"), run=_run_ok),
-       [{"sha": "abc", "num": "42", "date": "2026-09-01", "subject": "a subject (#42)"}])
+       [{"sha": "abc", "num": "42", "date": "2026-09-01", "at": 77, "subject": "a subject (#42)"}])
     # ⛔ TWO PATHS, EACH COMPARED TO ITS OWN INPUT. This asserted ONE recorded argv against
     # ONE literal, which proves only that the code does not hardcode some OTHER value —
     # hardcoding THIS fixture's own path passed 75/75, measured in round 2 as a Blocking via
@@ -1450,9 +1488,9 @@ def _self_test_body() -> int:
     # ⚠ REAL DATES. The plan's first draft used "d" and "e"; the sort is (date, num)
     # reverse=True, so "e" > "d" put PR 2 first while the case asserted ["1","2"]. With
     # real dates the ordering is observable and the case also dies if `sorted` is deleted.
-    _hist = {"a": [{"sha": "x", "num": "1", "date": "2026-08-29", "subject": "u"}],
-             "b": [{"sha": "x", "num": "1", "date": "2026-08-29", "subject": "u"},
-                   {"sha": "y", "num": "2", "date": "2026-08-31", "subject": "v"}]}
+    _hist = {"a": [{"sha": "x", "num": "1", "date": "2026-08-29", "at": 1, "subject": "u"}],
+             "b": [{"sha": "x", "num": "1", "date": "2026-08-29", "at": 1, "subject": "u"},
+                   {"sha": "y", "num": "2", "date": "2026-08-31", "at": 2, "subject": "v"}]}
     eq("a thread's PRs are the union over its documents, deduped, NEWEST FIRST",
        [p["num"] for p in thread_prs(_t, _hist.get)["prs"]], ["2", "1"])
     eq("one unreadable document poisons the thread's verdict",
@@ -1479,7 +1517,7 @@ def _self_test_body() -> int:
            "docs": [{"name": "a-design.md", "rel": "a"}, {"name": "a.md", "rel": "b"},
                     {"name": "a-plan.md", "rel": "c"}]}
     _h3 = {"a": [], "b": [],
-           "c": [{"sha": "z", "num": "7", "date": "2026-09-01", "subject": "w"}]}
+           "c": [{"sha": "z", "num": "7", "date": "2026-09-01", "at": 3, "subject": "w"}]}
     eq("a PR reachable only through a collision's extra document is still found",
        [p["num"] for p in thread_prs(_t3, _h3.get)["prs"]], ["7"])
 
@@ -1535,15 +1573,15 @@ def _self_test_body() -> int:
     eq("a missing plan is drawn as absent, not omitted",
        "no plan" in render_threads(_empty, {}), True)
     eq("a thread git named no PR for says so",
-       "no pull requests" in render_threads(_empty, {}), True)
+       "no commit subject ends in (#N)" in render_threads(_empty, {}), True)
     # LOAD-BEARING PAIR. The negative below is an absence assertion and passes on an empty
     # string; the positive above it is what kills that. Neither may be deleted alone.
     _broken = [{"stem": "s", "spec": {"name": "s-design.md", "rel": "r"}, "plan": None,
                 "docs": [], "prs": [], "pr_error": True}]
     eq("an unreadable history says so instead of showing nothing",
        "could not be read" in render_threads(_broken, {}), True)
-    eq("and it does NOT also claim there are no pull requests",
-       "no pull requests" in render_threads(_broken, {}), False)
+    eq("and it does NOT also claim that no commit has a number",
+       "no commit subject ends in (#N)" in render_threads(_broken, {}), False)
 
     # ⭐ A collision's extra document must be RENDERED, not merely kept in the record.
     _sp = {"name": "s-design.md", "rel": "r"}
@@ -2260,7 +2298,7 @@ if __name__ == "__main__":
                 os.environ.update(kept[1])
                 os.chdir(cwd)                       # last: it can fail, and the rest is given back by then
             rel = lambda p: p.relative_to(box).as_posix()
-            now = {p for p in box.rglob("*") if "__pycache__" not in p.parts}
+            now = {p for p in box.rglob("*") if not {"__pycache__", ".git"} & set(p.parts)}
             return {"rc": rc, "said": said.getvalue().replace(str(box), "<w>"), "made": sorted(map(rel, now - set(there))),
                     "changed": sorted(rel(p) for p, was in there.items()
                                       if was is not None and (not p.is_file() or p.read_bytes() != was)),
@@ -2412,6 +2450,138 @@ if __name__ == "__main__":
            ["goals.html was not written: no room for it; ",
             "the fragment <w>/hm/explainers/goals.fragment.html stands alone"])] * 2])
 
+    # ── the words on the page: backlog #1147, explain wave 5 Task 3 ──
+    import fixture_git
+
+    def _seen(page: str) -> str:
+        """The text a reader sees: no tag, no style sheet, no script, and white space as one blank."""
+        said, hidden = [], False
+        for t in page_markup.page_tokens(page)[0]:
+            if t.tag in ("style", "script"):
+                hidden = t.kind == "start"
+            elif t.kind == "data" and not hidden:
+                said.append(t.text)
+        return " ".join("".join(said).split())
+
+    def _page_of(files=None, around=contextlib.nullcontext):
+        """(what one run of `main` said, the page's HTML) over `_run_in`'s project with `files` in its docs folder."""
+        r = _run_in(["--fragment-only", "f.html"], around=around,
+                    before={f"tree/docs/{rel}": text for rel, text in (files or {}).items()})
+        return r["said"], r["text"].get("tree/f.html", r["said"])
+
+    def _doc(header="> **Anchor:** `probe-doc` — **ADR:** none", more=""):
+        return f"# A document\n\n{header}\n> **Goal:** a goal line.\n{more}\n"
+
+    @contextlib.contextmanager
+    def _history(*commits):
+        """A repository in the folder the run starts in, one commit for each (time in seconds, subject, {path: text})."""
+        def git(*args, at=0):
+            who = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in
+                   (("NAME", "t"), ("EMAIL", "t@example.com"), ("DATE", f"@{1790000000 + at} +0000"))}
+            subprocess.run(["git", *args], check=True, capture_output=True, env=fixture_git.env(**who))
+        git("init", "-q")
+        for at, subject, files in commits:
+            for rel, text in files.items():
+                pathlib.Path("docs", rel).write_text(text)
+                git("add", f"docs/{rel}")
+            git("commit", "-q", "-m", subject, at=at)
+        yield
+
+    def _decisions(slug, listed):
+        """The Decisions chips, (tag, words) each, of the card of node `slug` whose `adrs:` is `listed`."""
+        nodes = _check_features().parse_features(
+            f"# Feature map\n## PRODUCT\n### {slug}\nstate: built\nfor: A purpose.\nadrs: {listed}\n")[0]
+        with tempfile.TemporaryDirectory() as td_:
+            card = render_goal(collect(_world(td_, {}), _NO_ROOTS, nodes, "")[0])
+        return re.findall(r'<(a|span) class="chip[^>]*>([^<]*ADR[^<]*)</', card)
+    eq("backlog #1147: a node's record with no file in docs/adr is named on its card, without a link, beside the record that "
+       "has one",
+       [_try_(lambda: _decisions("probe-two", "0010, 0099")), _try_(lambda: _decisions("probe-one", "0042"))],
+       [[("a", "ADR-0010 · accepted"), ("span", "ADR-0099 · no such record in docs/adr")],
+        [("span", "ADR-0042 · no such record in docs/adr")]])
+
+    def _badges(lines):
+        """What each pair's line says before its name, one spec for each of `lines` below its header."""
+        page = _page_of({f"superpowers/specs/2026-01-0{i}-x{i}-design.md": _doc(more=f"\n{ln}\n")
+                         for i, ln in enumerate(lines, 1)})[1]
+        said = [_seen(s) for s in re.findall(r"<summary>(.*?)</summary>", page, re.S)]
+        return [s.split(" 2026-01-0")[0] for s in reversed(said)]
+    eq("backlog #1147: a status line the page cannot read is shown whole, as text; a document with none says that none is "
+       "declared; one it can read shows its state",
+       _try_(lambda: _badges(["**Status:** Draft", "no such line", "**Status:** ✅ shipped", "**Status:** <b>half</b> & done"])),
+       ["status line not understood: **Status:** Draft", "no status declared", "✅ shipped",
+        "status line not understood: **Status:** <b>half</b> & done"])
+
+    def _not_read(files):
+        """(the paths the run names, the paths the page lists, the page's count of documents with no anchor)."""
+        said, page = _page_of(files)
+        text = _seen(page)
+        listed = re.search(r"Header not read (.*?) What this page will not show", text)
+        none = re.search(r"(\d+) more under", text)
+        return ([ln.split(": ", 1)[1] for ln in said.splitlines() if ln.startswith("header not read: ")],
+                listed.group(1).split() if listed else [], none and none.group(1))
+    _near = {"superpowers/specs/2026-01-01-a.md": _doc("> **Anchor:** probe-doc — **ADR:** none"),
+             "superpowers/plans/2026-01-01-b.md": _doc("> **Anchor:** `probe-doc`"),
+             "adr/0011-c.md": _doc("> **Anchor:** probe-doc — **ADR:** none")}
+    _fine = {"superpowers/specs/2026-01-02-d.md": _doc(),
+             "superpowers/specs/2026-01-03-e.md": _doc(more="\nA line on **Anchor:** `another-name` in its text.\n"),
+             "superpowers/plans/2026-01-04-f.md": "# No header\n"}
+    _paths = ["docs/superpowers/specs/2026-01-01-a.md", "docs/superpowers/plans/2026-01-01-b.md", "docs/adr/0011-c.md"]
+    eq("backlog #1147: a header that is nearly right is named in the build output and in the page's list, and its document is "
+       "not counted with those that declare no anchor; a header that is read and a document with none are in neither",
+       [_try_(lambda: _not_read({**_near, **_fine})), _try_(lambda: _not_read(_fine))],
+       [(_paths, _paths, "1"), ([], [], "1")])
+
+    _spec, _plan = "superpowers/specs/2026-01-01-pair-design.md", "superpowers/plans/2026-01-01-pair.md"
+
+    def _numbered(newer_on, gap):
+        """Which of two commits with one number the card shows: the older on both documents, the newer on `newer_on`."""
+        text = _seen(_page_of({_spec: _doc(), _plan: _doc()}, lambda: _history(
+            (0, "Older words (#7)", {_spec: _doc(), _plan: _doc()}),
+            (gap, "Newer words (#7)", {newer_on: _doc(more="\nmore\n")})))[1])
+        return [w for w in ("Older words", "Newer words") if w in text], text.count("PR #7 ")
+    eq("backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the "
+       "newer, one second apart and in the same second",
+       [_try_(lambda: _numbered(on, gap)) for on in (_plan, _spec) for gap in (1, 0)], [(["Newer words"], 1)] * 4)
+    _asked: list = []
+
+    def _answers(rc):
+        def run(cmd, **kw):
+            _asked.append((cmd, kw.get("cwd") == ROOT))
+            return _R(rc)
+        return run
+    eq("backlog #1158: git is asked whether the one commit comes after the other, both as given; an answer of no, and a git "
+       "that gives none, are not yes",
+       _try_(lambda: ([is_ancestor("aaa", "bbb", run=_answers(0)), is_ancestor("ccc", "ddd", run=_answers(1)),
+                       is_ancestor("eee", "fff", run=_answers(128)), is_ancestor("ggg", "hhh", run=_run_boom)], _asked)),
+       ([True, False, False, False],
+        [(["git", "merge-base", "--is-ancestor", a, b], True) for a, b in (("aaa", "bbb"), ("ccc", "ddd"), ("eee", "fff"))]))
+    eq("backlog #1147: a pair with no numbered commit says what was looked for, and never that there is no pull request",
+       [(text.count("no commit subject ends in (#N)"), "no pull requests" in text) for text in
+        (_seen(_page_of({_spec: _doc()}, lambda: _history(*done))[1])
+         for done in (((0, "No number", {_spec: _doc()}),), ((0, "Numbered (#8)", {_spec: _doc()}),)))],
+       [(1, False), (0, False)])
+
+    def _commit_words(*done):
+        """The top line, then the commit on each card, and whether a reader sees the word "unknown"."""
+        text = _seen(_page_of({_spec: _doc()}, lambda: _history(*done))[1])
+        return (re.findall(r"Generated from the node tree · (.*?) Goals", text),
+                sorted(set(re.findall(r"derived from git at (no commit yet|\S+)", text))), "unknown" in text)
+    _none = _try_(lambda: _commit_words())
+    _one = _try_(lambda: _commit_words((0, "First", {_spec: _doc()})))
+    eq("backlog #1147: with no commit the top line and each card say so in whole words, and never \"unknown\"; with one they "
+       "name it",
+       (_none, [bool(re.fullmatch(p, s)) for p, s in zip((r"2026-09-21 · [0-9a-f]{7,}", r"[0-9a-f]{8}"), _one[0] + _one[1])],
+        _one[2]),
+       ((["no commit yet · no commit yet"], ["no commit yet"], False), [True, True], False))
+
+    def _ours(docs, records, sha):
+        with _docs_at(docs):
+            text = _seen(build(records, sha, "2026-01-01"))
+        return re.findall(r"716|ADR-\d+|docs/adr/\d\S*|Enforced by", text), "What this page will not show" in text
+    eq("backlog #1147: the page's own text holds no count of this repository, no decision record and no promise of a check",
+       [_ours(0, [], "abc1234"), _ours(2, [_rec("probe-doc")], "def5678")], [([], True)] * 2)
+
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
@@ -2464,9 +2634,9 @@ def main() -> int:
         return 2
 
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                         capture_output=True, text=True).stdout.strip() or "unknown"
+                         capture_output=True, text=True).stdout.strip() or NO_COMMIT
     stamp = subprocess.run(["git", "log", "-1", "--format=%as"], cwd=ROOT,
-                           capture_output=True, text=True).stdout.strip() or "unknown"
+                           capture_output=True, text=True).stdout.strip() or NO_COMMIT
 
     # A `backlog #N` naming no row is marked text, not a link to nothing (backlog #470).
     import importlib.util
@@ -2483,9 +2653,12 @@ def main() -> int:
     found, notes = page_markup.subject_pages(EXPLAINERS)
     for line in notes + attach_explainers(anchors, found):
         print(f"⚠ {line}")
+    unread = unread_headers(DOCS)
+    for rel in unread:
+        print(f"header not read: {rel}")
     fragment = build(anchors, sha, stamp,
                      page_chrome.provenance(
-                         _dt.datetime.now().strftime('%Y-%m-%d %H:%M'), ROOT))
+                         _dt.datetime.now().strftime('%Y-%m-%d %H:%M'), ROOT), unread)
     # Every key left as TEXT by whichever path rendered it becomes a link (backlog #470).
     fragment = page_markup.link_html(fragment, page_markup.REPO)
 

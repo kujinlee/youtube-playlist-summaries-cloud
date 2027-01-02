@@ -180,8 +180,8 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%s\", \"--follow\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)",
-        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%s\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)"
+        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%ct\\x01%s\", \"--follow\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)",
+        "        r = run([\"git\", \"log\", \"--format=%H\\x01%as\\x01%ct\\x01%s\", \"--\", str(path)],\n                cwd=ROOT, capture_output=True, text=True, timeout=20)"
       ]
     ],
     "expect": "the history query follows renames"
