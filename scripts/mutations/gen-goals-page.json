@@ -599,7 +599,7 @@
         "\"--out\", type=pathlib.Path"
       ]
     ],
-    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, and the run names it there"
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, the run names it there, and a file that was there is as it was"
   },
   {
     "name": "backlog #1092: a ~ in --fragment-only is a folder of that name",
@@ -610,7 +610,7 @@
         "\"--fragment-only\", type=pathlib.Path"
       ]
     ],
-    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, and the run names it there"
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, the run names it there, and a file that was there is as it was"
   },
   {
     "name": "backlog #1147: the page root is the home folder's, whatever the variable says",
@@ -797,18 +797,40 @@
         "raise"
       ]
     ],
-    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page"
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name"
   },
   {
     "name": "backlog #1147: a fragment that stands alone is said to be newer than its page",
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "\"is already of the newer build\" if page.exists() else",
-        "\"is already of the newer build\" if True else"
+        "\"is already of the newer build\" if page.is_file() else",
+        "\"is already of the newer build\" if page.exists() else"
       ]
     ],
-    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page"
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name"
+  },
+  {
+    "name": "backlog #1147: a build removes the other pages of its folder",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        with _folder_locked(page.parent):\n",
+        "        with _folder_locked(page.parent):\n            [p.unlink() for p in page.parent.glob(\"*.html\") if p.is_file()]\n"
+      ]
+    ],
+    "expect": "backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is written there, the run names it there, and a file that was there is as it was"
+  },
+  {
+    "name": "backlog #1147: a folder with the page's name is called a page that was kept",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "'is kept as it was' if out.is_file() else",
+        "'is kept as it was' if out.exists() else"
+      ]
+    ],
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name"
   },
   {
     "name": "backlog #1147: a composer that will not load ends the plain command in a traceback",

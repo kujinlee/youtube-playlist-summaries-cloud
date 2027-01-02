@@ -1146,7 +1146,7 @@ def write_page(fragment: str, out: pathlib.Path) -> str:
             try:
                 os.replace(built, page)
             except OSError as exc:
-                left = "is already of the newer build" if page.exists() else "stands alone"
+                left = "is already of the newer build" if page.is_file() else "stands alone"
                 return f"{' '.join(str(exc).split())}; the fragment {beside} {left}"
         return ""
     except OSError as exc:
@@ -2267,14 +2267,15 @@ if __name__ == "__main__":
                     "text": {rel(p): p.read_text() for p in now if p.is_file() and p not in there
                              or p.is_file() and p.read_bytes() != there.get(p)}}
 
-    def _at_home(option, name):
-        r = _run_in([f"{option}=~/{name}"])
-        return r["rc"], [ln.split("  (")[0] for ln in r["said"].splitlines() if name in ln], r["made"]
+    def _at_home(option, name, before=None):
+        r = _run_in([f"{option}=~/{name}"], before=before)
+        return r["rc"], [ln.split("  (")[0] for ln in r["said"].splitlines() if name in ln], r["made"], r["changed"]
     eq("backlog #1092: a ~ that no shell expanded is the home folder in --fragment-only and in --out: each file is "
-       "written there, and the run names it there",
-       [_try_(lambda: _at_home("--fragment-only", "f.html")), _try_(lambda: _at_home("--out", "g.html"))],
-       [(0, ["wrote fragment <w>/hm/f.html"], ["hm/f.html"]),
-        (0, ["wrote <w>/hm/g.html"], ["hm/g.fragment.html", "hm/g.html"])])
+       "written there, the run names it there, and a file that was there is as it was",
+       [_try_(lambda: _at_home("--fragment-only", "f.html")),
+        _try_(lambda: _at_home("--out", "g.html", {"hm/f.html": "an earlier fragment"}))],
+       [(0, ["wrote fragment <w>/hm/f.html"], ["hm/f.html"], []),
+        (0, ["wrote <w>/hm/g.html"], ["hm/g.fragment.html", "hm/g.html"], [])])
 
     # ── the page root: backlog #1147, explain wave 5 Task 2 ──
     def _wrote(r):
@@ -2402,13 +2403,14 @@ if __name__ == "__main__":
                                 "the fragment <w>/hm/explainers/goals.fragment.html is already of the newer build",
                                 "the fragment <w>/hm/explainers/goals.fragment.html stands alone") if words in r["said"]]
     eq("backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the "
-       "fragment beside it is already of the newer build, or stands alone where there was no page",
-       [_second_fails(b) for b in (_old, {})],
+       "fragment beside it is already of the newer build, or stands alone where there was no page or a folder has its name",
+       [_second_fails(b) for b in (_old, {}, {"hm/explainers/goals.html/x": ""})],
        [(1, [], ["hm/explainers/goals.fragment.html"], True,
          ["goals.html is kept as it was: no room for it; ",
           "the fragment <w>/hm/explainers/goals.fragment.html is already of the newer build"]),
-        (1, ["hm/explainers/goals.fragment.html"], [], True,
-         ["goals.html was not written: no room for it; ", "the fragment <w>/hm/explainers/goals.fragment.html stands alone"])])
+        *[(1, ["hm/explainers/goals.fragment.html"], [], True,
+           ["goals.html was not written: no room for it; ",
+            "the fragment <w>/hm/explainers/goals.fragment.html stands alone"])] * 2])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
@@ -2497,7 +2499,7 @@ def main() -> int:
     page_chrome.assert_wired(fragment, "gen-goals-page.py")
     failed = write_page(fragment, out)
     if failed:
-        print(f"FAILED — {out} {'is kept as it was' if out.exists() else 'was not written'}: {failed}", file=sys.stderr)
+        print(f"FAILED — {out} {'is kept as it was' if out.is_file() else 'was not written'}: {failed}", file=sys.stderr)
         return 1
 
     spined = sum(1 for a in anchors if a["spine"])

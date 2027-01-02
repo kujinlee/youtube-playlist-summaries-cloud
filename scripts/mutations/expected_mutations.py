@@ -576,7 +576,9 @@ EXPECTED_MUTATIONS = {
     # first-page retry.
     # 2027-01-01, backlog #1147, review round 1: 69 -> 72. The fragment named when the second rename fails (two), and a
     # composer that will not load when it is asked for the page root.
-    "scripts/gen-goals-page.py": 72,
+    # 2027-01-01, backlog #1147, review round 2: 72 -> 74. A build that removes another file of its folder, and a folder
+    # with the page's name told as a page that was kept.
+    "scripts/gen-goals-page.py": 74,
     # ⟳ 2026-09-19, the feature hub. TEN. ⚠ The plan assumed this file would need the
     # `NO-MUTATIONS:` escape instead — "it renders; it decides nothing" — and that was wrong on
     # its own terms: seven of the ten revert a DECISION the renderer makes (which band a fragment
