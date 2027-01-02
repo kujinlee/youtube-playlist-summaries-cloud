@@ -669,3 +669,17 @@ without it the sum is 1,696.9 minutes, 28.3 hours, 1.47 times the plan's hours. 
 
 The joined reviews of Tasks 3 to 12 are counted whole under Task 8. The lines of rounds 6 to 8 were added with this
 summary, from the times in their verdict files.
+
+## Wave 5 (goals page)
+
+Plan `docs/superpowers/plans/2027-01-01-explain-plugin-wave-5.md`, Tasks 1–7; same rules as wave 2's section.
+Times are read from the harness records, not typed live. Row is the plan's pricing row: its task number.
+
+Coordinating session: `bcea923d-6296-4809-b143-f4fea45866ab`.
+
+| Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
+|---|---|---|---|---|---|---|
+| Task 1 build | 1 | build | `abuild-w5-t1-aba6323d5136fb2d` | 2027-01-01 14:14 | 2027-01-01 15:30 | task 1 |
+| Task 1 r1 review, Codex | 1 | review | `explain-w5-t1-r1-codex` | 2027-01-01 15:37 | 2027-01-01 15:42 | task 1 |
+| Task 1 r1 review, Claude | 1 | review | `arev-w5-t1-r1-abc89ea26d7eb266` | 2027-01-01 15:37 | 2027-01-01 16:04 | task 1 |
+| Task 1 r1 fold | 1 | fold | `afold-w5-t1-r1-483c918a2ac01f6e` | 2027-01-01 16:37 | 2027-01-01 16:55 | task 1 |

@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w5-plan-r1-claude.md": "100644 b641edf1b09013d026649c51263887496b6cc88d",
+    "docs/reviews/codex/explain-w5-plan-r1-codex.md": "100644 37b91f05e7109c04fafd2eaa903fa70832125e96",
+    "docs/reviews/coordinator/explain-w5-plan-r1-coordinator.md": "100644 c8e8b3fdbcaca6c1fbc4d8e80737a8e4cadbed42",
+    "docs/reviews/verdicts/explain-w5-plan-r1-codex.verdict.json": "100644 bf52e26181a75719721f309ccdf59741c95147c1"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3f54de8439201e491d35e2c9357e8210f5a9642a",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/929248238034/scratchpad/brief-rev-explain-w5-plan-r1.txt",
+  "reason": "claude half filed: 11380 chars, names 3f54de843920",
+  "refused": false,
+  "review": "explain-w5-plan-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w5-spec",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

@@ -1,0 +1,31 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 7315 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2027-01-01T21:03:15Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "1f5021f6c25a282189d8b930b629134fe80cb589",
+  "intrusions": [],
+  "loosening_answers": {
+    "02e2b0e25f77": "not a loosening",
+    "5a626b4f26a2": "not a loosening",
+    "85ea836f693e": "not a loosening",
+    "90dff0d38df7": "not a loosening",
+    "97e88d3aecb0": "not a loosening",
+    "9fa50bc4c0f4": "not a loosening",
+    "d09c57408835": "not a loosening",
+    "d319fb1371c8": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-explain-w5-plan-r2-codex.txt",
+  "reason": "7315 chars",
+  "refused": false,
+  "review": "explain-w5-plan-r2-codex.md",
+  "schema": 3,
+  "started_at": "2027-01-01T21:00:01Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w5-spec"
+}
