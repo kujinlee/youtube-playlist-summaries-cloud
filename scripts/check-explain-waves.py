@@ -13161,33 +13161,37 @@ def _self_test_w5_goals_cases(case):
              ("one: rc 1", page_of(rc=1)), ("no page was read", {**worded, "runs": {}})]), (True, []))
     case("explain wave 5 Task 3: w5-page-words is MET, with its counts, for a page that names a record the world holds, by its number or "
          "its path",
-         lambda: [w5_words_rule(page_of(words=shown(more=more))) for more in ("ADR-0007", "docs/adr/0007-a-record.md.")],
+         lambda: [w5_words_rule(page_of(words=shown(more="ADR-0007"))),
+                  w5_words_rule(page_of(words=shown(more="docs/adr/0007-a-record.md.")))],
          [(True, "1 pages: 3 nodes, 1 a name only, 2 documents, 1 with a spine, 1 with no anchor, as counted in the world; no file "
                  "count, no record without a file, no promise of a check")] * 2)
     case("explain wave 5 Task 3: w5-page-words is NOT MET, naming the field, for a page or a world one of whose fields was not read",
          lambda: _told_why(w5_words_rule, worded, [
              *((w, {**worded, "runs": {"one": r}}) for w, r in cut("one", good, (*building, "cards", "words", "unread"))),
              *cut("the world", worded, ("nodes", "documents", "others", "records"))]), (True, []))
+    plain = ("<title>T</title><style>.a{x:716 files}</style><p>12 <b>of</b>\n  nodes</p><script>var y='ADR-0016'</script>"
+             "<section class=\"band\"><h2 class=\"blab\">Other</h2><a>z.md</a></section>")
     case("explain wave 5 Task 3: the words of a page are those a reader sees, one blank between two, and its list of headers not read is the "
          "paths under that heading alone",
-         lambda: [w5_page_words(f"<title>T</title><style>.a{{x:716 files}}</style><p>12 <b>of</b>\n  nodes</p><script>var y='ADR-0016'</script>"
-                                f"<section class=\"band\"><h2 class=\"blab\">Other</h2><a>z.md</a></section>{generator.unread_html(paths)}")
-                  for paths in ([], [read, odd])],
+         lambda: [w5_page_words(plain), w5_page_words(plain + generator.unread_html([read, odd]))],
          [{"words": "T 12 of nodes Other z.md", "unread": []},
           {"words": f"T 12 of nodes Other z.md Header not read {read} {odd}", "unread": [read, odd]}])
 
-    def counted(files):
+    def counted(first, second):
+        """What two worlds with these files are counted to hold."""
         with tempfile.TemporaryDirectory(prefix="w5-world-") as td:
-            for rel, text in files.items():
-                Path(td, rel).parent.mkdir(parents=True, exist_ok=True)
-                Path(td, rel).write_text(text, encoding="utf-8")
-            return w5_world_counts(Path(td))
+            one, two = Path(td, "one"), Path(td, "two")
+            for tree, files in ((one, first), (two, second)):
+                for rel, text in files.items():
+                    (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (tree / rel).write_text(text, encoding="utf-8")
+            return [w5_world_counts(one), w5_world_counts(two)]
     header, loose = "# A\n\n> **Anchor:** `one` — **ADR:** none\n", "# A\n\n> **Anchor:** one — **ADR:** none\n"
     case("explain wave 5 Task 3: a world is counted from its files: its nodes, its records, and its specs and plans, those with a right "
          "header apart from the rest",
-         lambda: [counted({FEATURES: "### one\nstate: built\n", read: header, odd: loose, none: "# A\n" * 12 + header,
-                           "docs/superpowers/c.md": header, "docs/adr/0001-a.md": header, "docs/adr/notes.md": ""}),
-                  counted({FEATURES: "### one\nstate: built\n### two\nstate: built\n", odd: header})],
+         lambda: counted({FEATURES: "### one\nstate: built\n", read: header, odd: loose, none: "# A\n" * 12 + header,
+                          "docs/superpowers/c.md": header, "docs/adr/0001-a.md": header, "docs/adr/notes.md": ""},
+                         {FEATURES: "### one\nstate: built\n### two\nstate: built\n", odd: header}),
          [{"nodes": ["one"], "records": ["0001-a.md"], "documents": [read], "others": [odd, none]},
           {"nodes": ["one", "two"], "records": [], "documents": [odd], "others": []}])
 

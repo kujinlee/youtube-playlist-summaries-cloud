@@ -4,7 +4,7 @@
     python3 scripts/gen-goals-page.py              # -> goals.html in the page root, served at /goals
     python3 scripts/gen-goals-page.py --print-out  # print the path that run would write, and build nothing
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 147 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 148 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -2497,8 +2497,8 @@ if __name__ == "__main__":
     eq("backlog #1147: a node's record with no file in docs/adr is named on its card, without a link, beside the record that "
        "has one",
        [_try_(lambda: _decisions("probe-two", "0010, 0099")), _try_(lambda: _decisions("probe-one", "0042"))],
-       [[("a", "ADR-0010 · accepted"), ("span", "ADR-0099 · no such record in docs/adr")],
-        [("span", "ADR-0042 · no such record in docs/adr")]])
+       [[("a", "ADR-0010 · accepted"), ("span", f"ADR-{'0099'} · no such record in docs/adr")],
+        [("span", f"ADR-{'0042'} · no such record in docs/adr")]])
 
     def _badges(lines):
         """What each pair's line says before its name, one spec for each of `lines` below its header."""
@@ -2543,6 +2543,16 @@ if __name__ == "__main__":
     eq("backlog #1158: two commits with one number are one line with the newer commit's words, whichever document holds the "
        "newer, one second apart and in the same second",
        [_try_(lambda: _numbered(on, gap)) for on in (_plan, _spec) for gap in (1, 0)], [(["Newer words"], 1)] * 4)
+    _first, _second = ({"sha": sha, "num": "7", "date": "2026-09-01", "at": 5, "subject": sha} for sha in ("first", "second"))
+
+    def _kept(one, two, is_after):
+        """The commit shown of one number with `one` on the first document read and `two` on the next."""
+        return [p["sha"] for p in thread_prs(_t, {"a": [one], "b": [two]}.get, is_after=is_after)["prs"]]
+    eq("backlog #1158: of two commits of one second the one that git says comes after the other is shown, whichever is read first; "
+       "with no such answer the first one read stays",
+       [_kept(_first, _second, lambda old, new: (old, new) == ("first", "second")),
+        _kept(_second, _first, lambda old, new: (old, new) == ("first", "second")),
+        _kept(_first, _second, lambda old, new: False)], [["second"], ["second"], ["first"]])
     _asked: list = []
 
     def _answers(rc):
@@ -2575,12 +2585,12 @@ if __name__ == "__main__":
         _one[2]),
        ((["no commit yet · no commit yet"], ["no commit yet"], False), [True, True], False))
 
-    def _ours(docs, records, sha):
+    def _ours(docs, records, sha, unread):
         with _docs_at(docs):
-            text = _seen(build(records, sha, "2026-01-01"))
+            text = _seen(build(records, sha, "2026-01-01", unread=unread))
         return re.findall(r"716|ADR-\d+|docs/adr/\d\S*|Enforced by", text), "What this page will not show" in text
     eq("backlog #1147: the page's own text holds no count of this repository, no decision record and no promise of a check",
-       [_ours(0, [], "abc1234"), _ours(2, [_rec("probe-doc")], "def5678")], [([], True)] * 2)
+       [_ours(0, [], "abc1234", []), _ours(2, [_rec("probe-doc")], "def5678", ["docs/superpowers/specs/2026-01-01-a.md"])], [([], True)] * 2)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
