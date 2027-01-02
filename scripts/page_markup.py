@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 340 cases
+    python3 scripts/page_markup.py --self-test  # 341 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -1255,8 +1255,16 @@ def head_lines(text: str, n: int) -> list[str]:
     """The first `n` lines of a Markdown document, split where CommonMark ends a line: LF, CRLF or a lone CR.
     `str.splitlines()` also breaks at \\x0b \\x0c \\x1c-\\x1e \\x85 U+2028 U+2029, which a Markdown renderer
     does not, so a separator could end a Status value or begin a Status line no reader sees (S3 r6 CL6-L2).
-    Shared by `parse_status`, `approval` and goal-tree's needs-you re-read."""
+    Shared by `status_line`, `approval` and goal-tree's needs-you re-read."""
     return re.split(r"\r\n|\r|\n", text, maxsplit=n)[:n]
+
+
+def status_line(text: str) -> str:
+    """PURE. The whole `**Status:**` line in the first `HEAD_LINES` lines, as it is written, or "" when there is none.
+    `parse_status` takes its value from it, and `gen-goals-page.py` shows it where `parse_status` reads no state."""
+    head = "\n".join(head_lines(text, HEAD_LINES))
+    m = STATUS_LINE.search(head)
+    return m.group(0) if m else ""
 
 
 def parse_status(text: str) -> tuple[str | None, str | None]:
@@ -1277,8 +1285,7 @@ def parse_status(text: str) -> tuple[str | None, str | None]:
     failure, because that depends on whether the anchor is armed; a parser that also judged would
     be a parser whose refusal nobody can read.
     """
-    head = "\n".join(head_lines(text, HEAD_LINES))
-    m = STATUS_LINE.search(head)
+    m = STATUS_LINE.match(status_line(text))
     if not m:
         return None, None
     rest = m.group(1).strip()
@@ -2854,6 +2861,11 @@ def _status_grammar_cases(case) -> None:
          (head_lines("one\ntwo\r\nthree\rfour", 1), head_lines("one\ntwo\r\nthree\rfour", 3),
           head_lines("# X\n\n**Status:** ✅ shipped\n", 2)),
          (["one"], ["one", "two", "three"], ["# X", ""]))
+    case("backlog #1147: `status_line` is the whole Status line as it is written, one the grammar refuses too, and empty where "
+         "the first `HEAD_LINES` lines hold none",
+         (status_line("# X\n\n**Status:** Draft\n\ntext\n"), status_line("**Status:** ✅ shipped — PR #303\r\nmore"),
+          status_line("# X\n\ntext\n"), status_line("\n" * HEAD_LINES + "**Status:** Draft")),
+         ("**Status:** Draft", "**Status:** ✅ shipped — PR #303", "", ""))
     _next = "# X\n\n**Status:**\n✅ APPROVED by the owner 2026-12-03\n"
     _next2 = "# X\n\n**Status:**  \n\n🟠 current — APPROVED by the owner 2026-12-03\n"
     case("9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is "
