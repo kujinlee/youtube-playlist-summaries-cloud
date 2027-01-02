@@ -1682,15 +1682,20 @@ def _git(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def _self_test() -> int:
-    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382). KILL_DRAIN is 2 s
-    here: about 120 passes are ended, and on Linux each spends the whole of it under a mutation that makes `end_pass`
-    kill on. At 5 s that suite ran past the 600 s a mutation is given, and was NOT CHECKED."""
+    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
+    with fixture_git.isolated():
+        return _self_test_short_drain()
+
+
+def _self_test_short_drain() -> int:
+    """The suite with a KILL_DRAIN of 2 s: about 120 passes are ended, and on Linux each spends the whole of it under a
+    mutation that makes `end_pass` kill on. At 5 s that suite ran past the 600 s a mutation is given, and was NOT
+    CHECKED."""
     real = KILL_DRAIN
     globals()["KILL_DRAIN"] = 2
     try:
-        with fixture_git.isolated():
-            return _self_test_body()
+        return _self_test_body()
     finally:
         globals()["KILL_DRAIN"] = real
 
