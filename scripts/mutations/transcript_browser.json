@@ -1308,7 +1308,7 @@
       ]
     ],
     "expect": [
-      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the child each time"
+      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to PASS_DRAIN, while a member lives or /proc cannot be read — reaping the child each time"
     ]
   },
   {
@@ -1481,7 +1481,7 @@
     ]
   },
   {
-    "name": "r5 (H1): `end_pass` does not ask /proc (`if empty == 2: break` -> `if False: break`) — on Linux every pass spends KILL_DRAIN (backlog #967, S2 Task 4)",
+    "name": "r5 (H1): `end_pass` does not ask /proc (`if empty == 2: break` -> `if False: break`) — on Linux every pass spends PASS_DRAIN (backlog #967, S2 Task 4)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
@@ -1490,7 +1490,7 @@
       ]
     ],
     "expect": [
-      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the child each time"
+      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to PASS_DRAIN, while a member lives or /proc cannot be read — reaping the child each time"
     ]
   },
   {
@@ -1503,7 +1503,7 @@
       ]
     ],
     "expect": [
-      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the child each time",
+      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to PASS_DRAIN, while a member lives or /proc cannot be read — reaping the child each time",
       "P19 end_pass (r6 H1): it stops only on TWO consecutive empty scans with a kill between — an empty scan followed by a live member, or by /proc unreadable, starts the count again"
     ]
   },
@@ -2380,6 +2380,19 @@
     ],
     "expect": [
       "4.39 cache (backlog #1060): a failed save is told by its error's own class; a plain OSError by the name of its errno, when it has one; a class that is not built in by the nearest one that is"
+    ]
+  },
+  {
+    "name": "backlog #1153: PASS_DRAIN is 60 s, so a pass that cannot be reaped is waited for past TITLE_PASS_BOUND",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "PASS_DRAIN = KILL_DRAIN   #",
+        "PASS_DRAIN = 60   #"
+      ]
+    ],
+    "expect": [
+      "P31 end_pass (backlog #1153): on a child that cannot be reaped it spends, on a counted clock, no more than TITLE_PASS_BOUND leaves for it"
     ]
   }
 ]

@@ -3028,12 +3028,38 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}; the entry is closed\"\n",
-        "clean(exc)}; the entry is closed\"\n                if not isinstance(exc, TreeUnreadable):\n                    raise\n"
+        "clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}\"\n",
+        "clean(exc)}\"\n                if not isinstance(exc, TreeUnreadable):\n                    raise\n"
       ]
     ],
     "expect": [
       "backlog #1151: --done where goal-tree.py is missing closes the entry and says that its thread was not checked"
+    ]
+  },
+  {
+    "name": "backlog #1153: a warning of --done about the thread does not say that the entry is closed",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "⚠ the entry is closed; {warn.removeprefix('⚠ ')}",
+        "{warn}"
+      ]
+    ],
+    "expect": [
+      "backlog #1153: every warning of --done about the thread says once that the entry is closed, and a tracked thread has no warning"
+    ]
+  },
+  {
+    "name": "backlog #1153: the docstring says that --override may not be repeated",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "save `--also` and `--override`, which are lists.",
+        "save `--also`, which is a list."
+      ]
+    ],
+    "expect": [
+      "backlog #1153: the docstring's exit codes name the flags with a value that may be repeated, and no other"
     ]
   }
 ]

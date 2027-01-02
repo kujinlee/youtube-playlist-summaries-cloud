@@ -60,7 +60,7 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 160 cases
+    python3 scripts/transcript_browser.py --self-test  # 161 cases
 """
 from __future__ import annotations
 
@@ -85,6 +85,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unicodedata
 import urllib.parse
 
@@ -961,7 +962,7 @@ def _proc_stats() -> list[tuple[int, str]] | None:
 
 
 def end_pass(p: subprocess.Popen) -> None:
-    """Kill the pass's whole group UNTIL IT HAS NO LIVE MEMBER, bounded by KILL_DRAIN, and only THEN reap the child:
+    """Kill the pass's whole group UNTIL IT HAS NO LIVE MEMBER, bounded by PASS_DRAIN, and only THEN reap the child:
     while it is unreaped its pid cannot be reused, so the group id still names this pass. "No live member" is
     `killpg` raising ESRCH, or EPERM, which macOS returns when only zombies are left; ⟳ r5 (H1): on Linux `killpg`
     on a group of zombies SUCCEEDS, so there it is also /proc reading no member that is not a zombie
@@ -970,8 +971,8 @@ def end_pass(p: subprocess.Popen) -> None:
     before its state is read leaves a live child the scan never saw. A child forked before the second kill is in the
     group when that kill lands, so it is either killed by it or listed by the second scan, which reads it live and
     starts the count again. /proc unreadable, or CANNOT TELL, is not empty and starts the count
-    again: the kills go on to KILL_DRAIN, as before r5. One kill is not enough against a group that is forking
-    (Phase 6 review: 26 of 300 single kills left a child; the repeat, 0 of 1,100). At most 2 * KILL_DRAIN: one for
+    again: the kills go on to PASS_DRAIN, as before r5. One kill is not enough against a group that is forking
+    (Phase 6 review: 26 of 300 single kills left a child; the repeat, 0 of 1,100). At most 2 * PASS_DRAIN: one for
     the kills, one for the reap. ⟳ r4 (M2): a child still UNREAPED after both — it ignored SIGKILL, stuck in the
     kernel — is left: `p.returncode` stays None, `read_pass` reports {"broken": None}, and the page says it did not
     exit. Until it exits it holds the cache's lock, so a later press reads `busy`. BOUND: a process that left the
@@ -2988,10 +2989,43 @@ def _self_test_body() -> int:
                 return dead18(pid) + [(pid + 1, f"{pid + 1} (kid) S {pid} {pid} {pid} 0")]
             r18 = [linux_end(dead18), linux_end(live18), linux_end(lambda pid: None)]
             case("P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the "
-                 "group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or "
+                 "group has no live member (one scan after each); it kills on, to PASS_DRAIN, while a member lives or "
                  "/proc cannot be read — reaping the child each time",
                  [(n == 2, n > 2, rc) for n, rc in r18],
                  [(True, False, 0), (False, True, 0), (False, True, 0)])
+
+            def spent31(drain: float):
+                """The seconds ONE end_pass spends on a child that cannot be reaped (every kill is accepted, no scan
+                is empty, `wait` runs to its timeout), with PASS_DRAIN at `drain`. A COUNTED clock: it moves only by
+                what end_pass sleeps and waits, so the machine's load is not in it. Stopped at 1,000 s."""
+                clock = [0.0]
+
+                def pass_time(seconds):
+                    clock[0] += seconds
+                    if clock[0] > 1000:
+                        raise RuntimeError("end_pass was still going after 1,000 s")
+
+                def no_reap(timeout):
+                    pass_time(timeout)
+                    raise subprocess.TimeoutExpired("fixture", timeout)
+                stuck = types.SimpleNamespace(pid=4242, wait=no_reap)
+                kept = os.killpg, {k: globals()[k] for k in ("time", "_proc_stats", "PASS_DRAIN")}
+                os.killpg = lambda pgid, sig: None
+                globals().update(time=types.SimpleNamespace(monotonic=lambda: clock[0], sleep=pass_time),
+                                 _proc_stats=lambda: None, PASS_DRAIN=drain)
+                try:
+                    end_pass(stuck)
+                    return clock[0]
+                finally:
+                    os.killpg = kept[0]
+                    globals().update(kept[1])
+            # The program's own PASS_DRAIN, not the suite's 2. Margin 0.1 s: the last sleep of the kill loop (0.01 s)
+            # may end past the drain, and the clock's sum is rounded.
+            allowed31 = TITLE_PASS_BOUND - TITLE_PASS_LIMIT - REPORT_GRACE
+            spent = attempt(lambda: spent31(saved[4]))
+            case("P31 end_pass (backlog #1153): on a child that cannot be reaped it spends, on a counted clock, no more "
+                 "than TITLE_PASS_BOUND leaves for it",
+                 spent if isinstance(spent, str) or not 0 < spent <= allowed31 + 0.1 else "within", "within")
 
             def scans19(*seq):
                 """/proc as a SEQUENCE of scans, one per call, the last repeated: each `dead18`, `live18` or None
