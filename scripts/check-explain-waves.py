@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 534 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 539 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -6438,12 +6438,232 @@ def w5_closure_rule(obs):
     return ok and not said, "; ".join([text] + (said or [f"{len(ids)} components, the plan's list"]))
 
 
+# --- a goals page, read card by card
+GOALS_GEN = "scripts/gen-goals-page.py"
+
+
+@dataclass
+class Element:
+    """One element of a page: its tag, its attributes, and what is in it, in order, each a text or an `Element`."""
+    tag: str
+    at: dict
+    inside: list
+
+    @property
+    def classes(self) -> list:
+        return (self.at.get("class") or "").split()
+
+    @property
+    def raw(self) -> str:
+        return "".join(x if isinstance(x, str) else x.raw for x in self.inside)
+
+    @property
+    def text(self) -> str:
+        return " ".join(self.raw.split())
+
+    def all(self, word) -> list:
+        """Every element in this one that has the tag or the class `word`, in order, less those of a card inside it."""
+        found = []
+        for x in self.inside:
+            if not isinstance(x, str) and "goal" not in x.classes:
+                found += ([x] if word == x.tag or word in x.classes else []) + x.all(word)
+        return found
+
+
+class ElementTree(html.parser.HTMLParser):
+    """A page as `top`, the `Element` that holds it all."""
+    def __init__(self, text: str):
+        super().__init__(convert_charrefs=True)
+        self.top = Element("", {}, [])
+        self._open = [self.top]
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        new = Element(tag, dict(attrs), [])
+        self._open[-1].inside.append(new)
+        if tag not in W3_VOID:
+            self._open.append(new)
+
+    def handle_endtag(self, tag):
+        at = max((i for i, e in enumerate(self._open) if e.tag == tag), default=0)
+        if at:
+            del self._open[at:]
+
+    def handle_data(self, data):
+        self._open[-1].inside.append(data)
+
+
+def _w5_pair(thread) -> dict:
+    """One pair of a card: its stem, its state and the note beside it, its spec, its plan, each other document, and its pull
+    requests, each as the words of its row."""
+    summary = thread.all("summary")[0]
+    state, *notes = [s.text for s in summary.all("span")]
+    pair = {"stem": "".join(x for x in summary.inside if isinstance(x, str)).strip(), "state": state, "note": " ".join(notes),
+            "spec": None, "plan": None, "more": [], "pulls": []}
+    for row in thread.all("prline"):
+        first, *rest = [x for x in row.inside if isinstance(x, Element)]
+        if "tag" in first.classes:
+            pair["pulls"].append((first.text, *(x.text for x in rest)))
+        elif first.text in ("spec", "plan"):
+            pair[first.text] = rest[0].text
+        else:
+            pair["more"].append(rest[0].text)
+    return pair
+
+
+def _w5_card(card) -> dict:
+    """What one card shows: each row of the goals page's column in spec §1, as its words."""
+    bands = {b.all("blab")[0].text: b for b in card.all("band")}
+    of = lambda label, word: bands[label].all(word) if label in bands else []      # noqa: E731
+    dated = lambda label: [x.text for x in of(label, "div") if "req" in x.classes]     # noqa: E731
+    links = lambda found: [(x.text, x.at.get("href") or "") for x in found]     # noqa: E731
+    topics = [x for line in card.all("explained") for x in line.inside if isinstance(x, Element)][1:]   # less its first words
+    return {"id": card.at.get("id"), "name": " ".join(x.text for x in card.all("slug")),
+            "purpose": " ".join(x.text for x in card.all("sentence")), "a name only": "bare" in card.classes,
+            "backlog": [x.text for x in of("Backlog hanging off it", "chip")], "requests": dated("Requests"),
+            "records": [x.text for x in of("Decisions", "a")], "pairs": [_w5_pair(t) for t in of("Work", "thread")],
+            "milestones": [(x.text, x.at.get("title"), " ".join(c for c in x.classes if c != "rung")) for x in of("Milestones", "rung")],
+            "done": dated("Done"), "was": [x.text for x in of("Was", "chip")], "topics": links(topics), "views": links(card.all("xview"))}
+
+
+def w5_cards(text) -> list:
+    """The cards of a goals page, in its order, a second card of one node with the others: a card inside another is an entry of
+    its own, and nothing of it is read as the outer one's."""
+    found = []
+
+    def look(element):
+        found.extend([_w5_card(element)] if "goal" in element.classes else [])
+        for x in element.inside:
+            if isinstance(x, Element):
+                look(x)
+    look(ElementTree(text).top)
+    return found
+
+
+def w5_page_run(project, argv, **how) -> dict:
+    """One run of the goals generator in a project: what `w4_run` gives; `page`, the page it says it wrote, as a path from the
+    folder that holds the project and its home, or None, with `before`, `at` and `after` as `written_by_run` gives them; the
+    page's `cards`; and `boxes`, the count of its question boxes. BOUND: for a copy by `w4_copy` that folder has no home."""
+    folder = project.tree.parent
+    seen = written_by_run(folder, lambda: w4_run(project, argv, **how), lambda ran: wrote_path(ran["out"]))
+    page = seen["page"]
+    text = "" if page is None else _read(Path(page))
+    return {**seen.pop("ran"), **seen, "page": page and os.path.relpath(os.path.realpath(page), os.path.realpath(folder)),
+            "cards": w5_cards(text), "boxes": ShownPage(text).ids.count("qbox")}
+
+
+# What the page root holds before a run, and whether an earlier goals page is there. spec §3 has the words.
+W5_STATES = {"no page root": False, "an empty page root": False, "an earlier page alone": True, "a full page root": False,
+             "a full page root and an earlier page": True}
+W5_FULL = tuple(W5_STATES)[3:]
+W5_PAGE = f"tree/{PAGE_ROOT}/goals.html"
+W5_HOME_PIECE = "explainers/goals.fragment.html"
+W5_HOME_PAGE = "/".join(("world", "home", "explainers", "goals.html"))
+
+
+def _w5_wrote_faults(name, ran, page) -> list:
+    """What is wrong with the run `name` of the generator as one that was to write `page`."""
+    other = ran.get("page") not in (None, page)
+    return _run_faults(name, ran) + ([f"{name}: it wrote {ran['page']}, not {page}"] if other else []) + _page_age_faults(name, ran)
+
+
+def _w5_build_faults(name, ran, nodes) -> list:
+    """What is wrong with one build of the goals page in a page root: the clauses of done item G2, each naming the run."""
+    if ran is None:
+        return [f"{name}: not run"]
+    said = []
+    if (ran.get("before") is not None) != W5_STATES[name]:
+        said.append("no earlier page was there" if W5_STATES[name] else "an earlier page was there")
+    ids = [c["id"] for c in ran.get("cards", [])]
+    for n in nodes:
+        mine = [c["name"] for c in ran.get("cards", []) if c["id"] == f"goal-{n}"]
+        said += [] if len(mine) == 1 else [f"{len(mine) or 'no'} card{'s' if mine else ''} for {n}"]
+        said += [f"the card of {n} is named {x}" for x in mine if x != n]
+    said += [f"a card for no node: {i}" for i in ids if i not in [f"goal-{n}" for n in nodes]]
+    said += [] if ran.get("boxes") == 1 else [f"{ran.get('boxes')} question boxes"]
+    return _w5_wrote_faults(name, ran, W5_PAGE) + [f"{name}: {x}" for x in said + _wrote_faults(ran, tree=False)]
+
+
+def _w5_builds_faults(obs, states) -> list:
+    nodes, runs = obs.get("nodes") or [], obs.get("runs", {})
+    return ([] if nodes else ["no node was read"]) + [x for s in states for x in _w5_build_faults(s, runs.get(s), nodes)]
+
+
+def w5_plain_rule(obs):
+    """`w5-plain-builds` (G2): in the bare project, from each of the five starts, the plain command exits 0 and writes the page
+    in the page root, with one card for each node, which has its name, and one question box, and nothing under the home."""
+    return _w4_verdict(_w5_builds_faults(obs, W5_STATES), f"{len(obs.get('runs', {}))} runs: rc 0, {W5_PAGE} written, one card for each of "
+                                                          f"{len(obs.get('nodes', []))} nodes, one question box")
+
+
+def w5_small_rule(obs):
+    """`w5-smallest-data-file` (G2): the same with the smallest data file and a full page root, and the cards are those built
+    with no data file and a full page root. The data file is not committed, as the world's own text says."""
+    said = _w5_builds_faults(obs, W5_FULL) + ([] if obs.get("data") == W5_MIN_DATA else ["no data file in the world"])
+    for s in W5_FULL:
+        cards, bare = (obs.get("runs", {}).get(s) or {}).get("cards", []), obs.get("bare", [])
+        if cards != bare:
+            said.append(f"{s}: not the cards built with no data file: " + _few([c["id"] for c in cards if c not in bare]))
+    return _w4_verdict(said, f"{len(W5_FULL)} runs with the smallest data file: the same {len(obs.get('bare', []))} cards as with none")
+
+
+def w5_print_out_rule(obs):
+    """`w5-print-out` (G2): `--print-out` prints the path alone and writes nothing: the page root's page when the variable names
+    it, the one under the home folder when it is unset. The plain run then writes that one, its fragment, and no more."""
+    said = []
+    for name, page in (("set", W5_PAGE), ("unset", W5_HOME_PAGE)):
+        ran, want = obs.get(name) or {}, f"{obs.get('folder')}/{page}"
+        out = (ran.get("out") or "").strip()
+        said += _run_faults(f"the variable {name}", ran) + [f"the variable {name}: {x}" for x in (
+            [] if out == want else [f"printed `{out[:200]}`, not `{want}`"]) + _wrote_faults(ran)]
+    plain = obs.get("plain") or {}
+    due, new = {W5_HOME_PIECE, "explainers/goals.html"}, [*plain.get("wrote", []), *plain.get("home", [])]
+    said += _w5_wrote_faults("the plain run", plain, W5_HOME_PAGE)
+    said += [f"the plain run: one more file: {x}" for x in new if x not in due]
+    said += [f"the plain run: no new {x}" for x in sorted(due - set(plain.get("home", [])))]
+    return _w4_verdict(said, f"{W5_PAGE} with the variable set; {W5_HOME_PAGE} with it unset, and the plain run wrote it")
+
+
+def _w5_builds(project, states) -> dict:
+    """The plain command run in the project once for each state of `states`, in order. The earlier page of a state that has
+    one is the page that the run before it wrote: so such a state follows one that has none."""
+    return {s: w5_page_run(project, [GOALS_GEN]) for s in states}
+
+
+def w5_bare_runs(ctx) -> dict:
+    """The five runs in bare projects, made once a run of this instrument, and the nodes of their features tree."""
+    def build():
+        absent, empty, alone, *_ = W5_STATES
+        one, two, three = (wave5_world(ctx, f"w5-{root}", root=root) for root in ("absent", "empty", "full"))
+        return {"nodes": tree_nodes(_read(one.tree / FEATURES)),
+                "runs": {**_w5_builds(one, (absent, alone)), **_w5_builds(two, (empty,)), **_w5_builds(three, W5_FULL)}}
+    if "w5-bare" not in ctx.cache:
+        ctx.cache["w5-bare"] = attempt(build)
+    return need(ctx.cache["w5-bare"])
+
+
+def fetch_w5_small(ctx):
+    p = wave5_world(ctx, "w5-small", data="min", root="full")
+    return {"nodes": tree_nodes(_read(p.tree / FEATURES)), "runs": _w5_builds(p, W5_FULL), "data": _read(p.tree / DATA_FILE),
+            "bare": w5_bare_runs(ctx)["runs"][W5_FULL[0]]["cards"]}
+
+
+def fetch_w5_print_out(ctx):
+    p = wave5_world(ctx, "w5-print-out")
+    return {"folder": str(p.tree.parent), "set": w4_run(p, [GOALS_GEN, "--print-out"]),
+            "unset": w4_run(p, [GOALS_GEN, "--print-out"], root=None), "plain": w5_page_run(p, [GOALS_GEN], root=None)}
+
+
 WAVE5_TARGETS: list[Target] = [
     Target("w5-closure", lambda ctx: fetch_closure_of(WAVE5_SUBSET, ctx), w5_closure_rule),
+    Target("w5-plain-builds", w5_bare_runs, w5_plain_rule),
+    Target("w5-smallest-data-file", fetch_w5_small, w5_small_rule),
+    Target("w5-print-out", fetch_w5_print_out, w5_print_out_rule),
 ]
 # W5-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). A target outside it
 # that reads MET exits 1 (the ratchet), so the task that turns one moves it here.
-WAVE5_REQUIRED = ("w5-closure",)
+WAVE5_REQUIRED = ("w5-closure", "w5-plain-builds", "w5-smallest-data-file", "w5-print-out")
 W5_2 = "python3 scripts/check-explain-waves.py --wave 5 --run --require " + ",".join(WAVE5_REQUIRED)
 
 
@@ -12572,7 +12792,8 @@ def _self_test_wave5(case):
           ["missing from the map: goal-tree"]))
 
     # Typed whole as well: neither the wave's number nor a target may leave the step unseen.
-    run_step = "python3 scripts/check-explain-waves.py --wave 5 --run --require w5-closure"
+    run_step = ("python3 scripts/check-explain-waves.py --wave 5 --run --require w5-closure,"
+                "w5-plain-builds,w5-smallest-data-file,w5-print-out")
 
     def without(old, new):
         """Whether the pin is red, naming the whole step, on a ci.yml whose run step has `new` for `old`."""
@@ -12603,6 +12824,7 @@ def _self_test_wave5(case):
          (2, "CANNOT RUN: NotRun: wave 5 has no acceptance run: every target runs in CI under pin W5-2, and the record is "
              "docs/marketplace/wave-5-acceptance.md"))
     _self_test_w5_world_cases(case)
+    _self_test_w5_goals_cases(case)
 
 
 def _self_test_w5_world_cases(case):
@@ -12692,6 +12914,155 @@ def _self_test_w5_world_cases(case):
          [("pages/a.html", False, "one", 0, []), ("pages/a.html", True, "one", 0, []), ("pages/a.html", True, "one", 0, old),
           ("pages/a.html", True, "old", 0, old), ("../out.html", False, "two", 0, []), (None, False, None, 1, ["it: no page"]),
           ("pages/a.html", True, "three", 0, [])])
+
+
+def _w5_card_records() -> list:
+    """Two pages' records as the goals generator's `collect` gives them, which differ in every row of the card."""
+    def doc(name, state=None):
+        return {"rel": f"docs/{name}", "name": name, "state": state}
+
+    def pull(num, code, subject):
+        return {"num": num, "code": code, "date": "2026-12-30", "subject": subject}
+
+    def record(slug, **how):
+        return {"slug": slug, "goal": f"The purpose of {slug}.", "parent": None, "bare": False, "adrs": [], "spine": None, "backlog": [],
+                "threads": [], "head": "0123456789", "fanout": {7: 3}, **how}
+    one = record(
+        "welcome", explained=["a-topic.html", "no link.html"], was=["hello", "start"], done=("2026-12-29", "it is done"),
+        requests=[("2026-12-01", "greet me"), ("2026-12-02", "and again")], backlog=[(2, "survives"), (3, "closes")],
+        adrs=[{"num": "0001", "file": "0001-a.md", "status": "accepted 2026-12-30", "amendments": ["x"]},
+              {"num": "0002", "file": "0002-b.md", "status": "proposed", "amendments": []}],
+        spine={"rel": "docs/p", "name": "p", "milestones": [{"id": "M1", "title": "first", "state": "done"},
+                                                            {"id": "M2", "title": "second", "state": "next"}]},
+        threads=[{"stem": "a", "spec": doc("a-design.md", "shipped"), "plan": doc("a.md", "current"), "pr_error": None,
+                  "docs": [doc("a-more.md")], "prs": [pull(7, True, "Both nodes"), pull(8, False, "One node")]},
+                 {"stem": "b", "spec": doc("b-design.md"), "plan": None, "pr_error": None, "prs": []}])
+    child = record("inner", parent="welcome", bare=True)
+    two = record("site", explained=["b-topic.html"], was=["web"], done=("2026-12-28", "good"), requests=[("2026-12-03", "a site")],
+                 backlog=[(4, "opens")], adrs=[{"num": "0003", "file": "0003-c.md", "status": "rejected", "amendments": []}],
+                 spine={"rel": "docs/q", "name": "q", "milestones": [{"id": "M9", "title": "last", "state": "todo"}]},
+                 threads=[{"stem": "c", "spec": None, "plan": doc("c.md", "parked"), "pr_error": None, "prs": [pull(9, True, "Third")]}])
+    return [[one, child], [two, two]]
+
+
+def _self_test_w5_goals_cases(case):
+    """Explain wave 5, plan Task 2: what is read on a goals page, one run of its generator, and the three targets."""
+    spec = importlib.util.spec_from_file_location("gen_goals_page_for_waves", SCRIPTS / "gen-goals-page.py")
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+
+    def card(slug, **how):
+        return {"id": f"goal-{slug}", "name": slug, "purpose": f"The purpose of {slug}.", "a name only": False, "backlog": [],
+                "requests": [], "records": [], "pairs": [], "milestones": [], "done": [], "was": [], "topics": [],
+                "views": [("features", f"/features#goal-{slug}"), ("goal-tree", f"/goal-tree#goal-{slug}")], **how}
+    site = card(
+        "site", backlog=["backlog #4 · opens"], requests=["2026-12-03 a site"], records=["ADR-0003 · rejected"],
+        done=["2026-12-28 good"], was=["web"], topics=[("b-topic.html", "/b-topic.html")], milestones=[("M9", "last", "todo")],
+        pairs=[{"stem": "c", "state": "⏸ parked", "note": "", "spec": "no spec", "plan": "c.md", "more": [],
+                "pulls": [("touched code", "PR #9 · 2026-12-30", "Third")]}])
+    welcome = card(
+        "welcome", backlog=["backlog #2 · survives", "backlog #3 · closes"], requests=["2026-12-01 greet me", "2026-12-02 and again"],
+        records=["ADR-0001 · accepted 2026-12-30 +1 amended", "ADR-0002 · proposed"], done=["2026-12-29 it is done"],
+        was=["hello", "start"], topics=[("a-topic.html", "/a-topic.html"), ("no link.html", "")],
+        milestones=[("M1", "first", "done"), ("M2", "second", "next")],
+        pairs=[{"stem": "a", "state": "🟠 current", "note": "", "spec": "a-design.md", "plan": "a.md", "more": ["a-more.md"],
+                "pulls": [("touched code", "PR #7 · 2026-12-30", "on 3 documents", "Both nodes"),
+                          ("docs only", "PR #8 · 2026-12-30", "One node")]},
+               {"stem": "b", "state": "no status declared", "note": "no pull requests", "spec": "b-design.md", "plan": "no plan",
+                "more": [], "pulls": []}])
+    case("explain wave 5 Task 2: a goals page is read as one entry for each card, in the page's order, a card inside another and a "
+         "second card of one node each on its own, with every row of the card as it is shown",
+         lambda: [w5_cards(generator.render_cards(r)) for r in _w5_card_records()],
+         [[welcome, card("inner", **{"a name only": True})], [site, site]])
+
+    nodes, cards = ["welcome", "site"], [card("welcome"), card("site")]
+    page, other = "tree/docs/explainers/goals.html", "tree/docs/explainers/other.html"
+    states = ("no page root", "an empty page root", "an earlier page alone", "a full page root", "a full page root and an earlier page")
+    absent, _, alone, full, again = states
+
+    def ran(earlier=False, **how):
+        """One good run of the generator, as `w5_page_run` gives it."""
+        return {**_w4_ran(f"wrote {page}"), "page": page, "at": 5, "before": ("0", 1) if earlier else None, "after": ("1", 9),
+                "cards": cards, "boxes": 1, **how}
+    bare = {"nodes": nodes, "runs": {s: ran(s in (alone, again)) for s in states}}
+    small = {"nodes": nodes, "runs": {s: bare["runs"][s] for s in (full, again)}, "data": W5_MIN_DATA, "bare": cards}
+
+    def but(good, state, **how):
+        return {**good, "runs": {**good["runs"], state: {**good["runs"][state], **how}}}
+
+    def left_out(good, state):
+        return {**good, "runs": {s: r for s, r in good["runs"].items() if s != state}}
+
+    def page_faults(good, state):
+        """Each clause on a page that was built, broken alone in the run `state`."""
+        return [(f"{state}: {words}", but(good, state, **how)) for words, how in (
+            ("rc 1", {"rc": 1}), ("no page", {"page": None, "after": None}), (f"it wrote {other}, not {page}", {"page": other}),
+            ("this run did not write the page", {"after": ("1", 4)}), ("no card for site", {"cards": cards[:1]}),
+            ("2 cards for site", {"cards": [*cards, cards[1]]}), ("a card for no node: goal-more", {"cards": [*cards, card("more")]}),
+            ("the card of site is named welcome", {"cards": [cards[0], {**cards[1], "name": "welcome"}]}),
+            ("wrote under the home folder: goals.html", {"home": ["goals.html"]}), ("2 question boxes", {"boxes": 2}),
+            ("0 question boxes", {"boxes": 0}), ("asked `gh pr view`", {"calls": ["pr view"]}))]
+    case("explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one "
+         "page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read",
+         lambda: _told_why(w5_plain_rule, bare, [
+             *page_faults(bare, absent), *page_faults(bare, again), (f"{absent}: an earlier page was there", but(bare, absent, before=("0", 1))),
+             (f"{alone}: no earlier page was there", but(bare, alone, before=None)),
+             *((f"{s}: not run", left_out(bare, s)) for s in states), ("no node was read", {**bare, "nodes": []})]), (True, []))
+    case("explain wave 5 Task 2: w5-smallest-data-file is NOT MET, naming the clause, for each thing that can be wrong with one page, for "
+         "a run left out, for one card that is not the bare one's, for no bare card, and for a world without the data file",
+         lambda: _told_why(w5_small_rule, small, [
+             *page_faults(small, full), *page_faults(small, again), *((f"{s}: not run", left_out(small, s)) for s in (full, again)),
+             (f"{again}: not the cards built with no data file: goal-site",
+              but(small, again, cards=[cards[0], {**cards[1], "was": ["web"]}])),
+             (f"{full}: not the cards built with no data file", {**small, "bare": []}),
+             ("no data file in the world", {**small, "data": ""})]), (True, []))
+
+    at_home, piece = "/".join(("world/home", "explainers/goals.html")), "explainers/goals.fragment.html"
+    printed = {"folder": "/w", "set": _w4_ran(f"/w/{page}\n"), "unset": _w4_ran(f"/w/{at_home}\n"),
+               "plain": ran(page=at_home, home=[piece, "explainers/goals.html"])}
+
+    def told(run, **how):
+        return {**printed, run: {**printed[run], **how}}
+    case("explain wave 5 Task 2: w5-print-out is NOT MET, naming the path, for another path printed with the variable set or unset, a run "
+         "that only prints and yet writes, a plain run that writes another file than the printed one or one more, and an earlier page",
+         lambda: _told_why(w5_print_out_rule, printed, [
+             (f"the variable set: printed `/w/{other}`, not `/w/{page}`", told("set", out=f"/w/{other}")),
+             (f"the variable unset: printed `/w/{page}`, not `/w/{at_home}`", told("unset", out=f"/w/{page}")),
+             ("the variable set: rc 1", told("set", rc=1)), ("the variable unset: rc 2", told("unset", rc=2)),
+             ("the variable set: wrote docs/x", told("set", wrote=["docs/x"])),
+             ("the variable unset: wrote under the home folder: y", told("unset", home=["y"])),
+             ("the plain run: rc 1", told("plain", rc=1)), (f"the plain run: it wrote {page}, not {at_home}", told("plain", page=page)),
+             ("the plain run: one more file: explainers/z.html", told("plain", home=[piece, "explainers/goals.html", "explainers/z.html"])),
+             ("the plain run: one more file: docs/z.html", told("plain", wrote=["docs/z.html"])),
+             (f"the plain run: no new {piece}", told("plain", home=["explainers/goals.html"])),
+             ("the plain run: this run did not write the page", told("plain", after=("1", 4)))]), (True, []))
+
+    def real():
+        """The three targets, each in worlds of its own; then what is read of a run that builds the page, and of one that
+        only prints its path. To fill a page root, the three other generators only write a
+        short text here, for speed: step W5-2 of ci.yml runs them as they are."""
+        with tempfile.TemporaryDirectory(prefix="w5-goals-") as td:
+            d = Path(td).resolve()
+            src = _map_files(d / "src")
+            first = "from __future__ import annotations\n"
+            for script, slug in ((FEATURES_GEN, FEATURES_SLUG), (GENERATOR, PAGE_SLUG), (GOAL_TREE, GOAL_TREE_SLUG)):
+                head, tail = _read(src / script).split("\n" + first, 1)
+                (src / script).write_text(f"{head}\n{first}if __name__ == '__main__':\n    import os, pathlib\n"
+                                          f"    pathlib.Path(os.environ['EXPLAINER_SERVE_ROOT'], '{slug}.html').write_text('a page')\n"
+                                          f"    raise SystemExit(print('a short text'))\n{tail}", encoding="utf-8")
+            ctx = Ctx(_commit(src), d)
+            judged = [(t.id, *t.rule(t.fetch(ctx))) for t in WAVES[5].targets if t.id in (
+                "w5-plain-builds", "w5-smallest-data-file", "w5-print-out")]
+            seen = [w5_bare_runs(ctx)["runs"]["an empty page root"],
+                    w5_page_run(wave5_world(ctx, "one", root="empty"), ["scripts/gen-goals-page.py", "--print-out"])]
+            return judged, [(r["rc"], r["page"], [c["name"] for c in r["cards"]], r["boxes"], r["home"], r["before"]) for r in seen]
+    four = tree_nodes(_read(REPO / FEATURES_TEMPLATE))
+    case("explain wave 5 Task 2: in new projects the plain command builds the page in the page root from each start, with the smallest data "
+         "file too, and `--print-out` names the file it then writes; a run that builds no page is read as no page, no card and no box",
+         real, ([("w5-plain-builds", True, f"5 runs: rc 0, {page} written, one card for each of 4 nodes, one question box"),
+                 ("w5-smallest-data-file", True, "2 runs with the smallest data file: the same 4 cards as with none"),
+                 ("w5-print-out", True, f"{page} with the variable set; {at_home} with it unset, and the plain run wrote it")],
+                [(0, page, four, 1, [], None), (0, None, [], 0, [], None)]))
 
 
 def _standin_told(names, missing=(), extra="", why="no such file here", count=None, total=None):
