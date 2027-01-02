@@ -47,4 +47,4 @@ Codex alone, on 261347c5f: NOT CONVERGED, two Majors and one Minor. As ruled: no
 
 **Thrashing or prose floor?** Not asked by the count (two rounds). For the record: this round's three findings are in lines that round 1's fix wrote; round 1's were not in lines of a fix. One such round is not two in a row.
 
-Task 3 is converged: the round's only change is one sentence of the plan.
+The round's only change is one sentence of the plan. The loop ends after two rounds in a row without a substantial fix, and this is the first, so round 3 is owed: the Claude half, which is also given the two lowered Majors to refute.
