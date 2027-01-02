@@ -12924,10 +12924,10 @@ def _w5_card_records() -> list:
     def pull(num, code, subject):
         return {"num": num, "code": code, "date": "2026-12-30", "subject": subject}
 
-    def record(slug, **how):
+    def node_record(slug, **how):
         return {"slug": slug, "goal": f"The purpose of {slug}.", "parent": None, "bare": False, "adrs": [], "spine": None, "backlog": [],
                 "threads": [], "head": "0123456789", "fanout": {7: 3}, **how}
-    one = record(
+    one = node_record(
         "welcome", explained=["a-topic.html", "no link.html"], was=["hello", "start"], done=("2026-12-29", "it is done"),
         requests=[("2026-12-01", "greet me"), ("2026-12-02", "and again")], backlog=[(2, "survives"), (3, "closes")],
         adrs=[{"num": "0001", "file": "0001-a.md", "status": "accepted 2026-12-30", "amendments": ["x"]},
@@ -12937,8 +12937,8 @@ def _w5_card_records() -> list:
         threads=[{"stem": "a", "spec": doc("a-design.md", "shipped"), "plan": doc("a.md", "current"), "pr_error": None,
                   "docs": [doc("a-more.md")], "prs": [pull(7, True, "Both nodes"), pull(8, False, "One node")]},
                  {"stem": "b", "spec": doc("b-design.md"), "plan": None, "pr_error": None, "prs": []}])
-    child = record("inner", parent="welcome", bare=True)
-    two = record("site", explained=["b-topic.html"], was=["web"], done=("2026-12-28", "good"), requests=[("2026-12-03", "a site")],
+    child = node_record("inner", parent="welcome", bare=True)
+    two = node_record("site", explained=["b-topic.html"], was=["web"], done=("2026-12-28", "good"), requests=[("2026-12-03", "a site")],
                  backlog=[(4, "opens")], adrs=[{"num": "0003", "file": "0003-c.md", "status": "rejected", "amendments": []}],
                  spine={"rel": "docs/q", "name": "q", "milestones": [{"id": "M9", "title": "last", "state": "todo"}]},
                  threads=[{"stem": "c", "spec": None, "plan": doc("c.md", "parked"), "pr_error": None, "prs": [pull(9, True, "Third")]}])
@@ -12970,9 +12970,10 @@ def _self_test_w5_goals_cases(case):
                           ("docs only", "PR #8 · 2026-12-30", "One node")]},
                {"stem": "b", "state": "no status declared", "note": "no pull requests", "spec": "b-design.md", "plan": "no plan",
                 "more": [], "pulls": []}])
+    first, second = _w5_card_records()
     case("explain wave 5 Task 2: a goals page is read as one entry for each card, in the page's order, a card inside another and a "
          "second card of one node each on its own, with every row of the card as it is shown",
-         lambda: [w5_cards(generator.render_cards(r)) for r in _w5_card_records()],
+         lambda: [w5_cards(generator.render_cards(first)), w5_cards(generator.render_cards(second))],
          [[welcome, card("inner", **{"a name only": True})], [site, site]])
 
     nodes, cards = ["welcome", "site"], [card("welcome"), card("site")]
@@ -13053,8 +13054,8 @@ def _self_test_w5_goals_cases(case):
             ctx = Ctx(_commit(src), d)
             judged = [(t.id, *t.rule(t.fetch(ctx))) for t in WAVES[5].targets if t.id in (
                 "w5-plain-builds", "w5-smallest-data-file", "w5-print-out")]
-            seen = [w5_bare_runs(ctx)["runs"]["an empty page root"],
-                    w5_page_run(wave5_world(ctx, "one", root="empty"), ["scripts/gen-goals-page.py", "--print-out"])]
+            seen = [w5_page_run(wave5_world(ctx, "one", data="min", root="empty"), ["scripts/gen-goals-page.py"]),
+                    w5_page_run(wave5_world(ctx, "two"), ["scripts/gen-goals-page.py", "--print-out"], root=None)]
             return judged, [(r["rc"], r["page"], [c["name"] for c in r["cards"]], r["boxes"], r["home"], r["before"]) for r in seen]
     four = tree_nodes(_read(REPO / FEATURES_TEMPLATE))
     case("explain wave 5 Task 2: in new projects the plain command builds the page in the page root from each start, with the smallest data "
