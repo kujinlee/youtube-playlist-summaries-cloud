@@ -4,7 +4,7 @@
     python3 scripts/gen-goals-page.py              # -> goals.html in the page root, served at /goals
     python3 scripts/gen-goals-page.py --print-out  # print the path that run would write, and build nothing
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 136 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 138 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -1113,12 +1113,13 @@ def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
 
 def write_page(fragment: str, out: pathlib.Path) -> str:
     """Write the page at `out`, `fragment` with the Ask tray, and its fragment beside it. Returns why it failed, "" when
-    it did not; a failed build writes and changes no file.
+    it did not. A build that fails before the first rename leaves the page and its fragment as they were.
 
     The composer writes into a private folder beside the page, and only a page seen to have its tray is renamed into
     place, whatever the composer's exit code says. The folder's name starts with a dot, so nothing takes a half-made
-    page for a page. The fragment goes first: if the second rename fails, the page is the old one and the next build
-    repairs the pair. A run that is killed leaves its dot folder behind."""
+    page for a page. The fragment goes first: if the second rename fails, the page is as it was and the fragment
+    beside it is of the newer build. The reason then names that fragment, and the next build repairs the pair. A run
+    that is killed leaves its dot folder behind."""
     page = pathlib.Path(os.path.abspath(out))
     private = None
     try:
@@ -1139,10 +1140,14 @@ def write_page(fragment: str, out: pathlib.Path) -> str:
             return "brief-compose.py exited 0 and wrote no page"
         if not _composer().has_tray(built.read_text(encoding="utf-8", errors="replace")):
             return "brief-compose.py exited 0 and wrote a page without the Ask tray"
-        name = f"{page.stem}.fragment.html"
+        beside = page.with_name(f"{page.stem}.fragment.html")
         with _folder_locked(page.parent):
-            os.replace(private / name, page.with_name(name))
-            os.replace(built, page)
+            os.replace(private / beside.name, beside)
+            try:
+                os.replace(built, page)
+            except OSError as exc:
+                left = "is already of the newer build" if page.exists() else "stands alone"
+                return f"{' '.join(str(exc).split())}; the fragment {beside} {left}"
         return ""
     except OSError as exc:
         return " ".join(str(exc).split())
@@ -2343,10 +2348,16 @@ if __name__ == "__main__":
         for r in _r], [(0, True, False), (1, False, True)])
     eq("backlog #1147: a retry that fails too is a failed build",
        _failed(_first + "; sys.exit(4)", _seed, "; that failed too)"), (1, [], [], True))
+    _broken, _lost = {"composer": "raise RuntimeError('broken')\n"}, {"missing": ("scripts/brief-compose.py",)}
     eq("backlog #1147: a composer that will not load, or has no seed_retry, is a failed build and no traceback",
        [(r["rc"], "no first-page retry" in r["said"], r["made"]) for r in
-        (_run_in(["--out=~/g.html"], composer="raise RuntimeError('broken')\n"),
-         _run_in(["--out=~/g.html"], retry=False, end="sys.exit(3)"))], [(1, True, [])] * 2)
+        (_run_in(["--out=~/g.html"], **_broken), _run_in(["--out=~/g.html"], **_lost),
+         _run_in(["--out=~/g.html"], retry=False, end="sys.exit(3)"))], [(1, True, [])] * 3)
+    eq("backlog #1147: a composer that is absent or will not load, asked for the page root, is one FAILED line that gives the "
+       "reason, exit 1 and no traceback, for the plain command and for --print-out",
+       [(r["rc"], [(ln.startswith("FAILED — the page root is not known: "), why in ln) for ln in r["said"].splitlines()], r["made"])
+        for how, why in ((_lost, "FileNotFoundError"), (_broken, "RuntimeError: broken"))
+        for argv in ([], ["--print-out"]) for r in [_run_in(argv, **how)]], [(1, [(True, True)], [])] * 4)
     eq("backlog #1147: the page being written is no source of its own question box: the composer is told to leave it out",
        _run_in([], end="print(told('--exclude')); sys.exit(3)")["said"].count("<w>/hm/explainers/goals.html"), 2)
 
@@ -2378,10 +2389,26 @@ if __name__ == "__main__":
     _seen, _bad_seen = [], []
     _ok = _run_in([], around=lambda: _replaces(_seen))
     _r = _run_in([], before=_old, around=lambda: _replaces(_bad_seen, 1))
-    eq("backlog #1147: the page and its fragment are put in place together, under the folder's lock; a rename that fails is "
-       "a failed build that changes nothing and leaves no folder",
+    eq("backlog #1147: the page and its fragment are put in place together, under the folder's lock; when the "
+       "first rename fails, the build fails, changes nothing and leaves no folder",
        (_ok["rc"], _seen, _r["rc"], "no room for it" in _r["said"], _r["made"], _r["changed"]),
        (0, [("goals.fragment.html", True), ("goals.html", True)], 1, True, [], []))
+
+    def _second_fails(before):
+        r = _run_in([], before={"hm/explainers/x": "", **before}, around=lambda: _replaces([], 2))
+        new = r["text"].get("hm/explainers/goals.fragment.html", "")
+        return r["rc"], r["made"], r["changed"], 'id="goal-' in new, [
+            words for words in ("goals.html is kept as it was: no room for it; ", "goals.html was not written: no room for it; ",
+                                "the fragment <w>/hm/explainers/goals.fragment.html is already of the newer build",
+                                "the fragment <w>/hm/explainers/goals.fragment.html stands alone") if words in r["said"]]
+    eq("backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the "
+       "fragment beside it is already of the newer build, or stands alone where there was no page",
+       [_second_fails(b) for b in (_old, {})],
+       [(1, [], ["hm/explainers/goals.fragment.html"], True,
+         ["goals.html is kept as it was: no room for it; ",
+          "the fragment <w>/hm/explainers/goals.fragment.html is already of the newer build"]),
+        (1, ["hm/explainers/goals.fragment.html"], [], True,
+         ["goals.html was not written: no room for it; ", "the fragment <w>/hm/explainers/goals.fragment.html stands alone"])])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
@@ -2405,6 +2432,10 @@ def main() -> int:
             out = default_out()
         except SystemExit as e:     # a page root that is refused, in `served_root`'s words
             print(e, file=sys.stderr)
+            return 1
+        except Exception as e:      # noqa: BLE001 - a composer that is absent, will not load, or lacks served_root
+            print(f"FAILED — the page root is not known: scripts/brief-compose.py did not give it ({e.__class__.__name__}: "
+                  f"{' '.join(str(e).split())})", file=sys.stderr)
             return 1
     if args.print_out:
         print(out)

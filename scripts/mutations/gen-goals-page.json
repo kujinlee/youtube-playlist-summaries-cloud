@@ -764,7 +764,7 @@
         ""
       ]
     ],
-    "expect": "backlog #1147: the page and its fragment are put in place together, under the folder's lock; a rename that fails is a failed build that changes nothing and leaves no folder"
+    "expect": "backlog #1147: the page and its fragment are put in place together, under the folder's lock; when the first rename fails, the build fails, changes nothing and leaves no folder"
   },
   {
     "name": "backlog #1147: the private folder is left behind",
@@ -775,7 +775,7 @@
         "            pass\n"
       ]
     ],
-    "expect": "backlog #1147: the page and its fragment are put in place together, under the folder's lock; a rename that fails is a failed build that changes nothing and leaves no folder"
+    "expect": "backlog #1147: the page and its fragment are put in place together, under the folder's lock; when the first rename fails, the build fails, changes nothing and leaves no folder"
   },
   {
     "name": "backlog #1147: the page root is not made",
@@ -787,5 +787,38 @@
       ]
     ],
     "expect": "backlog #1147: the project's own docs/explainers, absent, is made for the page"
+  },
+  {
+    "name": "backlog #1147: a second rename that fails does not name the fragment",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "return f\"{' '.join(str(exc).split())}; the fragment {beside} {left}\"",
+        "raise"
+      ]
+    ],
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page"
+  },
+  {
+    "name": "backlog #1147: a fragment that stands alone is said to be newer than its page",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "\"is already of the newer build\" if page.exists() else",
+        "\"is already of the newer build\" if True else"
+      ]
+    ],
+    "expect": "backlog #1147: when the second rename fails, the build fails, an earlier page is as it was, and the run says that the fragment beside it is already of the newer build, or stands alone where there was no page"
+  },
+  {
+    "name": "backlog #1147: a composer that will not load ends the plain command in a traceback",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        except Exception as e:      #",
+        "        except OSError as e:      #"
+      ]
+    ],
+    "expect": "backlog #1147: a composer that is absent or will not load, asked for the page root, is one FAILED line that gives the reason, exit 1 and no traceback, for the plain command and for --print-out"
   }
 ]

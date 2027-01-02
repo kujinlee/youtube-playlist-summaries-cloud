@@ -5182,8 +5182,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "return _run_faults(name, ran) + ([f\"{name}: it wrote",
-        "return ([f\"{name}: it wrote"
+        "+ _run_faults(name, ran) + ([f\"{name}: it wrote",
+        "+ ([f\"{name}: it wrote"
       ]
     ],
     "expect": "explain wave 5 Task 2: w5-plain-builds is NOT MET, naming the run and the clause, for each thing that can be wrong with one page, for an earlier page where none was to be and none where one was, for a run left out, and for no node read"
@@ -5286,6 +5286,28 @@
       ]
     ],
     "expect": "explain wave 5 Task 2: w5-print-out is NOT MET, naming the path, for another path printed with the variable set or unset, a run that only prints and yet writes, a plain run that writes another file than the printed one or one more, and an earlier page"
+  },
+  {
+    "name": "explain wave 5 Task 2: a field of a build that was not read is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return _w5_unread(name, ran, W5_PAGE_FIELDS) + ",
+        "return "
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: each of the three goals rules is NOT MET, naming the run and the field, for a run without one of the fields that say what it wrote, what it asked `gh` for, and which page was there"
+  },
+  {
+    "name": "explain wave 5 Task 2: a field of a run that only prints, not read, is not told",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        said += _w5_unread(f\"the variable {name}\", ran, W5_RUN_FIELDS)\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 5 Task 2: each of the three goals rules is NOT MET, naming the run and the field, for a run without one of the fields that say what it wrote, what it asked `gh` for, and which page was there"
   },
   {
     "name": "explain wave 5 Task 2: the plain run's own page is not looked at",

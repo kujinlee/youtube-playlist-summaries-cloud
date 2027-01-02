@@ -684,3 +684,6 @@ Coordinating session: `bcea923d-6296-4809-b143-f4fea45866ab`.
 | Task 1 r1 review, Claude | 1 | review | `arev-w5-t1-r1-abc89ea26d7eb266` | 2027-01-01 15:37 | 2027-01-01 16:04 | task 1 |
 | Task 1 r1 fold | 1 | fold | `afold-w5-t1-r1-483c918a2ac01f6e` | 2027-01-01 16:37 | 2027-01-01 16:55 | task 1 |
 | Task 2 build | 2 | build | `abuild-w5-t2-2d571725d7e92793` | 2027-01-01 17:47 | 2027-01-01 19:54 | task 2 |
+| Task 2 r1 review, Codex | 2 | review | `explain-w5-task2-r1-codex` | 2027-01-01 20:09 | 2027-01-01 20:15 | task 2 |
+| Task 2 r1 review, Claude | 2 | review | `arev-w5-t2-r1-116d1314af8f0310` | 2027-01-01 20:09 | 2027-01-01 20:46 | task 2 |
+| Task 2 r1 fold | 2 | fold | `afold-w5-t2-r1-e5253544db028bff` | 2027-01-01 20:48 | 2027-01-01 21:09 | task 2 |

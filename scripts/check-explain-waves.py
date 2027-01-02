@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 539 cases, every wave's, in four parts at once
+    python3 scripts/check-explain-waves.py --self-test  # 540 cases, every wave's, in four parts at once
     python3 scripts/check-explain-waves.py --self-test --part <rules|accept|tray|wave3|all>  # by hand, in this process
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
@@ -6562,10 +6562,19 @@ W5_HOME_PIECE = "explainers/goals.fragment.html"
 W5_HOME_PAGE = "/".join(("world", "home", "explainers", "goals.html"))
 
 
+W5_RUN_FIELDS = ("home", "wrote", "calls")      # what `w4_run` gives of any run beside its exit code and output
+W5_PAGE_FIELDS = (*W5_RUN_FIELDS, "page", "before")     # and `w5_page_run` of a run that is to write a page
+
+
+def _w5_unread(name, ran, fields) -> list:
+    """The fields of the run `name` that were not read: without one, the clause that looks at it has nothing to refuse."""
+    return [f"{name}: not read: {f}" for f in fields if f not in ran]
+
+
 def _w5_wrote_faults(name, ran, page) -> list:
     """What is wrong with the run `name` of the generator as one that was to write `page`."""
     other = ran.get("page") not in (None, page)
-    return _run_faults(name, ran) + ([f"{name}: it wrote {ran['page']}, not {page}"] if other else []) + _page_age_faults(name, ran)
+    return _w5_unread(name, ran, W5_PAGE_FIELDS) + _run_faults(name, ran) + ([f"{name}: it wrote {ran['page']}, not {page}"] if other else []) + _page_age_faults(name, ran)
 
 
 def _w5_build_faults(name, ran, nodes) -> list:
@@ -6615,6 +6624,7 @@ def w5_print_out_rule(obs):
     for name, page in (("set", W5_PAGE), ("unset", W5_HOME_PAGE)):
         ran, want = obs.get(name) or {}, f"{obs.get('folder')}/{page}"
         out = (ran.get("out") or "").strip()
+        said += _w5_unread(f"the variable {name}", ran, W5_RUN_FIELDS)
         said += _run_faults(f"the variable {name}", ran) + [f"the variable {name}: {x}" for x in (
             [] if out == want else [f"printed `{out[:200]}`, not `{want}`"]) + _wrote_faults(ran)]
     plain = obs.get("plain") or {}
@@ -13037,6 +13047,23 @@ def _self_test_w5_goals_cases(case):
              ("the plain run: one more file: docs/z.html", told("plain", wrote=["docs/z.html"])),
              (f"the plain run: no new {piece}", told("plain", home=["explainers/goals.html"])),
              ("the plain run: this run did not write the page", told("plain", after=("1", 4)))]), (True, []))
+
+    def cut(name, ran, keys):
+        """`(the words to be told, the run `ran` without the field)` for each of `keys`."""
+        return [(f"{name}: not read: {k}", {x: v for x, v in ran.items() if x != k}) for k in keys]
+
+    printing = ("home", "wrote", "calls")
+    building = (*printing, "page", "before")
+    case("explain wave 5 Task 2: each of the three goals rules is NOT MET, naming the run and the field, for a run without one of the "
+         "fields that say what it wrote, what it asked `gh` for, and which page was there",
+         lambda: [*(_told_why(rule, good, [(w, {**good, "runs": {**good["runs"], s: r}})
+                                           for s in good["runs"] for w, r in cut(s, good["runs"][s], building)])
+                    for rule, good in ((w5_plain_rule, bare), (w5_small_rule, small))),
+                  _told_why(w5_print_out_rule, printed, [
+                      *((w, {**printed, at: r}) for at in ("set", "unset")
+                        for w, r in cut(f"the variable {at}", printed[at], printing)),
+                      *((w, {**printed, "plain": r}) for w, r in cut("the plain run", printed["plain"], building))])],
+         [(True, [])] * 3)
 
     def real():
         """The three targets, each in worlds of its own; then what is read of a run that builds the page, and of one that
