@@ -2,7 +2,7 @@
 """Every living spec and plan declares the GOAL it belongs to, by a name that survives renames.
 
     python3 scripts/check-anchors.py             # audit the repo
-    python3 scripts/check-anchors.py --self-test # 40 cases against synthetic trees
+    python3 scripts/check-anchors.py --self-test # 41 cases against synthetic trees
 
 WHY THIS EXISTS
 ---------------
@@ -81,10 +81,11 @@ DATED = re.compile(r"^(\d{4}-\d{2}-\d{2})-")
 ANCHOR = re.compile(r"^>\s*\*\*Anchor:\*\*\s*`([a-z0-9-]+)`\s*—\s*\*\*ADR:\*\*\s*(none|[\d,\s]+?)\s*$")
 GOAL = re.compile(r"^>\s*\*\*Goal:\*\*\s*(\S.*)$")
 # ⟳ backlog #731: the ONE tokenizer's loose grammar. An anchor CLAIM is any `**Anchor:** `x`` in the
-# first CLAIM_HEAD_LINES lines — bare or blockquoted, with or without the ADR part. It answers "which
+# first CLAIM_HEAD_LINES lines — bare or blockquoted, with or without the ADR part — or, without the
+# backticks, a word in a slug's letters that `— **ADR:**` follows on its line. It answers "which
 # slugs does this head name", never "is this header well formed"; `ANCHOR` (above) answers that, and a
 # claim on a line `ANCHOR` matches inside the strict window is marked `well_formed`.
-ANCHOR_CLAIM = re.compile(r"\*\*Anchor:\*\*\s*`([^`]+)`")
+ANCHOR_CLAIM = re.compile(r"\*\*Anchor:\*\*(?:\s*`([^`]+)`|[ \t]*([a-z0-9-]+)(?=[ \t]*—[ \t]*\*\*ADR:\*\*))")
 CLAIM_HEAD_LINES = 18
 G3_KEYS = ("roots", "depends")
 # A row number, by the data file's row-key rule (plan Task 8), restated here because G3 reads no generator. `[0-9]` in
@@ -186,7 +187,7 @@ def anchor_claims(text: str, head_lines: int = HEAD_LINES) -> list[AnchorClaim]:
     for m in ANCHOR_CLAIM.finditer("\n".join(lines[:CLAIM_HEAD_LINES])):
         i = bisect.bisect_right(starts, m.start()) - 1
         if i not in well_formed_lines:     # a well-formed line's own match is that claim, once
-            by_line.setdefault(i, []).append(AnchorClaim(i, m.group(1), False, ()))
+            by_line.setdefault(i, []).append(AnchorClaim(i, m.group(1) or m.group(2), False, ()))
     return [c for i in sorted(by_line) for c in by_line[i]]
 
 
@@ -467,6 +468,17 @@ def _self_test_body() -> int:
              [(1, "beta", False, ()), (2, "alpha", True, ("0001", "0002")), (3, "gamma", False, ())])
     check_eq("parse_header reads the LAST well-formed claim and ignores loose ones",
              parse_header(_two + "> **Anchor:** `delta` — **ADR:** none\n")[:2], ("delta", []))
+    def _heads(*lines):
+        """What is claimed by a document for each of `lines`, as (slug, well formed), its last line with text under it."""
+        return [[(c.slug, c.well_formed) for c in anchor_claims(f"# T\n\n{x}\nmore — **ADR:** text\n")] for x in lines]
+    check_eq("backlog #1147: a header without the backticks, or without its `ADR:` part, is a claim that is not well formed, a right "
+             "one is well formed, and prose after the word `Anchor:` is none",
+             [_heads("> **Anchor:** site-pages — **ADR:** none", "> **Anchor:** `site-pages`", "**Anchor:** old-site — **ADR:** 0001"),
+              _heads("> **Anchor:** `site-pages` — **ADR:** none", "> **Anchor:** `old-site` — **ADR:** 0001"),
+              _heads("**Anchor:** the — page explains the design.", "**Anchor:** none", "**Anchor:** the page", "**Anchor:** none.",
+                     "**Anchor:** word")],
+             [[[("site-pages", False)], [("site-pages", False)], [("old-site", False)]],
+              [[("site-pages", True)], [("old-site", True)]], [[]] * 5])
     with tempfile.TemporaryDirectory() as td:
         tmp = pathlib.Path(td)
         S, P, A = "superpowers/specs", "superpowers/plans", ADR_SUB

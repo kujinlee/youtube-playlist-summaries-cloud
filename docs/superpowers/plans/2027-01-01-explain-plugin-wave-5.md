@@ -382,7 +382,7 @@ bookkeeping files.
 | generator suite, W7 | a pair with no numbered commit; one where two commits of one day have one number, the older on spec and plan, the newer on the plan only | W7; the number once, with the newer commit's words (spec §9, CX4-4) |
 | generator suite, W2 | no commit | in the page's visible text, each of the three places says the whole words and none says "unknown" (not read over the HTML: the style sheet holds `.tag.unknown`) |
 
-- [ ] First widen the pattern in its owner and move `check-goal-status.py`'s copy with it. Run `anchor_claims` on both nearly right headers of R10 in a scratch file, and the checks and suites of M17. If **either** form is not found, or a verdict of M17 differs, stop and report: no second reader is written.
+- [x] First widen the pattern in its owner and move `check-goal-status.py`'s copy with it. Run `anchor_claims` on both nearly right headers of R10 in a scratch file, and the checks and suites of M17. If **either** form is not found, or a verdict of M17 differs, stop and report: no second reader is written.
 - [ ] Write the cases, watch them fail, build each row of *The words*. A note needs a style rule only if the page has none that fits; spec G8 allows those rules.
 - [ ] Add `w5-page-words` (bare; Task 4 adds used 1), its rule cases and its id to the list and W5-2.
 - [ ] Build this repository's page before and after; every changed line is one of spec G8's kinds, and the pull request quotes them.

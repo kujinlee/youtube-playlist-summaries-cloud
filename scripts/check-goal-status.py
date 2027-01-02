@@ -453,15 +453,16 @@ def _self_test_body() -> int:
     # arming reader, copied by hand from `git show f5fa9011:scripts/check-goal-status.py` (lines
     # 120-121, `ANCHOR_LINE` and `HEAD_LINES`, and `living_documents`' first `.search` over
     # `splitlines()`). It is NOT imported: a reference derived from the code under test cannot
-    # disagree with it. Over a generated grid of heads, whenever master's FIRST match names the
+    # disagree with it. One part is newer than master's reader: a slug without backticks that
+    # `— **ADR:**` follows (backlog #1147). Over a generated grid of heads, whenever master's FIRST match names the
     # armed slug, `main` must refuse (rc 1). With ONE claim in the head the two must agree exactly.
     import re as _re
-    _MASTER_CLAIM = _re.compile(r"\*\*Anchor:\*\*\s*`([^`]+)`")
+    _MASTER_CLAIM = _re.compile(r"\*\*Anchor:\*\*(?:\s*`([^`]+)`|[ \t]*([a-z0-9-]+)(?=[ \t]*—[ \t]*\*\*ADR:\*\*))")
     _MASTER_HEAD = 18
 
     def _master_slug(text: str):
         m = _MASTER_CLAIM.search("\n".join(text.splitlines()[:_MASTER_HEAD]))
-        return m.group(1) if m else None
+        return m.group(1) or m.group(2) if m else None
 
     _ca = _check_anchors()
     # The IDENTITY case: the literal copy and the tokenizer's pattern and window agree TODAY. Because
