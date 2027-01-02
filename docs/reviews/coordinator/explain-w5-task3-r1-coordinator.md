@@ -115,7 +115,7 @@ findings:
     summary: "No rows for round 3 of Task 2, the architecture review and the build of the page writer's sentence."
 ```
 
-Both halves ran on 1b9168533: NOT CONVERGED twice. As ruled: no Blocker, one Major that both halves found, twelve Minors. The bet is lost.
+Both halves ran on 1b9168533: NOT CONVERGED twice. As ruled: no Blocker, one Major that both halves found, twelve Minors. The bet is won: it allowed one Major, in a sentence that is false in a state nobody tried, and that is what was found. Its two losing conditions did not occur: no check passes what origin/master refused, and CX1-7, the one finding against the writer's new sentence, needs an injected error and was declined. (This line first said that the bet was lost; corrected 2027-01-02.)
 
 **CX1-2 and CL1-1, fixed.** The words stand only where git itself says that the branch has no commit; for every other answer, the
 words are `unknown`, as they were. I ran `git rev-parse -q --verify HEAD` in six states: a branch with no commit gives 1; a folder git calls
