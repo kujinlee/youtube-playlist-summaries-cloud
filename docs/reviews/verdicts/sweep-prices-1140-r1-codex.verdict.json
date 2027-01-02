@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 6777 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2027-01-02T11:02:00Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2fc0df4dac0a998cf02c97d992569ee80a0359d4",
+  "intrusions": [],
+  "loosening_answers": {
+    "ee9c2466a161": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-sweep-prices-1140-r1-codex.txt",
+  "reason": "6777 chars",
+  "refused": false,
+  "review": "sweep-prices-1140-r1-codex.md",
+  "schema": 3,
+  "started_at": "2027-01-02T10:51:15Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-prices-1140"
+}

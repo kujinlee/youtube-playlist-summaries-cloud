@@ -67,7 +67,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 249 cases
+    python3 scripts/session-state.py --self-test  # 251 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal, an `--also` or a name in
@@ -75,7 +75,7 @@ the thread's own `· also` that is no current node, or one of the last two repea
 `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger command that cannot
 write, and for an `--add` with a value that does not read: a `--thread` the parser in check-features.py refuses, a ref, a date;
 where check-features.py cannot be loaded, or it or goal-tree.py ends the program in a function that `--add` or `--set-after` calls;
-and for two commands, or one flag twice, in one call.
+and for two commands in one call, or one flag with a value given twice, save `--also` and `--override`, which are lists.
 """
 
 from __future__ import annotations
@@ -2920,6 +2920,49 @@ def _self_test_body(asked: list) -> int:
             _rc7 = main(["--done", "t7"], root=r2, run=_show(_tracked))
         case("⭐ backlog #507: main --done on an untracked thread removes the entry AND warns on stderr",
              (_rc7, read_ledger(r2 / LEDGER_REL)[0], "- fix · PR #30 · x" in _err.getvalue()), (0, [], True))
+
+        def _closed1153(run, tree=None):
+            """`--done` of an entry with a thread: its exit code, and how often stderr says that the entry is closed.
+            `tree` stands in for `_goal_tree`."""
+            from unittest import mock
+            _e1153 = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(_e1153), mock.patch.dict(
+                    globals(), {"_goal_tree": tree or _goal_tree}):
+                ledger_add(r2 / LEDGER_REL, "t1153", "w", "d", "T", goal="g", thread="fix · PR #30 · x")
+                _rc1153 = main(["--done", "t1153"], root=r2, run=run)
+            return _rc1153, _e1153.getvalue().count("the entry is closed")
+
+        def _broken1153():
+            raise RuntimeError("a fixture")
+        case("backlog #1153: every warning of --done about the thread says once that the entry is closed, and a tracked thread has no warning",
+             {"no default branch": _closed1153(_self_test_on(NO_GIT, None)), "no threads file": _closed1153(_show("fatal: bad", 128)),
+              "a malformed one": _closed1153(_show("## Notes\n")), "on no goal": _closed1153(_show(_tracked)),
+              "the check fails": _closed1153(_show(_tracked), _broken1153),
+              "tracked": _closed1153(_show("## GOAL g\n" + _rq + "- fix · PR #30 · x\n"))},
+             {"no default branch": (0, 1), "no threads file": (0, 1), "a malformed one": (0, 1), "on no goal": (0, 1),
+              "the check fails": (0, 1), "tracked": (0, 0)})
+
+        def _flags1153():
+            """The flags with a value that `main` takes more than once, asked of its own parser."""
+            from unittest import mock
+            _seen = []
+
+            def _stop(parser, *_a, **_k):
+                _seen.append(parser)
+                raise SystemExit(0)
+            with mock.patch.object(argparse.ArgumentParser, "parse_args", _stop), suppress(SystemExit):
+                main([], root=r2, run=NO_GIT)
+            _twice = []
+            for _act in (a for p in _seen for a in p._actions if a.option_strings and a.nargs != 0):
+                _flag = _act.option_strings[-1]
+                _value = [_act.choices[0] if _act.choices else "v"] * (_act.nargs or 1)
+                with redirect_stderr(io.StringIO()), suppress(SystemExit):
+                    _seen[0].parse_known_args([_flag, *_value, _flag, *_value])
+                    _twice.append(_flag)
+            return sorted(_twice)
+        case("backlog #1153: the docstring's exit codes name the flags with a value that may be repeated, and no other",
+             sorted(re.findall(r"`(--[a-z-]+)`", __doc__.partition("with a value given twice")[2].partition("\n\n")[0])),
+             _flags1153())
         # r3 Codex MAJOR: a re-add landing between a pre-lock read and the lock — simulated by re-adding as the lock is taken
         with redirect_stdout(io.StringIO()):
             main(["--add", "t8", "build", "merge", "--goal", "g", "--thread", "fix · backlog #11 · y", "--after", "none", "--done-when", "none"], root=r2, run=_show(_tracked))
@@ -3378,9 +3421,9 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             try:
                 warn = thread_handoff(closing, main, run) if closing is not None else None
             except Exception as exc:  # noqa: BLE001 - the entry is closed by now, so whatever stops the check is a warning
-                warn = f"⚠ thread NOT CHECKED — {clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}; the entry is closed"
+                warn = f"⚠ thread NOT CHECKED — {clean(exc) if isinstance(exc, TreeUnreadable) else f'{type(exc).__name__}: {clean(exc)}'}"
             if warn:   # backlog #507: a warning, never a refusal — the entry is already closed
-                print(warn, file=sys.stderr)
+                print(f"⚠ the entry is closed; {warn.removeprefix('⚠ ')}", file=sys.stderr)   # first: a warning ends with a line to copy
             return 0
     except TreeUnreadable as exc:   # backlog #1151: --add and --set-after call both scripts before they write
         print(f"CANNOT RUN — {exc}, so the entry cannot be checked; nothing was {'added' if args.add else 'written'}", file=sys.stderr)
