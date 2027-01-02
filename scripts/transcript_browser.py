@@ -441,6 +441,7 @@ def parse_title_reply(raw: str) -> tuple[str, str]:
 
 TITLE_CALL_TIMEOUT = 45
 KILL_DRAIN = 5            # seconds a killed process is given to be reaped, and a group kill to read empty
+PASS_DRAIN = KILL_DRAIN   # the same, as `end_pass` reads it: only the self-test sets it, to end its many passes sooner
 CALL_OUT_MAX = 1 << 20    # bytes of one call's output read at most; a reply is a few KB (S2 r1 Codex M3)
 # What a FAILED call is said to be. ⟳ r1 (R1-CX-H3): a fixed sentence per known ending, never text the run printed.
 CALL_ENDS = {"error_max_turns": "the call ran out of turns", "error_during_execution": "the call failed while running",
@@ -976,7 +977,7 @@ def end_pass(p: subprocess.Popen) -> None:
     exit. Until it exits it holds the cache's lock, so a later press reads `busy`. BOUND: a process that left the
     group (`setsid`, `setpgid`) is not killed, and the two scans do not see it."""
     empty = 0                # consecutive scans, each after a kill, that showed the group with no live member
-    give_up = time.monotonic() + KILL_DRAIN
+    give_up = time.monotonic() + PASS_DRAIN
     while time.monotonic() < give_up:
         try:
             os.killpg(p.pid, signal.SIGKILL)
@@ -988,7 +989,7 @@ def end_pass(p: subprocess.Popen) -> None:
             break
         time.sleep(0.01)
     try:
-        p.wait(timeout=KILL_DRAIN)
+        p.wait(timeout=PASS_DRAIN)
     except subprocess.TimeoutExpired:
         pass
     tok = getattr(p, "tb_token", None)
@@ -1685,19 +1686,7 @@ def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_short_drain()
-
-
-def _self_test_short_drain() -> int:
-    """The suite with a KILL_DRAIN of 2 s: about 120 passes are ended, and on Linux each spends the whole of it under a
-    mutation that makes `end_pass` kill on. At 5 s that suite ran past the 600 s a mutation is given, and was NOT
-    CHECKED."""
-    real = KILL_DRAIN
-    globals()["KILL_DRAIN"] = 2
-    try:
         return _self_test_body()
-    finally:
-        globals()["KILL_DRAIN"] = real
 
 
 def _self_test_body() -> int:
@@ -1716,11 +1705,14 @@ def _self_test_body() -> int:
             return f"raised {type(exc).__name__}: {exc}"
 
     t0 = now()
-    saved = (dict(CONFIG), dict(STATE), globals()["now"], globals()["MARKED"])
+    saved = (dict(CONFIG), dict(STATE), globals()["now"], globals()["MARKED"], PASS_DRAIN)
     with tempfile.TemporaryDirectory() as tmp:
         td = pathlib.Path(tmp)
         proj = _world(td, t0)
         try:
+            # The suite ends about 120 passes, and on Linux each spends the whole drain under a mutation that makes
+            # `end_pass` kill on. At 5 s that suite ran past the 600 s a mutation is given, and was NOT CHECKED.
+            globals()["PASS_DRAIN"] = 2
             CONFIG["suite_bin"] = td   # backlog #967: inside the suite a model call runs only a fake under td
             # ── the render of a fixture ──
             out = td / "repo" / OUT_REL
@@ -2974,20 +2966,20 @@ def _self_test_body() -> int:
             def linux_end(stats) -> tuple[int, int | None]:
                 """end_pass on an EXITED, unreaped child, with `killpg` answering as Linux does for a group of zombies
                 (it succeeds, and is counted) and /proc as `stats(pid)` gives it: how many kills end_pass sent, and
-                what it reaped. KILL_DRAIN is 0.6 s here, so a loop that never stops ends soon."""
+                what it reaped. PASS_DRAIN is 0.6 s here, so a loop that never stops ends soon."""
                 k = child("sys.exit(0)")
                 k.stdout.close()
                 _exited(k, 30)
                 kills = []
-                saved = os.killpg, globals()["_proc_stats"], globals()["KILL_DRAIN"]
+                saved = os.killpg, globals()["_proc_stats"], globals()["PASS_DRAIN"]
                 os.killpg = lambda pgid, sig: kills.append(pgid)
-                globals()["_proc_stats"], globals()["KILL_DRAIN"] = (lambda: stats(k.pid)), 0.6
+                globals()["_proc_stats"], globals()["PASS_DRAIN"] = (lambda: stats(k.pid)), 0.6
                 try:
                     end_pass(k)
                     return len(kills), k.returncode
                 finally:
                     os.killpg = saved[0]
-                    globals()["_proc_stats"], globals()["KILL_DRAIN"] = saved[1], saved[2]
+                    globals()["_proc_stats"], globals()["PASS_DRAIN"] = saved[1], saved[2]
 
             def dead18(pid: int) -> list[tuple[int, str]]:
                 return [(pid, f"{pid} (pass) Z 1 {pid} {pid} 0"), (1, "1 (init) S 0 1 1 0")]
@@ -3505,7 +3497,7 @@ def _self_test_body() -> int:
         finally:
             CONFIG.clear(); CONFIG.update(saved[0])
             STATE.clear(); STATE.update(saved[1])
-            globals()["now"], globals()["MARKED"] = saved[2], saved[3]
+            globals()["now"], globals()["MARKED"], globals()["PASS_DRAIN"] = saved[2:]
 
     failed = sum(1 for _, ok in cases if not ok)
     not_run = fixture_git.report_not_run()
