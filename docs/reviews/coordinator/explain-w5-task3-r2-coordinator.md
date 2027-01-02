@@ -41,7 +41,7 @@ Codex alone, on 261347c5f: NOT CONVERGED, two Majors and one Minor. As ruled: no
 
 **CX2-3 declined.** The generator writes `on N documents` in a pull request line and ends the element there; no line of it can be followed by `, N with a milestone spine`. The page that would be MET has to be written by hand.
 
-**The loosening answers.** The ones about the data file of the roots and `docs/backlog-page.json` are Task 2's approved behaviour (spec G1 to G3), reviewed in its three rounds. The ones about a git that cannot be started are right today: origin/master ended in a traceback, and this head writes a page that says `unknown`. Row W3 (exit 2, nothing written) is Task 4's, and the pull request says so.
+**The loosening answers.** The ones about the data file of the roots and `docs/backlog-page.json` are Task 2's approved behaviour (spec G1 to G3), reviewed in its three rounds. The ones about a git that cannot be started are right today: origin/master ended in a traceback, and this head writes a page that says `unknown`. Row W3 (exit 2, nothing written) is Task 5's, and the pull request says so.
 
 **The bet is won.** No state was shown in which the page says a false thing, and no fix of round 1 made a Major as ruled.
 

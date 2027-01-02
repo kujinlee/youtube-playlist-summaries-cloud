@@ -18,7 +18,7 @@ Claude alone, on 7b9df849f, over Tasks 2 and 3 as one tree: CONVERGED, no findin
 
 **CX2-3 holds as declined:** the footer's sentence is written on every page, with no condition on it.
 
-**What origin/master refused and this head accepts:** four things. Three are in the spec (G2, R3, R13); the page written when git cannot be started is Task 4's to end (R9).
+**What origin/master refused and this head accepts:** four things. Three are in the spec (G2, R3, R13); the page written when git cannot be started is Task 5's to end (R9).
 
 **The bet is won.**
 
