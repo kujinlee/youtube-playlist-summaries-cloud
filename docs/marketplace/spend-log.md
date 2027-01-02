@@ -679,4 +679,7 @@ Coordinating session: `bcea923d-6296-4809-b143-f4fea45866ab`.
 
 | Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
 |---|---|---|---|---|---|---|
-| Task 1 build | 1 | build | `abuild-w5-t1-aba6323d5136fb2d` | 2027-01-01 14:14 | 2027-01-01 15:32 | task 1 |
+| Task 1 build | 1 | build | `abuild-w5-t1-aba6323d5136fb2d` | 2027-01-01 14:14 | 2027-01-01 15:30 | task 1 |
+| Task 1 r1 review, Codex | 1 | review | `explain-w5-t1-r1-codex` | 2027-01-01 15:37 | 2027-01-01 15:42 | task 1 |
+| Task 1 r1 review, Claude | 1 | review | `arev-w5-t1-r1-abc89ea26d7eb266` | 2027-01-01 15:37 | 2027-01-01 16:04 | task 1 |
+| Task 1 r1 fold | 1 | fold | `afold-w5-t1-r1-483c918a2ac01f6e` | 2027-01-01 16:37 | 2027-01-01 16:55 | task 1 |

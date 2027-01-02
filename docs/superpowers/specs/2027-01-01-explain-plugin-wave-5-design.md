@@ -4,9 +4,9 @@
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
 **Status:** 🟢 APPROVED by the owner 2027-01-01, with Q1 A (build it now). The owner gave no separate answer to Q2, so its
-recommended answer B holds (the two checks later, backlog #1148) until the owner says otherwise. Nothing is implemented. Round 1 (two
+recommended answer B holds (the two checks later, backlog #1148) until the owner says otherwise. Round 1 (two
 reviews, 26 findings, all to fix), round 2 (one review, four findings) and round 3 (one review, eight findings) are
-folded in. Round 4, the last, found no Blocker; its six findings stand in §9, and the plan applies them first.
+folded in. Round 4, the last, found no Blocker; its six findings stand in §9, and Task 1 of the plan has written them into §1 and §3.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of the appendix, cited as `[T4]`.
 A row marked RUN gives a command and what it printed, run on 2027-01-01 at commit `3f940a85e` with Python 3.14.4 and
@@ -83,7 +83,7 @@ Four more findings are **not** cuts of this wave. §5 says why.
 ## 3. The finished state — done items
 
 Each item is met or not. Every one is observed by the instrument, `scripts/check-explain-waves.py --wave 5 --run
---require <target>`. The targets do not exist yet; the plan names them.
+--require <target>`. The plan names the targets; each exists once its task is built.
 
 **The worlds and their start states are described here and nowhere else;** an item names them and adds none. Each is the
 world of wave 4 plus `gen-goals-page`, with `EXPLAINER_SERVE_ROOT` naming its own `docs/explainers`.
@@ -303,8 +303,9 @@ answer A). An absent data file means empty (`scripts/gen-backlog-page.py`, [T4])
 
 ## 9. Corrections the plan makes first
 
-Round 4 was the last review round, so its findings are written here and not patched into the text above. Each is part of
-this spec: where it differs from §1 or §3, this section holds. None changes what the owner decides in §7.
+Round 4 was the last review round. Its six findings were first written here only; Task 1 of the plan then wrote each into
+the text, at the place the last column names. The column `What the text says` quotes the text as it was before that. None
+changes what the owner decides in §7.
 
 | Finding | What the text says | What holds | Written in |
 |---|---|---|---|

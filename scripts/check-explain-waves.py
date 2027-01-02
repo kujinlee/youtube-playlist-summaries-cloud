@@ -5159,7 +5159,11 @@ def written_by_run(folder, run, named) -> dict:
     """What tells whether `run()` wrote the page it names: `ran`, what it gives; `page`, the path that `named(ran)` reads in
     it, from `folder`, or None when it names none; and the three that `_page_age_faults` judges: `before`, the page as it
     was before the run, None for one that is not under `folder`; `at`, the moment the run started; and `after`, the page as
-    it is now. Every file under `folder` is noted first, because the page is known only after the run."""
+    it is now. Every file under `folder` is noted first, because the page is known only after the run.
+    BOUNDS: on a file system that keeps whole seconds, a page that the run wrote can have a time before `at`: that is a false
+    NOT MET, never a false pass. And `before` is known only for a file that the walk of `folder` reaches, and the walk does
+    not follow a symlinked folder: an old page outside `folder`, or behind such a link, that is dated ahead is taken for a
+    new one. So give it a folder that holds every place the page can be in."""
     there = {os.path.realpath(folder / f): was for f, was in _files_now(folder).items()}
     at = time.time_ns()
     time.sleep(0.02)    # the clock of a file's time may be some milliseconds behind: a page written at once is still later
@@ -5548,7 +5552,7 @@ def w4_copy(project, name) -> Project:
         shutil.copytree(d, new / to, symlinks=True)
     _w4_git(new / "tree", "remote", "set-url", "origin", str(new / "origin.git"))
     world = dataclasses.replace(project.world, bindir=new / "bin", env={**project.world.env, "PATH": str(new / "bin")})
-    return Project(world, new / "tree", project.gh_log)
+    return Project(world, new / "tree", project.gh_log, wave=project.wave)
 
 
 def _w4_there(p: Path):
@@ -12620,17 +12624,20 @@ def _self_test_w5_world_cases(case):
         with tempfile.TemporaryDirectory(prefix="w5-world-") as td:
             d = Path(td).resolve()
             ctx = Ctx(_commit(_map_files(d / "src")), d)
-            return [holds(wave5_world(ctx, "bare")), holds(wave5_world(ctx, "small", data="min", root="empty")),
+            own, four = wave5_world(ctx, "bare"), wave4_world(ctx, "four")
+            return [holds(own), holds(wave5_world(ctx, "small", data="min", root="empty")),
                     {k: v for k, v in holds(wave5_world(ctx, "full", data="min", root="full")).items() if k in ("root", "calls")},
-                    holds(wave4_world(ctx, "four")), holds(wave4_world(ctx, "five", wave=5))]
+                    holds(four), holds(wave4_world(ctx, "five", wave=5)),
+                    [holds(w4_copy(own, "own-copy"))["names"], holds(w4_copy(four, "four-copy"))["names"]]]
     bare = {"goals": True, "root": None, "data": "", "not committed": [], "calls": [], "names": ["wave-5 world"]}
     least = '{"version": 1, "summaries": {}, "groups": [], "answers": {}, "roots": {}, "depends": {}, "notes": {}}\n'
     case("explain wave 5 Task 1: the new project is wave 5's, with no page root; with the smallest data file, which is there and "
-         "not committed, and an empty page root; or with the three other pages in a full one; wave 4's project is as it was",
+         "not committed, and an empty page root; or with the three other pages in a full one; wave 4's project is as it was; and a copy "
+         "of either names the wave it was copied from",
          worlds, [bare, {**bare, "root": [], "data": least, "not committed": [f"?? {DATA_FILE}"]},
                   {"root": sorted(f"{page}.{kind}" for page in ("backlog-table", "features", "goal-tree") for kind in ("fragment.html", "html")),
                    "calls": []},
-                  {**bare, "goals": False, "names": ["wave-4 world"]}, bare])
+                  {**bare, "goals": False, "names": ["wave-4 world"]}, bare, [["wave-5 world"], ["wave-4 world"]]])
 
     def refused():
         """What is raised for a word the world does not know, with nothing built; and for a generator that fails or writes no

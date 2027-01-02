@@ -5017,11 +5017,22 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "wave=project.wave",
-        "wave=4"
+        "argv, wave=project.wave",
+        "argv, wave=4"
       ]
     ],
-    "expect": "explain wave 5 Task 1: the new project is wave 5's, with no page root; with the smallest data file, which is there and not committed, and an empty page root; or with the three other pages in a full one; wave 4's project is as it was"
+    "expect": "explain wave 5 Task 1: the new project is wave 5's, with no page root; with the smallest data file, which is there and not committed, and an empty page root; or with the three other pages in a full one; wave 4's project is as it was; and a copy of either names the wave it was copied from"
+  },
+  {
+    "name": "explain wave 5 Task 1: a copy of wave 5's project names wave 4",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "project.gh_log, wave=project.wave)",
+        "project.gh_log)"
+      ]
+    ],
+    "expect": "explain wave 5 Task 1: the new project is wave 5's, with no page root; with the smallest data file, which is there and not committed, and an empty page root; or with the three other pages in a full one; wave 4's project is as it was; and a copy of either names the wave it was copied from"
   },
   {
     "name": "explain wave 5 Task 1: w5-closure takes any subset that closes",

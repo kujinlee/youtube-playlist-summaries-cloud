@@ -315,7 +315,9 @@ the instrument and its list; `ci.yml`; the bookkeeping files.
   cards (`w5_cards(html)`: a list, one entry for each card in the page's order, with the fields of spec §1's goals
   column, so a second card of one node is seen; the topic page's field is the address its link goes to, and empty
   when the name has no link), the new files under the home folder and the count of question
-  boxes; the targets `w5-plain-builds`, `w5-smallest-data-file`, `w5-print-out`.
+  boxes; the targets `w5-plain-builds`, `w5-smallest-data-file`, `w5-print-out`. `w5_page_run` gives `written_by_run` the
+  folder `project.tree.parent`, which for a project of `wave5_world` holds both the home (`world/home`) and the project
+  (`tree`), and not the home for a copy by `w4_copy`.
 
 | Case | Input | Expected |
 |---|---|---|
